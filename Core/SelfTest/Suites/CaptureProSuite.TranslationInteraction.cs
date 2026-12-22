@@ -61,12 +61,12 @@ internal static partial class CaptureProSuite
 
         // 命中：按 P3 排版计划落到（单元, 字符）
         Point first = CellCenter(plans[0]!, 0, 0);
-        var hit = TranslationHitTest.HitTest(texts, layer, plans, first);
-        Check.Equal(0, hit.Unit, "译文命中：点第一行落在单元 0");
+        var hit = OcrSelectionHitTest.HitTest(texts, layer, plans, first);
+        Check.Equal(0, hit.Line, "译文命中：点第一行落在单元 0");
         Check.Equal(0, hit.Char, "译文命中：点在第一个字上落在字符 0");
         Point secondLine = CellCenter(plans[1]!, 0, 0);
-        var hit2 = TranslationHitTest.HitTest(texts, layer, plans, secondLine);
-        Check.Equal(1, hit2.Unit, "译文命中：点第二行落在单元 1");
+        var hit2 = OcrSelectionHitTest.HitTest(texts, layer, plans, secondLine);
+        Check.Equal(1, hit2.Line, "译文命中：点第二行落在单元 1");
         Check.Equal(0, hit2.Char, "译文命中：第二行首字");
 
         // 线性跨行划选 + 反向拖选归一化
@@ -125,8 +125,8 @@ internal static partial class CaptureProSuite
         var verticalPlans = new OcrLayoutPlan?[] { verticalPlan };
         Check.True(verticalPlan.Lines.Count >= 2, "竖排译文按逐字成格排出多行");
         Point verticalHitPoint = CellCenter(verticalPlan, 0, 0);
-        var vh = TranslationHitTest.HitTest(verticalTexts, verticalLayer, verticalPlans, verticalHitPoint);
-        Check.Equal(0, vh.Unit, "竖排命中单元 0");
+        var vh = OcrSelectionHitTest.HitTest(verticalTexts, verticalLayer, verticalPlans, verticalHitPoint);
+        Check.Equal(0, vh.Line, "竖排命中单元 0");
         Check.Equal(0, vh.Char, "竖排命中首字");
         selection.SelectAll(verticalTexts);
         Check.Equal("竖排译文", selection.ExtractText(verticalTexts, verticalPlans), "竖排全选抽取完整译文");
@@ -150,9 +150,9 @@ internal static partial class CaptureProSuite
             new OcrLayoutOptions { Translated = true, ImageWidth = 300, ImageHeight = 100 });
         var projectedPlans = new OcrLayoutPlan?[] { projectedPlan };
         Point projectedHitPoint = CellCenter(projectedPlan, 0, 0);
-        var ph = TranslationHitTest.HitTest(projectedTexts, new[] { projectedLine }, projectedPlans,
+        var ph = OcrSelectionHitTest.HitTest(projectedTexts, new[] { projectedLine }, projectedPlans,
             projectedHitPoint);
-        Check.Equal(0, ph.Unit, "投影译文命中单元 0");
+        Check.Equal(0, ph.Line, "投影译文命中单元 0");
         Check.True(projectedPlan.Lines.Count > 0, "投影译文有排版计划");
         OcrLayoutLine prow = projectedPlan.Lines[0];
         Rect prect = projectedPlan.Bounds;
@@ -189,8 +189,8 @@ internal static partial class CaptureProSuite
 
         // 拖到文字外的夹取：最近单元 + 最近字符
         var outside = new Point(-50, -50);
-        var clampedHit = TranslationHitTest.HitTestClamped(texts, layer, plans, outside);
-        Check.Equal(0, clampedHit.Unit, "拖到文字外夹到最近的单元");
+        var clampedHit = OcrSelectionHitTest.HitTestClamped(texts, layer, plans, outside);
+        Check.Equal(0, clampedHit.Line, "拖到文字外夹到最近的单元");
         Check.True(clampedHit.Char >= 0 && clampedHit.Char <= texts[0].Length, "夹取字符下标在合法范围");
     }
 

@@ -582,8 +582,8 @@ internal static partial class CaptureProSuite
         OcrLayoutPlan hitPlan = OcrTypographyEngine.Plan("WWWWWW", hitLayer[0], fake, options);
         var hitPlans = new OcrLayoutPlan?[] { hitPlan };
         System.Windows.Point insideExpanded = new(140, 42);
-        var hit = TranslationHitTest.HitTest(new[] { "WWWWWW" }, hitLayer, hitPlans, insideExpanded);
-        Check.Equal(0, hit.Unit, "扩展目标框区域内的点命中译文单元");
+        var hit = OcrSelectionHitTest.HitTest(new[] { "WWWWWW" }, hitLayer, hitPlans, insideExpanded);
+        Check.Equal(0, hit.Line, "扩展目标框区域内的点命中译文单元");
 
         // ReplaceTexts 保留派生 TranslationRect，渲染快照不丢扩展框。
         var overlay = new TranslationOverlay(new[] { "x" }, hitLayer);

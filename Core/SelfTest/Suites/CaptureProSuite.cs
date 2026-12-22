@@ -68,6 +68,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "识别：文字层构建与字号拟合", OcrTextLayerCases));
         cases.Add(new("capturePro", "识别：文字层编辑（选区 / 跨行 / 撤销）", OcrEditCases));
         cases.Add(new("capturePro", "识别：文字层命中（行内字符）", OcrCanvasHitCases));
+        cases.Add(new("capturePro", "识别B4：划选命中与坐标变换（字符中心 / 合并行 / 多列 / 缩放DPR / 译文框选 / 复制）", OcrSelectionHitCases));
         cases.Add(new("capturePro", "识别：v1.9.2 对齐（背景估色 / 对比度 / 译文扩展拟合 / 矩形识别底图）", OcrV192Cases));
         cases.Add(new("capturePro", "识别：表格文档（槽位 / 合并 / 拆分 / 清空 / 选区扩展）", TableDocumentCases));
         cases.Add(new("capturePro", "识别：表格 HTML / TSV 往返（span / 表头 / 嵌套表）", TableHtmlCases));

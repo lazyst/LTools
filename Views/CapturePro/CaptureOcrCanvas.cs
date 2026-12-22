@@ -565,7 +565,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>换缩放（DPI / 窗口拟合）。布局计划只依赖源图像素，缩放不重排断行。</summary>
     public void SetZoom(double zoom)
     {
-        zoom = Math.Clamp(zoom, 0.05, 8);
+        zoom = Math.Clamp(zoom, OcrCanvasCoordinates.MinimumZoom, OcrCanvasCoordinates.MaximumZoom);
         if (Math.Abs(zoom - Zoom) < 0.0005) return;
         Zoom = zoom;
         _zoomTransform = FrozenZoom(zoom);
@@ -614,8 +614,8 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         if (index < 0 || index >= _lines.Count) return;
         Rect box = BoxOf(_lines[index]);
-        var rect = new Rect(box.X * Zoom, box.Y * Zoom, Math.Max(1, box.Width * Zoom),
-            Math.Max(1, box.Height * Zoom));
+        Rect rect = OcrCanvasCoordinates.DocumentToCanvas(box, Zoom);
+        rect = new Rect(rect.X, rect.Y, Math.Max(1, rect.Width), Math.Max(1, rect.Height));
         InvalidateVisual();
         BringIntoView(rect);
     }
@@ -1297,20 +1297,28 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         SelectionChanged?.Invoke();
     }
 
+    /// <summary>画布局部 DIP → 译文（单元, 字符）命中。</summary>
+    internal (int Unit, int Char) HitTestTranslationFromCanvas(Point dip) =>
+        HitTestTranslation(OcrCanvasCoordinates.CanvasToDocument(dip, Zoom));
+
     /// <summary>源图像素点 → 译文（单元, 字符）命中；没开译文 / 没有译文返回 (-1, 0)。</summary>
     internal (int Unit, int Char) HitTestTranslation(Point point)
     {
         if (_translation == null) return (-1, 0);
         IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
-        return TranslationHitTest.HitTest(_translation, layer, CurrentTranslationPlans(), point);
+        return OcrSelectionHitTest.HitTest(_translation, layer, CurrentTranslationPlans(), point);
     }
+
+    /// <summary>画布局部 DIP → 译文（单元, 字符），拖选到文字外时夹到最近的单元 / 字符。</summary>
+    internal (int Unit, int Char) HitTestTranslationClampedFromCanvas(Point dip) =>
+        HitTestTranslationClamped(OcrCanvasCoordinates.CanvasToDocument(dip, Zoom));
 
     /// <summary>源图像素点 → 译文（单元, 字符），拖选到文字外时夹到最近的单元 / 字符。</summary>
     internal (int Unit, int Char) HitTestTranslationClamped(Point point)
     {
         if (_translation == null) return (-1, 0);
         IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
-        return TranslationHitTest.HitTestClamped(_translation, layer, CurrentTranslationPlans(), point);
+        return OcrSelectionHitTest.HitTestClamped(_translation, layer, CurrentTranslationPlans(), point);
     }
 
     /// <summary>译文选区在画布 DIP（未含 RenderTransform）里的外接矩形；没有选区返回 null。</summary>
@@ -1332,8 +1340,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         if (union.IsEmpty) return null;
-        union.Scale(Zoom, Zoom);
-        return union;
+        return OcrCanvasCoordinates.DocumentToCanvas(union, Zoom);
     }
 
     private static Rect? TranslationRangeRect(TranslationTextRange range, IReadOnlyList<OcrTextLine> layer,
@@ -1459,8 +1466,8 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             return;
         }
 
-        Point point = e.GetPosition(this);
-        (int line, int ch) = HitTest(point);
+        Point dip = e.GetPosition(this);
+        (int line, int ch) = HitTestFromCanvas(dip);
         if (line < 0)
         {
             _model.ClearSelection();
@@ -1498,12 +1505,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             return;
         }
 
-        Point point = e.GetPosition(this);
+        Point dip = e.GetPosition(this);
 
         if (_dragging && _dragLine >= 0)
         {
-            (int line, int ch) = HitTest(point);
-            if (line < 0) line = point.Y < 0 ? 0 : _lines.Count - 1;
+            (int line, int ch) = HitTestClampedFromCanvas(dip);
             if (line >= 0 && line < _lines.Count)
             {
                 _model.ExtendCaret(line, ch);
@@ -1512,7 +1518,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             return;
         }
 
-        int hover = HitTest(point).Line;
+        int hover = HitTestFromCanvas(dip).Line;
         if (hover == _hoverLine) return;
         _hoverLine = hover;
         Cursor = hover >= 0 ? Cursors.IBeam : Cursors.Arrow;
@@ -1558,6 +1564,37 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>指针捕获意外丢失（切窗 / 关窗 / 系统抢占）时收尾，避免拖选状态卡住。</summary>
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        bool changed = false;
+        if (_dragging)
+        {
+            _dragging = false;
+            _dragLine = -1;
+        }
+
+        if (_translationDragging)
+        {
+            bool box = _translationDraggingBox && _translation != null && !_translationDragBox.IsEmpty;
+            Rect finalBox = _translationDragBox;
+            _translationDragging = false;
+            _translationDraggingBox = false;
+            _translationDragBox = Rect.Empty;
+            _translationDragAnchor = null;
+            if (box) _translationSelection.SetBox(finalBox);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            InvalidateVisual();
+            TranslationSelectionChanged?.Invoke();
+            SelectionChanged?.Invoke();
+        }
+    }
+
     /// <summary>
     /// 译文态（只读）：左键 = 划选 / 双击整行 / Shift 扩展；Alt+拖动 = 框选（源图像素矩形，与排版计划求交）。
     /// 空处单击 = 清除选区；失败单元点击 = 重试该单元（不改变选区）。
@@ -1568,8 +1605,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (text.Count == 0) return;
 
         Point dip = e.GetPosition(this);
-        double zoom = Zoom > 0.0001 ? Zoom : 1;
-        var point = new Point(dip.X / zoom, dip.Y / zoom);
+        Point point = OcrCanvasCoordinates.CanvasToDocument(dip, Zoom);
 
         bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         if (!alt)
@@ -1655,8 +1691,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         Point dip = e.GetPosition(this);
-        double zoom = Zoom > 0.0001 ? Zoom : 1;
-        var point = new Point(dip.X / zoom, dip.Y / zoom);
+        Point point = OcrCanvasCoordinates.CanvasToDocument(dip, Zoom);
 
         if (_translationDragging)
         {
@@ -1711,31 +1746,44 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>画布局部 DIP（鼠标事件坐标）→ (所在行, 行内字符下标)。</summary>
+    internal (int Line, int Char) HitTestFromCanvas(Point dip) =>
+        HitTest(OcrCanvasCoordinates.CanvasToDocument(dip, Zoom));
+
+    /// <summary>画布局部 DIP → (行, 字符)，拖选到文字 / 画布外时夹到最近的合法位置。</summary>
+    internal (int Line, int Char) HitTestClampedFromCanvas(Point dip) =>
+        HitTestClamped(OcrCanvasCoordinates.CanvasToDocument(dip, Zoom));
+
     /// <summary>源图像素点 → (所在行, 行内字符下标)。不在任何行上时行号为 -1。</summary>
     internal (int Line, int Char) HitTest(Point point)
     {
         if (_model == null || _translation != null || _lines.Count == 0) return (-1, 0);
-        string content = "";
-        for (int i = 0; i < _lines.Count && i < _model.LineCount; i++)
+        return OcrSelectionHitTest.HitTest(_model.Lines, _lines, SourcePlans(), point);
+    }
+
+    /// <summary>
+    /// 拖选夹取：优先直接命中；落在文字 / 画布外时按同一份排版计划的几何取最近行与最近字符，
+    /// 保证拖出画布再松手也停在最近的字符边界，而不是跳回行首或旧行。
+    /// </summary>
+    internal (int Line, int Char) HitTestClamped(Point point)
+    {
+        if (_model == null || _translation != null || _lines.Count == 0) return (-1, 0);
+        return OcrSelectionHitTest.HitTestClamped(_model.Lines, _lines, SourcePlans(), point);
+    }
+
+    /// <summary>源文字层当前排版计划（与绘制 / 选区同一份 <see cref="PlanFor"/> 缓存）。</summary>
+    private OcrLayoutPlan?[] SourcePlans()
+    {
+        if (_model == null) return Array.Empty<OcrLayoutPlan?>();
+        int count = Math.Min(_lines.Count, _model.LineCount);
+        var plans = new OcrLayoutPlan?[count];
+        for (int i = 0; i < count; i++)
         {
-            content = _model.Lines[i];
-            if (content.Length == 0) continue;
-            OcrLayoutPlan plan = PlanFor(i, content, false, _lines);
-            if (plan.TryHit(point, out int charIndex))
-                return (i, Math.Clamp(charIndex, 0, content.Length));
+            string content = _model.Lines[i];
+            if (content.Length > 0) plans[i] = PlanFor(i, content, false, _lines);
         }
 
-        for (int i = 0; i < _lines.Count && i < _model.LineCount; i++)
-        {
-            if (!_lines[i].Quad.Contains(point)) continue;
-            content = _model.Lines[i];
-            int ch = content.Length == 0
-                ? 0
-                : Math.Clamp(PlanFor(i, content, false, _lines).NearestChar(point), 0, content.Length);
-            return (i, ch);
-        }
-
-        return (-1, 0);
+        return plans;
     }
 
     /// <summary>源图像素点 → (行号, 行内字符下标)，兼容旧调用；<see cref="HitTest(Point)"/> 的别名。</summary>
@@ -1759,8 +1807,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         if (union.IsEmpty) return null;
-        union.Scale(Zoom, Zoom);
-        return union;
+        return OcrCanvasCoordinates.DocumentToCanvas(union, Zoom);
     }
 
     /// <summary>旧版按字符前缀宽度命中；新布局保留静态换算工具供选区 / 自测复用。</summary>
@@ -1798,8 +1845,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     internal int HitTestTranslationFailed(Point dip)
     {
         if (_translationLayer == null || _translationStates == null) return -1;
-        double zoom = Zoom > 0.0001 ? Zoom : 1;
-        Point point = new(dip.X / zoom, dip.Y / zoom);
+        Point point = OcrCanvasCoordinates.CanvasToDocument(dip, Zoom);
         for (int i = 0; i < _translationLayer.Count && i < _translationStates.Count; i++)
         {
             if (_translationStates[i] != TranslationUnitState.Failed) continue;

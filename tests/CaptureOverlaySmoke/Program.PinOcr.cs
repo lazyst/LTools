@@ -273,6 +273,69 @@ internal static partial class Program
             Wait(120);
             Check(Clip() == FullText(), "贴图文字：复制全文拿到整段文字");
 
+            // ============ B4：真鼠标命中（zoom ≠ 1 时坐标换算仍与排版计划同源） ============
+            double canvasZoom = (double)canvasType.GetProperty("Zoom", Inst)!.GetValue(canvas)!;
+            Point ScreenOfSource(double x, double y) =>
+                canvasElement.PointToScreen(new Point(x * canvasZoom, y * canvasZoom));
+            (int Line, int Char) HitSource(double x, double y) =>
+                ((int Line, int Char))canvasType.GetMethod("HitTest", Inst, null,
+                    new[] { typeof(Point) }, null)!
+                    .Invoke(canvas, new object[] { new Point(x, y) })!;
+            (int Line, int Char) Caret()
+            {
+                int line = (int)model.GetType().GetProperty("CaretLine", Inst)!.GetValue(model)!;
+                int ch = (int)model.GetType().GetProperty("CaretChar", Inst)!.GetValue(model)!;
+                return (line, ch);
+            }
+
+            var modelLines = (IReadOnlyList<string>)model.GetType().GetProperty("Lines", Inst)!.GetValue(model)!;
+            (double X, double Y, int Line)[] sourceTargets = { (60, 54, 0), (180, 104, 1), (60, 154, 2) };
+            int hitFailures = 0;
+            foreach ((double tx, double ty, int expectedLine) in sourceTargets)
+            {
+                var expected = HitSource(tx, ty);
+                if (expected.Line != expectedLine) { hitFailures++; continue; }
+                Wait(560);
+                Point screen = ScreenOfSource(tx, ty);
+                SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+                Wait(80);
+                mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                Wait(35);
+                mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                Wait(120);
+                if (Caret() != expected) hitFailures++;
+            }
+
+            Check(hitFailures == 0,
+                $"贴图文字层：zoom {canvasZoom:0.###} 真鼠标单击三行全部命中目标（失败 {hitFailures}）");
+
+            // 精确拖动：从第 1 行拖到第 2 行，选区文本与两端 HitTest 完全一致
+            var dragFrom = HitSource(60, 54);
+            var dragTo = HitSource(180, 104);
+            Wait(560);
+            Point dragScreenFrom = ScreenOfSource(60, 54);
+            Point dragScreenTo = ScreenOfSource(180, 104);
+            SetCursorPos((int)Math.Round(dragScreenFrom.X), (int)Math.Round(dragScreenFrom.Y));
+            Wait(80);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            Wait(45);
+            SetCursorPos((int)Math.Round(dragScreenTo.X), (int)Math.Round(dragScreenTo.Y));
+            Wait(90);
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Wait(140);
+            string expectedDrag = dragFrom.Line == dragTo.Line
+                ? modelLines[dragFrom.Line][dragFrom.Char..dragTo.Char]
+                : string.Join("\n", new[]
+                {
+                    modelLines[dragFrom.Line][dragFrom.Char..],
+                    modelLines[dragTo.Line][..dragTo.Char],
+                });
+            string actualDrag = (string)model.GetType().GetMethod("SelectionText", Inst)!
+                .Invoke(model, null)!;
+            Check(actualDrag == expectedDrag,
+                $"贴图文字层：zoom {canvasZoom:0.###} 真鼠标拖动选区与命中几何一致（{actualDrag.Replace("\n", "/")} vs {expectedDrag.Replace("\n", "/")}）");
+
+
             // ============ 退出文字层：纯原图，文字层 / 选区 / 工具条全部收起 ============
             Call("ToggleOcrMode");
             Wait(120);

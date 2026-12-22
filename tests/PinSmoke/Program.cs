@@ -3,16 +3,19 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.CapturePro;
 using LTools.Views.CapturePro;
 
 namespace PinSmoke;
@@ -158,6 +161,7 @@ internal static class Program
             $"只给 X 不给 Y 是 precondition（实际 {halfPosition.ErrorKind}）：{halfPosition.Error}");
 
         OrphanFacts();
+        PinOcrHitFacts();
         Check(Application.Current.Windows.OfType<CapturePinWindow>().Count() == 0, "测试结束没有残留贴图窗口");
 
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
@@ -214,6 +218,130 @@ internal static class Program
     }
 
     // ============ 基础设施 ============
+
+    /// <summary>
+    /// B4：贴图文字层在 _zoom / _scale 非 1（如 125% 屏的 0.8）时，真鼠标单击与拖动命中仍与
+    /// <see cref="CaptureOcrCanvas.HitTest(Point)"/> 同源（排版计划几何）。
+    /// </summary>
+    private static void PinOcrHitFacts()
+    {
+        string png = Path.Combine(Out, "pin-ocr-source.png");
+        WritePng(png, 320, 240);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(png);
+        image.EndInit();
+        image.Freeze();
+
+        CapturePinManager.CloseAll();
+        CapturePinWindow pin = CapturePinManager.Pin(image,
+            new Int32Rect(200, 150, 320, 240), "screenshot", null);
+        pin.OcrFixture = new RecognizeResult
+        {
+            Text = "First line\nSecond line\nThird line",
+            Lines = new[]
+            {
+                new OcrLineBox { Text = "First line", Quad = TextQuad.FromRect(24, 40, 200, 28) },
+                new OcrLineBox { Text = "Second line", Quad = TextQuad.FromRect(24, 90, 220, 28) },
+                new OcrLineBox { Text = "Third line", Quad = TextQuad.FromRect(24, 140, 180, 28) },
+            },
+            Engine = "PinSmoke fixture",
+            ElapsedMs = 1,
+        };
+        try
+        {
+            pin.Topmost = true;
+            pin.Activate();
+            SetForegroundWindow(new WindowInteropHelper(pin).Handle);
+            Pump(250);
+            pin.ToggleOcrMode();
+            Pump(450);
+
+            CaptureOcrCanvas canvas = pin.OcrCanvas;
+            long until = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < until && (!canvas.BackfillReady || canvas.PlansPending))
+                Pump(30);
+            Check(pin.OcrMode && pin.OcrActive, "贴图文字层 B4：夹具识别就绪");
+            Check(pin.OcrLineCount == 3 && canvas.BackfillReady && !canvas.PlansPending,
+                $"贴图文字层 B4：3 行排版计划就绪（实际 {pin.OcrLineCount}）");
+
+            double zoom = canvas.Zoom;
+            if (Math.Abs(zoom - 1) < 0.001)
+            {
+                canvas.SetZoom(0.8);
+                Pump(120);
+                zoom = canvas.Zoom;
+            }
+
+            object? model = typeof(CapturePinWindow)
+                .GetField("_ocrModel", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pin);
+            Check(model != null, "贴图文字层 B4：可编辑模型存在");
+            if (model == null) return;
+
+            (int Line, int Char) Caret()
+            {
+                int line = (int)model.GetType().GetProperty("CaretLine")!.GetValue(model)!;
+                int ch = (int)model.GetType().GetProperty("CaretChar")!.GetValue(model)!;
+                return (line, ch);
+            }
+
+            void ClickSource(double x, double y)
+            {
+                System.Windows.Point screen = canvas.PointToScreen(new System.Windows.Point(x * zoom, y * zoom));
+                SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
+                Pump(80);
+                mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                Pump(35);
+                mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                Pump(120);
+            }
+
+            (double X, double Y, int Line)[] targets = { (60, 54, 0), (180, 104, 1), (60, 154, 2) };
+            int failures = 0;
+            foreach ((double tx, double ty, int expectedLine) in targets)
+            {
+                var expected = canvas.HitTest(new System.Windows.Point(tx, ty));
+                if (expected.Line != expectedLine) { failures++; continue; }
+                Pump(560);
+                ClickSource(tx, ty);
+                if (Caret() != expected) failures++;
+            }
+
+            Check(failures == 0,
+                $"贴图文字层 B4：zoom {zoom:0.###} 真鼠标单击三行全部命中目标（失败 {failures}）");
+
+            var dragFrom = canvas.HitTest(new System.Windows.Point(60, 54));
+            var dragTo = canvas.HitTest(new System.Windows.Point(180, 104));
+            var lines = (IReadOnlyList<string>)model.GetType().GetProperty("Lines")!.GetValue(model)!;
+            string expectedDrag = dragFrom.Line == dragTo.Line
+                ? lines[dragFrom.Line][dragFrom.Char..dragTo.Char]
+                : string.Join("\n", new[]
+                {
+                    lines[dragFrom.Line][dragFrom.Char..],
+                    lines[dragTo.Line][..dragTo.Char],
+                });
+            Pump(560);
+            System.Windows.Point from = canvas.PointToScreen(new System.Windows.Point(60 * zoom, 54 * zoom));
+            System.Windows.Point to = canvas.PointToScreen(new System.Windows.Point(180 * zoom, 104 * zoom));
+            SetCursorPos((int)Math.Round(from.X), (int)Math.Round(from.Y));
+            Pump(80);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            Pump(45);
+            SetCursorPos((int)Math.Round(to.X), (int)Math.Round(to.Y));
+            Pump(90);
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Pump(140);
+            Check(pin.OcrSelectionText == expectedDrag,
+                $"贴图文字层 B4：zoom {zoom:0.###} 真鼠标拖动选区与命中几何一致（{pin.OcrSelectionText.Replace("\n", "/")} vs {expectedDrag.Replace("\n", "/")}）");
+        }
+        finally
+        {
+            pin.OcrFixture = null;
+            CapturePinManager.CloseAll();
+            Pump(150);
+        }
+    }
 
     private static Task<LinkMessage> Handle(LinkChannel channel, LinkMessage request) =>
         PinHost.TryHandleAsync(request)
@@ -327,4 +455,13 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
 }

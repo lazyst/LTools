@@ -10,110 +10,6 @@ namespace LTools.Features.CapturePro;
 internal readonly record struct TranslationTextRange(int Unit, int Start, int End);
 
 /// <summary>
-/// 译文层的命中：把源图像素点落到（翻译单元, 字符下标）。
-/// 与 P3 排版计划同源：优先用 <see cref="OcrLayoutPlan.TryHit"/>（行 / 投影 / 竖排），
-/// 计划落空时退回落点 quad + 最近字符。
-/// </summary>
-internal static class TranslationHitTest
-{
-    /// <summary>命中译文文字；没点中任何单元返回 (-1, 0)。</summary>
-    public static (int Unit, int Char) HitTest(IReadOnlyList<string> texts,
-        IReadOnlyList<OcrTextLine> layer, IReadOnlyList<OcrLayoutPlan?> plans, Point point)
-    {
-        int count = Math.Min(texts.Count, layer.Count);
-        for (int i = 0; i < count && i < plans.Count; i++)
-        {
-            string content = texts[i] ?? "";
-            if (content.Length == 0) continue;
-            OcrLayoutPlan? plan = plans[i];
-            if (plan != null && plan.TryHit(point, out int charIndex))
-                return (i, Math.Clamp(charIndex, 0, content.Length));
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            if (!layer[i].Quad.Contains(point)) continue;
-            string content = texts[i] ?? "";
-            int ch = 0;
-            if (content.Length > 0)
-            {
-                OcrLayoutPlan? plan = i < plans.Count ? plans[i] : null;
-                ch = plan != null
-                    ? plan.NearestChar(point)
-                    : 0;
-                ch = Math.Clamp(ch, 0, content.Length);
-            }
-
-            return (i, ch);
-        }
-
-        return (-1, 0);
-    }
-
-    /// <summary>
-    /// 拖选到文字外面时的夹取：没有直接命中就取离落点最近的单元 / 字符。
-    /// 没有任何单元时返回 (-1, 0)。
-    /// </summary>
-    public static (int Unit, int Char) HitTestClamped(IReadOnlyList<string> texts,
-        IReadOnlyList<OcrTextLine> layer, IReadOnlyList<OcrLayoutPlan?> plans, Point point)
-    {
-        (int unit, int ch) = HitTest(texts, layer, plans, point);
-        if (unit >= 0) return (unit, ch);
-
-        int count = Math.Min(texts.Count, layer.Count);
-        if (count == 0) return (-1, 0);
-
-        int best = 0;
-        double bestDistance = double.PositiveInfinity;
-        for (int i = 0; i < count; i++)
-        {
-            Rect bounds = i < plans.Count && plans[i] is { } plan && !plan.Bounds.IsEmpty &&
-                          plan.Bounds.Width > 0 && plan.Bounds.Height > 0
-                ? plan.Bounds
-                : layer[i].Bounds;
-            double dx = point.X < bounds.Left ? bounds.Left - point.X
-                : point.X > bounds.Right ? point.X - bounds.Right : 0;
-            double dy = point.Y < bounds.Top ? bounds.Top - point.Y
-                : point.Y > bounds.Bottom ? point.Y - bounds.Bottom : 0;
-            double distance = dx * dx + dy * dy;
-            if (distance < bestDistance)
-            {
-                bestDistance = distance;
-                best = i;
-            }
-        }
-
-        string content = texts[best] ?? "";
-        int charIndex = 0;
-        if (content.Length > 0)
-        {
-            OcrLayoutPlan? plan = best < plans.Count ? plans[best] : null;
-            charIndex = plan != null ? plan.NearestChar(point) : 0;
-            charIndex = Math.Clamp(charIndex, 0, content.Length);
-        }
-
-        return (best, charIndex);
-    }
-
-    /// <summary>选区的文字：按单元顺序拼；跨单元用换行连接（空单元不占行）。</summary>
-    public static string ExtractText(IReadOnlyList<string> texts, IReadOnlyList<TranslationTextRange> ranges)
-    {
-        var parts = new List<string>(ranges.Count);
-        foreach (TranslationTextRange range in ranges)
-        {
-            if (range.Unit < 0 || range.Unit >= texts.Count) continue;
-            string content = texts[range.Unit] ?? "";
-            int from = Math.Clamp(range.Start, 0, content.Length);
-            int to = Math.Clamp(range.End, from, content.Length);
-            if (to <= from) continue;
-            parts.Add(content[from..to]);
-        }
-
-        return string.Join("\n", parts);
-    }
-}
-
-/// <summary>
 /// 译文层的选区（只读译文，可划选 / 双击整行 / 框选 / 复制）。
 /// </summary>
 /// <remarks>
@@ -347,7 +243,7 @@ internal sealed class TranslationSelection
 
     /// <summary>选区的文字（按当前译文实时抽取；跨单元换行连接）。</summary>
     public string ExtractText(IReadOnlyList<string> texts, IReadOnlyList<OcrLayoutPlan?>? plans = null) =>
-        TranslationHitTest.ExtractText(texts, Ranges(texts, plans));
+        OcrSelectionHitTest.ExtractText(texts, Ranges(texts, plans));
 
     /// <summary>有没有非空选区（空译文 / 空框不算）。</summary>
     public bool HasSelection(IReadOnlyList<string> texts, IReadOnlyList<OcrLayoutPlan?>? plans = null) =>

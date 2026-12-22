@@ -53,7 +53,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `scrolledit` | 长截图小面板的「编辑」（笔）：交出的图 = 整张长图 / 编辑窗底图 = 长图 / 1920×4000 整张都画进视口（画布元素 = 视口、缩放走 `CaptureCanvas.View`） |
 | `toolbarui` | 工具条外观：拖动把手在最前 / 覆盖层「移动 + 选择元素」两格与竖线 / 移动模式进出 / 移动参数条 15 项与两条竖线（形状 4 + 单位 2、28 格）/ 加区武装与取消 / 紧凑落文档 / 单位切 px↔dp / 参数图标格 26（形状 / 描边 / 笔触 / 填充是图标）、色板 18 / 三条面板右对齐且末尾不留悬空竖线 / 蒙层上的十字是自绘准星 / 编辑窗两格 |
 | `qr` | 二维码：移动参数条上的开关 / 后台识别两枚码 / 标记落点与气泡 / Esc 只关气泡 / 换工具收起 / 复制文本结束这次截图 |
-| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别 / 剪贴板元数据 |
+| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别（含 B4 贴图文字层 zoom 0.8 真鼠标单击 / 拖动命中）/ 剪贴板元数据 |
 | `pinmanager` | 贴图管理页：左栏分组（来自 pins.json，含已关闭）/ 日期快捷档 / 来源筛选 / 批量贴回与混组置灰 / 删除 / 分页 |
 | `pinmenu` | 贴图右键菜单的「点外关闭」：菜单开着时状态推给执行器 / 点菜单里不关 / 点贴图本体上关 / 菜单被别的窗口压住时也能关 |
 | `record` / `webcam` / `autohide` / `render` / `globalscreen`(`globalcanvas`) | 录屏：区域框 / 选项 / 画中画 / 自动收起 / 后期渲染 / 全屏画布；`record` 里的「裁剪 · 倍速」验轨道（抓手 / 游标把手 / 分割 / 选段 / 删除 / 撤销 / 倍速胶囊 / 导出弹层） |
@@ -63,7 +63,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `tray` | 托盘菜单：顶层条目与顺序 / 截图项收进二级菜单 / 真鼠标悬停展开与移开收起 |
 | `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
 | `recapture` | 重新截图（原位重抓）：选区 / 标注 / 撤销栈保留 / 只换底图 / 覆盖层不进画面 |
-| `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 |
+| `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 / B4 真鼠标划选（zoom 0.8·1.25 单击与拖动、合并行左右列、Shift 扩展、双击整行、拖出画布释放安全、译文选区） |
 | `ocrbaseline` | OCR 回填固定样本基线：真 WPF 渲染 10 个样本 → 真识别（`v6small`）→ 量 coverage / meanIoU / backgroundResidual / mergeError / overflowLongLines；证据写 `%TEMP%\opencode\ocr-backfill-p4\`，口径见 `tests/ocr-backfill-samples/README.md` |
 | `perf` | P7 性能探针：4K（3840×2160）24 行长行首次回填后台完成与 UI 心跳最大阻塞（≤50ms）、真 WPF 缩放 / 平移帧工作 p95（≤16.7ms）与合成帧间隔、本地假流式端点翻译首请求开销（≤100ms）/ 首 delta 到画布（≤50ms）、切 50 / 100 张图缓存计数封顶；证据写 `%TEMP%\opencode\ocr-backfill-p7\perf.json` 与 `perf.md` |
 | `matrix` | P7 DPI / zoom 回归矩阵：进程内 DPI 100/125/150/200 × zoom 0.5/1/1.25/2 真窗口核对断行 100% 一致、字号比例误差 ≤0.1%、缩放重新栅格非位图拉伸、暗色主题、长文 / 4K 导出；证据写 `%TEMP%\opencode\ocr-backfill-p7\matrix.json`、`matrix.md` 与 `matrix/*.png` |
@@ -403,18 +403,20 @@ DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`sy
 `screen.pickPoint` 的右键取消同性质（都不失败、`found=false`、`color` 为空串）。遮罩截图在
 `%TEMP%\opencode\window-screen-smoke\pickcolor-overlay.png`。
 
-### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图两条）
+### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图 / 贴图文字层命中）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品
 cd tests\PinSmoke
-dotnet run                                # 22 条，约 3 秒
+dotnet run                                # 27 条，约 5 秒
 ```
 
 进程内同时扮演宿主（`LinkServer` + `PinHost`）与执行器（`LinkWorker` + 动作引擎），真跑
 `ltools.pinImage`：指定落点 + 1.5 倍缩放后窗口出现在 (120,80)、尺寸 = 图片像素 × 1.5，`GetWindowRect`
 与输出逐项一致；居中贴图尺寸 = 原图像素；图片不存在 → `notFound`、不是图片 / 只给 X 不给 Y → `precondition`。
 再验孤儿图两条：步骤引用着 `files/pin.png` 时回收不动它，去掉这一步后同一张图被移进 `trash/`。
+B4 追加贴图文字层真鼠标命中：`_zoom / _scale` 非 1（125% 屏为 0.8）时单击三行与跨行拖动选区均与
+`CaptureOcrCanvas.HitTest` 同一份排版几何一致。
 截图在 `%TEMP%\opencode\pin-smoke\pin-positioned.png`。
 
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）

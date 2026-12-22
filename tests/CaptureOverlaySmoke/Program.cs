@@ -5120,6 +5120,9 @@ internal static partial class Program
 
         big.Close();
 
+        // B4：真鼠标划选命中（不同 zoom / 合并行左右列 / 译文 / 拖出画布释放安全）
+        ResultSelectionParitySection();
+
         configPathSet.Invoke(null, new object[] { oldConfigPath });
 
         SetTopmost(window, false);
