@@ -375,7 +375,7 @@ public partial class ActionEditorWindow : Window
         string? icon = IconPicker.SelectedIcon;
         if (string.IsNullOrEmpty(icon))
         {
-            IconPreviewView.Icon = IconCatalog.Default;
+            IconPreviewView.IconRef = ActionIconRef.FromKey(IconCatalog.Default);
             IconPreviewTitle.Text = "未选择图标";
             IconPreviewSub.Text = "将使用默认「应用」图标";
             return;
@@ -383,13 +383,13 @@ public partial class ActionEditorWindow : Window
 
         if (IconCatalog.Contains(icon))
         {
-            IconPreviewView.Icon = icon;
+            IconPreviewView.IconRef = ActionIconRef.FromKey(icon);
             IconPreviewTitle.Text = $"内置图标 · {icon}";
             IconPreviewSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(icon)}";
             return;
         }
 
-        IconPreviewView.Icon = IconCatalog.Default;
+        IconPreviewView.IconRef = ActionIconRef.FromKey(IconCatalog.Default);
         IconPreviewTitle.Text = $"未知图标 · {icon}";
         IconPreviewSub.Text = "将使用默认「应用」图标";
     }

@@ -32,6 +32,9 @@ internal static class SimpleActions
     public const string RunCommand = "runCommand";
     public const string SendKeys = "sendKeys";
 
+    /// <summary>目标类简单动作（打开文件 / 文件夹 / 启动程序）的默认图标值：动态跟随目标 shell 图标。</summary>
+    public const string TargetIcon = "target";
+
     /// <summary>一种简单动作的预设（名字 / 图标 / 步骤单元）。</summary>
     internal sealed record Kind(string Key, string Name, string Icon, string Unit, string Description);
 
@@ -63,6 +66,131 @@ internal static class SimpleActions
 
     /// <summary>这个动作是不是简单动作（带已知的 <see cref="ActionDto.SimpleKind"/>）。</summary>
     public static Kind? KindOf(ActionDto? action) => Find(action?.SimpleKind);
+
+    /// <summary>
+    /// 这一类简单动作是否以目标为默认图标（打开文件 / 文件夹 / 启动程序）。
+    /// 只有它们能存 <see cref="TargetIcon"/>、才有「默认（目标图标）」语义；其它预设没有文件 / 程序目标。
+    /// </summary>
+    public static bool IsTargetKind(Kind kind) =>
+        kind.Key is OpenFile or OpenFolder or LaunchApp;
+
+    /// <summary>新建 / 恢复默认时的图标值：目标类为 <see cref="TargetIcon"/>，其余为种类的固定内置键。</summary>
+    public static string DefaultIcon(Kind kind) => IsTargetKind(kind) ? TargetIcon : kind.Icon;
+
+    /// <summary>编辑结果归一化：空值回退默认；非目标类不接受 <see cref="TargetIcon"/>。</summary>
+    public static string IconForEdit(Kind kind, string? editedIcon)
+    {
+        if (string.IsNullOrWhiteSpace(editedIcon)) return DefaultIcon(kind);
+        string value = editedIcon.Trim();
+        if (string.Equals(value, TargetIcon, StringComparison.Ordinal) && !IsTargetKind(kind))
+            return kind.Icon;
+        return value;
+    }
+
+    /// <summary>
+    /// 离开简单动作语义（转换为组合动作 / 另存为子动作 / 复制为普通动作）时的图标：
+    /// <see cref="TargetIcon"/> 没有目标步骤可跟随，按种类映射回固定内置键；没有种类时回退 app。
+    /// </summary>
+    public static string IconForNonSimple(Kind? kind, string? icon)
+    {
+        string value = (icon ?? "").Trim();
+        if (string.Equals(value, TargetIcon, StringComparison.Ordinal))
+        {
+            if (kind == null) return IconCatalog.Default;
+            return IsTargetKind(kind) ? FallbackIcon(kind, "") : kind.Icon;
+        }
+        return value;
+    }
+
+    /// <summary>目标类简单动作的目标值（打开文件 / 文件夹取 <c>path</c>，启动程序取 <c>target</c>）。</summary>
+    public static string TargetOf(Kind kind, IReadOnlyDictionary<string, string> values) =>
+        kind.Key switch
+        {
+            OpenFile or OpenFolder => Get(values, "path"),
+            LaunchApp => Get(values, "target"),
+            _ => "",
+        };
+
+    /// <summary>从单步程序读取目标值（只认目标类简单动作的对应步骤）。</summary>
+    public static string TargetOf(Kind kind, Step? step) =>
+        kind.Key switch
+        {
+            OpenFile or OpenFolder => Text(step, "path"),
+            LaunchApp => Text(step, "target"),
+            _ => "",
+        };
+
+    /// <summary>把一个目标值拆出显示名（文件名 / 文件夹名；shell 路径取最后一段）。</summary>
+    public static string TargetDisplayName(string? target)
+    {
+        string text = (target ?? "").Trim().Trim('"');
+        if (text.Length == 0) return "";
+        try
+        {
+            string leaf = Path.GetFileName(text.TrimEnd('\\', '/'));
+            return string.IsNullOrWhiteSpace(leaf) ? text : leaf;
+        }
+        catch
+        {
+            return text;
+        }
+    }
+
+    /// <summary>
+    /// 目标类简单动作取不到 shell 图标时的回退内置键：
+    /// 打开文件按扩展名映射（沿用原来 <c>PanelDrop.IconFor</c> 的结果键），打开文件夹 → folder，启动程序 → app。
+    /// </summary>
+    public static string FallbackIcon(Kind kind, string? target)
+    {
+        switch (kind.Key)
+        {
+            case OpenFile:
+                string text = (target ?? "").Trim().Trim('"');
+                if (text.Length == 0) return "file";
+                try { return IconForExtension(Path.GetExtension(text)); }
+                catch { return "file"; }
+            case OpenFolder:
+                return "folder";
+            case LaunchApp:
+                return "app";
+            default:
+                return kind.Icon;
+        }
+    }
+
+    /// <summary>扩展名 → 内置图标键（原 <c>PanelDrop.IconFor</c> 的唯一映射；也用于目标缺失回退链）。</summary>
+    internal static string IconForExtension(string? extension)
+    {
+        if (string.IsNullOrEmpty(extension)) return "file";
+
+        return extension.ToLowerInvariant() switch
+        {
+            ".exe" or ".com" or ".msi" or ".appx" or ".msix" => "app",
+            ".bat" or ".cmd" or ".ps1" or ".ahk" or ".py" or ".js" or ".ts" or ".cs" or ".vbs" => "script",
+            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or ".tif" or ".tiff" or ".ico"
+                or ".svg" or ".heic" => "image",
+            ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" => "video",
+            ".mp3" or ".wav" or ".flac" or ".m4a" or ".ogg" => "music",
+            ".md" or ".txt" or ".log" or ".rtf" => "note",
+            ".lnk" or ".url" => "link",
+            ".html" or ".htm" => "globe",
+            ".json" or ".xml" or ".yml" or ".yaml" or ".ini" or ".toml" or ".csv" => "file",
+            _ => "file",
+        };
+    }
+
+    /// <summary>从单步动作程序识别目标类简单动作目标（草稿 / 暂存区展示兼容用；没有 <see cref="ActionDto.SimpleKind"/> 时按步骤单元认）。</summary>
+    public static Kind? TargetKindOfProgram(ActionProgram? program)
+    {
+        if (program is not { Steps.Count: 1 }) return null;
+        return program.Steps[0].Unit switch
+        {
+            "file.openFile" => Find(OpenFile),
+            "file.explorer" => Find(OpenFolder),
+            "app.launch" => Find(LaunchApp),
+            _ => null,
+        };
+    }
 
     /// <summary>从动作读出这种简单动作的全部参数（读不到就是空串）。</summary>
     public static Dictionary<string, string> ValuesOf(Kind kind, ActionDto? action)

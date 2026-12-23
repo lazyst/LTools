@@ -642,8 +642,7 @@ public partial class StashSettingsView : UserControl
             Program = program;
             Id = meta.Id;
             Name = StashOps.DisplayName(meta, program);
-            string icon = program?.Icon ?? IconCatalog.Default;
-            IconKey = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
+            IconRef = ActionIconRef.ForProgram(program);
             Summary = meta.Summary ?? program?.Description ?? "";
             IsSubAction = meta.Kind == DraftKind.subaction;
             KindKey = IsSubAction ? "subaction" : "action";
@@ -683,7 +682,7 @@ public partial class StashSettingsView : UserControl
         public ActionProgram? Program { get; }
         public string Id { get; }
         public string Name { get; }
-        public string IconKey { get; }
+        public ActionIconRef IconRef { get; }
         public string Summary { get; }
         public bool IsSubAction { get; }
         public string KindKey { get; }

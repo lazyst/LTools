@@ -210,7 +210,7 @@ public sealed partial class StashPane : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
             Child = new ActionIconView
             {
-                Icon = program?.Icon ?? IconCatalog.Default,
+                IconRef = ActionIconRef.ForProgram(program),
                 Width = 18,
                 Height = 18,
                 HorizontalAlignment = HorizontalAlignment.Center,

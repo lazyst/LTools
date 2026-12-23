@@ -142,7 +142,7 @@ public partial class CaptureFloatingBarWindow : Window
     {
         var icon = new ActionIconView
         {
-            Icon = BindingRef.Icon(reference),
+            IconRef = BindingRef.IconRef(reference),
             Width = 17,
             Height = 17,
             HorizontalAlignment = HorizontalAlignment.Center,

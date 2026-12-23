@@ -4,6 +4,7 @@ using System.IO;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Features.Panel;
 
 namespace LTools.Core.Storage;
 
@@ -37,6 +38,13 @@ internal static class ActionDuplicator
         copy.Id = ActionRegistry.NextId();
         copy.Name = CopyNaming.Next(src.Name, takenNames);
         if (string.IsNullOrEmpty(copy.Icon)) copy.Icon = IconCatalog.Default;
+        // 非简单动作不该残留目标键（可能来自手改 / 旧数据）；简单动作副本保留 target，仍跟随目标。
+        if (SimpleActions.KindOf(copy) == null && SimpleActions.IconForNonSimple(null, copy.Icon) is { } icon
+            && !string.Equals(icon, copy.Icon, StringComparison.Ordinal))
+        {
+            copy.Icon = icon;
+            if (copy.Program != null) copy.Program.Icon = icon;
+        }
 
         string source = ActionStore.FilesDir(anchorPath, id);
         if (Directory.Exists(source))

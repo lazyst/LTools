@@ -209,21 +209,28 @@ internal static class TrayMenuCatalog
         }
     }
 
-    /// <summary>编辑器里的图标：功能 / 动作用各自图标，命令用命令图标，分隔线空串。</summary>
-    public static string IconOf(TrayMenuItemFile item)
+    /// <summary>编辑器里的图标引用：动作带目标信息（目标类简单动作），功能 / 命令用纯键，分隔线空引用。</summary>
+    public static ActionIconRef IconRefOf(TrayMenuItemFile item)
     {
         switch (item.Kind)
         {
             case TrayMenuKinds.Separator:
-                return "";
+                return ActionIconRef.FromKey("");
             case TrayMenuKinds.Command:
-                return FindCommand(item.Ref)?.Icon ?? "app";
+                return ActionIconRef.FromKey(FindCommand(item.Ref)?.Icon ?? IconCatalog.Default);
             case TrayMenuKinds.Action:
-                return ActionRegistry.FindById(item.Ref)?.Icon ?? "app";
+            {
+                ActionDto? action = ActionRegistry.FindById(item.Ref);
+                return action != null ? ActionIconRef.ForAction(action) : ActionIconRef.FromKey(IconCatalog.Default);
+            }
             case TrayMenuKinds.Feature:
-                return FeatureCatalog.Find(FeatureRef.IdOf(item.Ref))?.Icon ?? "app";
+                return ActionIconRef.FromKey(
+                    FeatureCatalog.Find(FeatureRef.IdOf(item.Ref))?.Icon ?? IconCatalog.Default);
             default:
-                return "app";
+                return ActionIconRef.FromKey(IconCatalog.Default);
         }
     }
+
+    /// <summary>编辑器里的图标键（分隔线为空串）；渲染走 <see cref="IconRefOf"/>。</summary>
+    public static string IconOf(TrayMenuItemFile item) => IconRefOf(item).Key ?? "";
 }

@@ -2188,7 +2188,7 @@
                                                 <ColumnDefinition Width="Auto" MaxWidth="240"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <controls:ActionIconView Grid.Column="0" Icon="{Binding IconKey}"
+                                            <controls:ActionIconView Grid.Column="0" IconRef="{Binding IconRef}"
                                                                       Width="16" Height="16" VerticalAlignment="Center"
                                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Name}"

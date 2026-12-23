@@ -1,4 +1,5 @@
 using LTools.Features;
+using LTools.Features.Panel;
 
 namespace LTools.Core.Actions;
 
@@ -22,10 +23,11 @@ internal static class SubActionTransfer
     {
         ArgumentNullException.ThrowIfNull(def);
 
+        string icon = SimpleActions.IconForNonSimple(null, def.Icon);
         var program = new ActionProgram
         {
             Name = def.Name,
-            Icon = def.Icon ?? "",
+            Icon = icon,
             Description = def.Description ?? "",
         };
 
@@ -35,7 +37,7 @@ internal static class SubActionTransfer
         return new ActionDto
         {
             Name = string.IsNullOrWhiteSpace(def.Name) ? "子动作" : def.Name,
-            Icon = string.IsNullOrWhiteSpace(def.Icon) ? IconCatalog.Default : def.Icon,
+            Icon = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon,
             Program = program,
         };
     }
@@ -45,11 +47,13 @@ internal static class SubActionTransfer
     {
         ArgumentNullException.ThrowIfNull(action);
 
+        // 简单动作另存为子动作时 "target" 没有目标语义：映射回 kind.Icon（file/folder/app）。
+        string icon = SimpleActions.IconForNonSimple(SimpleActions.KindOf(action), action.Icon);
         var def = new SubActionDef
         {
             Id = (id ?? "").Trim(),
             Name = action.Name ?? "",
-            Icon = action.Icon ?? "",
+            Icon = icon,
             Description = action.Program?.Description ?? "",
         };
 

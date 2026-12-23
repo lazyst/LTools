@@ -150,6 +150,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - **写回的值**：exe 是绝对路径；UWP / 商店应用是 `shell:AppsFolder\包名!应用`，
   `app.launch` 见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess 起不来商店应用）。
   `.lnk` 不直接写进参数（`UseShellExecute=false` 启动不了），一律先解析成目标 exe。
-- **图标**：`Views/AppIcons` 在后台 STA 线程解（打包应用一个要 20–40ms），界面先画占位方块，
-  解完再换；按目标缓存在内存里，打字 / 滚动不卡界面。
+- **图标**：`Views/AppIcons` 复用 `ShellIconCache` 的 `ShellIconQuery`（打包应用拼 `shell:AppsFolder\…`），
+  后台 STA 串行队列解（`IShellItemImageFactory` 256/64px 优先，失败回退 `SHGetFileInfo`；打包应用一个要 20–40ms），
+  界面先画占位方块，解完再换；冻结位图 + 内存缓存（含负缓存），打字 / 滚动不卡界面。动作目标图标走同一条管线与缓存。
 - 别的参数想用这个来源：`Pickers: PickerKind.variable | PickerKind.app`，不要按 key 特判。

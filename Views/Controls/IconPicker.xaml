@@ -18,7 +18,7 @@
                         <Border x:Name="bd" Background="Transparent"
                                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                                 CornerRadius="4">
-                            <controls:ActionIconView Icon="{TemplateBinding Tag}" Width="18" Height="18"
+                            <controls:ActionIconView IconRef="{TemplateBinding Tag}" Width="18" Height="18"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center"
                                                      Foreground="{StaticResource TextBrush}"/>
                         </Border>
@@ -29,6 +29,36 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource SelectedBgBrush}"/>
                                 <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 选择器页签：当前页用主色下划线（与动作编辑器右栏页签同一视觉口径） -->
+        <Style x:Key="PickerTab" TargetType="RadioButton">
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="Height" Value="27"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <ContentPresenter Margin="9,0,9,0" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            <Border x:Name="tabLine" Height="2" CornerRadius="1" VerticalAlignment="Bottom"
+                                    Background="{StaticResource PrimaryBrush}" Visibility="Collapsed"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="tabLine" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -47,31 +77,78 @@
                 BorderThickness="1" CornerRadius="6" Background="{StaticResource SurfaceBrush}"
                 Padding="4" MinHeight="150">
             <StackPanel>
-                <!-- 页签条（目前只有「内置」；P2 的自定义页签接在这里） -->
+                <!-- 页签条：动作编辑器只有「内置」；简单动作目标类再加「默认（目标图标）」；P2 接自定义页签 -->
                 <Grid Height="28" Margin="0,0,0,2">
                     <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
                             Margin="-4,0,-4,0"/>
                     <Grid Margin="0,0,0,1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid Grid.Column="0" Margin="6,0,0,0" VerticalAlignment="Stretch">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="内置" FontSize="12" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextBrush}"/>
-                                <TextBlock Text="60" FontSize="10" Margin="4,1,0,0"
-                                           Foreground="{StaticResource PrimaryBrush}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <Border Height="2" CornerRadius="1" VerticalAlignment="Bottom"
-                                    Background="{StaticResource PrimaryBrush}"/>
-                        </Grid>
-                        <TextBlock Grid.Column="2" Text="Phosphor Bold" FontSize="10"
-                                   Foreground="{StaticResource HintTextBrush}" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="DefaultTab" Style="{StaticResource PickerTab}"
+                                         GroupName="IconPickerTabs" Visibility="Collapsed"
+                                         Checked="DefaultTab_Checked">
+                                <TextBlock Text="默认（目标图标）" FontSize="12"/>
+                            </RadioButton>
+                            <RadioButton x:Name="BuiltInTab" Style="{StaticResource PickerTab}"
+                                         GroupName="IconPickerTabs" IsChecked="True"
+                                         Checked="BuiltInTab_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="内置" FontSize="12"/>
+                                    <TextBlock Text="60" FontSize="10" Margin="4,1,0,0"
+                                               Foreground="{StaticResource PrimaryBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+                        <TextBlock x:Name="BuiltInBadge" Text="Phosphor Bold" FontSize="10"
+                                   Foreground="{StaticResource HintTextBrush}" VerticalAlignment="Center"
+                                   HorizontalAlignment="Right" Margin="0,0,6,0"/>
                     </Grid>
                 </Grid>
-                <WrapPanel x:Name="CellPanel" Orientation="Horizontal"/>
+
+                <Grid>
+                    <WrapPanel x:Name="CellPanel" Orientation="Horizontal"/>
+
+                    <!-- 默认（目标图标）页：64px 目标图标预览 + 文件名 + 跟随说明；选中值写回 "target" -->
+                    <StackPanel x:Name="DefaultPanel" Visibility="Collapsed">
+                        <Border x:Name="DefaultCard" CornerRadius="8" Padding="12,14"
+                                Background="{StaticResource SurfaceBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                Cursor="Hand" MouseLeftButtonDown="DefaultCard_MouseLeftButtonDown">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="72" Height="72" CornerRadius="10"
+                                        Background="{StaticResource SurfaceAltBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                    <controls:ActionIconView x:Name="DefaultPreviewView"
+                                                             Width="64" Height="64"
+                                                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                             Foreground="{StaticResource TextBrush}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+                                    <TextBlock Text="使用目标图标" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextBrush}"/>
+                                    <TextBlock x:Name="DefaultNameText" FontSize="11" Margin="0,4,0,0"
+                                               Foreground="{StaticResource SecondaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <Border x:Name="DefaultCheck" Grid.Column="2" Width="20" Height="20"
+                                        CornerRadius="10" Background="{StaticResource PrimaryBrush}"
+                                        VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Path Data="M4,10 L8,14 L15,6" Stroke="White" StrokeThickness="2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="目标文件 / 程序更新图标时自动跟随；找不到目标时回退到内置图标。"
+                                   FontSize="11" Margin="2,12,2,0" TextWrapping="Wrap"
+                                   Foreground="{StaticResource HintTextBrush}"/>
+                    </StackPanel>
+                </Grid>
             </StackPanel>
         </Border>
 

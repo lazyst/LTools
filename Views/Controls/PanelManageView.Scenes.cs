@@ -79,7 +79,7 @@ public partial class PanelManageView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Child = new ActionIconView
             {
-                Icon = string.IsNullOrWhiteSpace(scene.Icon) ? IconCatalog.Default : scene.Icon,
+                IconRef = ActionIconRef.FromKey(string.IsNullOrWhiteSpace(scene.Icon) ? IconCatalog.Default : scene.Icon),
                 Width = 12,
                 Height = 12,
                 HorizontalAlignment = HorizontalAlignment.Center,

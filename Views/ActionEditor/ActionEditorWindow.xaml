@@ -40,7 +40,7 @@
                                 <Border x:Name="accent" Width="3" HorizontalAlignment="Left"
                                         CornerRadius="1.5" Margin="-1,4,0,4"
                                         Background="Transparent" IsHitTestVisible="False"/>
-                                <controls:ActionIconView x:Name="glyph" Icon="{TemplateBinding Content}"
+                                <controls:ActionIconView x:Name="glyph" IconRef="{TemplateBinding Content}"
                                                          Width="16" Height="16"
                                                          Foreground="{TemplateBinding Foreground}"
                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>

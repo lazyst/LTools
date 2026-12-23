@@ -543,7 +543,7 @@ public partial class SubActionLibraryView : UserControl
             Id = def.Id;
             Name = string.IsNullOrWhiteSpace(def.Name) ? def.Id : def.Name;
             string icon = def.Icon ?? "";
-            IconKey = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
+            IconRef = ActionIconRef.FromKey(string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon);
             Summary = Summarize(def);
 
             RefText = references.Count == 0 ? "" : $"被 {references.Count} 处引用";
@@ -558,7 +558,7 @@ public partial class SubActionLibraryView : UserControl
         public SubActionDef Def { get; }
         public string Id { get; }
         public string Name { get; }
-        public string IconKey { get; }
+        public ActionIconRef IconRef { get; }
         public string Summary { get; }
         public string RefText { get; }
         public string RefTip { get; }

@@ -2,31 +2,46 @@ using System;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
+using LTools.Core.Apps;
 using LTools.Features;
 
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 动作图标控件：按 <see cref="Icon"/> 键绘制内置 Phosphor Bold 矢量（256 网格，等比居中于控件方形尺寸），
-/// 填充跟随 <see cref="Foreground"/>；空值 / 未知键回退默认 "app"。
+/// 动作图标控件：内置键绘制 Phosphor Bold 矢量（256 网格，等比居中）；目标类简单动作的
+/// <c>"target"</c> 先画回退内置图标，后台 shell 图标就绪后替换为位图，失败保持回退并标记缺失。
 /// </summary>
 /// <remarks>
-/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（动作场景常用：选择器 18、面板磁贴 19 / 紧凑 15、
-/// 悬浮 17、暂存 18、列表 16–18）。悬停 / 选中 / 禁用状态仍由外层容器背景、边框、Opacity 表达；
-/// 位图类图标在 P2 / P3 接入同一控件，本阶段只画矢量。
+/// <para>
+/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（选择器 18、面板磁贴 19 / 紧凑 15、悬浮
+/// <c>round(size*0.38)</c>、暂存 18、列表 / 设置行 14–18、头部 24）。悬停 / 选中 / 禁用状态仍由
+/// 外层容器背景、边框、Opacity 表达；位图（shell 图标 / P2 自定义图标）保留自身颜色，矢量填充跟随
+/// <see cref="Foreground"/>。
+/// </para>
+/// <para>
+/// shell 提取只在控件进入可视树并可见后发起，不阻塞首帧；同一目标由 <see cref="AppIcons"/> 的
+/// STA 队列与缓存去重，控件切换 <see cref="IconRef"/> / 卸载后旧回调自动失效。
+/// </para>
 /// </remarks>
 public sealed class ActionIconView : FrameworkElement
 {
     private const double GridSize = 256.0;
 
-    public static readonly DependencyProperty IconProperty = DependencyProperty.Register(
-        nameof(Icon), typeof(string), typeof(ActionIconView),
-        new FrameworkPropertyMetadata(IconCatalog.Default, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty IconRefProperty = DependencyProperty.Register(
+        nameof(IconRef), typeof(ActionIconRef), typeof(ActionIconView),
+        new FrameworkPropertyMetadata(ActionIconRef.FromKey(IconCatalog.Default),
+            FrameworkPropertyMetadataOptions.AffectsRender, OnIconRefChanged));
 
     public static readonly DependencyProperty ForegroundProperty = TextElement.ForegroundProperty.AddOwner(
         typeof(ActionIconView),
         new FrameworkPropertyMetadata(Brushes.Black,
             FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private ActionIconTargetPlan _plan;
+    private ImageSource? _bitmap;
+    private bool _targetMissing;
+    private int _version;
+    private int _requestedVersion = -1;
 
     public ActionIconView()
     {
@@ -34,20 +49,91 @@ public sealed class ActionIconView : FrameworkElement
         IsHitTestVisible = false;
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+        Loaded += (_, _) => EnsureRequested();
+        Unloaded += (_, _) => _requestedVersion = -1;
+        IsVisibleChanged += (_, _) => { if (IsVisible) EnsureRequested(); };
     }
 
-    /// <summary>图标键（<see cref="IconCatalog.Names"/> 之一；未知 / 空值回退 app）。</summary>
-    public string? Icon
+    /// <summary>图标引用：内置键 / 目标键 + 目标上下文（未知 / 空值回退 app）。</summary>
+    public ActionIconRef IconRef
     {
-        get => (string?)GetValue(IconProperty);
-        set => SetValue(IconProperty, value);
+        get => (ActionIconRef)GetValue(IconRefProperty);
+        set => SetValue(IconRefProperty, value);
     }
 
-    /// <summary>填充色（继承父级 Foreground，可在 XAML 用 TemplateBinding / Binding 覆盖）。</summary>
+    /// <summary>填充色（继承父级 Foreground，可在 XAML 用 TemplateBinding / Binding 覆盖）；位图图标不受它着色。</summary>
     public Brush Foreground
     {
         get => (Brush)GetValue(ForegroundProperty);
         set => SetValue(ForegroundProperty, value);
+    }
+
+    /// <summary>
+    /// 当前目标类简单动作的目标是否存在且能取出 shell 图标；只有目标键请求失败 / 目标不存在时为 true。
+    /// 简单动作编辑表单据此显示「未找到目标，使用默认图标」。
+    /// </summary>
+    public bool TargetMissing => _targetMissing;
+
+    /// <summary>目标缺失状态变化（后台解析完成 / 切换目标后）。</summary>
+    public event EventHandler? TargetStateChanged;
+
+    private static void OnIconRefChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((ActionIconView)d).ApplyIconRef();
+
+    private void ApplyIconRef()
+    {
+        _plan = ActionIconResolver.Plan(IconRef);
+        _version++;
+        _requestedVersion = -1;
+        _bitmap = null;
+
+        bool missing = _plan.TargetRequested && _plan.Query == null;
+        if (_plan.Query is { } query && AppIcons.TryGetCached(query, out ImageSource? cached))
+        {
+            _bitmap = cached;
+            missing = _plan.TargetRequested && cached == null;
+            _requestedVersion = _version;
+        }
+
+        SetTargetMissing(missing);
+        InvalidateVisual();
+        if (IsLoaded && IsVisible) EnsureRequested();
+    }
+
+    private void EnsureRequested()
+    {
+        if (_plan.Query is not { } query) return;
+        if (_requestedVersion == _version) return;
+
+        if (AppIcons.TryGetCached(query, out ImageSource? cached))
+        {
+            _requestedVersion = _version;
+            ApplyShellResult(cached);
+            return;
+        }
+
+        _requestedVersion = _version;
+        int version = _version;
+        AppIcons.Request(query, icon =>
+        {
+            if (version != _version) return;
+            ApplyShellResult(icon);
+        });
+    }
+
+    private void ApplyShellResult(ImageSource? icon)
+    {
+        _bitmap = icon;
+        SetTargetMissing(_plan.TargetRequested && icon == null);
+        InvalidateVisual();
+    }
+
+    private void SetTargetMissing(bool missing)
+    {
+        if (_targetMissing == missing) return;
+        _targetMissing = missing;
+        TargetStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -58,12 +144,31 @@ public sealed class ActionIconView : FrameworkElement
         if (width <= 0 || height <= 0) return;
 
         double side = Math.Min(width, height);
-        double scale = side / GridSize;
         double offsetX = (width - side) / 2.0;
         double offsetY = (height - side) / 2.0;
 
-        drawingContext.PushTransform(new MatrixTransform(scale, 0, 0, scale, offsetX, offsetY));
-        drawingContext.DrawGeometry(Foreground ?? Brushes.Black, null, ActionIconResolver.Resolve(Icon));
+        if (_bitmap is { } bitmap)
+        {
+            double drawWidth = side;
+            double drawHeight = side;
+            double bitmapWidth = bitmap.Width;
+            double bitmapHeight = bitmap.Height;
+            if (bitmapWidth > 0 && bitmapHeight > 0)
+            {
+                double scale = Math.Min(side / bitmapWidth, side / bitmapHeight);
+                drawWidth = bitmapWidth * scale;
+                drawHeight = bitmapHeight * scale;
+            }
+
+            drawingContext.DrawImage(bitmap,
+                new Rect(offsetX + (side - drawWidth) / 2.0, offsetY + (side - drawHeight) / 2.0,
+                    drawWidth, drawHeight));
+            return;
+        }
+
+        double geometryScale = side / GridSize;
+        drawingContext.PushTransform(new MatrixTransform(geometryScale, 0, 0, geometryScale, offsetX, offsetY));
+        drawingContext.DrawGeometry(Foreground ?? Brushes.Black, null, ActionIconResolver.Resolve(IconRef));
         drawingContext.Pop();
     }
 }

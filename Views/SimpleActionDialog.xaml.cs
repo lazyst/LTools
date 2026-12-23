@@ -3,16 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Views.Controls;
 using Microsoft.Win32;
 
 namespace LTools.Views;
 
-/// <summary>简单动作表单的结果：名称、参数，以及「转换为组合动作」是否被点下。</summary>
-internal sealed record SimpleActionEdit(string Name, Dictionary<string, string> Values, bool Convert);
+/// <summary>简单动作表单的结果：名称、参数、图标，以及「转换为组合动作」是否被点下。</summary>
+internal sealed record SimpleActionEdit(string Name, Dictionary<string, string> Values, bool Convert, string Icon);
 
 /// <summary>
 /// 简单动作的极简表单：一种预设只问它自己的那一两个参数（文件 / 文件夹 / 程序 / 网址 / 命令…）。
@@ -46,6 +49,14 @@ public partial class SimpleActionDialog : Window
     private TextBox? _countdownBox;
     private ComboBox? _contentBox;
 
+    private ActionIconView? _iconPreview;
+    private TextBlock? _iconTitle;
+    private TextBlock? _iconSub;
+    private Button? _iconChangeBtn;
+    private Button? _iconResetBtn;
+    private DispatcherTimer? _iconRefresh;
+    private string _icon = IconCatalog.Default;
+
     private bool _nameTouched;
     private bool _settingName;
 
@@ -62,12 +73,15 @@ public partial class SimpleActionDialog : Window
         _kind = kind;
         _existing = existing;
         _nameTouched = existing != null;   // 已有动作的名字是用户的，不跟着参数变
+        _icon = SimpleActions.IconForEdit(kind, existing?.Icon);
 
         Title = (existing == null ? "新建简单动作 · " : "编辑简单动作 · ") + kind.Name;
         Headline.Text = kind.Name;
         ConvertBtn.Visibility = existing == null ? Visibility.Collapsed : Visibility.Visible;
 
         BuildForm();
+
+        Closed += (_, _) => _iconRefresh?.Stop();
 
         if (kind.Key == SimpleActions.ReplayMacro)
         {
@@ -170,6 +184,17 @@ public partial class SimpleActionDialog : Window
                 break;
         }
 
+        if (SimpleActions.IsTargetKind(_kind) && _text != null)
+        {
+            _text.TextChanged += (_, _) =>
+            {
+                if (string.Equals(_icon, SimpleActions.TargetIcon, StringComparison.Ordinal))
+                    ScheduleIconPreviewRefresh();
+            };
+        }
+
+        AddIconRow();
+
         FormHost.Children.Add(new TextBlock
         {
             Text = _kind.Description,
@@ -180,6 +205,179 @@ public partial class SimpleActionDialog : Window
 
         // 新建时默认名跟着第一个字段走（取文件名的词干、网址的主机名、命令第一行…）
         RefreshName();
+    }
+
+    // ============ 图标行 ============
+
+    /// <summary>参数行之后、种类说明之前的「图标」行：36×36 预览 + 两行文字 + 更换 / 恢复默认。</summary>
+    private void AddIconRow()
+    {
+        var host = FieldHost("图标");
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _iconPreview = new ActionIconView
+        {
+            Width = 20,
+            Height = 20,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("TextBrush"),
+        };
+        _iconPreview.TargetStateChanged += (_, _) => UpdateIconText();
+
+        grid.Children.Add(new Border
+        {
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)FindResource("SurfaceAltBrush"),
+            BorderBrush = (Brush)FindResource("BorderBrush"),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _iconPreview,
+        });
+
+        var texts = new StackPanel
+        {
+            Margin = new Thickness(10, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _iconTitle = new TextBlock
+        {
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _iconSub = new TextBlock
+        {
+            FontSize = 11,
+            Margin = new Thickness(0, 2, 0, 0),
+            Foreground = (Brush)FindResource("HintTextBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        texts.Children.Add(_iconTitle);
+        texts.Children.Add(_iconSub);
+        Grid.SetColumn(texts, 1);
+        grid.Children.Add(texts);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _iconChangeBtn = new Button
+        {
+            Style = (Style)FindResource("Btn"),
+            Content = "更换图标…",
+            MinWidth = 88,
+            Height = 30,
+            Padding = new Thickness(10, 0, 10, 0),
+        };
+        _iconChangeBtn.Click += ChangeIcon_Click;
+        _iconResetBtn = new Button
+        {
+            Style = (Style)FindResource("BtnGhost"),
+            Content = "恢复默认",
+            MinWidth = 62,
+            Height = 30,
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(6, 0, 6, 0),
+        };
+        _iconResetBtn.Click += ResetIcon_Click;
+        buttons.Children.Add(_iconChangeBtn);
+        buttons.Children.Add(_iconResetBtn);
+        Grid.SetColumn(buttons, 2);
+        grid.Children.Add(buttons);
+
+        host.Children.Add(grid);
+        FormHost.Children.Add(host);
+        RefreshIconRow();
+    }
+
+    private ActionIconRef CurrentIconRef()
+    {
+        if (string.Equals(_icon, SimpleActions.TargetIcon, StringComparison.Ordinal)
+            && SimpleActions.IsTargetKind(_kind))
+            return ActionIconRef.ForSimple(_kind, _icon, ReadValues());
+        return ActionIconRef.FromKey(_icon);
+    }
+
+    private void ScheduleIconPreviewRefresh()
+    {
+        if (_iconRefresh == null)
+        {
+            _iconRefresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _iconRefresh.Tick += (_, _) =>
+            {
+                _iconRefresh!.Stop();
+                if (string.Equals(_icon, SimpleActions.TargetIcon, StringComparison.Ordinal))
+                    RefreshIconRow();
+            };
+        }
+        _iconRefresh.Stop();
+        _iconRefresh.Start();
+    }
+
+    private void RefreshIconRow()
+    {
+        if (_iconPreview == null) return;
+        _iconPreview.IconRef = CurrentIconRef();
+        UpdateIconText();
+        if (_iconResetBtn != null)
+            _iconResetBtn.IsEnabled = !string.Equals(_icon, SimpleActions.DefaultIcon(_kind), StringComparison.Ordinal);
+    }
+
+    private void UpdateIconText()
+    {
+        if (_iconTitle == null || _iconSub == null || _iconPreview == null) return;
+
+        if (string.Equals(_icon, SimpleActions.TargetIcon, StringComparison.Ordinal)
+            && SimpleActions.IsTargetKind(_kind))
+        {
+            _iconTitle.Text = "使用目标图标";
+            string name = SimpleActions.TargetDisplayName(_iconPreview.IconRef.Target);
+            string sub = _iconPreview.TargetMissing || name.Length == 0
+                ? "未找到目标，使用默认图标"
+                : $"{name} · 跟随目标文件";
+            _iconSub.Text = sub;
+            _iconSub.ToolTip = sub;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_icon))
+        {
+            _iconTitle.Text = "未选择图标";
+            _iconSub.Text = "确定时将使用默认图标";
+        }
+        else if (IconCatalog.Contains(_icon))
+        {
+            _iconTitle.Text = $"内置图标 · {_icon}";
+            _iconSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(_icon)}";
+        }
+        else
+        {
+            _iconTitle.Text = $"未知图标 · {_icon}";
+            _iconSub.Text = "将使用默认图标";
+        }
+        _iconSub.ToolTip = _iconSub.Text;
+    }
+
+    private void ChangeIcon_Click(object sender, RoutedEventArgs e)
+    {
+        string? chosen = IconPickerDialog.Show(this, _kind, ReadValues(), _icon);
+        if (chosen == null) return;
+        _icon = chosen;
+        RefreshIconRow();
+    }
+
+    private void ResetIcon_Click(object sender, RoutedEventArgs e)
+    {
+        _icon = SimpleActions.DefaultIcon(_kind);
+        RefreshIconRow();
     }
 
     private StackPanel FieldHost(string label)
@@ -492,7 +690,7 @@ public partial class SimpleActionDialog : Window
         if (name.Length == 0) name = SimpleActions.DefaultName(_kind, values);
         if (name.Length == 0) name = _kind.Name;
 
-        return new SimpleActionEdit(name, values, convert);
+        return new SimpleActionEdit(name, values, convert, SimpleActions.IconForEdit(_kind, _icon));
     }
 
     private string? Missing(IReadOnlyDictionary<string, string> values)

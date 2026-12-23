@@ -133,7 +133,7 @@
 ## 6. 从文件 / 文件夹建动作
 
 - 拖进面板或 `Ctrl+V` 投文件：一个路径 = 一个简单动作。文件夹 → `file.explorer(open)`，文件 → `file.openFile`。
-- 名称去扩展名、图标按扩展名、文件夹排在文件前、同批与已有动作去重、找不到的跳过并计数。
+- 名称去扩展名、图标默认 `"target"`（跟随目标图标，解析不到时打开文件按扩展名回退内置图标）、文件夹排在文件前、同批与已有动作去重、找不到的跳过并计数。
 - 落位是「光标下磁贴的前后」，虚线占位与拖动排序共用 `TileLayout.InsertIndex`。
 - 探测存在性时「目录也算存在」（只写 `File.Exists` 会把文件夹当找不到）。
 - `.ltact` 单动作包不走「打开文件」：`PanelDrop.Build` 把它归到 `Imports`，`InsertWithImports` 调 `ActionWrites.Import`。
@@ -148,6 +148,18 @@
 - 它是真动作：1 步 `Program` + `ActionDto.SimpleKind`；执行只看 `Program`。
 - 新建：右键「新建简单动作 ▸」→ `PanelActionOps.AddSimple` → 表单 → `ActionWrites.Add`。
 - 编辑：`PanelActionOps.Edit` 按 `KindOf` 分流——简单动作开极简表单，组合动作开编辑器。
+- 图标：目标类（`IsTargetKind` = 打开文件 / 打开文件夹 / 启动程序）新建与「恢复默认」默认值都是 `"target"`，
+  运行时跟随目标（`ActionIconRef.ForAction` 从步骤取 path / target，`ActionIconView` 经 `AppIcons` 后台取 shell 图标，
+  按目标路径 + 类型 + mtime/size 缓存；目标更新自动换图）；目标缺失 / 提取失败按种类回退内置图标
+  （打开文件按扩展名 `IconForExtension`、打开文件夹 `folder`、启动程序 `app`）。其余预设（打开网址 / 键鼠回放 /
+  运行命令 / 模拟按键）默认 `kind.Icon`，只能选 60 个内置键；旧简单动作不迁移，编辑时「恢复默认」也改为 `"target"`。
+- 编辑表单（`SimpleActionDialog`，470 宽）在参数后、说明前多一行图标：36×36 预览 + 两行文案
+  （`使用目标图标` + `目标文件名 · 跟随目标文件` / `内置图标 · key` + `Phosphor Bold · 中文标签`；目标缺失提示
+  「未找到目标，使用默认图标」）+「更换图标…」/「恢复默认」；修改目标字段时预览按 250ms 防抖刷新。
+- 「更换图标…」开 `IconPickerDialog`（450 宽模态）：目标类有「默认（目标图标）」（选中值 `"target"`，64px 目标预览 +
+  文件名 + 说明）与「内置 60」两页，非目标类只有「内置」；空选择按默认归一化。
+- 转换为组合动作 / 另存为子动作 / 复制到非简单动作不得残留 `"target"`：按种类映射为内置键（无种类上下文回退 `app`），
+  `SubActionTransfer` / `ActionDuplicator` 同口径；`ConfigStore` 仍按字符串原样存取，`Program.Icon` 与 `ActionDto.Icon` 同步。
 - 要加步骤必须先「转换为组合动作…」（保存时清掉 `SimpleKind`）。
 - 键鼠回放也在这一列（`replayMacro`）：数据行 + 回放参数；它同时是组合动作的 `input.macro` 单元。
 - 「启动程序」的「程序」用「选择应用…」打开应用选择器（与编辑器里的「选择应用/程序…」同一份，含商店应用 / 拼音搜索 / 最近使用）；绿色软件在弹窗里点「浏览 exe…」。

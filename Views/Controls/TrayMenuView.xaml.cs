@@ -167,8 +167,7 @@ public partial class TrayMenuView : UserControl
             Item = item;
             Title = TrayMenuCatalog.TitleOf(item);
             KindLabel = TrayMenuCatalog.KindLabelOf(item);
-            string icon = TrayMenuCatalog.IconOf(item);
-            IconKey = icon;
+            IconRef = TrayMenuCatalog.IconRefOf(item);
             CanMoveUp = index > 0;
             CanMoveDown = index < count - 1;
         }
@@ -176,8 +175,8 @@ public partial class TrayMenuView : UserControl
         public TrayMenuItemFile Item { get; }
         public string Title { get; }
         public string KindLabel { get; }
-        public string IconKey { get; }
-        public bool HasIcon => IconKey.Length > 0;
+        public ActionIconRef IconRef { get; }
+        public bool HasIcon => !string.IsNullOrEmpty(IconRef.Key);
         public bool CanMoveUp { get; }
         public bool CanMoveDown { get; }
     }

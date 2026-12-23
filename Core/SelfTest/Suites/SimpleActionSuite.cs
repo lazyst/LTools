@@ -4,6 +4,7 @@ using System.Linq;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Views;
 
 namespace LTools.Core.SelfTest;
 
@@ -28,6 +29,7 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "默认名称：文件名 / 文件夹 / 网址主机 / 命令首行 / 组合键", DefaultNames));
         cases.Add(new("simpleAction", "编辑：表单没提供的参数保留、清空才删", PreserveUntouched));
         cases.Add(new("simpleAction", "标记：Clone 带着走，未知标记 = 组合动作", Marker));
+        cases.Add(new("simpleAction", "目标默认图标：目标类 / 编辑归一化 / 转换与另存映射", TargetIcons));
         cases.Add(new("simpleAction", "键鼠回放动作：结构判定与数据往返", MacroCoexists));
     }
 
@@ -253,6 +255,147 @@ internal static class SimpleActionSuite
 
         copy.SimpleKind = "unknown";
         Check.True(SimpleActions.KindOf(copy) == null, "未知标记不算简单动作");
+    }
+
+    private static void TargetIcons()
+    {
+        var openFile = SimpleActions.Find(SimpleActions.OpenFile)!;
+        var openFolder = SimpleActions.Find(SimpleActions.OpenFolder)!;
+        var launchApp = SimpleActions.Find(SimpleActions.LaunchApp)!;
+        var openUrl = SimpleActions.Find(SimpleActions.OpenUrl)!;
+        var replay = SimpleActions.Find(SimpleActions.ReplayMacro)!;
+        var run = SimpleActions.Find(SimpleActions.RunCommand)!;
+        var sendKeys = SimpleActions.Find(SimpleActions.SendKeys)!;
+
+        Check.True(SimpleActions.IsTargetKind(openFile), "打开文件有目标默认图标");
+        Check.True(SimpleActions.IsTargetKind(openFolder), "打开文件夹有目标默认图标");
+        Check.True(SimpleActions.IsTargetKind(launchApp), "启动程序有目标默认图标");
+        Check.False(SimpleActions.IsTargetKind(openUrl), "打开网址没有目标默认图标");
+        Check.False(SimpleActions.IsTargetKind(replay), "键鼠回放没有目标默认图标");
+        Check.False(SimpleActions.IsTargetKind(run), "运行命令没有目标默认图标");
+        Check.False(SimpleActions.IsTargetKind(sendKeys), "模拟按键没有目标默认图标");
+
+        Check.Equal("target", SimpleActions.DefaultIcon(openFile), "打开文件默认 target");
+        Check.Equal("target", SimpleActions.DefaultIcon(openFolder), "打开文件夹默认 target");
+        Check.Equal("target", SimpleActions.DefaultIcon(launchApp), "启动程序默认 target");
+        Check.Equal("globe", SimpleActions.DefaultIcon(openUrl), "打开网址默认仍是 globe");
+        Check.Equal("record", SimpleActions.DefaultIcon(replay), "键鼠回放默认仍是 record");
+        Check.Equal("terminal", SimpleActions.DefaultIcon(run), "运行命令默认仍是 terminal");
+        Check.Equal("keyboard", SimpleActions.DefaultIcon(sendKeys), "模拟按键默认仍是 keyboard");
+
+        Check.Equal(@"C:\Work\季度报表.xlsx",
+            SimpleActions.TargetOf(openFile, Values(("path", @"C:\Work\季度报表.xlsx"))), "打开文件目标取 path");
+        Check.Equal(@"C:\Work\项目A",
+            SimpleActions.TargetOf(openFolder, Values(("path", @"C:\Work\项目A"))), "打开文件夹目标取 path");
+        Check.Equal(@"C:\Tools\app.exe",
+            SimpleActions.TargetOf(launchApp, Values(("target", @"C:\Tools\app.exe"))), "启动程序目标取 target");
+        Check.Equal("", SimpleActions.TargetOf(openUrl, Values(("url", "https://example.com"))), "非目标类没有目标值");
+        Check.Equal("季度报表.xlsx", SimpleActions.TargetDisplayName(@"C:\Work\季度报表.xlsx"), "目标显示文件名");
+        Check.Equal("项目A", SimpleActions.TargetDisplayName(@"C:\Work\项目A\"), "目标显示目录名");
+
+        // 编辑归一化：空回退默认；非目标类不接受 target；旧简单动作的内置键保持原样。
+        Check.Equal("target", SimpleActions.IconForEdit(openFile, null), "空图标：打开文件回退 target");
+        Check.Equal("target", SimpleActions.IconForEdit(openFile, "target"), "打开文件保留 target");
+        Check.Equal("file", SimpleActions.IconForEdit(openFile, "file"), "旧简单动作的显式内置键不自动迁移");
+        Check.Equal("star", SimpleActions.IconForEdit(openFile, "star"), "显式选择的内置图标保留");
+        Check.Equal("globe", SimpleActions.IconForEdit(openUrl, null), "空图标：打开网址回退种类默认");
+        Check.Equal("globe", SimpleActions.IconForEdit(openUrl, "target"), "非目标类不容忍 target 语义");
+        Check.Equal("star", SimpleActions.IconForEdit(openUrl, "star"), "非目标类仍可改内置图标");
+
+        // 目标缺失回退链。
+        Check.Equal("app", SimpleActions.FallbackIcon(openFile, @"C:\x\app.exe"), "exe 回退 app");
+        Check.Equal("image", SimpleActions.FallbackIcon(openFile, @"C:\x\shot.PNG"), "png 回退 image");
+        Check.Equal("note", SimpleActions.FallbackIcon(openFile, @"C:\x\readme.md"), "md 回退 note");
+        Check.Equal("script", SimpleActions.FallbackIcon(openFile, @"C:\x\run.ps1"), "ps1 回退 script");
+        Check.Equal("link", SimpleActions.FallbackIcon(openFile, @"C:\x\link.lnk"), "lnk 回退 link");
+        Check.Equal("globe", SimpleActions.FallbackIcon(openFile, @"C:\x\page.html"), "html 回退 globe");
+        Check.Equal("music", SimpleActions.FallbackIcon(openFile, @"C:\x\song.mp3"), "mp3 回退 music");
+        Check.Equal("file", SimpleActions.FallbackIcon(openFile, @"C:\x\data.bin"), "未知扩展名回退 file");
+        Check.Equal("file", SimpleActions.FallbackIcon(openFile, ""), "空目标回退 file");
+        Check.Equal("folder", SimpleActions.FallbackIcon(openFolder, @"C:\Work\项目A"), "文件夹回退 folder");
+        Check.Equal("app", SimpleActions.FallbackIcon(launchApp, @"C:\Tools\app.exe"), "程序回退 app");
+        Check.Equal("globe", SimpleActions.FallbackIcon(openUrl, ""), "非目标类回退自己的内置键");
+
+        // 离开简单动作语义（转换 / 另存子动作 / 复制）时把 target 映射回 kind.Icon。
+        Check.Equal("file", SimpleActions.IconForNonSimple(openFile, "target"), "打开文件转换 → file");
+        Check.Equal("folder", SimpleActions.IconForNonSimple(openFolder, "target"), "打开文件夹转换 → folder");
+        Check.Equal("app", SimpleActions.IconForNonSimple(launchApp, "target"), "启动程序转换 → app");
+        Check.Equal("globe", SimpleActions.IconForNonSimple(openUrl, "target"), "非目标类 target → 种类内置键");
+        Check.Equal("app", SimpleActions.IconForNonSimple(null, "target"), "无种类上下文 target → app");
+        Check.Equal("star", SimpleActions.IconForNonSimple(openFile, "star"), "显式内置键保持");
+
+        var targetAction = new ActionDto
+        {
+            Id = "a-target",
+            Name = "季度报表",
+            Icon = "target",
+            SimpleKind = SimpleActions.OpenFile,
+            Program = SimpleActions.Build(openFile,
+                Values(("path", @"C:\Work\季度报表.xlsx"))),
+        };
+        targetAction.Program.Icon = targetAction.Icon;
+
+        SubActionDef def = SubActionTransfer.FromAction(targetAction, SubActionStore.NewId());
+        Check.Equal("file", def.Icon, "简单动作另存为子动作：target → file");
+        Check.Equal("target", targetAction.Icon, "源动作的 target 不变");
+
+        var folderAction = targetAction.Clone();
+        folderAction.SimpleKind = SimpleActions.OpenFolder;
+        Check.Equal("folder",
+            SubActionTransfer.FromAction(folderAction, SubActionStore.NewId()).Icon, "文件夹另存为子动作：→ folder");
+        var launchAction = targetAction.Clone();
+        launchAction.SimpleKind = SimpleActions.LaunchApp;
+        Check.Equal("app",
+            SubActionTransfer.FromAction(launchAction, SubActionStore.NewId()).Icon, "程序另存为子动作：→ app");
+
+        var handEditedSub = new SubActionDef
+        {
+            Id = SubActionStore.NewId(),
+            Name = "残留 target 的子动作",
+            Icon = "target",
+        };
+        ActionDto fromSub = SubActionTransfer.ToAction(handEditedSub);
+        Check.Equal("app", fromSub.Icon, "子动作 → 动作：残留 target 归一为 app");
+        Check.Equal("app", fromSub.Program?.Icon, "子动作 → 动作：动作体图标同步为 app");
+
+        // AddSimple / EditSimple 的纯构造部分（不落盘）。
+        var newEdit = new SimpleActionEdit("季度报表", Values(("path", @"C:\Work\季度报表.xlsx")), false, "");
+        ActionDto built = PanelActionOps.BuildSimpleDto(openFile, newEdit);
+        Check.Equal("target", built.Icon, "AddSimple：新建打开文件图标 target");
+        Check.Equal("target", built.Program?.Icon, "AddSimple：动作体图标同步 target");
+        Check.Equal(SimpleActions.OpenFile, built.SimpleKind, "AddSimple：保留简单动作标记");
+
+        ActionDto builtUrl = PanelActionOps.BuildSimpleDto(openUrl, new SimpleActionEdit("example", Values(("url", "https://example.com")), false, ""));
+        Check.Equal("globe", builtUrl.Icon, "AddSimple：非目标类默认 kind.Icon");
+        Check.Equal("globe", builtUrl.Program?.Icon, "AddSimple：非目标类动作体同步");
+
+        var oldOpenFile = new ActionDto
+        {
+            Id = "a-old",
+            Name = "季度报表",
+            Icon = "file",
+            SimpleKind = SimpleActions.OpenFile,
+            Program = SimpleActions.Build(openFile, Values(("path", @"C:\Work\季度报表.xlsx"))),
+        };
+        oldOpenFile.Program.Icon = "file";
+
+        ActionDto unchanged = PanelActionOps.BuildEditedSimple(oldOpenFile, openFile,
+            new SimpleActionEdit("季度报表", Values(("path", @"C:\Work\季度报表.xlsx")), false, "file"));
+        Check.Equal("file", unchanged.Icon, "EditSimple：旧简单动作保存不自动迁移");
+        Check.Equal("file", unchanged.Program?.Icon, "EditSimple：旧动作体图标保持");
+
+        ActionDto restored = PanelActionOps.BuildEditedSimple(oldOpenFile, openFile,
+            new SimpleActionEdit("季度报表", Values(("path", @"C:\Work\季度报表.xlsx")), false, "target"));
+        Check.Equal("target", restored.Icon, "EditSimple：恢复默认写回 target（不当作空串覆盖）");
+        Check.Equal("target", restored.Program?.Icon, "EditSimple：恢复默认同步动作体");
+        Check.Equal(@"C:\Work\季度报表.xlsx", restored.Program?.Steps[0].In["path"].Literal.AsText(), "EditSimple：路径同步写回");
+
+        ActionDto urlTarget = PanelActionOps.BuildEditedSimple(
+            new ActionDto { Id = "a-url", Name = "网址", Icon = "globe", SimpleKind = SimpleActions.OpenUrl,
+                Program = SimpleActions.Build(openUrl, Values(("url", "https://example.com"))) },
+            openUrl,
+            new SimpleActionEdit("网址", Values(("url", "https://example.com")), false, "target"));
+        Check.Equal("globe", urlTarget.Icon, "EditSimple：非目标类 target 归一为种类内置键");
     }
 
     private static void MacroCoexists()

@@ -224,7 +224,7 @@ internal static class PanelDrop
         var program = new ActionProgram
         {
             Name = name,
-            Icon = "folder",
+            Icon = SimpleActions.TargetIcon,
             Description = full,
         };
         program.Steps.Add(new Step
@@ -240,7 +240,7 @@ internal static class PanelDrop
         return new ActionDto
         {
             Name = name,
-            Icon = "folder",
+            Icon = SimpleActions.TargetIcon,
             Program = program,
             SimpleKind = SimpleActions.OpenFolder,
         };
@@ -249,13 +249,12 @@ internal static class PanelDrop
     private static ActionDto FileAction(string full)
     {
         string name = FileName(full);
-        string icon = IconFor(Path.GetExtension(full));
         string? workdir = Path.GetDirectoryName(full);
 
         var program = new ActionProgram
         {
             Name = name,
-            Icon = icon,
+            Icon = SimpleActions.TargetIcon,
             Description = full,
         };
         var step = new Step
@@ -269,7 +268,7 @@ internal static class PanelDrop
         return new ActionDto
         {
             Name = name,
-            Icon = icon,
+            Icon = SimpleActions.TargetIcon,
             Program = program,
             SimpleKind = SimpleActions.OpenFile,
         };
@@ -295,26 +294,5 @@ internal static class PanelDrop
         string name = Path.GetFileNameWithoutExtension(full);
         if (name.Length == 0) name = file;
         return name.Length > 0 ? name : full;
-    }
-
-    /// <summary>按扩展名挑一个现成的内置图标（只从 <see cref="IconCatalog"/> 里已有的 id 里选）。</summary>
-    private static string IconFor(string extension)
-    {
-        if (extension.Length == 0) return "file";
-
-        return extension.ToLowerInvariant() switch
-        {
-            ".exe" or ".com" or ".msi" or ".appx" or ".msix" => "app",
-            ".bat" or ".cmd" or ".ps1" or ".ahk" or ".py" or ".js" or ".ts" or ".cs" or ".vbs" => "script",
-            ".png" or ".jpg" or ".jpeg" or ".bmp" or ".gif" or ".webp" or ".tif" or ".tiff" or ".ico"
-                or ".svg" or ".heic" => "image",
-            ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" => "video",
-            ".mp3" or ".wav" or ".flac" or ".m4a" or ".ogg" => "music",
-            ".md" or ".txt" or ".log" or ".rtf" => "note",
-            ".lnk" or ".url" => "link",
-            ".html" or ".htm" => "globe",
-            ".json" or ".xml" or ".yml" or ".yaml" or ".ini" or ".toml" or ".csv" => "file",
-            _ => "file",
-        };
     }
 }

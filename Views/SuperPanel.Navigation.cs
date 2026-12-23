@@ -290,7 +290,7 @@ public partial class SuperPanelWindow
     {
         var icon = new ActionIconView
         {
-            Icon = def.Icon,
+            IconRef = ActionIconRef.FromKey(def.Icon),
             Width = 16,
             Height = 16,
             Foreground = Res("SecondaryTextBrush"),

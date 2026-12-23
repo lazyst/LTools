@@ -25,7 +25,7 @@ internal static class PanelDropSuite
         cases.Add(new("panelDrop", "不存在的路径 → 跳过并计数", Missing));
         cases.Add(new("panelDrop", "真路径：文件夹不会被当成找不到（默认探测）", RealProbe));
         cases.Add(new("panelDrop", "路径带引号 / 末尾分隔符也能认", Quoted));
-        cases.Add(new("panelDrop", "扩展名 → 图标", Icons));
+        cases.Add(new("panelDrop", "拖入文件 / 文件夹默认 target 图标（回退链仍可按扩展名映射）", Icons));
         cases.Add(new("panelDrop", "名称去扩展名（.gitignore / 无扩展名 / 文件夹名）", Names));
         cases.Add(new("panelDrop", "规范化：去末尾分隔符、盘符根保留", Normalize));
         cases.Add(new("panelDrop", "空输入 → 什么都不建", EmptyInput));
@@ -39,7 +39,8 @@ internal static class PanelDropSuite
         Check.Equal(1, result.Actions.Count, "建了 1 个动作");
         ActionDto action = result.Actions[0];
         Check.Equal("季度报表", action.Name, "名称去扩展名");
-        Check.Equal("file", action.Icon, "xlsx 用通用文件图标");
+        Check.Equal("target", action.Icon, "新简单动作默认跟随目标图标");
+        Check.Equal("target", action.Program?.Icon, "动作体图标与外层同步为 target");
         Check.Equal(1, action.Program?.Steps.Count ?? 0, "只有 1 步");
 
         Step step = action.Program!.Steps[0];
@@ -59,7 +60,8 @@ internal static class PanelDropSuite
         Check.Equal(1, result.Actions.Count, "建了 1 个动作");
         ActionDto action = result.Actions[0];
         Check.Equal("项目A", action.Name, "名称 = 文件夹名");
-        Check.Equal("folder", action.Icon, "文件夹图标");
+        Check.Equal("target", action.Icon, "新文件夹简单动作默认跟随目标图标");
+        Check.Equal("target", action.Program?.Icon, "动作体图标与外层同步为 target");
 
         Step step = action.Program!.Steps[0];
         Check.Equal("file.explorer", step.Unit, "用「打开文件夹」");
@@ -143,7 +145,10 @@ internal static class PanelDropSuite
             Check.Equal(2, result.Actions.Count, "目录 + 文件都认");
             Check.Equal(0, result.Missing.Count, "没有找不到的");
             Check.Equal(0, result.Duplicates.Count, "也没有重复");
-            Check.Equal("folder", result.Actions[0].Icon, "目录排在前、用文件夹图标");
+            Check.Equal("folder", SimpleActions.FallbackIcon(
+                    SimpleActions.Find(SimpleActions.OpenFolder)!, folder), "目录排在前面、回退仍是 folder");
+            Check.Equal("target", result.Actions[0].Icon, "目录简单动作默认 target");
+            Check.Equal("target", result.Actions[1].Icon, "文件简单动作默认 target");
         }
         finally
         {
@@ -181,13 +186,20 @@ internal static class PanelDropSuite
             probe: fs.Probe);
 
         var icons = result.Actions.Select(a => a.Icon).ToArray();
-        Check.Equal("app", icons[0], "exe → app");
-        Check.Equal("image", icons[1], "png → image（大小写不敏感）");
-        Check.Equal("note", icons[2], "md → note");
-        Check.Equal("script", icons[3], "ps1 → script");
-        Check.Equal("link", icons[4], "lnk → link");
-        Check.Equal("globe", icons[5], "html → globe");
-        Check.Equal("file", icons[6], "未知扩展名 → file");
+        Check.True(icons.All(i => i == "target"), "拖入建的简单动作统一存 target（不再按扩展名写死图标）");
+
+        // PanelDrop.IconFor 迁到 SimpleActions.FallbackIcon 后映射结果不变（目标缺失时的回退链）。
+        var kind = SimpleActions.Find(SimpleActions.OpenFile)!;
+        var fallback = result.Actions.Select(a => ActionIconResolver.FallbackKey(ActionIconRef.ForAction(a))).ToArray();
+        Check.Equal("app", fallback[0], "exe → app");
+        Check.Equal("image", fallback[1], "png → image（大小写不敏感）");
+        Check.Equal("note", fallback[2], "md → note");
+        Check.Equal("script", fallback[3], "ps1 → script");
+        Check.Equal("link", fallback[4], "lnk → link");
+        Check.Equal("globe", fallback[5], "html → globe");
+        Check.Equal("file", fallback[6], "未知扩展名 → file");
+        Check.Equal("file", SimpleActions.FallbackIcon(kind, @"C:\x\季度报表.xlsx"), "xlsx → 通用文件");
+        Check.Equal("file", SimpleActions.FallbackIcon(kind, ""), "空目标 → 文件");
     }
 
     private static void Names()
@@ -204,7 +216,8 @@ internal static class PanelDropSuite
 
         Check.Equal(".gitignore", result.Actions.Single(a => a.Name.Contains("gitignore")).Name, ".gitignore 原样保留");
         Check.Equal("LICENSE", result.Actions.Single(a => a.Name == "LICENSE").Name, "无扩展名原样");
-        Check.Equal("dir.v2", result.Actions.Single(a => a.Icon == "folder").Name, "文件夹名不剥扩展名");
+        Check.Equal("dir.v2", result.Actions.Single(a => a.Name == "dir.v2").Name, "文件夹名不剥扩展名");
+        Check.Equal(SimpleActions.OpenFolder, result.Actions.Single(a => a.Name == "dir.v2").SimpleKind, "目录标记正确");
     }
 
     private static void Normalize()

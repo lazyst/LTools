@@ -151,7 +151,7 @@ public partial class FloatWindow : Window
             double iconSize = Math.Max(1, Math.Round(size * 0.38));
             stack.Children.Add(new ActionIconView
             {
-                Icon = exists ? BindingRef.Icon(member.ActionId) : IconCatalog.Missing,
+                IconRef = exists ? BindingRef.IconRef(member.ActionId) : ActionIconRef.FromKey(IconCatalog.Missing),
                 Width = iconSize,
                 Height = iconSize,
                 HorizontalAlignment = HorizontalAlignment.Center,

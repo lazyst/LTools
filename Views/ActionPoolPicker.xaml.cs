@@ -117,13 +117,12 @@ public partial class ActionPoolPicker : Window
         {
             ActionProgram? program = a.Program;
             bool macro = MacroAction.IsMacro(a);
-            string actionIcon = string.IsNullOrWhiteSpace(a.Icon) ? IconCatalog.Default : a.Icon;
 
             var row = new ActionRow
             {
                 Id = a.Id,
                 Name = string.IsNullOrWhiteSpace(a.Name) ? a.Id : a.Name,
-                IconKey = actionIcon,
+                IconRef = ActionIconRef.ForAction(a),
                 IsMacro = macro,
                 TypeLabel = macro ? "键鼠回放" : "动作",
                 Description = macro
@@ -155,7 +154,7 @@ public partial class ActionPoolPicker : Window
                 {
                     Id = def.DefaultReference,
                     Name = def.Name,
-                    IconKey = string.IsNullOrWhiteSpace(def.Icon) ? IconCatalog.Default : def.Icon,
+                    IconRef = ActionIconRef.FromKey(string.IsNullOrWhiteSpace(def.Icon) ? IconCatalog.Default : def.Icon),
                     TypeLabel = def.Category.Length > 0 ? "功能 · " + def.Category : group,
                     Description = def.Description,
                     IsFeature = true,
@@ -389,7 +388,7 @@ public partial class ActionPoolPicker : Window
             BorderThickness = new Thickness(1),
             Child = new ActionIconView
             {
-                Icon = row.IconKey,
+                IconRef = row.IconRef,
                 Width = 24,
                 Height = 24,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -688,7 +687,7 @@ public partial class ActionPoolPicker : Window
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
-        public string IconKey { get; set; } = IconCatalog.Default;
+        public ActionIconRef IconRef { get; set; } = ActionIconRef.FromKey(IconCatalog.Default);
         public string TypeLabel { get; set; } = "";
         public string Description { get; set; } = "";
         public string RightText { get; set; } = "";

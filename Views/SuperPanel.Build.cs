@@ -617,7 +617,7 @@ public partial class SuperPanelWindow
             HorizontalAlignment = HorizontalAlignment.Center,
             Child = new ActionIconView
             {
-                Icon = exists ? BindingRef.Icon(reference) : IconCatalog.Missing,
+                IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
                 Width = compact ? 15 : 19,
                 Height = compact ? 15 : 19,
                 HorizontalAlignment = HorizontalAlignment.Center,

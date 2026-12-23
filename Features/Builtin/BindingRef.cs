@@ -37,13 +37,17 @@ internal static class BindingRef
             : $"（{reference}）动作已删除";
     }
 
-    /// <summary>图标键（<see cref="IconCatalog"/> 里的名字）。</summary>
-    public static string Icon(string? reference)
+    /// <summary>
+    /// 动作 / 内置功能的图标引用：目标类简单动作带上目标种类与当前目标，其余回退内置键。
+    /// 界面一律用它设置 <c>ActionIconView.IconRef</c>，别再只取图标字符串。
+    /// </summary>
+    public static ActionIconRef IconRef(string? reference)
     {
-        if (string.IsNullOrWhiteSpace(reference)) return IconCatalog.Default;
+        if (string.IsNullOrWhiteSpace(reference)) return ActionIconRef.FromKey(IconCatalog.Default);
         var def = FeatureCatalog.Find(FeatureRef.IdOf(reference));
-        if (def != null) return def.Icon;
-        return ActionRegistry.FindById(reference)?.Icon is { Length: > 0 } icon ? icon : IconCatalog.Default;
+        if (def != null) return ActionIconRef.FromKey(def.Icon);
+        ActionDto? action = ActionRegistry.FindById(reference);
+        return action != null ? ActionIconRef.ForAction(action) : ActionIconRef.FromKey(IconCatalog.Default);
     }
 
     /// <summary>给提示 / 工具条用：「名称」或「名称 · 参数摘要」。</summary>

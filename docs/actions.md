@@ -17,6 +17,9 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - `ActionDto` **没有** `Type`；键鼠回放 = 1 步 `input.macro`，录制数据就在这一步的 `data` 参数里（见 [macros.md](macros.md)）。
 - `SimpleKind` 只记「用哪种简单动作预设建的」，决定面板「编辑」开哪种表单；执行只看 `Program`。
+- `Icon` 是图标键字符串：60 个内置键之一，或目标类简单动作（`openFile` / `openFolder` / `launchApp`）专用的 `"target"`
+  （动态跟随目标，见 [panel.md](panel.md) §7）。组合动作 / 子动作不承载 `"target"`：转换为组合动作 / 另存为子动作 /
+  复制到非简单动作时按种类映射为内置键（无种类上下文回退 `app`）。
 - 值只有五种：text / number / bool / list / object。列表 / 对象的文本写法见 `ListText`（换行或逗号分隔）。
 - 整串 `${名}` 按引用求值（保留类型），夹在文本里是拼接；这条运行时也成立。
 

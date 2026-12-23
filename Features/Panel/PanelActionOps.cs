@@ -76,15 +76,7 @@ internal static class PanelActionOps
     internal static ActionDto? AddSimple(Window? owner, PanelGroupDto group, SimpleActions.Kind kind,
         SimpleActionEdit edit)
     {
-        var dto = new ActionDto
-        {
-            Name = edit.Name,
-            Icon = kind.Icon,
-            SimpleKind = kind.Key,
-            Program = SimpleActions.Build(kind, edit.Values),
-        };
-        dto.Program.Name = dto.Name;
-        dto.Program.Icon = dto.Icon;
+        var dto = BuildSimpleDto(kind, edit);
 
         if (!ActionWrites.Add(dto, out string? error))
         {
@@ -93,10 +85,39 @@ internal static class PanelActionOps
         }
 
         // 动作体里的 Id / 名称 / 图标跟外层对齐（与 PanelDrop.Insert 同一条约定）
-        dto.Program.Id = dto.Id;
+        dto.Program!.Id = dto.Id;
         group.Actions.Add(dto.Id);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();   // 与新建组合动作同一条：设置里的引用位置跟着刷
+        return dto;
+    }
+
+    /// <summary>表单结果 → 新动作 DTO（不落盘 / 不碰面板，自测直接断言）。</summary>
+    internal static ActionDto BuildSimpleDto(SimpleActions.Kind kind, SimpleActionEdit edit)
+    {
+        string icon = SimpleActions.IconForEdit(kind, edit.Icon);
+        var dto = new ActionDto
+        {
+            Name = edit.Name,
+            Icon = icon,
+            SimpleKind = kind.Key,
+            Program = SimpleActions.Build(kind, edit.Values),
+        };
+        dto.Program.Name = dto.Name;
+        dto.Program.Icon = dto.Icon;
+        return dto;
+    }
+
+    /// <summary>表单结果 → 覆盖已有简单动作的 DTO（保留 Id / 原有步骤私有参数；自测直接断言）。</summary>
+    internal static ActionDto BuildEditedSimple(ActionDto cur, SimpleActions.Kind kind, SimpleActionEdit edit)
+    {
+        var dto = cur.Clone();
+        dto.Name = edit.Name;
+        dto.Icon = SimpleActions.IconForEdit(kind, edit.Icon);
+        dto.Program = SimpleActions.Build(kind, edit.Values, cur.Program);
+        dto.Program.Id = dto.Id;
+        dto.Program.Name = dto.Name;
+        dto.Program.Icon = dto.Icon;
         return dto;
     }
 
@@ -215,14 +236,7 @@ internal static class PanelActionOps
         var edit = SimpleActionDialog.Show(owner, kind, cur);
         if (edit == null) return;
 
-        var dto = cur.Clone();
-        dto.Name = edit.Name;
-        // 拖进来的文件按扩展名挑过图标（.md → note…），编辑时别把它冲回通用「文件」
-        dto.Icon = string.IsNullOrEmpty(dto.Icon) ? kind.Icon : dto.Icon;
-        dto.Program = SimpleActions.Build(kind, edit.Values, cur.Program);
-        dto.Program.Id = dto.Id;
-        dto.Program.Name = dto.Name;
-        dto.Program.Icon = dto.Icon;
+        var dto = BuildEditedSimple(cur, kind, edit);
 
         // 「转换为组合动作」：先按表单改好，再交给编辑器；用户在编辑器里取消就什么都不写。
         if (edit.Convert)
@@ -255,10 +269,21 @@ internal static class PanelActionOps
 
     private static void OpenComposite(Window? owner, ActionDto dto, Action? onSaved)
     {
+        // "target" 只属于目标类简单动作；转成组合动作时映射回该种类的固定内置图标再进编辑器。
+        SimpleActions.Kind? simpleKind = SimpleActions.Find(dto.SimpleKind);
+        if (simpleKind != null)
+        {
+            string mapped = SimpleActions.IconForNonSimple(simpleKind, dto.Icon);
+            dto.Icon = mapped;
+            if (dto.Program != null) dto.Program.Icon = mapped;
+        }
+
         ActionEditor.Open(owner, "编辑动作", dto, edited =>
         {
             edited.Id = dto.Id;
             edited.SimpleKind = null;
+            edited.Icon = SimpleActions.IconForNonSimple(null, edited.Icon);
+            if (edited.Program != null) edited.Program.Icon = edited.Icon ?? "";
             if (!ActionWrites.Update(edited, out string? error))
             {
                 ConfirmDialog.Info(owner, "保存动作", error ?? "动作没能保存");

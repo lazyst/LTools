@@ -650,7 +650,7 @@ public partial class PanelManageView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
             Child = new ActionIconView
             {
-                Icon = exists ? BindingRef.Icon(reference) : IconCatalog.Missing,
+                IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
                 Width = 17,
                 Height = 17,
                 HorizontalAlignment = HorizontalAlignment.Center,
