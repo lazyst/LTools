@@ -511,7 +511,8 @@ internal static class IconStore
         if (doc.Root == null || !string.Equals(doc.Root.Name.LocalName, "svg", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"SVG 解析失败：{fileName} 的根节点不是 <svg>。");
 
-        if (doc.Nodes().OfType<XProcessingInstruction>().Any())
+        if (doc.Nodes().OfType<XProcessingInstruction>().Any()
+            || doc.DescendantNodes().OfType<XProcessingInstruction>().Any())
             throw new InvalidDataException($"SVG 含不安全的外部处理指令，已拒绝：{fileName}。");
 
         foreach (XElement element in doc.Descendants())
@@ -525,6 +526,10 @@ internal static class IconStore
                 string attrName = attr.Name.LocalName;
                 string value = attr.Value ?? "";
                 string trimmed = value.Trim();
+
+                if (attrName.StartsWith("on", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(
+                        $"SVG 含事件处理属性（{attr.Name.LocalName}），已拒绝：{fileName}。");
 
                 if (string.Equals(attrName, "href", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(attrName, "src", StringComparison.OrdinalIgnoreCase))

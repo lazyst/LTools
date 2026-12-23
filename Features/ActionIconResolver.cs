@@ -19,7 +19,8 @@ internal readonly record struct ActionIconTargetPlan(string FallbackKey, bool Ta
     ShellIconQuery? Query, string? CustomPath = null, string? CustomSha16 = null);
 
 /// <summary>
-/// 动作图标解析：图标键 → 内置 Phosphor Bold 矢量（<c>Themes/ActionIcons.xaml</c>）或目标类简单动作的 shell 图标计划。
+/// 动作图标解析：图标键 → 内置 Phosphor Bold 矢量（<c>Themes/ActionIcons.xaml</c>）、
+/// 自定义图标（<c>icons/</c> 里的规范化 PNG）或目标类简单动作的 shell 图标计划。
 /// 空值 / 未知键一律回退 <see cref="IconCatalog.Default"/>（"app"）。
 /// </summary>
 /// <remarks>

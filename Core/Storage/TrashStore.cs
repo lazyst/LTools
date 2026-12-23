@@ -76,7 +76,7 @@ internal sealed class TrashEntry
 
 /// <summary>
 /// 回收站的列表与文件操作：<c>trash/&lt;时间戳&gt;/…</c> 里落着删除的动作、操作指南、
-/// 孤儿图、速记附件与空壳（见 <c>docs/storage.md</c>）。
+/// 孤儿图、速记附件、主动删除的自定义图标与空壳（见 <c>docs/storage.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>

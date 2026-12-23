@@ -183,6 +183,9 @@ internal static class IconStoreSuite
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect style=\"fill:url(http://evil.example/x)\" width=\"10\" height=\"10\"/></svg>",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>document.write(1)</script><rect width=\"10\" height=\"10\"/></svg>",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"></svg>",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\" onclick=\"alert(1)\"/></svg>",
+                "<?xml-stylesheet type=\"text/css\" href=\"https://evil.example/a.css\"?>" +
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\"/></svg>",
             };
             foreach (string svg in unsafeSvgs)
             {

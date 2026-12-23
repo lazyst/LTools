@@ -1,21 +1,28 @@
 Svg.Skia / SkiaSharp / HarfBuzzSharp — third-party notices
 ==========================================================
 
-Source
-------
-Svg.Skia 3.0.4: https://github.com/wieslawsoltes/Svg.Skia (NuGet package Svg.Skia 3.0.4)
-  Transitive packages: Svg.Custom / Svg.Model 3.0.4, SkiaSharp.HarfBuzz 3.119.1
-SkiaSharp 3.119.1: https://github.com/mono/SkiaSharp (used by RapidOcrNet and Svg.Skia)
-HarfBuzzSharp 3.119.1: https://github.com/mono/SkiaSharp
+Packages resolved for LTools 2.6.70 (net10.0-windows10.0.19041.0)
+-----------------------------------------------------------------
+Svg.Skia 3.0.4           MIT        Copyright (c) Wiesław Šoltés 2025
+  https://github.com/wieslawsoltes/Svg.Skia
+Svg.Model 3.0.4          MIT        Copyright (c) Wiesław Šoltés 2025
+  https://github.com/wieslawsoltes/Svg.Skia
+ShimSkiaSharp 3.0.4      MIT        Copyright (c) Wiesław Šoltés 2025
+  https://github.com/wieslawsoltes/Svg.Skia
+Svg.Custom 3.0.4         MS-PL      Copyright (c) Wiesław Šoltés 2025
+  https://github.com/wieslawsoltes/Svg.Skia
+SkiaSharp 3.119.1        MIT        Copyright (c) 2015-2016 Xamarin, Inc.;
+                                    Copyright (c) 2017-2018 Microsoft Corporation
+  https://github.com/mono/SkiaSharp
+SkiaSharp.HarfBuzz 3.116.1  MIT     Copyright (c) 2015-2016 Xamarin, Inc.;
+                                    Copyright (c) 2017-2018 Microsoft Corporation
+  https://github.com/mono/SkiaSharp
+HarfBuzzSharp 8.3.0.1    MIT        Copyright (c) 2015-2016 Xamarin, Inc.;
+                                    Copyright (c) 2017-2018 Microsoft Corporation
+  https://github.com/mono/SkiaSharp
 
-License
--------
-MIT License
-
-Copyright (c) Wiesław Šoltés (Svg.Skia)
-Copyright (c) 2015-2016 Xamarin, Inc.
-Copyright (c) 2017-2024 Microsoft Corporation (SkiaSharp / HarfBuzzSharp)
-
+MIT License (applies to the packages marked MIT above)
+------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -34,12 +41,61 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Microsoft Public License (MS-PL, applies to Svg.Custom 3.0.4)
+-------------------------------------------------------------
+This license governs use of the accompanying software. If you use the software,
+you accept this license. If you do not accept the license, do not use the
+software.
+
+1. Definitions
+The terms "reproduce," "reproduction," "derivative works," and "distribution"
+have the same meaning here as under U.S. copyright law.
+A "contribution" is the original software, or any additions or changes to the
+software.
+A "contributor" is any person that distributes its contribution under this
+license.
+"Licensed patents" are a contributor's patent claims that read directly on its
+contribution.
+
+2. Grant of Rights
+(A) Copyright Grant- Subject to the terms of this license, including the
+license conditions and limitations in section 3, each contributor grants you a
+non-exclusive, worldwide, royalty-free copyright license to reproduce its
+contribution, prepare derivative works of its contribution, and distribute its
+contribution or any derivative works that you create.
+(B) Patent Grant- Subject to the terms of this license, including the license
+conditions and limitations in section 3, each contributor grants you a
+non-exclusive, worldwide, royalty-free license under its licensed patents to
+make, have made, use, sell, offer for sale, import, and/or otherwise dispose of
+its contribution in the software or derivative works of the contribution in the
+software.
+
+3. Conditions and Limitations
+(A) No Trademark License- This license does not grant you rights to use any
+contributors' name, logo, or trademarks.
+(B) If you bring a patent claim against any contributor over patents that you
+claim are infringed by the software, your patent license from such contributor
+to the software ends automatically.
+(C) If you distribute any portion of the software, you must retain all
+copyright, patent, trademark, and attribution notices that are present in the
+software.
+(D) If you distribute any portion of the software in source code form, you may
+do so only under this license by including a complete copy of this license with
+your distribution. If you distribute any portion of the software in compiled or
+object code form, you may only do so under a license that complies with this
+license.
+(E) The software is licensed "as-is." You bear the risk of using it. The
+contributors give no express warranties, guarantees or conditions. You may have
+additional consumer rights under your local laws which this license cannot
+change. To the extent permitted under your local laws, the contributors exclude
+the implied warranties of merchantability, fitness for a particular purpose and
+non-infringement.
+
 Usage
 -----
 LTools uses Svg.Skia to rasterize user-uploaded SVG action icons to a 256×256
 transparent PNG during import (Core/Storage/IconStore.cs). Uploads are
 pre-validated (no script / foreignObject / external references / DTD), rendered
-with a fixed viewport, and normalized to ≤256×256 PNG stored in the data root
-`icons/` directory. SkiaSharp / HarfBuzzSharp are already present in the
-dependency tree via RapidOcrNet; Svg.Skia 3.0.4 is pinned to stay on the same
-SkiaSharp 3.119.x line.
+with a fixed 256 viewport, and normalized to ≤256×256 PNG stored in the data
+root `icons/` directory. SkiaSharp / HarfBuzzSharp are also used by RapidOcrNet;
+Svg.Skia 3.0.4 is pinned to stay on the same SkiaSharp 3.119.x line.

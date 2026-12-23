@@ -19,9 +19,9 @@
 | --- | --- | --- |
 | CapsLock 与热键 | 轻按 Esc、按住修饰键、`Ctrl+CapsLock` 切灯；预设组、精确匹配与生效范围 | [hotkeys.md](docs/hotkeys.md) |
 | 动作与动作单元 | 变量表 + 步骤树；13 分类、183 个单元；条件、循环、步骤组、并行分支、子动作 | [actions.md](docs/actions.md)、[action-units.md](docs/action-units.md) |
-| 动作编辑器 | 左工具箱（动作单元 / 子动作 / 公共子动作）、中步骤树、右「基本｜变量｜运行｜参数」四页签；抽屉、多选、撤销、校验、试运行 | [action-editor.md](docs/action-editor.md) |
+| 动作编辑器 | 左工具箱（动作单元 / 子动作 / 公共子动作）、中步骤树、右「基本｜变量｜运行｜参数」四页签；图标选择器（内置 60 + 自定义 SVG / PNG / ICO）；抽屉、多选、撤销、校验、试运行 | [action-editor.md](docs/action-editor.md) |
 | 文本编辑器 | `ui.textWindow`；Markdown 用 `Ctrl+P` / 底栏「预览」切只读预览（双击选词）；与速记共用自动配对、成对退格、Enter / Tab 缩进、行操作与单次撤销 | [wpf.md](docs/wpf.md)、[quicknote.md](docs/quicknote.md) |
-| 面板与悬浮 | 面板（`CapsLock+T` / 长按右键）：场景、分组、磁贴、拖动排序、暂存区；悬浮：置顶按钮，不抢焦点 | [panel.md](docs/panel.md)、[floating.md](docs/floating.md) |
+| 面板与悬浮 | 面板（`CapsLock+T` / 长按右键）：场景、分组、磁贴、拖动排序、暂存区；简单动作默认目标图标（目标类跟随文件 / 文件夹 / 程序，含 `.lnk` 与商店应用）；悬浮：置顶按钮，不抢焦点 | [panel.md](docs/panel.md)、[floating.md](docs/floating.md) |
 | 内置功能与托盘 | 面板 / 快捷键 / 悬浮 / 托盘的入口（放大镜、音量等），不进动作单元工具箱；托盘菜单可自定义 | [builtin.md](docs/builtin.md)、[tray.md](docs/tray.md) |
 | 回放与指南 | 键鼠回放录制操作并内联在步骤参数里；操作指南生成「每步一张截图 + 说明」 | [macros.md](docs/macros.md)、[guide.md](docs/guide.md) |
 | 截图 Pro | 框选、标注、OCR（PP-OCRv6 / Windows OCR）、翻译（OpenAI 兼容 / 微软免费）、长截图、采集历史 | [capture.md](docs/capture.md) |
@@ -30,7 +30,7 @@
 | 浏览器连接 | 随包 MV3 扩展（1.7.1，Chrome / Edge）：标签页、元素操作、Cookie、上传下载、脚本与拾取 | [browser.md](docs/browser.md) |
 | 自动触发与共享 | 按时间、启动或事件触发动作（默认关）；局域网共享用浏览器收发文字与文件 | [triggers.md](docs/triggers.md)、[share.md](docs/share.md) |
 | AI 助手与接口 | 本机 MCP（`127.0.0.1`，默认关）：知识包、只读动作库、八域配置、草稿；另有 HTTP / SSE 本地接口 | [ai.md](docs/ai.md)、[api.md](docs/api.md) |
-| 存储与备份 | 数据按域分文件、动作一个目录；`.ltbak` 整包备份；回收站保留 30 天 | [storage.md](docs/storage.md) |
+| 存储与备份 | 数据按域分文件、动作一个目录；`.ltbak` 整包备份（含 `icons/` 自定义图标库）；`.ltact` 单动作包；回收站保留 30 天 | [storage.md](docs/storage.md) |
 
 ## 下载与安装
 
@@ -41,7 +41,7 @@
 3. 启动后托盘出现图标，`CapsLock+\` 打开设置。
 
 - **同目录**：`LTools.exe`、`UiHost.exe`、`LTools.ScriptHost.exe`、`LTools.BrowserHost.exe`；`browser-extension/`、`runtime/`（AutoHotkey、ffmpeg）、`snow_stitch_images_c.dll`、`licenses/`。
-- **数据目录**：`configs/`、`actions/`、`subactions/`、`staging/`、`速记/`、`captures/`、`pins/`、`guides/`、`state/`、`resources/`、`cache/`、`logs/`、`trash/`、`backups/`、`ai/`、`api/`、`share/`、`browser/`、`ocr-models/`、`ui-host/`。
+- **数据目录**：`configs/`、`actions/`、`subactions/`、`staging/`、`速记/`、`captures/`、`pins/`、`guides/`、`state/`、`resources/`、`icons/`、`cache/`、`logs/`、`trash/`、`backups/`、`ai/`、`api/`、`share/`、`browser/`、`ocr-models/`、`ui-host/`。
 - **便携与平台**：自包含 .NET 10 运行时；升级覆盖不覆盖已有配置；支持 Windows 10（2004+）/ 11 x64。
 
 ## 快速上手

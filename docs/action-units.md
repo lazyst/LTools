@@ -205,6 +205,6 @@ UnitSpec
 4. 输出写在 `Outputs`，并在 `Execute` 里每个分支都写掉（引擎只清零值，不替你补）。
 5. 可选参数给 `Default`，读取时用安全取数（空文本不能直接 `args.Number`）。
 6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`。
-7. 需要新图标：动作单元 `UnitSpec.Icon` 取 `IconCatalog.GetGlyph` 的 Segoe MDL2 字形（未收录键回退 app）；动作自身的图标固定为 `IconCatalog` 的 60 个语义键 + `Themes/ActionIcons.xaml` 的 Phosphor Bold 矢量（`ActionIconView` 渲染），新增 / 改名须同步 `IconCatalog`、`tools/generate-action-icons.ps1` 与 `ActionIconSuite`。
+7. 需要新图标：动作单元 `UnitSpec.Icon` 取 `IconCatalog.GetGlyph` 的 Segoe MDL2 字形（未收录键回退 app）；动作自身的图标取值为 `IconCatalog` 的 60 个内置语义键（`Themes/ActionIcons.xaml` 的 Phosphor Bold 矢量，`ActionIconView` 渲染）、`custom:<sha16>` 自定义图标（`IconStore` 规范化 PNG）或目标类简单动作专用的 `"target"`。新增 / 改名内置键须同步 `IconCatalog`、`tools/generate-action-icons.ps1` 与 `ActionIconSuite`；自定义图标由选择器上传，不走 `IconCatalog`。
 8. 跑 `--selftest --filter declaration` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
 9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数与规格卡由 `ltools_units` 现算。

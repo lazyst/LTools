@@ -11,8 +11,9 @@ namespace LTools.Features;
 /// 内置键 / 未知键直接用 <see cref="FromKey"/>；能从动作或简单动作表单拿到上下文时用对应工厂。
 /// </summary>
 /// <remarks>
-/// 数据里的图标仍是一个字符串（<c>"target"</c> / 内置键 / 将来的 <c>custom:&lt;sha16&gt;</c>）；
-/// 这个结构只在界面解析时把「目标类简单动作」的目标一起带下去，避免渲染点只剩一个无法跟随目标的字符串。
+/// 数据里的图标仍是一个字符串（<c>"target"</c> / 内置键 / <c>custom:&lt;sha16&gt;</c>）；
+/// 这个结构只在界面解析时把「目标类简单动作」的目标一起带下去，避免渲染点只剩一个无法跟随目标的字符串；
+/// <c>custom:</c> 也带出简单动作种类上下文，文件缺失时回退该种类的内置图标。
 /// </remarks>
 public readonly record struct ActionIconRef(string? Key, string? TargetKind = null, string? Target = null)
 {

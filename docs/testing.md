@@ -14,7 +14,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
 - 纯逻辑：几何、像素、归一化、解析、字节序列、序列化往返、声明校验。不碰真窗口 / 真鼠标 / 真实剪贴板。
 - 主要分组：`engine` / `model` / `validator` / `steptext` / `structure` / `contract` / `declaration` /
   `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
-  `capturePro` / `categoryNav` / `actionIcon` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
+  `capturePro` / `categoryNav` / `actionIcon` / `iconStore` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
   `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `editorEditing` / `link` /
   `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
