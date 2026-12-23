@@ -56,10 +56,9 @@
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                  FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
                                  Padding="12,10,12,10" SpellCheck.IsEnabled="False"
-                                 ToolTip="双击某一块回到源码对应行"
+                                 ToolTip="只读预览 · 双击选中文本"
                                  ScrollViewer.ScrollChanged="MarkdownView_ScrollChanged"
-                                 SizeChanged="MarkdownView_SizeChanged"
-                                 MouseDoubleClick="MarkdownView_MouseDoubleClick"/>
+                                 SizeChanged="MarkdownView_SizeChanged"/>
                     <Canvas x:Name="FindLayer" Panel.ZIndex="5" Visibility="Collapsed"
                             IsHitTestVisible="False" ClipToBounds="True"/>
 
@@ -149,7 +148,7 @@
                             VerticalAlignment="Center">
                     <CheckBox x:Name="PreviewCheck" Content="预览" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="0,0,14,0"
-                              ToolTip="Markdown 渲染预览与源码之间切换"
+                              ToolTip="勾选只看只读预览；取消勾选回到源码编辑"
                               Checked="PreviewCheck_Changed" Unchecked="PreviewCheck_Changed"/>
                     <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
                               VerticalAlignment="Center" Margin="0,0,14,0"

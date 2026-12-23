@@ -129,7 +129,7 @@ public partial class TextViewWindow
         MarkdownView.FontSize = _previewFontSize;
     }
 
-    /// <summary>跳到源码的指定行（从预览双击 / Ctrl+G 进来）；会先切回源码。</summary>
+    /// <summary>跳到源码的指定行（Ctrl+G 跳行）；会先切回源码。</summary>
     private void JumpToLine(int line)
     {
         if (Body.Editor.Document is not { LineCount: > 0 } document) return;

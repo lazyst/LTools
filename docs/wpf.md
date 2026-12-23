@@ -149,7 +149,9 @@
   `SyntaxEditor` 的 `Options.IndentationSize`（默认 4）。新增行沿用文档现有换行符（空文档或尚无分隔符时默认 CRLF）。
   文本编辑器另有 Ctrl+F / Ctrl+H 查找替换（区分大小写 / 全词 / 正则，源码与预览共用查找条、
   替换只对源码）、Ctrl+G 跳行、Ctrl+滚轮 / Ctrl+±0 缩放、Ctrl+Shift+V 纯文本粘贴；
-  预览是只读 RichTextBox，双击某块跳回源码对应行（文本编辑器；速记的预览双击是选词，见 `docs/quicknote.md` §5）。
+  预览是只读 RichTextBox（`IsReadOnly=True`、`IsInactiveSelectionHighlightEnabled=True`、选区半透明），
+  双击只按原生选词，不切回源码、不改文本；要编辑就取消底栏「预览」勾选（速记用 `Ctrl+P` /「预览 / 编辑」按钮，
+  见 `docs/quicknote.md` §5）。查找高亮、右键复制、链接点击仍走原有路径。
   改这里跑 `tests/TextWindowSmoke` 与 `tests/QuickNoteSmoke`。
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；

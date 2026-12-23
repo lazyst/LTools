@@ -437,26 +437,6 @@ public partial class TextViewWindow
 
     private void MarkdownView_SizeChanged(object sender, SizeChangedEventArgs e) => DrawPreviewHighlights();
 
-    private void MarkdownView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (VisualTree.FindAncestor<Hyperlink>(e.OriginalSource as DependencyObject) != null) return;
-        TryJumpFromPreviewPoint(e.GetPosition(MarkdownView));
-    }
-
-    /// <summary>双击预览里的某一点：定位到源码行并切回源码，返回是否跳了（冒烟直接调它）。</summary>
-    internal bool TryJumpFromPreviewPoint(Point point)
-    {
-        if (MarkdownView.Visibility != Visibility.Visible || MarkdownView.Document == null) return false;
-        TextPointer? position = MarkdownView.GetPositionFromPoint(point, true);
-        int? line = position == null ? null : MarkdownPreviewSearch.SourceLineOf(position);
-        if (line == null) return false;
-
-        PreviewCheck.IsChecked = false;
-        ApplyView();
-        JumpToLine(line.Value);
-        return true;
-    }
-
     /// <summary>内容换了 / 切了视图：查找条还开着就重算一遍，否则清掉旧命中。</summary>
     /// <remarks>重算时**不动光标 / 选区**：用户可能正一边开着查找条一边改正文，别把光标拽到第一个命中上。</remarks>
     private void RefreshFindAfterChange()

@@ -7,7 +7,7 @@ namespace LTools.Views.Controls;
 
 /// <summary>
 /// 预览文档里的文本搜索：把每段压平成「字符 + 指针」再走正则，跨 Run（粗体 / 链接里的半个词）也能命中。
-/// 另附「命中矩形」与「源码行号块」的取法，文本编辑器的预览查找与双击跳回共用。
+/// 另附「命中矩形」的取法，文本编辑器的预览查找与自绘高亮共用。
 /// </summary>
 internal static class MarkdownPreviewSearch
 {
@@ -92,49 +92,6 @@ internal static class MarkdownPreviewSearch
         }
         if (!line.IsEmpty) rects.Add(line);
         return rects;
-    }
-
-    /// <summary>预览文档里所有带源码行号的块（文档顺序；列表 / 引用 / 表格里的块也算）。</summary>
-    public static IEnumerable<(int Line, TextElement Element)> TaggedBlocks(FlowDocument document) =>
-        Tagged(document.Blocks);
-
-    private static IEnumerable<(int Line, TextElement Element)> Tagged(BlockCollection blocks)
-    {
-        foreach (Block block in blocks)
-        {
-            if (block.Tag is int line) yield return (line, block);
-
-            switch (block)
-            {
-                case Section section:
-                    foreach (var found in Tagged(section.Blocks)) yield return found;
-                    break;
-
-                case List list:
-                    foreach (ListItem item in list.ListItems)
-                        foreach (var found in Tagged(item.Blocks)) yield return found;
-                    break;
-
-                case Table table:
-                    foreach (TableRowGroup group in table.RowGroups)
-                        foreach (TableRow row in group.Rows)
-                            foreach (TableCell cell in row.Cells)
-                                foreach (var found in Tagged(cell.Blocks)) yield return found;
-                    break;
-            }
-        }
-    }
-
-    /// <summary>从命中的段落往上找最近一个带源码行号的块（渲染时每块都打了 <c>Tag = 行号</c>）。</summary>
-    public static int? SourceLineOf(TextPointer position)
-    {
-        DependencyObject? node = position.Paragraph;
-        while (node != null)
-        {
-            if (node is TextElement { Tag: int line }) return line;
-            node = (node as FrameworkContentElement)?.Parent ?? (node as FrameworkElement)?.Parent;
-        }
-        return null;
     }
 
     private static IEnumerable<Paragraph> Paragraphs(FlowDocument document)

@@ -169,7 +169,7 @@ internal static partial class Program
         window.Width = 720;
         Pump(120);
 
-        // 预览查找 + 双击跳回
+        // 预览查找（双击选词另见 PreviewDoubleClickSection）
         editor.Text = "# 标题\n\n正文 cat";
         preview.IsChecked = true;
         Pump(250);
@@ -180,13 +180,16 @@ internal static partial class Program
             $"{findCount.Text} · 框 {findLayer.Children.Count}");
         SaveShot(window, "markdown-preview.png");
 
-        TextPointer blockStart = view.Document.Blocks.FirstBlock!.ContentStart;
-        System.Windows.Rect rect = blockStart.GetCharacterRect(LogicalDirection.Forward);
-        bool jumped = (bool)Call(window, "TryJumpFromPreviewPoint", new Point(rect.Left + 2, rect.Top + 2))!;
-        Check("双击预览跳回源码", jumped && preview.IsChecked == false && editor.TextArea.Caret.Line == 1,
-            $"jump={jumped} · preview={preview.IsChecked} · line={editor.TextArea.Caret.Line}");
+        Check("预览保持只读预览，不自动切回源码",
+            preview.IsChecked == true && view.Visibility == Visibility.Visible
+            && body.Visibility == Visibility.Collapsed);
+        Check("旧的双击跳回处理器已移除",
+            typeof(TextViewWindow).GetMethod("MarkdownView_MouseDoubleClick",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) == null
+            && typeof(TextViewWindow).GetMethod("TryJumpFromPreviewPoint",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) == null);
 
-        // 跳行 / 缩放
+        // 跳行 / 缩放：Ctrl+G 仍会先切回源码再定位
         Call(window, "JumpToLine", 3);
         Pump(60);
         Check("跳转到第 3 行", editor.TextArea.Caret.Line == 3, $"line {editor.TextArea.Caret.Line}");

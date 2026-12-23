@@ -287,7 +287,7 @@ dotnet run                                # 14 条，约 2 秒
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 175 条，约 25 秒
+dotnet run                                # 195 条，约 30 秒
 ```
 
 真开一扇 `TextViewWindow`（窗口行为本身不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
@@ -326,6 +326,13 @@ dotnet run                                # 175 条，约 25 秒
 Markdown 续列表（LF 与 CRLF 不混行）、Tab 按 `Options.IndentationSize` 缩进与多行整块缩进、复制行 / 移行 / 表格沿用 CRLF、
 空括号 / 多行缩进 / 配对 / 成对退格 / 复制行 / 移行一次撤销还原、中文输入与 IME 组字按键不重复、
 只读窗口隐藏开关且不触发配对。
+
+预览双击段（`Program.Preview.cs`）真开读写与只读两扇 Markdown `TextViewWindow`，用真鼠标双击预览文字：
+断言仍停在预览（`PreviewCheck` 勾选、源码隐藏）、`MarkdownView.Selection.Text` 非空、文档文本未变且 `Changed=false`、
+`ResetBtn` 不可用；焦点移到按钮后选区仍在且 `IsReadOnly` / `IsInactiveSelectionHighlightEnabled` 保持为真；
+再抛 `MouseDoubleClick` 路由事件也不切回源码；取消勾选 `PreviewCheck` 后源码可输入，重新勾选回只读预览；
+并断言 `MarkdownView_MouseDoubleClick` / `TryJumpFromPreviewPoint` 已从窗口类型移除。截图：
+`markdown-preview-doubleclick.png`（选中）与 `markdown-preview-doubleclick-inactive.png`（失焦仍高亮）。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 
