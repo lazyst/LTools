@@ -14,7 +14,7 @@
 
 `Views/QuickNote.xaml`：分类下拉、搜索、笔记列表、标题、正文、Markdown 工具行、预览切换，状态栏右侧是保存状态与「保存」。
 - 正文的书写辅助 / 工具按钮表在 `Views/Controls/MarkdownEditing.cs` 与 `MarkdownToolbar.cs`，
-  与文本窗口共用一份，别再各写一套。工具行只放共用按钮，「保存」不进共用按钮表。
+  与文本编辑器共用一份，别再各写一套。工具行只放共用按钮，「保存」不进共用按钮表。
 - 状态栏右侧 = 保存状态短文案（`SaveStateText`）+「保存」按钮（`SaveButton`），预览时也在；窗口最小宽度 600，
   是让 Markdown 工具行一行放得下的下限。
 

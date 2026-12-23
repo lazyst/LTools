@@ -55,7 +55,7 @@ internal static class WindowFront
     }
 
     /// <summary>
-    /// 显示到最前，**但不抢焦点**（显示模式的文本窗口 / 非阻塞提示）。
+    /// 显示到最前，**但不抢焦点**（显示模式的文本编辑器 / 非阻塞提示）。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -77,7 +77,7 @@ internal static class WindowFront
         window.Dispatcher.BeginInvoke(new Action(() => RaiseNoActivate(window)), DispatcherPriority.Background);
     }
 
-    /// <summary>已经显示的窗口：不抢焦点地提到最前（复用同一个 key 的文本窗口时用）。</summary>
+    /// <summary>已经显示的窗口：不抢焦点地提到最前（复用同一个 key 的文本编辑器时用）。</summary>
     public static void RaiseNoActivate(Window window)
     {
         if (!window.IsVisible) return;

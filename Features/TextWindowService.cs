@@ -9,7 +9,7 @@ using LTools.Views;
 namespace LTools.Features;
 
 /// <summary>
-/// 文本窗口的登记处：按 <c>key</c> 复用窗口、记住上次的位置尺寸、统一关窗。
+/// 文本编辑器的登记处：按 <c>key</c> 复用窗口、记住上次的位置尺寸、统一关窗。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -29,7 +29,7 @@ internal static class TextWindowService
     private static Rect? _lastBounds;
 
     /// <summary>
-    /// 打开（或复用）一个文本窗口。**必须在 UI 线程调用**（内部会再兜一次 Dispatcher）。
+    /// 打开（或复用）一个文本编辑器。**必须在 UI 线程调用**（内部会再兜一次 Dispatcher）。
     /// </summary>
     /// <param name="key">复用键；空 = 每次新开。</param>
     /// <param name="editable">true = 读取模式（可编辑、有确定 / 取消）。</param>
@@ -42,7 +42,7 @@ internal static class TextWindowService
         CodeLanguage language = CodeLanguage.text, string baseDirectory = "")
     {
         var app = Application.Current
-            ?? throw new InvalidOperationException("界面未初始化，无法打开文本窗口");
+            ?? throw new InvalidOperationException("界面未初始化，无法打开文本编辑器");
         if (!app.Dispatcher.CheckAccess())
             return app.Dispatcher.Invoke(() =>
                 Open(key, title, text, editable, monospace, append, activate, language, baseDirectory));
@@ -91,7 +91,7 @@ internal static class TextWindowService
         if (key.Length > 0) ByKey[key] = window;
 
         // 第一次显示要自己提到最前：LTools 常驻，宿主第一次开窗时前台往往还是别的程序，
-        // 前台锁会把新窗口压在它后面（用户报过「第一次运行文本窗口不在顶层」）。
+        // 前台锁会把新窗口压在它后面（用户报过「第一次运行文本编辑器不在顶层」）。
         // 显示模式不抢焦点、读取模式要抢——两条路分开走，见 WindowFront 的说明。
         window.Show();
         if (activate)
@@ -107,7 +107,7 @@ internal static class TextWindowService
         return window;
     }
 
-    /// <summary>按 key 关窗；key 为空时关掉全部文本窗口。</summary>
+    /// <summary>按 key 关窗；key 为空时关掉全部文本编辑器。</summary>
     public static void Close(string? key)
     {
         var app = Application.Current;
@@ -129,7 +129,7 @@ internal static class TextWindowService
         }
     }
 
-    /// <summary>关掉所有文本窗口（程序退出 / 停止动作时兜底）。</summary>
+    /// <summary>关掉所有文本编辑器（程序退出 / 停止动作时兜底）。</summary>
     public static void CloseAll()
     {
         var app = Application.Current;
@@ -184,7 +184,7 @@ internal static class TextWindowService
     }
 
     // ============ 置顶偏好（ui.json 的 TextWindowTopmost） ============
-    // 与速记（QuickNoteTopmost）同一套：图钉翻转后记住，下一次打开文本窗口沿用。
+    // 与速记（QuickNoteTopmost）同一套：图钉翻转后记住，下一次打开文本编辑器沿用。
     // 存 ui.json 而不是 settings.json——它是窗口偏好，丢了不影响功能。
 
     private static bool ReadTopmost()

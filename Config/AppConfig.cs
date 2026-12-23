@@ -268,8 +268,8 @@ public sealed class AppConfig
     public string QuickNoteCategory { get; set; } = "";
 
     /// <summary>
-    /// 文本窗口是否置顶（标题栏图钉）。默认不置顶——「显示」模式常拿来一边看一边干活，
-    /// 顶在最前会盖住正要操作的程序；改了记住，下一扇文本窗口沿用，只在 <c>configs/ui.json</c> 里。
+    /// 文本编辑器是否置顶（标题栏图钉）。默认不置顶——「显示」模式常拿来一边看一边干活，
+    /// 顶在最前会盖住正要操作的程序；改了记住，下一扇文本编辑器沿用，只在 <c>configs/ui.json</c> 里。
     /// </summary>
     public bool TextWindowTopmost { get; set; }
 

@@ -23,7 +23,7 @@ internal static class UiMethods
     /// <summary>关掉一个还开着的交互窗口（停止热键 / 超时）。</summary>
     public const string Cancel = "ui.cancel";
 
-    /// <summary>记事本式文本窗口（对应 <c>ui.textWindow</c>）。</summary>
+    /// <summary>记事本式文本编辑器（对应 <c>ui.textWindow</c>）。</summary>
     public const string TextWindow = "ui.textWindow";
 
     /// <summary>系统文件 / 文件夹选择框（对应 <c>file.select</c>）。</summary>
@@ -83,7 +83,7 @@ internal sealed record UiChoiceManyReply(bool Accepted, List<int> Indexes, List<
 internal sealed record UiCancelRequest(string DialogId);
 
 /// <summary>
-/// 记事本式文本窗口（<c>ui.textWindow</c>）。<see cref="Mode"/> = <c>show</c> / <c>read</c> / <c>close</c>；
+/// 记事本式文本编辑器（<c>ui.textWindow</c>）。<see cref="Mode"/> = <c>show</c> / <c>read</c> / <c>close</c>；
 /// <see cref="Wait"/> 只在 <c>show</c> 下有意义（勾上就等用户关窗再回）。
 /// <see cref="Language"/> 是内容格式（text / markdown / json / csharp / python …）：
 /// 决定源码高亮；markdown 还可切预览。<see cref="BaseDirectory"/> 是图片相对路径的根（空 = 数据根）。
@@ -100,7 +100,7 @@ internal sealed record UiTextWindowRequest(
     string Language = "text",
     string BaseDirectory = "");
 
-/// <summary>文本窗口的结果：<see cref="Found"/> = 读取方式下用户点了确定（显示 / 关闭恒为真）。</summary>
+/// <summary>文本编辑器的结果：<see cref="Found"/> = 读取方式下用户点了确定（显示 / 关闭恒为真）。</summary>
 internal sealed record UiTextWindowReply(bool Found, string Text, bool Changed);
 
 /// <summary>选择文件 / 文件夹：<see cref="Kind"/> = <c>openFile</c> / <c>saveFile</c> / <c>folder</c>。</summary>

@@ -438,8 +438,8 @@ internal static class Program
             LinkMessage textReply = await client.RequestAsync(UiMethods.TextWindow,
                 new UiTextWindowRequest("d2", "read", "k", "标题", "原文", Append: false, Wait: true,
                     Monospace: false), timeoutMs: 2000);
-            Check("文本窗口请求发得出去", textReply.Ok, textReply.Error);
-            Check("文本窗口内容能回来", textReply.Read<UiTextWindowReply>()?.Text == "窗口内容",
+            Check("文本编辑器请求发得出去", textReply.Ok, textReply.Error);
+            Check("文本编辑器内容能回来", textReply.Read<UiTextWindowReply>()?.Text == "窗口内容",
                 textReply.Read<UiTextWindowReply>()?.ToString());
 
             LinkMessage fileReply = await client.RequestAsync(UiMethods.SelectFile,

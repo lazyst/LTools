@@ -166,10 +166,10 @@
 - 表单只管参数与选项、不动分支：保存时 `AdoptChildren` 把列表里那一步的实时 `Body / Then / Elif / Else / Branches`
   搬到结果上。抽屉开着时把步骤拖进 / 拖出块体，保存后子步骤都还在。
 - 长文本框（`multiline` / `code` / 列表）走 `Views/Controls/SyntaxEditor`：AvalonEdit 按 `CodeLanguage`
-  高亮；框内右侧竖排「清空 / 格式化 / 在文本窗口中编辑 / 检查语法」。
+  高亮；框内右侧竖排「清空 / 格式化 / 在文本编辑器中编辑 / 检查语法」。
   - 格式化只给 C#、C# 文件应用、JSON、XAML / XML；只改空白 / 缩进，语法错误拒绝格式化。
   - Python / PowerShell / AHK / HTML 没有随程序可用的权威格式化器，不显示格式化按钮。
-  - 「在文本窗口中编辑」打开模态 `TextViewWindow`，确定回填、取消丢弃；`ui.textWindow` 本身仍是非模态。
+  - 「在文本编辑器中编辑」打开模态 `TextViewWindow`，确定回填、取消丢弃；`ui.textWindow` 本身仍是非模态。
   - 普通多行参数（提示文字、日志正文、文件内容）仍然可放大编辑，但不着色、没有格式化。
 - 来源（▾）可选项由 `InputSpec.Pickers` 决定，不按输入框形态猜。参数声明了 `SpecialValues` 时，弹层在「变量」
   之后单列一组「特殊值」（`0` = 默认 / `-1` = 一直等 / 留空 = 当前标签），选中即写入字面量；当前值正好是其中一项时

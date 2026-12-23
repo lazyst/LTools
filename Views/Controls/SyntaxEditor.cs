@@ -11,7 +11,7 @@ using LTools.Views;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 长文本框：AvalonEdit + 语法高亮 + 框内按钮（清空 / 格式化 / 在文本窗口中编辑 / 检查语法）。
+/// 长文本框：AvalonEdit + 语法高亮 + 框内按钮（清空 / 格式化 / 在文本编辑器中编辑 / 检查语法）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -104,7 +104,7 @@ public sealed class SyntaxEditor : UserControl
             FocusEditor();
         });
         _formatButton = IconButton("≡", "格式化（只改空白 / 缩进，不改语义）", () => Format());
-        _openButton = IconButton("⤢", "在文本窗口中编辑", OpenInTextWindow);
+        _openButton = IconButton("⤢", "在文本编辑器中编辑", OpenInTextWindow);
         _checkButton = IconButton("✓", "检查语法（不会执行代码）", () =>
             CheckRequested?.Invoke(this, EventArgs.Empty));
 
@@ -129,7 +129,7 @@ public sealed class SyntaxEditor : UserControl
         SyntaxLanguage = CodeLanguage.text;
     }
 
-    /// <summary>正文变化（打字、格式化、文本窗口回填都会触发）。</summary>
+    /// <summary>正文变化（打字、格式化、文本编辑器回填都会触发）。</summary>
     public event EventHandler? TextChanged;
 
     /// <summary>框内的 ✓ 被点了；宿主自己跑语法检查并显示结果。</summary>
@@ -210,7 +210,7 @@ public sealed class SyntaxEditor : UserControl
         }
     }
 
-    /// <summary>false = 不画自己的边框 / 底色（文本窗口已有外框时用）。</summary>
+    /// <summary>false = 不画自己的边框 / 底色（文本编辑器已有外框时用）。</summary>
     public bool ShowChrome
     {
         get => _chrome.BorderThickness.Left > 0;
@@ -266,7 +266,7 @@ public sealed class SyntaxEditor : UserControl
         }
     }
 
-    /// <summary>是否显示「在文本窗口中编辑」。</summary>
+    /// <summary>是否显示「在文本编辑器中编辑」。</summary>
     public bool ShowOpen
     {
         get => _showOpen;
@@ -277,7 +277,7 @@ public sealed class SyntaxEditor : UserControl
         }
     }
 
-    /// <summary>打开文本窗口时用的标题。</summary>
+    /// <summary>打开文本编辑器时用的标题。</summary>
     public string EditorTitle { get; set; } = "";
 
     public int CaretIndex
@@ -330,7 +330,7 @@ public sealed class SyntaxEditor : UserControl
         return true;
     }
 
-    /// <summary>打开文本窗口编辑；确定回填，取消不动。</summary>
+    /// <summary>打开文本编辑器编辑；确定回填，取消不动。</summary>
     public void OpenInTextWindow()
     {
         TextViewWindow? window = TextViewWindow.ForEditor(

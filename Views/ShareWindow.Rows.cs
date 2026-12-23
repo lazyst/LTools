@@ -188,7 +188,7 @@ public partial class ShareWindow : Window
 
     private void ShowText(ShareItem item) => ShowTextFile(item.Path, item.Name, "share:" + item.Id);
 
-    /// <summary>只读文本窗口看全文（文字条目与对方发来的 .txt 共用）。</summary>
+    /// <summary>只读文本编辑器看全文（文字条目与对方发来的 .txt 共用）。</summary>
     private void ShowTextFile(string path, string title, string cacheKey)
     {
         try

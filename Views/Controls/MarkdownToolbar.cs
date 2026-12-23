@@ -4,7 +4,7 @@ using System.Windows.Controls;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// Markdown 工具栏的按钮表：速记与文本窗口共用同一份（按钮文案、提示、顺序、焦点策略）。
+/// Markdown 工具栏的按钮表：速记与文本编辑器共用同一份（按钮文案、提示、顺序、焦点策略）。
 /// 宿主只留一个空 <see cref="StackPanel"/>，在构造函数里调 <see cref="Build"/>。
 /// </summary>
 internal static class MarkdownToolbar

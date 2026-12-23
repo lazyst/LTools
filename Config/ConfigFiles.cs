@@ -204,7 +204,7 @@ public sealed class UiStateFile
     /// <summary>速记上次查看的分类（空 / 缺省 = 「全部」，也是第一次打开时的默认）。</summary>
     public string QuickNoteCategory { get; set; } = "";
 
-    /// <summary>文本窗口是否置顶（标题栏图钉；默认不置顶，改了记住，下一扇文本窗口沿用）。</summary>
+    /// <summary>文本编辑器是否置顶（标题栏图钉；默认不置顶，改了记住，下一扇文本编辑器沿用）。</summary>
     public bool TextWindowTopmost { get; set; }
 
     /// <summary>

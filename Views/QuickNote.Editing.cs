@@ -33,7 +33,7 @@ public partial class QuickNoteWindow
 
     private void InsertTable() => MarkdownEditing.InsertTable(BodyBox);
 
-    /// <summary>工具栏与文本窗口共用同一份按钮表（见 <see cref="Controls.MarkdownToolbar"/>）。</summary>
+    /// <summary>工具栏与文本编辑器共用同一份按钮表（见 <see cref="Controls.MarkdownToolbar"/>）。</summary>
     private void BuildMarkdownToolbar()
         => LTools.Views.Controls.MarkdownToolbar.Build(MarkdownToolbar,
             key => LTools.Views.Controls.MarkdownToolbar.Command(BodyBox, key));

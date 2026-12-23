@@ -53,7 +53,7 @@ internal static class UiBridge
     }
 
     /// <summary>
-    /// 文本窗口；<c>null</c> = 没转交。<paramref name="waiting"/> = 这一步要等用户（读取 / 等关闭），
+    /// 文本编辑器；<c>null</c> = 没转交。<paramref name="waiting"/> = 这一步要等用户（读取 / 等关闭），
     /// 只有它会一直挂着——「显示后立刻继续」必须马上返回，不能把流程卡在窗口上。
     /// </summary>
     public static UiTextWindowReply? TryTextWindow(string mode, string key, string title, string text,

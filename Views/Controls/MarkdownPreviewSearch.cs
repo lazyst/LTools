@@ -7,7 +7,7 @@ namespace LTools.Views.Controls;
 
 /// <summary>
 /// 预览文档里的文本搜索：把每段压平成「字符 + 指针」再走正则，跨 Run（粗体 / 链接里的半个词）也能命中。
-/// 另附「命中矩形」与「源码行号块」的取法，文本窗口的预览查找与双击跳回共用。
+/// 另附「命中矩形」与「源码行号块」的取法，文本编辑器的预览查找与双击跳回共用。
 /// </summary>
 internal static class MarkdownPreviewSearch
 {

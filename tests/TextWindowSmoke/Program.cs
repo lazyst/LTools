@@ -13,7 +13,7 @@ using LTools.Views.Controls;
 namespace TextWindowSmoke;
 
 /// <summary>
-/// 文本窗口的窗口行为（真窗口，不注入键鼠）：
+/// 文本编辑器的窗口行为（真窗口，不注入键鼠）：
 /// 默认不置顶、任务栏有按钮、图钉能翻转置顶、**最小化后屏幕上不留一条小标题栏**。
 /// </summary>
 internal static partial class Program
@@ -59,10 +59,32 @@ internal static partial class Program
         var comboAssist = typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.ComboBoxAssist")!;
         comboAssist.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
 
-        var window = new TextViewWindow("冒烟 · 文本窗口", "第一行\n第二行", editable: false,
+        var window = new TextViewWindow("冒烟 · 文本编辑器", "第一行\n第二行", editable: false,
             monospace: false, wrap: true, activate: false);
         window.Show();
         Pump(250);
+
+        var unnamedReadOnly = new TextViewWindow("", "内容", editable: false,
+            monospace: false, wrap: true, activate: false);
+        unnamedReadOnly.Show();
+        Pump(80);
+        Check("只读空标题默认叫「文本编辑器」", unnamedReadOnly.Title == "文本编辑器", unnamedReadOnly.Title);
+        unnamedReadOnly.Close();
+        Pump(80);
+
+        var unnamedEditable = TextViewWindow.ForEditor(null, "", "内容", CodeLanguage.text);
+        unnamedEditable.Show();
+        Pump(80);
+        Check("读写空标题默认仍叫「输入文本」", unnamedEditable.Title == "输入文本", unnamedEditable.Title);
+        unnamedEditable.Close();
+        Pump(80);
+
+        var syntaxProbe = new SyntaxEditor();
+        var openButton = (System.Windows.Controls.Button)typeof(SyntaxEditor)
+            .GetField("_openButton", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(syntaxProbe)!;
+        Check("长文本框按钮提示为「在文本编辑器中编辑」",
+            (openButton.ToolTip as string) == "在文本编辑器中编辑", openButton.ToolTip as string);
 
         Check("默认不置顶", !window.Topmost);
         Check("在任务栏里有按钮（ShowInTaskbar = true）", window.ShowInTaskbar);
@@ -206,7 +228,7 @@ internal static partial class Program
             .GetValue(window)!;
 
     /// <summary>
-    /// 动作编辑器参数用的模态文本窗口：确定回填、取消 / 关闭丢弃；语言与高亮按参数走。
+    /// 动作编辑器参数用的模态文本编辑器：确定回填、取消 / 关闭丢弃；语言与高亮按参数走。
     /// </summary>
     private static void EditorSection()
     {
@@ -296,13 +318,13 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// 第一次显示就要在最前（用户报过：启动 LTools 后第一次运行动作，弹出的文本窗口被前面的程序盖住；
+    /// 第一次显示就要在最前（用户报过：启动 LTools 后第一次运行动作，弹出的文本编辑器被前面的程序盖住；
     /// 第二次 / 打开过设置之后再运行就正常——那就是前台锁把第一次 Show 压回了后面）。
     /// </summary>
     /// <remarks>
     /// 挡板必须是**另一个进程**的窗口：同一个进程里自己已经是「前台进程」，新窗口本来就能显示在最前，
     /// 复现不出来。这里拉一个子进程（<c>host</c> 参数）摆一扇盖住屏幕中央的窗口并抢到前台，
-    /// 再从 <c>TextWindowService</c> 开文本窗口——那正是宿主第一次开窗、自己不是前台进程的时刻。
+    /// 再从 <c>TextWindowService</c> 开文本编辑器——那正是宿主第一次开窗、自己不是前台进程的时刻。
     /// 断言用 <c>WindowFromPoint</c> 命中窗口中心点：被盖住时命中的是挡板。
     /// </remarks>
     private static void FrontSection()
@@ -339,13 +361,13 @@ internal static partial class Program
             }) as TextViewWindow;
             Pump(400);
 
-            Check("显示模式：服务开出了文本窗口", shown != null && shown.IsVisible);
+            Check("显示模式：服务开出了文本编辑器", shown != null && shown.IsVisible);
             if (shown != null)
             {
                 IntPtr shownHwnd = new WindowInteropHelper(shown).Handle;
                 IntPtr hit = WindowFromPoint(CenterOf(shownHwnd));
                 Check("显示模式：第一次显示就在最前（前面的窗口盖不住它）", hit == shownHwnd,
-                    $"中心点命中 {hit}，文本窗口 {shownHwnd}");
+                    $"中心点命中 {hit}，文本编辑器 {shownHwnd}");
                 Check("显示模式：没有抢焦点（前台仍是挡板）", GetForegroundWindow() == blockerHwnd,
                     "前台 = " + ForegroundTitle());
                 Check("显示模式：不强制置顶 + 任务栏有按钮", !shown.Topmost && shown.ShowInTaskbar);

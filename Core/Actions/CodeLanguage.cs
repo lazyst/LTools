@@ -62,7 +62,7 @@ public static class CodeLanguages
         _ => "纯文本",
     };
 
-    /// <summary>文本窗口格式下拉与单元参数共用的顺序（只放用户认得的写法）。</summary>
+    /// <summary>文本编辑器格式下拉与单元参数共用的顺序（只放用户认得的写法）。</summary>
     public static IReadOnlyList<CodeLanguage> DisplayOptions { get; } = new[]
     {
         CodeLanguage.text, CodeLanguage.markdown, CodeLanguage.json, CodeLanguage.xaml,

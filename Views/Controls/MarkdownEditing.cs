@@ -7,7 +7,7 @@ namespace LTools.Views.Controls;
 
 /// <summary>
 /// Markdown 书写辅助：续列表 / 缩进 / 包裹记号 / 行首记号 / 插入链接与表格 / 行操作 / 自动配对。
-/// 速记与文本窗口共用这一份，避免两套行为慢慢漂移。
+/// 速记与文本编辑器共用这一份，避免两套行为慢慢漂移。
 /// </summary>
 /// <remarks>
 /// <para>

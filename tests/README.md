@@ -280,7 +280,7 @@ dotnet run                                # 14 条，约 2 秒
 是空操作（截图 Pro 的识别以前在这里恢复了一次，屏幕顶部就留一条**空指示条**）；有运行时（往注册表放
 一个假运行）显示在屏幕顶部、截图作用域收起 / 恢复成对、运行移除后自己收起、计时器不会把空窗口画回来。
 
-### `TextWindowSmoke`（文本窗口：默认不置顶 / 图钉 / 最小化不留小标题栏 / 第一次显示就在最前 / 真鼠标点底栏）
+### `TextWindowSmoke`（文本编辑器：默认不置顶 / 图钉 / 最小化不留小标题栏 / 第一次显示就在最前 / 真鼠标点底栏）
 
 ```powershell
 cd tests\TextWindowSmoke
@@ -296,14 +296,14 @@ dotnet run                                # 89 条，约 20 秒
 真鼠标段（`Program.Input.cs` / `Program.FooterPopup.cs`）：点正文后点「确定」、正文按住拖到底栏
 再松手、窗口未激活时第一次点击、**在正文里打字后**再点底栏、格式下拉真开真选、右键菜单开合、
 「重置」确认框关掉之后——每一段都断言 `Mouse.Captured` 已释放、鼠标移到按钮上 `IsMouseOver` 为真、
-按钮真的收到点击。文本窗口发布版踩过「打字后光标卡 I 型、底栏第一下点不到」：AvalonEdit
+按钮真的收到点击。文本编辑器发布版踩过「打字后光标卡 I 型、底栏第一下点不到」：AvalonEdit
 `HideCursorWhileTyping` 调 `System.Windows.Forms`（自包含发布没带），异常打断 `MouseUp`，捕获不释放；
 这几条守着 `SyntaxEditor` 里那个选项别再被打开。
 下拉框段验「悬停可见的最后一项不自动下滚」：真鼠标悬停只露半截的那一项，`ScrollViewer.VerticalOffset`
 必须不变（`ComboBoxAssist` 拦 `ComboBoxItem.RequestBringIntoView`）——去掉那个拦截，这条会实测
 从 0 跳到 1（红过的）。
 
-最后一段验**第一次显示就在最前**（用户报过：启动 LTools 后第一次运行动作，弹出的文本窗口
+最后一段验**第一次显示就在最前**（用户报过：启动 LTools 后第一次运行动作，弹出的文本编辑器
 被前面的程序盖住，第二次 / 先打开过设置就正常——前台锁把第一次 `Show` 压回了后面）：
 挡板必须是**子进程**的窗口（`host` 参数，拉起后自己抢到前台），同进程自己已经是前台进程、
 复现不出来。再从 `TextWindowService` 开窗口，断言四件：显示模式用 `WindowFromPoint` 命中

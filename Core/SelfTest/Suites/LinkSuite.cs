@@ -335,12 +335,12 @@ internal static class LinkSuite
                 Monospace: true, Language: "markdown", BaseDirectory: @"C:\tmp"))).Read<UiTextWindowRequest>();
         Check.True(textWindow is
             { Mode: "read", Key: "log", Wait: true, Monospace: true, Language: "markdown", BaseDirectory: @"C:\tmp" },
-            "文本窗口：方式 / 复用键 / 等关闭 / 等宽 / 内容格式 / 素材根原样");
+            "文本编辑器：方式 / 复用键 / 等关闭 / 等宽 / 内容格式 / 素材根原样");
 
         UiTextWindowReply? textReply = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(19, UiMethods.TextWindow), new UiTextWindowReply(true, "改过的内容", true)))
             .Read<UiTextWindowReply>();
-        Check.True(textReply is { Found: true, Text: "改过的内容", Changed: true }, "文本窗口的结果往返");
+        Check.True(textReply is { Found: true, Text: "改过的内容", Changed: true }, "文本编辑器的结果往返");
 
         UiSelectFileRequest? selectFile = RoundTrip(LinkMessage.Request(20, UiMethods.SelectFile,
             new UiSelectFileRequest("saveFile", "存到哪", "文本|*.txt", @"C:\"))).Read<UiSelectFileRequest>();

@@ -297,6 +297,25 @@ internal static class KnowledgeSuite
             Check.True(rows.Any(row => (string?)row["key"] == pair.Value),
                 $"按别名「{pair.Key}」查不到 {pair.Value}");
         }
+
+        Check.Equal("文本编辑器,text editor", string.Join(",", KnowledgePack.AliasesOf("ui.textWindow")),
+            "ui.textWindow 卡片只保留「文本编辑器」「text editor」两个别名");
+        Check.Equal("ui.textWindow", KnowledgePack.UnitOfAlias("文本编辑器"),
+            "按「文本编辑器」应找到 ui.textWindow");
+        Check.Equal("ui.textWindow", KnowledgePack.UnitOfAlias("text editor"),
+            "按「text editor」应找到 ui.textWindow");
+        if (KnowledgePack.Cards.TryGetValue("ui.textWindow", out KnowledgePack.UnitCard? card))
+        {
+            Check.Contains(card.Summary ?? "", "文本编辑器", "ui.textWindow 卡片摘要使用「文本编辑器」");
+        }
+
+        Dictionary<string, object?> payload = KnowledgePack.CompactCard(
+            StepRegistry.Default.Get("ui.textWindow").Spec);
+        payload["ok"] = true;
+        string textEditorCard = AiToolHandlers.RenderReceipt(payload);
+        Check.True(textEditorCard.Length <= 1300,
+            $"ui.textWindow 卡片超过 1,300 字符（{textEditorCard.Length}）");
+        Check.Note($"ui.textWindow 卡片 {textEditorCard.Length}/1300");
     }
 
     /// <summary>
@@ -1937,7 +1956,7 @@ internal static class KnowledgeSuite
 
         Check.True(expected["browser.pick"], "网页元素拾取器必须标成需要人操作");
         Check.True(expected["ui.confirm"], "确认框必须标成需要人操作");
-        Check.False(expected["ui.textWindow"], "文本窗口的模式相关，不能整步标成需要人操作");
+        Check.False(expected["ui.textWindow"], "文本编辑器的模式相关，不能整步标成需要人操作");
     }
 
     /// <summary>等人判定：声明优先，条件型按字面量 mode / wait；变量模式按「会等」保守处理。</summary>
@@ -1962,17 +1981,17 @@ internal static class KnowledgeSuite
         Check.False(HumanSteps.IsHuman(S("ui.progress")), "进度窗不阻塞");
         Check.True(HumanSteps.IsHuman(S("input.waitKey")), "等按键默认一直等用户按键");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("read")))),
-            "文本窗口「读取」会等用户点确定");
+            "文本编辑器「读取」会等用户点确定");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow",
                 ("mode", StepArg.FromText("show")), ("wait", StepArg.FromBool(true)))),
-            "文本窗口「显示 + 等关闭」会等");
+            "文本编辑器「显示 + 等关闭」会等");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("wait", StepArg.FromBool(true)))),
             "不写 mode 默认「显示」，勾了 wait 也等");
         Check.False(HumanSteps.IsHuman(S("ui.textWindow",
                 ("mode", StepArg.FromText("show")), ("wait", StepArg.FromBool(false)))),
-            "文本窗口「显示 + 不等关闭」不阻塞");
+            "文本编辑器「显示 + 不等关闭」不阻塞");
         Check.False(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("show")))),
-            "文本窗口「显示」默认不阻塞");
+            "文本编辑器「显示」默认不阻塞");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow",
                 ("mode", StepArg.FromText("show")), ("wait", StepArg.FromVar("等关闭")))),
             "wait 是变量时按会等保守处理");

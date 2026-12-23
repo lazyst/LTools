@@ -9,11 +9,11 @@ using LTools.Core.Actions;
 namespace LTools.Views;
 
 /// <summary>
-/// 记事本式 / 编辑器式的文本窗口：显示一段文本 / 代码，或让用户改完再读回。
+/// 记事本式 / 编辑器式的文本编辑器：显示一段文本 / 代码，或让用户改完再读回。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 由「文本窗口」动作单元（<c>ui.textWindow</c>）经 <see cref="Features.TextWindowService"/> 打开，
+/// 由「文本编辑器」动作单元（<c>ui.textWindow</c>）经 <see cref="Features.TextWindowService"/> 打开，
 /// 动作单元自己负责轮询结果——窗口**不是**模态的，这样流程停止热键仍然有效（模态对话框会卡住 UI 线程）。
 /// </para>
 /// <para>
@@ -100,7 +100,7 @@ public partial class TextViewWindow : Window
     {
         InitializeComponent();
 
-        Title = string.IsNullOrWhiteSpace(title) ? (editable ? "输入文本" : "文本窗口") : title.Trim();
+        Title = string.IsNullOrWhiteSpace(title) ? (editable ? "输入文本" : "文本编辑器") : title.Trim();
         _editable = editable;
         _dialog = dialog;
         _monospaceHint = monospace;

@@ -495,12 +495,12 @@
       }
     },
     "ui.textWindow": {
-      "aliases": ["文本窗口", "结果窗", "text window"],
-      "summary": "把文本 / 列表 / Markdown 显示在结果窗里。",
+      "aliases": ["文本编辑器", "text editor"],
+      "summary": "把文本 / 列表 / Markdown 显示在文本编辑器里。",
       "pitfalls": ["mode=read 与 show+wait 会等人；默认 show 不阻塞。", "language=markdown 可切预览。"],
       "refs": ["skills/ui"],
       "example": {
-        "name": "显示结果窗",
+        "name": "显示文本",
         "steps": [
           { "unit": "ui.textWindow", "in": { "mode": "show", "title": "结果", "text": "处理完成" } }
         ]

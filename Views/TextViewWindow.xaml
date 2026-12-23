@@ -24,7 +24,7 @@
 
         <!-- 标题栏右侧的状态徽标（只读 / 读写）在代码里建：见 ApplyModeChrome。
              图钉 = 置顶：默认不置顶（普通窗口，会被别的程序盖住、可从任务栏找回），
-             钉住时记住到 ui.json（TextWindowTopmost），以后打开的文本窗口也钉住。 -->
+             钉住时记住到 ui.json（TextWindowTopmost），以后打开的文本编辑器也钉住。 -->
         <controls:TitleBar Grid.Row="0" x:Name="Bar" ShowPin="True" PinClicked="Bar_PinClicked"/>
 
         <!-- 正文：只读模式不可编辑（仍可选中复制），读写模式可编辑。

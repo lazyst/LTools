@@ -13,7 +13,7 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 文本窗口的查找 / 替换：源码与 Markdown 预览共用一条查找条。
+/// 文本编辑器的查找 / 替换：源码与 Markdown 预览共用一条查找条。
 /// </summary>
 /// <remarks>
 /// 源码用 AvalonEdit 的背景渲染层画全部命中，当前命中额外选中；预览用 RichTextBox + 自绘命中框

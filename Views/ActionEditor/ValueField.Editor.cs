@@ -8,7 +8,7 @@ namespace LTools.Views;
 
 /// <summary>
 /// 值字段的多行形态：单行仍是主题的 <see cref="TextBox"/>，多行换成
-/// <see cref="SyntaxEditor"/>（高亮 / 格式化 / 文本窗口），其余三态与来源逻辑不变。
+/// <see cref="SyntaxEditor"/>（高亮 / 格式化 / 文本编辑器），其余三态与来源逻辑不变。
 /// </summary>
 public partial class ValueField
 {
@@ -46,7 +46,7 @@ public partial class ValueField
         }
     }
 
-    /// <summary>多行文本的语法（高亮 / 格式化 / 文本窗口）。</summary>
+    /// <summary>多行文本的语法（高亮 / 格式化 / 文本编辑器）。</summary>
     public CodeLanguage SyntaxLanguage
     {
         get => _language;

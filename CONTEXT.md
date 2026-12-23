@@ -982,6 +982,11 @@ _不要用_：编号、主键、GUID、短号
 
 ## 界面
 
+**文本编辑器**：
+`ui.textWindow` 打开的窗口（内部类 `TextViewWindow`、动作单元 `TextWindowUnit`）：只读显示或读写编辑文本、Markdown、代码，内容格式决定高亮，Markdown 可切预览。
+原名「文本窗口」。
+_不要用_：结果窗（截图 Pro 的「识别结果窗」是另一个窗口）
+
 **占位文字**（placeholder）：
 输入框为空、可编辑且启用时显示的浅色提示，不是输入框的值；全局由 `TextBoxPlaceholder` 附加属性提供。
 _不要用_：水印、提示文本、默认文本、灰字

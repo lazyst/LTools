@@ -380,7 +380,7 @@ internal static class UiDialogHost
                     key, title, req.Text ?? "", read, req.Monospace, append, activate: read,
                     language: language, baseDirectory: req.BaseDirectory);
 
-                // 取消只关这一扇：key 为空时 TextWindowService.Close 会关掉全部文本窗口，太宽。
+                // 取消只关这一扇：key 为空时 TextWindowService.Close 会关掉全部文本编辑器，太宽。
                 Open[req.DialogId] = () =>
                 {
                     if (!window.IsClosed) window.Close();

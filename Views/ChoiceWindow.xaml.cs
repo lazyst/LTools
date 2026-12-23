@@ -13,7 +13,7 @@ namespace LTools.Views;
 /// <remarks>
 /// <para>
 /// 由 <c>ui.confirm</c> / <c>ui.select</c> 经 <see cref="Features.ChoiceWindowService"/> 打开，
-/// 动作单元自己轮询结果——和文本窗口一样**不用 <c>ShowDialog</c>**：模态对话框会卡住 UI 线程，
+/// 动作单元自己轮询结果——和文本编辑器一样**不用 <c>ShowDialog</c>**：模态对话框会卡住 UI 线程，
 /// 停止热键就中止不了流程了。
 /// </para>
 /// <para>

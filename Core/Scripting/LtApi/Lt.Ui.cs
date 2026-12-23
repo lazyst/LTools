@@ -1,6 +1,6 @@
 namespace LTools.Features.Script;
 
-/// <summary>提示、确认、输入、选择、文本窗口。</summary>
+/// <summary>提示、确认、输入、选择、文本编辑器。</summary>
 public sealed class LtUi
 {
     private readonly LtInvoke _lt;

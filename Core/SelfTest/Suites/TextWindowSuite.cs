@@ -6,7 +6,7 @@ using LTools.Core.Actions;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 文本窗口（动作单元 <c>ui.textWindow</c>）的窗口偏好：**默认不置顶**，置顶走标题栏图钉并记进
+/// 文本编辑器（动作单元 <c>ui.textWindow</c>）的窗口偏好：**默认不置顶**，置顶走标题栏图钉并记进
 /// <c>configs/ui.json</c> 的 <c>TextWindowTopmost</c>。见 <c>Views/TextViewWindow</c> 的类注释。
 /// </summary>
 /// <remarks>
@@ -17,9 +17,10 @@ internal static class TextWindowSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("textWindow", "文本窗口默认不置顶", DefaultNotTopmost));
+        cases.Add(new("textWindow", "文本编辑器默认不置顶", DefaultNotTopmost));
         cases.Add(new("textWindow", "置顶偏好写进 ui.json 并与速记互不影响", RoundTrip));
-        cases.Add(new("textWindow", "文本窗口单元声明 Markdown 开关（只在显示方式）", SpecHasMarkdown));
+        cases.Add(new("textWindow", "文本编辑器显示名与默认标题说明", DisplayName));
+        cases.Add(new("textWindow", "文本编辑器单元声明 Markdown 开关（只在显示方式）", SpecHasMarkdown));
         cases.Add(new("textWindow", "长文本框依赖的 WinForms 程序集能加载", WinFormsLoadable));
     }
 
@@ -34,11 +35,11 @@ internal static class TextWindowSuite
         var cfg = new AppConfig { TextWindowTopmost = true, QuickNoteTopmost = false };
         UiStateFile ui = ConfigBundle.ToUi(cfg);
 
-        Check.True(ui.TextWindowTopmost, "ToUi 带上文本窗口置顶偏好");
+        Check.True(ui.TextWindowTopmost, "ToUi 带上文本编辑器置顶偏好");
         Check.False(ui.QuickNoteTopmost, "速记的置顶不被带过来（两个偏好各自独立）");
 
         var pinnedNote = new AppConfig { QuickNoteTopmost = true };
-        Check.False(pinnedNote.TextWindowTopmost, "速记钉住不等于文本窗口钉住");
+        Check.False(pinnedNote.TextWindowTopmost, "速记钉住不等于文本编辑器钉住");
     }
 
     /// <summary>
@@ -52,6 +53,16 @@ internal static class TextWindowSuite
         try { loadable = Type.GetType("System.Windows.Forms.Cursor, System.Windows.Forms") != null; }
         catch { loadable = false; }
         Check.True(loadable, "System.Windows.Forms.Cursor 能加载（自包含包别删这个程序集）");
+    }
+
+    private static void DisplayName()
+    {
+        UnitSpec spec = StepRegistry.Default.Get("ui.textWindow").Spec;
+        Check.Equal("ui.textWindow", spec.Key, "动作单元键保持不变");
+        Check.Equal("文本编辑器", spec.Name, "单元显示名统一为「文本编辑器」");
+        InputSpec title = spec.Inputs.Single(i => i.Key == "title");
+        Check.Contains(title.Description, "文本编辑器", "只读空标题兜底称「文本编辑器」");
+        Check.Contains(title.Description, "输入文本", "读写空标题兜底仍称「输入文本」");
     }
 
     private static void SpecHasMarkdown()

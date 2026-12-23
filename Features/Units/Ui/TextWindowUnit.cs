@@ -8,7 +8,7 @@ using LTools.Views;
 namespace LTools.Features.Units.Ui;
 
 /// <summary>
-/// 记事本式的文本窗口：显示文本 / 数据，或让用户改完读回（<c>ui.textWindow</c>）。
+/// 记事本式的文本编辑器：显示文本 / 数据，或让用户改完读回（<c>ui.textWindow</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -35,7 +35,7 @@ public sealed class TextWindowUnit : IStepUnit
     public UnitSpec Spec { get; } = new()
     {
         Key = "ui.textWindow",
-        Name = "文本窗口",
+        Name = "文本编辑器",
         Category = "界面",
         Icon = "window",
         Description = "编辑器式窗口：只读显示一段文本 / 代码，或读写让用户改完读回；内容格式决定高亮，Markdown 可切预览。同一「复用键」只开一个窗口",
@@ -51,7 +51,7 @@ public sealed class TextWindowUnit : IStepUnit
                     ("close", [])),
                 Description: "只读 = 不可编辑（默认不阻塞）；读写 = 可编辑，点「确定」后返回内容；关闭窗口 = 按复用键关掉"),
             new InputSpec("title", "标题", ValueKind.text,
-                Description: "窗口标题；留空时只读方式用「文本窗口」、读写方式用「输入文本」"),
+                Description: "窗口标题；留空时只读方式用「文本编辑器」、读写方式用「输入文本」"),
             new InputSpec("text", "内容", null, InputEditor.multiline,
                 Description: "要显示的文本；列表按每行一项、对象按 JSON 展开。读写方式下是预填内容"),
             new InputSpec("key", "复用键", ValueKind.text,
@@ -86,7 +86,7 @@ public sealed class TextWindowUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         var app = Application.Current
-            ?? throw new ActionException("界面未初始化，无法打开文本窗口");
+            ?? throw new ActionException("界面未初始化，无法打开文本编辑器");
 
         string mode = args.Text("mode").Trim().ToLowerInvariant();
         string key = args.Text("key").Trim();

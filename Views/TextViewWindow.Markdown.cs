@@ -7,7 +7,7 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 文本窗口的 Markdown 编辑增强：工具栏、书写辅助、自动配对、行操作、跳行、缩放、纯文本粘贴。
+/// 文本编辑器的 Markdown 编辑增强：工具栏、书写辅助、自动配对、行操作、跳行、缩放、纯文本粘贴。
 /// 行为与速记共用 <see cref="MarkdownEditing"/> / <see cref="MarkdownToolbar"/>。
 /// </summary>
 public partial class TextViewWindow

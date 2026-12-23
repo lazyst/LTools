@@ -115,7 +115,7 @@ public enum BodyKind
 /// 规格见 <c>docs/params.md</c>。
 /// </param>
 /// <param name="Language">
-/// 多行文本里的语法（高亮 / 格式化 / 文本窗口用）。代码类参数不必填，编辑器按动作单元键推导；
+/// 多行文本里的语法（高亮 / 格式化 / 文本编辑器用）。代码类参数不必填，编辑器按动作单元键推导；
 /// 只有 JSON / HTML 这类「编辑器形态是普通多行、但内容有语法」的参数才需要显式写。
 /// </param>
 public sealed record InputSpec(

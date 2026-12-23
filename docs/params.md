@@ -18,7 +18,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 
 - `Editor` 决定控件：text / multiline / code / number / boolean / enumList / file / folder / image / key / flags /
   macroData / region / variable …
-- `Language` 只是多行文本的语法（高亮 / 格式化 / 文本窗口），默认 `text`。代码类参数不用填，
+- `Language` 只是多行文本的语法（高亮 / 格式化 / 文本编辑器），默认 `text`。代码类参数不用填，
   编辑器按动作单元键推导；JSON / HTML 这类「编辑器是普通多行、内容有语法」的参数才显式写。
 - `Advanced: true` 的参数收进「▸ 高级参数（N）」；**超时这类用户必须看见的不要设 Advanced**。
 - `Description` 是输入框下方的「该填什么」；没写时由 `InputHint` 按类型给默认说明。下拉与开关默认不挂说明。
@@ -49,7 +49,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   `__resources` = 用户资源目录 `resources/` 的绝对路径。
   图片参数里「引用资源目录…」只写 `${__resources}/…`、不复制文件（复制进动作走「换图…」/ 粘贴）。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
-  清空 / 格式化 / 在文本窗口中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
+  清空 / 格式化 / 在文本编辑器中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
 - 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程 / 应用、
   屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。搜索同时匹配条目文字与值。
 - 弹层只列这个参数适用的项：`InputSpec.Pickers`（`PickerKind`，flags）声明，未声明按 `InputEditor` 推默认

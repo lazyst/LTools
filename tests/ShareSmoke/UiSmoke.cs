@@ -314,7 +314,7 @@ internal static class UiSmoke
 
             Window? viewer = Application.Current.Windows.OfType<Window>()
                 .FirstOrDefault(w => w.GetType().Name == "TextViewWindow");
-            check(viewer != null, "双击收到的文字能打开只读文本窗口");
+            check(viewer != null, "双击收到的文字能打开只读文本编辑器");
             viewer?.Close();
             Flush();
         }

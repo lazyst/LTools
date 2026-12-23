@@ -14,7 +14,7 @@ using LTools.Views.Controls;
 namespace TextWindowSmoke;
 
 /// <summary>
-/// 真鼠标输入：文本窗口正文点到后还能不能点底栏；下拉框悬停最后一项会不会自己滚。
+/// 真鼠标输入：文本编辑器正文点到后还能不能点底栏；下拉框悬停最后一项会不会自己滚。
 /// </summary>
 internal static partial class Program
 {
@@ -31,7 +31,7 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// 读写文本窗口：点正文 → 鼠标变成编辑样式；再点底栏「确定」必须能点到。
+    /// 读写文本编辑器：点正文 → 鼠标变成编辑样式；再点底栏「确定」必须能点到。
     /// 用户报过：点过正文后底栏按钮全点不到，鼠标一直保持编辑样式（鼠标捕获没释放）。
     /// </summary>
     private static void TextFooterClicks()
@@ -152,10 +152,10 @@ internal static partial class Program
         window.Height = 420;
         window.Show();
         Pump(220);
-        // 同进程新窗口可能把 blocker 挤掉：显示后再把 blocker 点回激活态，模拟「文本窗口不是前台」。
+        // 同进程新窗口可能把 blocker 挤掉：显示后再把 blocker 点回激活态，模拟「文本编辑器不是前台」。
         blocker.Activate();
         Pump(160);
-        Check("激活点击用例：文本窗口先不是激活窗口", !window.IsActive,
+        Check("激活点击用例：文本编辑器先不是激活窗口", !window.IsActive,
             "IsActive=" + window.IsActive);
 
         var body = (SyntaxEditor)Field(window, "Body");
