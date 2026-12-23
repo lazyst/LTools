@@ -42,7 +42,7 @@ internal static class CaptureActionLayoutStore
             if (ui.CaptureActionGroups is not { Count: > 0 } && ui.CaptureActionHidden is not { Count: > 0 })
                 return CaptureActionLayout.Default();
 
-            // 从没改过布局的老配置（还是上一版「识别 + 二维码」那一叠）→ 跟新版默认走；
+            // 从没改过布局的老配置（还是历史默认原文）→ 跟当前默认走；
             // 用户动过一叠就原样保留（与 ToolLayoutStore 同一条口径）。
             if (CaptureActionLayout.IsLegacyDefault(ui.CaptureActionGroups, ui.CaptureActionHidden))
                 return CaptureActionLayout.Default();

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LTools.Views.CapturePro;
 
 namespace CaptureOverlaySmoke;
@@ -46,6 +47,33 @@ internal static partial class Program
         Check(row.Children.Count > 3 && row.Children[3] is Border { } sep &&
               ReferenceEquals(sep.Style, toolbar.FindResource("SeparatorBar")),
             "选择元素后面才分一条竖线（照上游 select-separator）");
+
+        // 完成动作图标走同一套 24×24 Uniform Path；「识别并翻译」的墨迹要跟同排图标同高同量级
+        // （A → 字形不是靠单独放大 Viewbox，而是几何本身占满 1024 画布）。
+        Button ActionButtonByTip(string part) => row.Children.OfType<Button>()
+            .First(b => (b.ToolTip?.ToString() ?? "").Contains(part));
+        var translateIcon = (System.Windows.Shapes.Path)ActionButtonByTip("识别并翻译").Content;
+        var recognizeIcon = (System.Windows.Shapes.Path)ActionButtonByTip("文本识别").Content;
+        var pinIcon = (System.Windows.Shapes.Path)ActionButtonByTip("贴图到屏幕").Content;
+        Check(Math.Abs(translateIcon.Width - 24) < 0.01
+              && Math.Abs(translateIcon.Width - recognizeIcon.Width) < 0.01
+              && translateIcon.Stretch == Stretch.Uniform,
+            "识别并翻译图标与同排一样是 24 格 Uniform（不靠单独放大）");
+        var translateInk = MeasureIconInk(translateIcon.Data);
+        var recognizeInk = MeasureIconInk(recognizeIcon.Data);
+        var pinInk = MeasureIconInk(pinIcon.Data);
+        Check(translateInk.Width >= 820 && translateInk.Width <= 900
+              && translateInk.Height >= 700 && translateInk.Height <= 820,
+            $"识别并翻译图标实际墨迹约 820~900 × 700~820（实际 {translateInk.Width:0} × {translateInk.Height:0}）");
+        Check(translateInk.Width >= recognizeInk.Width * 0.9
+              && translateInk.Height >= recognizeInk.Height * 0.8
+              && translateInk.Height >= pinInk.Height * 0.8,
+            $"识别并翻译图标与同排图标同量级（翻译 {translateInk.Width:0}×{translateInk.Height:0}，"
+            + $"识别 {recognizeInk.Width:0}×{recognizeInk.Height:0}，贴图 {pinInk.Width:0}×{pinInk.Height:0}）");
+        Check(translateInk.Area >= recognizeInk.Area * 0.85 && translateInk.Area >= pinInk.Area * 0.85,
+            $"识别并翻译图标墨迹面积与同排同量级（翻译 {translateInk.Area:0}，识别 {recognizeInk.Area:0}，贴图 {pinInk.Area:0}）");
+        Check(Math.Abs(translateInk.CenterX - 512) <= 16 && Math.Abs(translateInk.CenterY - 512) <= 16,
+            $"识别并翻译图标墨迹居中（中心 {translateInk.CenterX:0.#}, {translateInk.CenterY:0.#}）");
 
         // 点「移动」：进移动模式，样式参数条收起、移动参数条出现，工具仍停在「选择」
         moveBtn!.IsChecked = true;
@@ -232,5 +260,45 @@ internal static partial class Program
             "编辑窗把手后面是「移动画布」+「选择元素」两格");
         Save(CropElement(edit, editToolbar), Path.Combine(_outDir, "toolbar-ui-edit.png"));
         edit.Close();
+    }
+
+    /// <summary>
+    /// 量一个 1024 画布图标的实际墨迹（忽略零面积对角线与透明像素）：
+    /// 墨迹宽高、中心与覆盖面积（按 alpha 累加，抗锯齿也算覆盖率）。
+    /// </summary>
+    private static (double Width, double Height, double CenterX, double CenterY, double Area)
+        MeasureIconInk(Geometry geometry)
+    {
+        const int Size = 1024;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            dc.DrawGeometry(Brushes.Black, null, geometry);
+
+        var bitmap = new RenderTargetBitmap(Size, Size, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        int stride = Size * 4;
+        var pixels = new byte[stride * Size];
+        bitmap.CopyPixels(pixels, stride, 0);
+
+        int minX = Size, minY = Size, maxX = -1, maxY = -1;
+        double area = 0;
+        for (int y = 0; y < Size; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < Size; x++)
+            {
+                byte alpha = pixels[row + x * 4 + 3];
+                if (alpha == 0) continue;
+                area += alpha / 255.0;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+
+        if (maxX < 0) return (0, 0, 0, 0, 0);
+        return (maxX - minX + 1, maxY - minY + 1,
+            (minX + maxX + 1) / 2.0, (minY + maxY + 1) / 2.0, area);
     }
 }

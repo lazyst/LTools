@@ -84,8 +84,9 @@ internal sealed class CaptureActionLayout
     private static ActionPosition Line() => new(true, Array.Empty<CaptureActionTool>());
 
     /// <summary>
-    /// 默认布局（照上游 <c>actionDefaultPositions</c> 映射到本项目的动作集）：
-    /// 识别（文字 / 表格 / 文档 / 二维码 / LaTeX / Markdown / HTML）│ 录屏 │ 贴图 / 实时贴图 │
+    /// 默认布局（照上游 <c>actionDefaultPositions</c> 映射到本项目的动作集，并把「识别」叠放在
+    /// 「识别并翻译」左边）：
+    /// 录屏 │ 贴图 / 实时贴图 │ 识别（文字 / 表格 / 文档 / 二维码 / LaTeX / Markdown / HTML）│
     /// 识别并翻译 │ 长截图 │ 打印 / 快速保存 / 另存为 │ 更多 ｜ 取消 │ 复制。
     /// </summary>
     /// <remarks>
@@ -94,10 +95,13 @@ internal sealed class CaptureActionLayout
     /// **点上就是文本识别**，所以把「文本识别」放在这一叠的最后；「显示二维码」是结果窗的
     /// 二维码页签（上游没有单独动作，但本项目一直有，用户也在用）。
     /// 只有「取消」前面那条竖线与上游一致，其余位置直接相邻（上游也是这样）。
+    /// 「识别」叠按用户要求放在「贴图 / 实时贴图」与「识别并翻译」之间。
     /// </remarks>
     public static CaptureActionLayout Default() => new(
         new List<ActionPosition>
         {
+            Stack(CaptureActionTool.Record),
+            Stack(CaptureActionTool.Live, CaptureActionTool.Pin),
             // 照上游 actionDefaultPositions 第一叠（转 Markdown / HTML / LaTeX / 二维码 / 文档 / 表格）
             // 加上「文本识别」：**按钮上露的是这一叠的最后一项 = 文本识别**，点它就是文本识别；
             // 悬停弹出整叠（按 position 反过来排）：文本识别 / 表格识别 / 文档识别 / 二维码识别 /
@@ -105,8 +109,6 @@ internal sealed class CaptureActionLayout
             Stack(CaptureActionTool.Html, CaptureActionTool.Markdown,
                 CaptureActionTool.Latex, CaptureActionTool.Barcode, CaptureActionTool.Document,
                 CaptureActionTool.Table, CaptureActionTool.Recognize),
-            Stack(CaptureActionTool.Record),
-            Stack(CaptureActionTool.Live, CaptureActionTool.Pin),
             Stack(CaptureActionTool.Translate),
             Stack(CaptureActionTool.Scroll),
             Stack(CaptureActionTool.Print, CaptureActionTool.QuickSave, CaptureActionTool.SaveAs),
@@ -180,30 +182,63 @@ internal sealed class CaptureActionLayout
     public static CaptureActionLayout Parse(IReadOnlyList<string>? lines, IReadOnlyList<string>? hidden) =>
         Normalize(lines, hidden, appendMissing: true);
 
-    /// <summary>上一版（识别 + 二维码一叠）的默认布局原文，只用来把「从没改过布局」的老配置迁到新版。</summary>
-    private static readonly string[] LegacyDefaultLines =
+    /// <summary>
+    /// 历史上的两版默认布局原文，只用来把「从没改过布局」的老配置迁到当前默认：
+    /// 更早的「识别 + 二维码一叠」，以及上一版「识别叠在最左」。
+    /// </summary>
+    private static readonly string[][] LegacyDefaultLayouts =
     {
-        "qrcode,recognize",
-        "record-screen",
-        "pin-to-screen,pin-live",
-        "text-translation",
-        "scrolling-screenshot",
-        "print,quick-save,save-as-file",
-        "more",
-        SeparatorKey,
-        "cancel",
-        "copy",
+        new[]
+        {
+            "qrcode,recognize",
+            "record-screen",
+            "pin-to-screen,pin-live",
+            "text-translation",
+            "scrolling-screenshot",
+            "print,quick-save,save-as-file",
+            "more",
+            SeparatorKey,
+            "cancel",
+            "copy",
+        },
+        new[]
+        {
+            "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,"
+                + "document-recognition,table-recognition,recognize",
+            "record-screen",
+            "pin-live,pin-to-screen",
+            "text-translation",
+            "scrolling-screenshot",
+            "print,quick-save,save-as-file",
+            "more",
+            SeparatorKey,
+            "cancel",
+            "copy",
+        },
     };
 
-    /// <summary>落盘的这份布局是不是「上一版默认」（是 → 迁到本版默认；否 → 用户改过，原样保留）。</summary>
+    /// <summary>落盘的这份布局是不是「历史默认」（是 → 迁到当前默认；否 → 用户改过，原样保留）。</summary>
     public static bool IsLegacyDefault(IReadOnlyList<string>? lines, IReadOnlyList<string>? hidden)
     {
-        if (lines == null || lines.Count != LegacyDefaultLines.Length) return false;
-        for (int i = 0; i < LegacyDefaultLines.Length; i++)
-            if (!string.Equals(lines[i]?.Trim(), LegacyDefaultLines[i], StringComparison.OrdinalIgnoreCase))
-                return false;
+        if (lines == null) return false;
+        if (hidden != null && hidden.Any(h => !string.IsNullOrWhiteSpace(h))) return false;
 
-        return hidden == null || hidden.All(h => string.IsNullOrWhiteSpace(h));
+        foreach (var legacy in LegacyDefaultLayouts)
+        {
+            if (lines.Count != legacy.Length) continue;
+
+            bool same = true;
+            for (int i = 0; i < legacy.Length; i++)
+            {
+                if (string.Equals(lines[i]?.Trim(), legacy[i], StringComparison.OrdinalIgnoreCase)) continue;
+                same = false;
+                break;
+            }
+
+            if (same) return true;
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -100,16 +100,17 @@ internal static partial class Program
 
             var defaultOrder = new[]
             {
+                "Record", "Live", "Pin",
                 "Html", "Markdown", "Latex", "Barcode", "Document", "Table", "Recognize",
-                "Record", "Live", "Pin", "Translate", "Scroll",
+                "Translate", "Scroll",
                 "Print", "QuickSave", "SaveAs", "More", "Cancel", "Copy",
             };
 
-            // ============ ① 默认布局：顺序照上游 actionDefaultPositions ============
+            // ============ ① 默认布局：录屏 → 贴图 / 实时 → 识别 → 识别并翻译 → 长截图 → … ============
             var first = OpenOverlay();
             var order = OrderOf(ToolbarOf(first));
             Check(order.SequenceEqual(defaultOrder),
-                "默认顺序：识别（文字 / 表格 / 文档 / 二维码 / Markdown / HTML）│ 录屏 │ 贴图 / 实时 │ 识别并翻译 │ 长截图 │ 打印 / 快速保存 / 另存为 │ 更多 ｜ 取消 │ 复制："
+                "默认顺序：录屏 │ 贴图 / 实时 │ 识别（文字 / 表格 / 文档 / 二维码 / Markdown / HTML）│ 识别并翻译 │ 长截图 │ 打印 / 快速保存 / 另存为 │ 更多 ｜ 取消 │ 复制："
                 + string.Join(",", order));
 
             // 1 条（工具格与撤销 / 重做之间）+ 1 条（撤销 / 重做与完成动作之间）+ 1 条（布局里取消前面那条）
@@ -167,15 +168,22 @@ internal static partial class Program
             var rows = Rows(editor);
             Check(rows.Count == 18, $"编辑器列出 18 个动作（实际 {rows.Count}）");
             Check(string.Join(",", rows.Select(r => r.Tag?.ToString())) ==
-                  "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,"
-                  + "table-recognition,recognize,record-screen,pin-live,pin-to-screen,"
-                  + "text-translation,scrolling-screenshot,print,quick-save,save-as-file,more,cancel,copy",
-                "编辑器行顺序照默认布局（识别那一叠按 position 排）：" + string.Join(",", rows.Select(r => r.Tag)));
+                  "record-screen,pin-live,pin-to-screen,"
+                  + "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,"
+                  + "table-recognition,recognize,text-translation,scrolling-screenshot,"
+                  + "print,quick-save,save-as-file,more,cancel,copy",
+                "编辑器行顺序照默认布局（录屏 / 贴图 / 识别那一叠按 position 排）：" + string.Join(",", rows.Select(r => r.Tag)));
             Check(!GroupBox(rows[0]).IsEnabled, "第一行不能「另起一组」（前面没有东西）");
             Check(GroupBox(rows[1]).IsEnabled, "第二行可以「另起一组」");
-            var recordIdx = rows.FindIndex(r => (string?)r.Tag == "record-screen");
-            Check(GroupBox(rows[recordIdx]).IsChecked == true,
-                "录屏默认就是新组的开头（识别那一叠与录屏分开）");
+            var pinIdx = rows.FindIndex(r => (string?)r.Tag == "pin-live");
+            Check(GroupBox(rows[pinIdx]).IsChecked == true,
+                "实时贴图默认就是新组的开头（录屏与贴图分开）");
+            var recognizeIdx = rows.FindIndex(r => (string?)r.Tag == "convert-to-html");
+            Check(GroupBox(rows[recognizeIdx]).IsChecked == true,
+                "识别叠默认就是新组的开头（贴图与识别分开）");
+            var translateIdx = rows.FindIndex(r => (string?)r.Tag == "text-translation");
+            Check(recognizeIdx < translateIdx && translateIdx - recognizeIdx == 7,
+                "编辑器里识别叠排在识别并翻译前面（紧邻）");
             Check(VisibleBox(rows[0]).IsChecked == true, "默认都显示");
             Check(RowButtons(rows[0]).Count == 2, "每行有上移 / 下移两个按钮");
 
@@ -238,8 +246,8 @@ internal static partial class Program
             var editOrder = OrderOf(editToolbar);
             Check(editOrder.SequenceEqual(new[]
             {
-                "Recognize", "Pin", "Print", "QuickSave", "SaveAs", "Copy",
-            }), "编辑窗只排用得到的：识别 / 贴图 / 打印 / 快速保存 / 另存为 / 复制：" + string.Join(",", editOrder));
+                "Pin", "Recognize", "Print", "QuickSave", "SaveAs", "Copy",
+            }), "编辑窗只排用得到的：贴图 / 识别 / 打印 / 快速保存 / 另存为 / 复制：" + string.Join(",", editOrder));
 
             // ============ ⑦ 恢复默认 ============
             editor = OpenEditor();
@@ -254,6 +262,25 @@ internal static partial class Program
             Check(OrderOf(ToolbarOf(third)).SequenceEqual(defaultOrder),
                 "「恢复默认」把顺序与显隐一起还原");
             Check(GroupLines(third) == 3, "恢复默认后又是 3 条竖线（布局里那条 + 工具 / 撤销那两条）");
+
+            // ============ ⑧ 上一版默认（识别叠在最左）读盘自动迁到当前默认顺序 ============
+            var previousDefaultLines = new List<string>
+            {
+                "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,"
+                    + "document-recognition,table-recognition,recognize",
+                "record-screen", "pin-live,pin-to-screen", "text-translation",
+                "scrolling-screenshot", "print,quick-save,save-as-file", "more", "-", "cancel", "copy",
+            };
+            object previousLayout = layoutType.GetMethod("Parse", Stat)!
+                .Invoke(null, new object?[] { previousDefaultLines, Array.Empty<string>() })!;
+            storeType.GetMethod("Save", Stat)!.Invoke(null, new[] { previousLayout });
+            storeType.GetMethod("Forget", Stat)!.Invoke(null, null);
+
+            var migrated = OpenOverlay();
+            Check(OrderOf(ToolbarOf(migrated)).SequenceEqual(defaultOrder),
+                "上一版默认落盘（识别叠在最左）读盘仍按当前默认顺序排："
+                + string.Join(",", OrderOf(ToolbarOf(migrated))));
+            Check(GroupLines(migrated) == 3, "迁移后竖线仍是一条布局线（共 3 条）");
         }
         finally
         {

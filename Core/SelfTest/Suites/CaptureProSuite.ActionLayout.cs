@@ -25,17 +25,23 @@ internal static partial class CaptureProSuite
         Check.Equal(18, defaults.VisibleCount, "默认 18 个动作全在工具条上");
         Check.Equal(0, defaults.Hidden.Count, "默认一个都不收起来");
         Check.Equal(1, defaults.Positions.Count(p => p.IsSeparator), "默认只有一条竖线（照上游：取消前面）");
+        Check.Equal("record-screen", string.Join(",", defaults.Groups[0].Select(CaptureActionLayout.KeyOf)),
+            "第一叠：录屏");
+        Check.Equal("pin-live,pin-to-screen", string.Join(",", defaults.Groups[1].Select(CaptureActionLayout.KeyOf)),
+            "第二叠：实时贴图 / 贴图到屏幕");
         Check.Equal("convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize",
-            string.Join(",", defaults.Groups[0].Select(CaptureActionLayout.KeyOf)),
-            "第一叠：转 HTML / Markdown + LaTeX / 二维码 / 文档 / 表格识别 + 文本识别（按钮露最后一项 = 文本识别，悬停展开整叠）");
-        Check.Equal(CaptureActionTool.Recognize, defaults.Groups[0][^1],
-            "第一叠的按钮是「文本识别」（点它就是文本识别）");
+            string.Join(",", defaults.Groups[2].Select(CaptureActionLayout.KeyOf)),
+            "第三叠：转 HTML / Markdown + LaTeX / 二维码 / 文档 / 表格识别 + 文本识别（按钮露最后一项 = 文本识别，悬停展开整叠）");
+        Check.Equal(CaptureActionTool.Recognize, defaults.Groups[2][^1],
+            "识别叠的按钮是「文本识别」（点它就是文本识别）");
+        Check.Equal("text-translation", string.Join(",", defaults.Groups[3].Select(CaptureActionLayout.KeyOf)),
+            "识别叠紧挨在「识别并翻译」左边");
         Check.Equal("cancel", string.Join(",", defaults.Groups[^2].Select(CaptureActionLayout.KeyOf)),
             "竖线后面是「取消」");
         Check.Equal("copy", string.Join(",", defaults.Groups[^1].Select(CaptureActionLayout.KeyOf)),
             "最后一叠：复制（与取消相邻、中间没有竖线，照上游）");
         Check.Equal(
-            "转 HTML 转 Markdown LaTeX 公式识别 二维码识别 文档识别 表格识别 文本识别 │ 录屏 │ 实时贴图 贴图到屏幕 │ 识别并翻译 │ 长截图 │ 打印 快速保存 另存为 │ 更多 │ | │ 取消 │ 复制",
+            "录屏 │ 实时贴图 贴图到屏幕 │ 转 HTML 转 Markdown LaTeX 公式识别 二维码识别 文档识别 表格识别 文本识别 │ 识别并翻译 │ 长截图 │ 打印 快速保存 另存为 │ 更多 │ | │ 取消 │ 复制",
             defaults.Describe(), "摘要把每一叠与中文名都写出来（竖线写 |）");
 
         // ============ 键往返 ============
@@ -87,20 +93,39 @@ internal static partial class CaptureProSuite
         Check.Equal(9, CaptureActionLayout.Parse(new string[0], new string[0]).Groups.Count,
             "空集合也按默认布局");
 
-        // 上一版默认（识别 + 二维码一叠）自动迁到新版；用户动过一叠就原样保留
+        // 历史默认（更早的「识别 + 二维码」一叠）自动迁到当前默认；用户动过一叠就原样保留
         var legacy = new List<string>
         {
             "qrcode,recognize", "record-screen", "pin-to-screen,pin-live", "text-translation",
             "scrolling-screenshot", "print,quick-save,save-as-file", "more", "-", "cancel", "copy",
         };
         Check.True(CaptureActionLayout.IsLegacyDefault(legacy, Array.Empty<string>()),
-            "上一版 10 行默认会被认出来（读盘时迁到新版）");
+            "更早版本 10 行默认会被认出来（读盘时迁到当前默认）");
         Check.False(CaptureActionLayout.IsLegacyDefault(legacy, new[] { "more" }),
             "收起清单动过 → 不算旧默认（原样保留）");
         var custom = new List<string>(legacy);
         custom.RemoveAt(1);
         Check.False(CaptureActionLayout.IsLegacyDefault(custom, Array.Empty<string>()),
             "用户动过布局 → 原样保留");
+
+        // 上一版默认（识别叠在最左）也自动迁到当前默认
+        var previousDefault = new List<string>
+        {
+            "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,"
+                + "document-recognition,table-recognition,recognize",
+            "record-screen", "pin-live,pin-to-screen", "text-translation",
+            "scrolling-screenshot", "print,quick-save,save-as-file", "more", "-", "cancel", "copy",
+        };
+        Check.True(CaptureActionLayout.IsLegacyDefault(previousDefault, Array.Empty<string>()),
+            "上一版默认（识别叠在最左）会被认出来（读盘时迁到当前默认）");
+        Check.True(CaptureActionLayout.IsLegacyDefault(previousDefault, null),
+            "上一版默认 + 隐藏清单为空（null）同样算旧默认");
+        Check.False(CaptureActionLayout.IsLegacyDefault(previousDefault, new[] { "more" }),
+            "上一版默认但收起清单动过 → 不算旧默认");
+        var previousCustom = new List<string>(previousDefault);
+        previousCustom.RemoveAt(1);
+        Check.False(CaptureActionLayout.IsLegacyDefault(previousCustom, Array.Empty<string>()),
+            "上一版默认用户动过布局 → 原样保留");
         Check.False(CaptureActionLayout.IsLegacyDefault(null, null), "没有落盘 → 不算旧默认");
 
         // ============ 落盘往返 ============
@@ -108,7 +133,10 @@ internal static partial class CaptureProSuite
         var lines = defaults.ToLines();
         var hidden = defaults.ToHidden();
         Check.Equal(10, lines.Count, "一行一叠（竖线也占一行）");
-        Check.Equal("convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize", lines[0], "第一行就是第一叠");
+        Check.Equal("record-screen", lines[0], "第一行是录屏");
+        Check.Equal("pin-live,pin-to-screen", lines[1], "第二行是贴图 / 实时贴图");
+        Check.Equal("convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize",
+            lines[2], "第三行是识别叠（紧挨识别并翻译）");
         Check.Equal("-", lines[7], "第八行是那条竖线");
         Check.Equal(0, hidden.Count, "没有隐藏项时是空集合");
         Check.Equal(defaults.Describe(), CaptureActionLayout.Parse(lines, hidden).Describe(),
