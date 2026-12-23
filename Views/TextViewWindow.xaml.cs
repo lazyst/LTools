@@ -306,6 +306,8 @@ public partial class TextViewWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.ImeProcessed) return;
+
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
 
@@ -346,6 +348,14 @@ public partial class TextViewWindow : Window
         {
             e.Handled = true;
             GoToLine();
+            return;
+        }
+
+        // 与速记一致：仅 Markdown 格式下 Ctrl+P 在只读预览 / 源码之间切换（等价于勾选 / 取消底栏「预览」）
+        if (ctrl && e.Key == Key.P && IsMarkdown)
+        {
+            e.Handled = true;
+            PreviewCheck.IsChecked = PreviewCheck.IsChecked != true;
             return;
         }
 

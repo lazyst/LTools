@@ -287,7 +287,7 @@ dotnet run                                # 14 条，约 2 秒
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 195 条，约 30 秒
+dotnet run                                # 216 条，约 35 秒
 ```
 
 真开一扇 `TextViewWindow`（窗口行为本身不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
@@ -333,6 +333,12 @@ Markdown 续列表（LF 与 CRLF 不混行）、Tab 按 `Options.IndentationSize
 再抛 `MouseDoubleClick` 路由事件也不切回源码；取消勾选 `PreviewCheck` 后源码可输入，重新勾选回只读预览；
 并断言 `MarkdownView_MouseDoubleClick` / `TryJumpFromPreviewPoint` 已从窗口类型移除。截图：
 `markdown-preview-doubleclick.png`（选中）与 `markdown-preview-doubleclick-inactive.png`（失焦仍高亮）。
+
+Ctrl+P 预览段（`Program.Preview.cs` `PreviewCtrlPSection`）用真键盘注入 `Ctrl+P`：读写 Markdown 在源码焦点 /
+预览焦点 / 底栏「预览」复选框焦点 / 查找框焦点下都能开 / 关预览，源码焦点连按可开再关且回源码可编辑；
+只读 Markdown 默认预览，`Ctrl+P` 切到只读源码再切回预览；代码格式与纯文本格式不处理 `Ctrl+P`、不改勾选；
+同段先按真 `Ctrl+F` 确认查找条仍打开并聚焦（既有快捷键无回归），并断言 `Key.ImeProcessed` 不触发预览切换、
+`PreviewCheck.ToolTip` 注明 `Ctrl+P`。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 

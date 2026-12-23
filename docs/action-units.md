@@ -130,7 +130,7 @@ UnitSpec
   取消 / 超时 `found = false`）、`ui.confirm` 用户确认、`ui.toast` 消息提示、
   `ui.progress` 进度窗（同一复用键就地更新百分比，不阻塞后续步骤）、
   `system.playSound` 播放声音（系统提示音 / .wav，异步不阻塞）、
-  `ui.textWindow` 文本编辑器（`language` 决定高亮：`markdown` 可切只读预览、预览双击只选词；**可编辑时**所有格式都有 ASCII 自动配对 / 成对退格（受底栏「配对」开关控制）、Enter 缩进与空括号展开、Tab / Shift+Tab 多行缩进、行操作；Markdown 格式额外给工具栏 / 回车续写列表与引用；Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
+  `ui.textWindow` 文本编辑器（`language` 决定高亮：`markdown` 可切只读预览（`Ctrl+P` 或底栏「预览」，预览双击只选词）；**可编辑时**所有格式都有 ASCII 自动配对 / 成对退格（受底栏「配对」开关控制）、Enter 缩进与空括号展开、Tab / Shift+Tab 多行缩进、行操作；Markdown 格式额外给工具栏 / 回车续写列表与引用；Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
   （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字）
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）

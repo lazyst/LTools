@@ -19,7 +19,7 @@ namespace LTools.Features.Units.Ui;
 /// 「只读」默认不阻塞（流程继续跑，窗口留给用户看）；勾「等窗口关闭」才等。
 /// 「读写」是可编辑窗口，用户点「确定」后返回内容。两种模式都**不用模态对话框**：
 /// 流程在后台线程轮询，停止热键照样能中止（<c>ui.input</c> 用的是 ShowDialog，停不下来）。
-/// 内容格式（<c>language</c>）决定高亮；Markdown 额外提供「预览」开关，图片相对路径按当前作用域的素材根解析。
+/// 内容格式（<c>language</c>）决定高亮；Markdown 额外提供「预览」开关（Ctrl+P 切换），图片相对路径按当前作用域的素材根解析。
 /// </para>
 /// </remarks>
 public sealed class TextWindowUnit : IStepUnit
@@ -38,7 +38,7 @@ public sealed class TextWindowUnit : IStepUnit
         Name = "文本编辑器",
         Category = "界面",
         Icon = "window",
-        Description = "编辑器式窗口：只读显示一段文本 / 代码，或读写让用户改完读回；内容格式决定高亮，Markdown 可切预览。同一「复用键」只开一个窗口",
+        Description = "编辑器式窗口：只读显示一段文本 / 代码，或读写让用户改完读回；内容格式决定高亮，Markdown 可切预览（Ctrl+P）。同一「复用键」只开一个窗口",
         Inputs = new[]
         {
             new InputSpec("mode", "方式", ValueKind.text, InputEditor.enumList,
@@ -70,7 +70,7 @@ public sealed class TextWindowUnit : IStepUnit
                 Default: Value.FromText("text"),
                 Options: CodeLanguages.OptionKeys,
                 Labels: CodeLanguages.OptionLabelMap,
-                Description: "源码高亮用的格式；Markdown 可以切预览。窗口底栏也能临时换，但只影响显示，不改内容"),
+                Description: "源码高亮用的格式；Markdown 可以切预览（Ctrl+P）。窗口底栏也能临时换，但只影响显示，不改内容"),
         },
         Outputs = new[]
         {

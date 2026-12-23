@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -159,6 +160,209 @@ internal static partial class Program
 
         readOnly.Close();
         Pump(120);
+    }
+
+    /// <summary>
+    /// Ctrl+P 切换 Markdown 预览：读写 / 只读 Markdown 都能开 / 关；源码、底栏复选框、查找框焦点都生效；
+    /// 非 Markdown（代码 / 纯文本）不处理、不吞键；Ctrl+F 既有快捷键不受影响；IME 组字键不触发。
+    /// </summary>
+    private static void PreviewCtrlPSection()
+    {
+        const byte Ctrl = 0x11;
+        const byte P = 0x50;
+        const byte F = 0x46;
+
+        var window = new TextViewWindow("冒烟 · Ctrl+P 预览（读写）", "alpha beta", editable: true,
+            monospace: false, wrap: true, activate: true, language: CodeLanguage.markdown);
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = 140;
+        window.Top = 110;
+        window.Width = 680;
+        window.Height = 440;
+        window.Show();
+        Pump(250);
+        BringToFront(window);
+
+        var preview = (CheckBox)Field(window, "PreviewCheck");
+        var view = (RichTextBox)Field(window, "MarkdownView");
+        var body = (SyntaxEditor)Field(window, "Body");
+        var editor = Editor(window);
+        var findBar = (Border)Field(window, "FindBar");
+        var findBox = (TextBox)Field(window, "FindBox");
+
+        Check("Ctrl+P 用例：读写 Markdown 默认源码",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible
+            && view.Visibility == Visibility.Collapsed);
+        Check("预览开关提示注明 Ctrl+P", (preview.ToolTip as string)?.Contains("Ctrl+P") == true,
+            preview.ToolTip as string);
+
+        // 1) 焦点在源码编辑器：Ctrl+P 打开只读预览，再按回源码可编辑
+        body.FocusEditor();
+        Pump(100);
+        Check("Ctrl+P 前焦点在源码编辑器", body.EditorHasFocus);
+        PressCtrlKey(Ctrl, P);
+        Check("源码焦点 Ctrl+P 打开只读预览",
+            preview.IsChecked == true && view.Visibility == Visibility.Visible
+            && body.Visibility == Visibility.Collapsed,
+            $"preview={preview.IsChecked} · view={view.Visibility} · body={body.Visibility}");
+        PressCtrlKey(Ctrl, P);
+        Check("源码焦点再按 Ctrl+P 回源码可编辑",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible
+            && view.Visibility == Visibility.Collapsed && !body.IsReadOnly && !editor.IsReadOnly,
+            $"preview={preview.IsChecked} · body={body.Visibility} · readonly={body.IsReadOnly}");
+
+        // 2) 焦点在预览里：Ctrl+P 同样切回源码
+        body.FocusEditor();
+        Pump(80);
+        PressCtrlKey(Ctrl, P);
+        Check("预览状态重新打开", preview.IsChecked == true && view.Visibility == Visibility.Visible);
+        view.Focus();
+        Pump(80);
+        Check("焦点在只读预览里", view.IsKeyboardFocusWithin);
+        PressCtrlKey(Ctrl, P);
+        Check("焦点在预览时 Ctrl+P 切回源码",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible
+            && view.Visibility == Visibility.Collapsed);
+
+        // 3) 焦点在底栏「预览」复选框：Ctrl+P 也能切换
+        preview.Focus();
+        Pump(80);
+        Check("焦点在预览复选框", preview.IsKeyboardFocusWithin);
+        PressCtrlKey(Ctrl, P);
+        Check("焦点在预览复选框时 Ctrl+P 打开预览",
+            preview.IsChecked == true && view.Visibility == Visibility.Visible
+            && body.Visibility == Visibility.Collapsed);
+        PressCtrlKey(Ctrl, P);
+        Check("焦点在预览复选框时 Ctrl+P 关闭预览",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible
+            && view.Visibility == Visibility.Collapsed);
+
+        // 4) 焦点在查找框：先验 Ctrl+F 仍打开查找条并聚焦，再 Ctrl+P 开 / 关预览
+        body.FocusEditor();
+        Pump(80);
+        PressCtrlKey(Ctrl, F);
+        Check("Ctrl+F 仍打开查找条并聚焦查找框",
+            findBar.Visibility == Visibility.Visible && findBox.IsKeyboardFocusWithin,
+            $"findBar={findBar.Visibility} · focus={findBox.IsKeyboardFocusWithin}");
+        PressCtrlKey(Ctrl, P);
+        Check("查找框焦点 Ctrl+P 打开预览",
+            preview.IsChecked == true && view.Visibility == Visibility.Visible
+            && body.Visibility == Visibility.Collapsed);
+        PressCtrlKey(Ctrl, P);
+        Check("查找框焦点再按 Ctrl+P 关预览",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible
+            && view.Visibility == Visibility.Collapsed);
+        Call(window, "CloseFind");
+        Pump(80);
+
+        // 5) IME 组字键不是比较键，不触发预览切换
+        var imeArgs = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.ImeProcessed)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        typeof(TextViewWindow)
+            .GetMethod("OnPreviewKeyDown", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!
+            .Invoke(window, new object?[] { window, imeArgs });
+        Check("IME 组字按键不切换预览、不吞键",
+            !imeArgs.Handled && preview.IsChecked == false && body.Visibility == Visibility.Visible,
+            $"handled={imeArgs.Handled} · preview={preview.IsChecked}");
+
+        window.Close();
+        Pump(140);
+
+        // 6) 只读 Markdown：默认预览，Ctrl+P 源码 / 预览互切且源码保持只读
+        var readOnly = new TextViewWindow("冒烟 · Ctrl+P 预览（只读）", "alpha beta", editable: false,
+            monospace: false, wrap: true, activate: true, language: CodeLanguage.markdown);
+        readOnly.WindowStartupLocation = WindowStartupLocation.Manual;
+        readOnly.Left = 180;
+        readOnly.Top = 140;
+        readOnly.Width = 680;
+        readOnly.Height = 440;
+        readOnly.Show();
+        Pump(250);
+        BringToFront(readOnly);
+
+        var roPreview = (CheckBox)Field(readOnly, "PreviewCheck");
+        var roView = (RichTextBox)Field(readOnly, "MarkdownView");
+        var roBody = (SyntaxEditor)Field(readOnly, "Body");
+
+        Check("只读 Markdown 默认停在只读预览",
+            roPreview.IsChecked == true && roView.Visibility == Visibility.Visible
+            && roBody.Visibility == Visibility.Collapsed && roBody.IsReadOnly);
+        roView.Focus();
+        Pump(80);
+        PressCtrlKey(Ctrl, P);
+        Check("只读 Markdown Ctrl+P 切回只读源码",
+            roPreview.IsChecked == false && roBody.Visibility == Visibility.Visible
+            && roView.Visibility == Visibility.Collapsed && roBody.IsReadOnly,
+            $"preview={roPreview.IsChecked} · body={roBody.Visibility} · readonly={roBody.IsReadOnly}");
+        PressCtrlKey(Ctrl, P);
+        Check("只读 Markdown 再按 Ctrl+P 回只读预览",
+            roPreview.IsChecked == true && roView.Visibility == Visibility.Visible
+            && roBody.Visibility == Visibility.Collapsed && roBody.IsReadOnly);
+
+        readOnly.Close();
+        Pump(140);
+
+        // 7) 非 Markdown（代码 / 纯文本）：不处理 Ctrl+P、不吞键、不改变预览开关
+        var code = new TextViewWindow("冒烟 · Ctrl+P 非 Markdown", "var x = 1;", editable: true,
+            monospace: false, wrap: true, activate: true, language: CodeLanguage.csharp);
+        code.WindowStartupLocation = WindowStartupLocation.Manual;
+        code.Left = 200;
+        code.Top = 160;
+        code.Width = 680;
+        code.Height = 440;
+        code.Show();
+        Pump(250);
+        BringToFront(code);
+
+        var codePreview = (CheckBox)Field(code, "PreviewCheck");
+        var codeBody = (SyntaxEditor)Field(code, "Body");
+        var codeView = (RichTextBox)Field(code, "MarkdownView");
+
+        bool? beforeChecked = codePreview.IsChecked;
+        codeBody.FocusEditor();
+        Pump(80);
+        Check("非 Markdown 预览开关隐藏且看源码",
+            codePreview.Visibility == Visibility.Collapsed && codePreview.IsChecked != true
+            && codeBody.Visibility == Visibility.Visible && codeBody.EditorHasFocus,
+            $"visible={codePreview.Visibility} · checked={codePreview.IsChecked} · focus={codeBody.EditorHasFocus}");
+        PressCtrlKey(Ctrl, P);
+        Check("代码格式 Ctrl+P 不切预览、不改勾选",
+            codePreview.IsChecked == beforeChecked && codePreview.Visibility == Visibility.Collapsed
+            && codeBody.Visibility == Visibility.Visible && codeView.Visibility == Visibility.Collapsed,
+            $"checked={codePreview.IsChecked} · body={codeBody.Visibility} · view={codeView.Visibility}");
+
+        code.ApplyLanguage(CodeLanguage.text, fromUser: true);
+        Pump(100);
+        codeBody.FocusEditor();
+        Pump(80);
+        beforeChecked = codePreview.IsChecked;
+        PressCtrlKey(Ctrl, P);
+        Check("纯文本格式 Ctrl+P 不切预览、不改勾选",
+            codePreview.IsChecked == beforeChecked && codePreview.Visibility == Visibility.Collapsed
+            && codeBody.Visibility == Visibility.Visible && codeView.Visibility == Visibility.Collapsed,
+            $"checked={codePreview.IsChecked} · body={codeBody.Visibility} · view={codeView.Visibility}");
+
+        code.Close();
+        Pump(120);
+    }
+
+    private static void PressCtrlKey(byte ctrl, byte key)
+    {
+        keybd_event(ctrl, 0, 0, UIntPtr.Zero);
+        try
+        {
+            Pump(25);
+            keybd_event(key, 0, 0, UIntPtr.Zero);
+            Pump(25);
+            keybd_event(key, 0, KeyUp, UIntPtr.Zero);
+        }
+        finally
+        {
+            keybd_event(ctrl, 0, KeyUp, UIntPtr.Zero);
+        }
+        Pump(180);
     }
 
     private static string PreviewPointDiagnostic(RichTextBox view)
