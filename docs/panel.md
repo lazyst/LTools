@@ -25,8 +25,13 @@
 `Config/PanelConfig.cs`：`Global` + `Context` 两个区域，各含场景（`Scenes`）与 `Common` 分组；
 场景有 `Match`（路径 / 进程 / 标题 / 类名）。
 
-- 分组在区域内从上到下平铺；左缘一列小横条只是**滚动锚点**：悬停把该分组标题滚到顶，不切页、不重建、不落盘。
-  末尾「＋」新建分组；搜索时隐藏导航条。
+- 分组在区域内从上到下平铺；左缘 22px 列是**分组轨道**（`GroupRailController` + `RailHoverState`）：锚点固定槽位 24×14
+  （横线 12×3，当前分组 16×4 主色；hover-intent 达标后显示 3 个 2px 竖点手柄，离开 120ms 宽限收回），整列在区块高度内
+  垂直居中；分组过多溢出时回退贴顶并内部滚动（竖向 `RailScrollBar` 细滚动条），末尾「＋」固定槽位 24×24 仅点击新建
+  （250ms 去抖）；搜索时整列隐藏（含 22px 列）。防误触：悬停停留 200ms 才滚到该组且一次停留只滚一次，快速划过无副作用；
+  点击 / 键盘 Enter·Space / 触摸点按立即滚动；只有已过 intent 且手柄可见后按住移动 ≥5px 才拖动分组重排
+  （`PanelLibrary.MoveGroup`），拖拽中与 hover 滚动互斥，Esc / 松手在轨道外取消；重建后 250ms 忽略假 MouseEnter；
+  tooltip 首显延迟 350ms。
 - 全新安装的全局场景叫「默认」，里面的第一个分组叫「开始」；上下文兜底分组叫「常用」。分组标题在面板里可直接改。
 - 锚点实现要点：末尾留白让最后一个分组也能滚到顶；刚新建高度未量时只重试一次（50ms）；
   **绝不用 `BeginInvoke` 自我排队**（不可滚动时会无限排队卡死 UI）。
@@ -117,16 +122,24 @@
 - 拖拽中滚轮与自动滚动封装在 `DragAutoScroll`（纯计算 `DragScrollMath` / `EdgeScrollState`）：窗口
   `PreviewMouseWheel` 仅在拖动中、指针位于 `AutoScrollHost` 内时接管并滚动该容器，滚完立刻重算落点；
   指针进入容器上 / 下 `EdgeZone` 后按距离渐进滚动，带 `Hysteresis` 滞回，到顶 / 到底 / 离开容器 / 横向移出
-  （如左侧场景栏）即停。面板管理把 `DetailScroll` 设为 `AutoScrollHost`；超级面板不设，保留原生滚轮。
+  （如左侧场景栏）即停。面板管理把 `DetailScroll` 设为 `AutoScrollHost`；超级面板全局 / 上下文拖动分别绑
+  `GlobalScroll` / `ContextScroll`（拖拽中滚轮由 `DragSortBase` 接管，非拖拽仍走原生平滑滚轮），并通过
+  `AutoScrollGuard` 在场景标签条上方压住顶部误触发。
 - 分组卡片左侧手柄起拖（不抢名称 TextBox）；`PanelLibrary.MoveGroup` 原地改场景分组列表并立即 `Save` +
-  `ConfigStore.NotifyChanged`，`Revision` 让超级面板显示顺序同步。
-- 拖动磁贴悬停左侧场景栏：`SceneHoverState.SwitchDelayMs`（650ms，0.5–0.8s 区间唯一常量）到点后
+  `ConfigStore.NotifyChanged`，`Revision` 让超级面板显示顺序同步。超级面板分组轨道拖拽复用同一 `MoveGroup` 口径。
+- 面板管理拖动磁贴悬停左侧场景栏：`SceneHoverState.SwitchDelayMs`（650ms，0.5–0.8s 区间唯一常量）到点后
   `SceneHoverDragSwitch` 请求切场景；切换重建详情后 `TileDragSort.ResetTargetAfterRebuild` 丢掉旧占位，
   下一次鼠标移动按新场景网格重新找槽位，幽灵不中断。指针在左侧栏不算右侧容器范围，不触发自动滚动。
+- 超级面板拖动磁贴跨场景（**同区**）：全局区只切全局场景，上下文区只切上下文场景（含「通用」）；标签
+  `CommandParameter` 存场景键，`SceneHoverDragSwitch` 悬停 650ms 切场景，标签底色高亮 + 2px 主色进度；
+  切换重建后 `ResetTargetAfterRebuild` 保持幽灵与鼠标捕获，可继续拖动 / 松手落到新场景分组。直接在同区标签上松手
+  经 `TileDragSort.SceneDropTarget` 落到该场景第一组末尾；在源场景 / 原位置松手 no-op，Esc 取消不切（未到阈值）/ 不移动，
+  搜索态禁止拖动；全局 ↔ 上下文不跨区移动。切换后该区自动滚动仍绑定原 `ScrollViewer` 实例。
 - 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景移动引用；目标分组已有同一个动作引用时
   只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）。
-- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 悬停阈值 / 移动落盘）；
-  真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke`（原超级面板拖放回归仍是 `tests/PanelDragSmoke`）。
+- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 轨道防误触 / 悬停阈值 / 移动落盘）；
+  真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`
+  （`PanelDragSmoke` 含超级面板边缘自动滚动、同区跨场景切标签与标签落点回归）。
 
 ## 5. 复制 / 粘贴
 

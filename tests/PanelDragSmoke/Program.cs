@@ -40,6 +40,7 @@ internal static class Program
 
     private const uint LeftDown = 0x0002;
     private const uint LeftUp = 0x0004;
+    private const uint Wheel = 0x0800;
 
     private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
 
@@ -618,7 +619,7 @@ internal static class Program
                 var values = (Dictionary<string, string>)edit.GetType().GetProperty("Values")!.GetValue(edit)!;
                 Check("⑨ 打开文件：path 读得回来",
                     values.TryGetValue("path", out string? path) && path == @"C:\Work\季度报表.xlsx",
-                    values.TryGetValue("path", out string? p2) ? p2 : "(没有 path)");
+                    values.TryGetValue("path", out string? pathValue) ? pathValue : "(没有 path)");
                 Check("⑨ 打开文件：普通确定不转换",
                     (bool)edit.GetType().GetProperty("Convert")!.GetValue(edit)! == false);
             }
@@ -1086,6 +1087,241 @@ internal static class Program
 
             reopened.Close();
             Pump(null, 100);
+
+            // ---- ⑳ P2：拖磁贴边缘自动滚动 + 同区跨场景悬停切换 / 标签落点（真窗口 + 真鼠标）----
+            var dragIds = new List<string>();
+            for (int i = 0; i < 32; i++)
+            {
+                var action = new ActionDto { Name = $"P2 拖拽动作 {i:00}", Icon = "app" };
+                Call(store, "AddAction", action);
+                dragIds.Add(action.Id);
+            }
+            Call(store, "Save");
+
+            var run = (PanelConfig)Get(panels, "Current")!;
+            run.Preferences.Width = 760;
+            run.Preferences.Height = 620;
+            run.Preferences.ShowGroupTitles = true;
+            run.Preferences.CompactTiles = false;
+            run.Global.Scenes.Clear();
+            run.Context.Scenes.Clear();
+            run.Context.Common.Clear();
+
+            PanelGroupDto MakeGroup(string id, string name, IEnumerable<string> actions) =>
+                new() { Id = id, Name = name, Actions = actions.ToList() };
+
+            var sceneA = new PanelSceneDto
+            {
+                Id = "sA",
+                Name = "场景甲",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    MakeGroup("gA1", "甲一", dragIds.Skip(0).Take(5)),
+                    MakeGroup("gA2", "甲二", dragIds.Skip(5).Take(5)),
+                    MakeGroup("gA3", "甲三", dragIds.Skip(10).Take(5)),
+                    MakeGroup("gA4", "甲四", dragIds.Skip(15).Take(5)),
+                    MakeGroup("gA5", "甲五", dragIds.Skip(20).Take(5)),
+                },
+            };
+            var sceneB = new PanelSceneDto
+            {
+                Id = "sB",
+                Name = "场景乙",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    MakeGroup("gB1", "乙一", dragIds.Skip(25).Take(5)),
+                },
+            };
+            run.Global.Scenes.Add(sceneA);
+            run.Global.Scenes.Add(sceneB);
+            run.Global.ActiveSceneId = "sA";
+            run.Context.Common.Add(MakeGroup("cm", "常用", Array.Empty<string>()));
+            Call(panels, "Save");
+
+            Window p2 = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
+            p2.WindowStartupLocation = WindowStartupLocation.Manual;
+            p2.Show();
+            p2.Left = 80;
+            p2.Top = 40;
+            p2.Width = 760;
+            p2.Height = 620;
+            p2.Activate();
+            Pump(p2, 260);
+
+            var scroll = (ScrollViewer)p2.FindName("GlobalScroll")!;
+            var ghost = (Canvas)p2.FindName("GhostLayer")!;
+            var tabs = (StackPanel)p2.FindName("GlobalSceneTabs")!;
+            scroll.ScrollToTop();
+            p2.UpdateLayout();
+            Pump(p2, 160);
+            Check("⑳ 前置：全局区内容可滚动", scroll.ScrollableHeight > 80,
+                $"scrollable={scroll.ScrollableHeight:F0}");
+
+            Button? P2TileOf(string groupId, string actionId)
+            {
+                var host = (StackPanel)p2.FindName("GlobalGroups")!;
+                StackPanel? block = host.Children.OfType<StackPanel>()
+                    .FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
+                TileGridPanel? tg = block?.Children.OfType<TileGridPanel>().FirstOrDefault();
+                return tg == null ? null : Tiles(tg).FirstOrDefault(b =>
+                    b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) as string == actionId);
+            }
+
+            PanelGroupDto? P2Group(string sceneId, string groupId) =>
+                ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                    .FirstOrDefault(s => s.Id == sceneId)?.Groups.FirstOrDefault(g => g.Id == groupId);
+
+            // 拖到滚动区下边缘 → 自动滚动；横向移出停；到底停；再落到下方分组，落点正确。
+            Button? autoSource = P2TileOf("gA1", dragIds[0]);
+            Check("⑳ 自动滚动源磁贴在", autoSource != null);
+            if (autoSource != null)
+            {
+                Point from = Center(Rect(autoSource));
+                Rect sr = Rect(scroll);
+                Point mid = new(sr.Left + sr.Width * 0.55, sr.Top + sr.Height * 0.35);
+                Point edge = new(sr.Left + sr.Width * 0.55, sr.Bottom - 16);
+                MoveTo(from);
+                Pump(p2, 120);
+                MouseDown(p2);
+                MoveSteps(p2, from, mid, steps: 12);
+                Check("⑳ 拖动已进入起拖（幽灵在场）", ghost.Children.Count > 0,
+                    ghost.Children.Count.ToString());
+
+                double beforeWheel = scroll.VerticalOffset;
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                Pump(p2, 220);
+                double afterWheel = scroll.VerticalOffset;
+                Check("⑳ 拖动中滚轮仍可滚动当前区", afterWheel > beforeWheel + 10,
+                    $"offset {beforeWheel:F1} → {afterWheel:F1}");
+
+                MoveTo(edge);
+                Pump(p2, 100);
+                double beforeAuto = scroll.VerticalOffset;
+                Pump(p2, 520);
+                double afterAuto = scroll.VerticalOffset;
+                Check("⑳ 靠近下边缘自动向下滚动", afterAuto > beforeAuto + 10,
+                    $"offset {beforeAuto:F1} → {afterAuto:F1}");
+
+                Point outside = new(sr.Left - 14, edge.Y);
+                MoveTo(outside);
+                Pump(p2, 120);
+                double stoppedOut = scroll.VerticalOffset;
+                Pump(p2, 320);
+                Check("⑳ 横向移出滚动区立即停",
+                    Math.Abs(scroll.VerticalOffset - stoppedOut) < 1.0,
+                    $"{stoppedOut:F1} → {scroll.VerticalOffset:F1}");
+
+                MoveTo(edge);
+                Pump(p2, 100);
+                for (int i = 0; i < 30 && scroll.VerticalOffset < scroll.ScrollableHeight - 1; i++)
+                    Pump(p2, 100);
+                double atBottom = scroll.VerticalOffset;
+                Check("⑳ 滚到底部", atBottom >= scroll.ScrollableHeight - 1.5,
+                    $"{atBottom:F1}/{scroll.ScrollableHeight:F1}");
+                Pump(p2, 260);
+                Check("⑳ 到底后自动停", Math.Abs(scroll.VerticalOffset - atBottom) < 1.0,
+                    $"{atBottom:F1} → {scroll.VerticalOffset:F1}");
+
+                Button? dropTile = P2TileOf("gA5", dragIds[20]);
+                Check("⑳ 到底后底部目标分组可见可落", dropTile != null);
+                if (dropTile != null)
+                {
+                    Point drop = Center(Rect(dropTile));
+                    MoveSteps(p2, edge, drop, steps: 10);
+                    MouseUp(p2);
+                    Pump(p2, 320);
+                }
+            }
+
+            Check("⑳ 自动滚动后落到目标分组末尾",
+                P2Group("sA", "gA5")?.Actions.Contains(dragIds[0]) == true
+                && P2Group("sA", "gA1")?.Actions.Contains(dragIds[0]) == false,
+                $"gA1=[{string.Join(",", P2Group("sA", "gA1")?.Actions ?? new List<string>())}] " +
+                $"gA5=[{string.Join(",", P2Group("sA", "gA5")?.Actions ?? new List<string>())}]");
+
+            // 同区跨场景：拖到全局场景标签停留约 0.65s 自动切换，幽灵不断；在标签上松手落到该场景第一组末尾。
+            scroll.ScrollToTop();
+            p2.UpdateLayout();
+            Pump(p2, 160);
+            Button? tabB = tabs.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "sB");
+            Button? crossSource = P2TileOf("gA1", dragIds[1]);
+            Check("⑳ 全局场景标签带场景键 / 源磁贴在", tabB != null && crossSource != null);
+            if (tabB != null && crossSource != null)
+            {
+                Point from = Center(Rect(crossSource));
+                Point row = Center(Rect(tabB));
+                MoveTo(from);
+                Pump(p2, 100);
+                MouseDown(p2);
+                MoveSteps(p2, from, row, steps: 20);
+                double hoverOffset = scroll.VerticalOffset;
+                Pump(p2, 280);
+                Check("⑳ 悬停不到 650ms 不切场景",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sA",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId);
+                Check("⑳ 悬停标签时滚动区不误滚",
+                    Math.Abs(scroll.VerticalOffset - hoverOffset) < 0.5,
+                    $"{hoverOffset:F1} → {scroll.VerticalOffset:F1}");
+                Pump(p2, 480);
+                Check("⑳ 悬停约 650ms 切到场景乙",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sB",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId);
+                Check("⑳ 切场景后拖动幽灵仍在", ghost.Children.Count > 0, ghost.Children.Count.ToString());
+                Check("⑳ 标签重建后仍带场景键",
+                    tabs.Children.OfType<Button>().Any(b => b.CommandParameter as string == "sB"));
+
+                // 指针仍在目标标签上直接松手：SceneDropTarget 落到新场景第一组末尾。
+                MouseUp(p2);
+                Pump(p2, 340);
+                Check("⑳ 标签上松手落到目标场景第一组末尾",
+                    P2Group("sB", "gB1")?.Actions.Count > 0
+                    && P2Group("sB", "gB1")!.Actions[^1] == dragIds[1]
+                    && P2Group("sA", "gA1")?.Actions.Contains(dragIds[1]) == false,
+                    $"gB1=[{string.Join(",", P2Group("sB", "gB1")?.Actions ?? new List<string>())}]");
+                Check("⑳ 松手后幽灵清理", ghost.Children.Count == 0, ghost.Children.Count.ToString());
+            }
+
+            // Esc 取消：不到 650ms 取消后不再切场景、不移动。
+            Button? escSource = P2TileOf("gB1", dragIds[25]);
+            Button? tabA = tabs.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "sA");
+            Check("⑳ Esc 测试前置（场景乙源磁贴 / 场景甲标签）", escSource != null && tabA != null);
+            if (escSource != null && tabA != null)
+            {
+                Point from = Center(Rect(escSource));
+                Point row = Center(Rect(tabA));
+                MoveTo(from);
+                Pump(p2, 100);
+                MouseDown(p2);
+                MoveSteps(p2, from, row, steps: 16);
+                Pump(p2, 180);
+                RaiseEscape(p2);
+                Pump(p2, 180);
+                Pump(p2, 600);   // Esc 后即使继续停留也不应再切
+                Check("⑳ Esc 取消不切场景",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sB",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId);
+                Check("⑳ Esc 取消不移动磁贴",
+                    P2Group("sB", "gB1")?.Actions.Contains(dragIds[25]) == true);
+                Check("⑳ Esc 取消后幽灵清理", ghost.Children.Count == 0, ghost.Children.Count.ToString());
+            }
+
+            p2.Close();
+            Pump(null, 140);
+
+            Call(panels, "Initialize", configPath);
+            var reread = (PanelConfig)Get(panels, "Current")!;
+            var rereadA5 = reread.Global.Scenes.First(s => s.Id == "sA").Groups.First(g => g.Id == "gA5");
+            var rereadB1 = reread.Global.Scenes.First(s => s.Id == "sB").Groups.First(g => g.Id == "gB1");
+            Check("⑳ 重读 panel.json 后自动滚动落点仍在",
+                rereadA5.Actions.Contains(dragIds[0]));
+            Check("⑳ 重读 panel.json 后跨场景落点仍在",
+                rereadB1.Actions.Count > 0 && rereadB1.Actions[^1] == dragIds[1]);
+            Check("⑳ 重读 panel.json 后活动全局场景仍是场景乙",
+                reread.Global.ActiveSceneId == "sB", reread.Global.ActiveSceneId);
         }
         catch (Exception ex)
         {
@@ -1482,6 +1718,40 @@ internal static class Program
 
     /// <summary>移到屏幕物理像素点。`SetCursorPos` 自己会生成 WM_MOUSEMOVE，别再叠相对的 mouse_event
     /// （相对移动会走系统鼠标加速，多次调用累积出几十像素的偏移，冒烟会把指针甩到菜单外）。</summary>
+    private static void MouseDown(Window win)
+    {
+        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        Pump(win, 160);
+    }
+
+    private static void MouseUp(Window win)
+    {
+        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        Pump(win, 220);
+    }
+
+    private static void MoveSteps(Window win, Point from, Point to, int steps)
+    {
+        for (int i = 1; i <= steps; i++)
+        {
+            double t = i / (double)steps;
+            MoveTo(new Point(from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t));
+            Pump(win, 24);
+        }
+        MoveTo(to);
+        Pump(win, 90);
+    }
+
+    private static void RaiseEscape(Window win)
+    {
+        var source = PresentationSource.FromVisual(win)!;
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, Key.Escape)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        win.RaiseEvent(args);
+    }
+
     private static void MoveTo(Point p) => SetCursorPos((int)Math.Round(p.X), (int)Math.Round(p.Y));
 
     private static void RClick(Point p)

@@ -50,6 +50,7 @@ public partial class SuperPanelWindow
         {
             var s = scene;
             GlobalSceneTabs.Children.Add(BuildTab(
+                s.Id,
                 s.Name,
                 ReferenceEquals(s, active),
                 s.Name,
@@ -69,9 +70,10 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 一个场景标签：左侧竖条 + 名称。选中 = 浅底 + 描边 + 主色竖条（照 Quicker 的区头标签）。
+    /// 一个场景标签：左侧竖条 + 名称 + 拖拽悬停进度条。选中 = 浅底 + 描边 + 主色竖条（照 Quicker 的区头标签）。
+    /// <paramref name="sceneKey"/> 写入 <c>CommandParameter</c>，供拖动悬停切换与标签落点识别。
     /// </summary>
-    private Button BuildTab(string text, bool active, string tooltip, Action onClick,
+    private Button BuildTab(string sceneKey, string text, bool active, string tooltip, Action onClick,
                             Func<ContextMenu>? menuFactory = null)
     {
         var content = new StackPanel
@@ -97,11 +99,30 @@ public partial class SuperPanelWindow
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
 
+        var progress = new Border
+        {
+            Height = 2,
+            CornerRadius = new CornerRadius(1),
+            Background = Res("PrimaryBrush"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(-6, 0, -9, 0),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            Tag = "SceneHoverProgress",
+            RenderTransformOrigin = new Point(0, 0.5),
+            RenderTransform = new ScaleTransform(0, 1),
+        };
+        var host = new Grid { Height = 22 };
+        host.Children.Add(content);
+        host.Children.Add(progress);
+
         var b = new Button
         {
             Style = (Style)FindResource("SceneTabBtn"),
-            Content = content,
+            Content = host,
             ToolTip = tooltip,
+            CommandParameter = sceneKey,
             Background = active ? Res("SurfaceAltBrush") : Brushes.Transparent,
             BorderBrush = active ? Res("BorderBrush") : Brushes.Transparent,
             BorderThickness = active ? new Thickness(1) : new Thickness(0),
@@ -156,7 +177,9 @@ public partial class SuperPanelWindow
         var scene = PanelLibrary.ActiveGlobalScene();
         if (scene == null)
         {
+            GlobalRailHost.Visibility = Visibility.Collapsed;
             GlobalGroupRail.Visibility = Visibility.Collapsed;
+            _globalRail.Detach(Environment.TickCount64);
             GlobalGroups.Children.Add(EmptyHint("还没有全局场景，请在设置「面板管理」里新建。"));
             return;
         }
@@ -218,6 +241,13 @@ public partial class SuperPanelWindow
                           List<Button> bars, List<FrameworkElement> anchors)
     {
         string query = SearchBox.Text?.Trim() ?? "";
+        FrameworkElement railHost = global ? GlobalRailHost : ContextRailHost;
+        GroupRailController controller = global ? _globalRail : _contextRail;
+        long now = Environment.TickCount64;
+
+        _scrollAnim?.Stop();
+        _scrollAnim = null;
+        controller.CancelAll(now);
         bars.Clear();
         anchors.Clear();
         rail.Children.Clear();
@@ -226,12 +256,15 @@ public partial class SuperPanelWindow
 
         if (query.Length > 0 || groups.Count == 0 || anchors.Count != groups.Count)
         {
+            railHost.Visibility = Visibility.Collapsed;
             rail.Visibility = Visibility.Collapsed;
+            controller.Detach(now);
             if (global) _globalPad = null;
             else _contextPad = null;
             return;
         }
 
+        railHost.Visibility = Visibility.Visible;
         rail.Visibility = Visibility.Visible;
 
         // 末尾留白：让「最后一个分组的标题」也能贴到视图顶部（Quicker 的效果）。
@@ -243,27 +276,19 @@ public partial class SuperPanelWindow
 
         for (int i = 0; i < groups.Count; i++)
         {
-            int index = i;
             var bar = BuildGroupBar(groups[i], global, active: false);
-            bar.MouseEnter += (_, _) =>
-            {
-                if (DateTime.UtcNow < _railHoverIgnoreUntil) return;
-                ScrollToGroup(scroll, host, anchors, index);
-            };
-            bar.Click += (_, _) => ScrollToGroup(scroll, host, anchors, index);
             rail.Children.Add(bar);
             bars.Add(bar);
         }
 
-        rail.Children.Add(BuildGroupAddBar(groups, global));
-
-        // 重建后光标可能正好落在新的一条上（典型的：点完「＋」导航条整体下移），
-        // 这时的 MouseEnter 不是用户主动悬停，忽略一小会儿
-        _railHoverIgnoreUntil = DateTime.UtcNow.AddMilliseconds(250);
+        Button add = BuildGroupAddBar();
+        rail.Children.Add(add);
+        controller.Bind(railHost, bars, add, now);
 
         scroll.UpdateLayout();
         UpdateZonePad(scroll, host, anchors, pad);
         SyncRail(scroll, host, bars, anchors);
+        UpdateRailViewport(global);
     }
 
     private Button BuildGroupBar(PanelGroupDto group, bool global, bool active)
@@ -315,8 +340,8 @@ public partial class SuperPanelWindow
         return scene.Groups;
     }
 
-    /// <summary>分组导航末尾的「＋」：在当前场景里新建一个空分组，并滚到它。</summary>
-    private Button BuildGroupAddBar(List<PanelGroupDto> groups, bool global)
+    /// <summary>分组轨道末尾的「＋」：由轨道控制器接到 250ms 去抖后的新建分组。</summary>
+    private Button BuildGroupAddBar()
     {
         var add = new Button
         {
@@ -324,7 +349,6 @@ public partial class SuperPanelWindow
             ToolTip = "新建分组（右键空白处也有菜单）",
         };
         AutomationProperties.SetName(add, "新建分组");
-        add.Click += (_, _) => AddGroupToZone(global);
         return add;
     }
 
@@ -402,9 +426,6 @@ public partial class SuperPanelWindow
     /// <summary>「等布局再滚」只重试一次，避免在不可滚动的区域打转。</summary>
     private bool _scrollRetryScheduled;
 
-    /// <summary>导航条刚重建完的一小段时间里，忽略 MouseEnter（光标被动落在新条目上）。</summary>
-    private DateTime _railHoverIgnoreUntil;
-
     private void AnimateScroll(ScrollViewer scroll, double target)
     {
         _scrollAnim?.Stop();
@@ -477,6 +498,7 @@ public partial class SuperPanelWindow
         ContextSceneTabs.Children.Clear();
 
         ContextSceneTabs.Children.Add(BuildTab(
+            PanelManageView.CommonKey,
             "通用",
             _contextSceneId == null,
             "没有匹配到程序场景时显示",
@@ -502,6 +524,7 @@ public partial class SuperPanelWindow
             string tip = PanelSceneResolver.DescribeMatch(s)
                          + (string.IsNullOrEmpty(s.ParentId) ? "" : "（窗口子场景）");
             ContextSceneTabs.Children.Add(BuildTab(
+                s.Id,
                 s.Name,
                 _contextSceneId == s.Id,
                 tip,

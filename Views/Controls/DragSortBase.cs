@@ -37,6 +37,9 @@ internal abstract class DragSortBase
     /// <summary>右侧滚动容器：拖到它上下边缘自动滚动，拖拽中滚轮也滚它；为空则不启用。</summary>
     public ScrollViewer? AutoScrollHost { get; set; }
 
+    /// <summary>自动滚动额外禁区（例如超级面板的场景标签条位于滚动容器上方但在边缘区内）：返回 false 时停止。</summary>
+    public Func<Point, bool>? AutoScrollGuard { get; set; }
+
     public bool IsDragging => _dragging;
     public bool IsPending => _pending;
     public bool IsActive => _pending || _dragging;
@@ -109,7 +112,7 @@ internal abstract class DragSortBase
             DragBegan?.Invoke();
             Window.CaptureMouse();
             Window.UpdateLayout();
-            _autoScroll.Begin(AutoScrollHost, p);
+            _autoScroll.Begin(AutoScrollHost, p, AutoScrollGuard);
         }
         else
         {

@@ -135,35 +135,58 @@
             </Setter>
         </Style>
 
-        <!-- 分组导航条：一小条 = 一个分组，悬停就把视图切到那个分组（照 Quicker 面板左缘的分组导航） -->
+        <!-- 分组轨道锚点：固定槽位 24×14（中轴 x=11），横线 / 竖点手柄 / 当前分组主色线都只换内部图形，不改槽位尺寸 -->
         <Style x:Key="GroupBarBtn" TargetType="Button">
-            <Setter Property="Width" Value="18"/>
-            <Setter Property="Height" Value="10"/>
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="14"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
             <Setter Property="ToolTipService.Placement" Value="Right"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="Transparent" SnapsToDevicePixels="True">
-                            <Border x:Name="bar" Width="10" Height="3" CornerRadius="1.5"
-                                    Background="{StaticResource BorderStrongBrush}"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="slot" Background="Transparent" BorderBrush="Transparent"
+                                BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="bar" Width="12" Height="3" CornerRadius="1.5"
+                                        Background="{StaticResource BorderStrongBrush}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Grid x:Name="grip" Width="14" Height="14" Visibility="Collapsed"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Vertical"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Border x:Name="dot1" Width="2" Height="2" CornerRadius="1"
+                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
+                                        <Border x:Name="dot2" Width="2" Height="2" CornerRadius="1"
+                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
+                                        <Border x:Name="dot3" Width="2" Height="2" CornerRadius="1"
+                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bar" Property="Background"
-                                        Value="{StaticResource SecondaryTextBrush}"/>
-                            </Trigger>
-                            <!-- 当前分组：主色 + 略长略粗（放在悬停之后，悬停当前分组不会变淡） -->
+                            <!-- 当前分组：主色 + 略长略粗（在竖点手柄之前，手柄显示时覆盖横线） -->
                             <Trigger Property="Tag" Value="Active">
-                                <Setter TargetName="bar" Property="Background"
-                                        Value="{StaticResource PrimaryBrush}"/>
-                                <Setter TargetName="bar" Property="Width" Value="13"/>
+                                <Setter TargetName="bar" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="bar" Property="Width" Value="16"/>
                                 <Setter TargetName="bar" Property="Height" Value="4"/>
+                                <Setter TargetName="bar" Property="CornerRadius" Value="2"/>
+                                <Setter TargetName="dot1" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="dot2" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="dot3" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="controls:RailVisual.IsGrip" Value="True">
+                                <Setter TargetName="bar" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="grip" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="slot" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -171,33 +194,40 @@
             </Setter>
         </Style>
 
-        <!-- 分组导航末尾的「＋」：新建分组 -->
+        <!-- 分组轨道末尾的「＋」：固定槽位 24×24，悬停 / 焦点显示 HoverBg 底，仅点击才新建 -->
         <Style x:Key="GroupAddBtn" TargetType="Button">
-            <Setter Property="Width" Value="18"/>
-            <Setter Property="Height" Value="18"/>
-            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
             <Setter Property="ToolTipService.Placement" Value="Right"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="4">
+                        <Grid Background="Transparent">
+                            <Border x:Name="bd" Background="Transparent" CornerRadius="6"
+                                    SnapsToDevicePixels="True"/>
+                            <Border x:Name="focus" BorderBrush="Transparent" BorderThickness="1"
+                                    CornerRadius="4" SnapsToDevicePixels="True"/>
                             <TextBlock x:Name="glyph" Text="&#xE710;"
                                        FontFamily="Segoe MDL2 Assets" FontSize="10"
                                        Foreground="{TemplateBinding Foreground}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource HoverBgBrush}"/>
-                                <Setter TargetName="glyph" Property="Foreground"
-                                        Value="{StaticResource TextBrush}"/>
+                            <Trigger Property="controls:RailVisual.IsHot" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                                <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="focus" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                                <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource TextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -316,6 +346,62 @@
                                 </Track.Thumb>
                                 <Track.IncreaseRepeatButton>
                                     <RepeatButton Command="ScrollBar.PageRightCommand"
+                                                  Style="{StaticResource SceneScrollPageButton}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 分组轨道专属竖向细滚动条：仅分组多到溢出时出现，不改全局隐式 ScrollBar -->
+        <Style x:Key="RailScrollThumb" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent" Width="6">
+                            <Border x:Name="pill" Width="3" VerticalAlignment="Stretch"
+                                    CornerRadius="1.5" Background="{StaticResource ScrollThumbBrush}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="pill" Property="Width" Value="5"/>
+                                <Setter TargetName="pill" Property="CornerRadius" Value="2.5"/>
+                                <Setter TargetName="pill" Property="Background" Value="{StaticResource ScrollThumbHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="pill" Property="Width" Value="5"/>
+                                <Setter TargetName="pill" Property="CornerRadius" Value="2.5"/>
+                                <Setter TargetName="pill" Property="Background" Value="{StaticResource SecondaryTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RailScrollBar" TargetType="ScrollBar">
+            <Setter Property="Width" Value="6"/>
+            <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Width="6">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand"
+                                                  Style="{StaticResource SceneScrollPageButton}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource RailScrollThumb}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand"
                                                   Style="{StaticResource SceneScrollPageButton}"/>
                                 </Track.IncreaseRepeatButton>
                             </Track>
@@ -527,8 +613,19 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel x:Name="GlobalGroupRail" Grid.Column="0" Width="18"
-                                    VerticalAlignment="Top" Margin="3,7,0,0"/>
+                        <Grid x:Name="GlobalRailHost" Grid.Column="0" Width="22"
+                              Background="Transparent" ClipToBounds="True">
+                            <ScrollViewer x:Name="GlobalRailScroll" VerticalAlignment="Center"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Margin="0,6,0,6" Padding="0"
+                                          Focusable="False" Background="Transparent">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource RailScrollBar}"/>
+                                </ScrollViewer.Resources>
+                                <StackPanel x:Name="GlobalGroupRail" Width="22" HorizontalAlignment="Center"/>
+                            </ScrollViewer>
+                        </Grid>
                         <ScrollViewer x:Name="GlobalScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Padding="4,2,6,6">
                             <StackPanel x:Name="GlobalGroups"/>
@@ -592,8 +689,19 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel x:Name="ContextGroupRail" Grid.Column="0" Width="18"
-                                    VerticalAlignment="Top" Margin="3,7,0,0"/>
+                        <Grid x:Name="ContextRailHost" Grid.Column="0" Width="22"
+                              Background="Transparent" ClipToBounds="True">
+                            <ScrollViewer x:Name="ContextRailScroll" VerticalAlignment="Center"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Margin="0,6,0,6" Padding="0"
+                                          Focusable="False" Background="Transparent">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource RailScrollBar}"/>
+                                </ScrollViewer.Resources>
+                                <StackPanel x:Name="ContextGroupRail" Width="22" HorizontalAlignment="Center"/>
+                            </ScrollViewer>
+                        </Grid>
                         <ScrollViewer x:Name="ContextScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Padding="4,4,6,6">
                             <StackPanel x:Name="ContextGroups"/>

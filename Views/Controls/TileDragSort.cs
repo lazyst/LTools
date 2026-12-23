@@ -62,6 +62,12 @@ internal sealed class TileDragSort : DragSortBase
     /// <summary>拖动中指针移动（窗口坐标）；面板管理页用它做左侧场景栏悬停切换。</summary>
     public Action<Point>? PointerMoved { get; set; }
 
+    /// <summary>
+    /// 指针不在任何磁贴网格上时（例如直接松手在同区场景标签上）的兜底落点：
+    /// 返回目标分组则落到其末尾；返回 null 按取消处理。面板管理页不设，行为不变。
+    /// </summary>
+    public Func<Point, PanelGroupDto?>? SceneDropTarget { get; set; }
+
     public TileDragSort(Window window, Canvas layer, FrameworkElement root) : base(window, layer)
     {
         _root = root;
@@ -133,10 +139,22 @@ internal sealed class TileDragSort : DragSortBase
 
     protected override void CommitDragCore()
     {
-        if (_overNothing || _hole == null || _holePanel?.Tag is not PanelGroupDto targetGroup) return;
-        if (!_root.IsAncestorOf(_holePanel) || !_holePanel.Children.Contains(_hole)) return;
+        if (_sourceGroup == null) return;
 
-        int k = _holePanel.Children.IndexOf(_hole);   // 源磁贴已被摘掉，k = 去掉源后的插入位置
+        bool hasHole = !_overNothing && _hole != null
+            && _holePanel?.Tag is PanelGroupDto
+            && _root.IsAncestorOf(_holePanel)
+            && _holePanel.Children.Contains(_hole);
+        if (!hasHole)
+        {
+            PanelGroupDto? fallback = SceneDropTarget?.Invoke(LastPoint);
+            if (fallback == null || ReferenceEquals(fallback, _sourceGroup)) return;
+            PanelLibrary.MoveAction(_sourceGroup, _sourceIndex, fallback, fallback.Actions.Count);
+            return;
+        }
+
+        var targetGroup = (PanelGroupDto)_holePanel!.Tag;
+        int k = _holePanel.Children.IndexOf(_hole!);   // 源磁贴已被摘掉，k = 去掉源后的插入位置
         if (k < 0) return;
 
         // 同一分组内 k 已经是「去掉源后」的下标；MoveAction 对同组按「源还在列表」的插入语义换算。
@@ -145,7 +163,7 @@ internal sealed class TileDragSort : DragSortBase
         int to = ReferenceEquals(targetGroup, _sourceGroup)
             ? (k >= _sourceIndex ? k + 1 : k)
             : k;
-        PanelLibrary.MoveAction(_sourceGroup!, _sourceIndex, targetGroup, to);
+        PanelLibrary.MoveAction(_sourceGroup, _sourceIndex, targetGroup, to);
     }
 
     protected override void CleanupDragCore()

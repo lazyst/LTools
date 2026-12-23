@@ -115,6 +115,7 @@ internal sealed class DragAutoScroll
     private readonly DispatcherTimer _timer;
     private readonly EdgeScrollState _state = new();
     private ScrollViewer? _host;
+    private Func<Point, bool>? _allow;
     private Point _pointer;
     private long _lastTickMs;
     private bool _active;
@@ -130,9 +131,10 @@ internal sealed class DragAutoScroll
         _timer.Tick += (_, _) => Tick();
     }
 
-    public void Begin(ScrollViewer? host, Point pointer)
+    public void Begin(ScrollViewer? host, Point pointer, Func<Point, bool>? allow = null)
     {
         _host = host;
+        _allow = allow;
         _pointer = pointer;
         _state.Reset();
         _timer.Stop();
@@ -154,6 +156,7 @@ internal sealed class DragAutoScroll
         _state.Reset();
         _active = false;
         _host = null;
+        _allow = null;
         _lastTickMs = 0;
     }
 
@@ -161,7 +164,7 @@ internal sealed class DragAutoScroll
     public bool HandleWheel(int wheelDelta)
     {
         if (!_active || _host == null || wheelDelta == 0) return false;
-        if (!ContainsPointer(_host)) return false;
+        if (!ContainsPointer(_host) || _allow?.Invoke(_pointer) == false) return false;
 
         double offset = _host.VerticalOffset;
         double next = DragScrollMath.ClampOffset(
@@ -186,7 +189,8 @@ internal sealed class DragAutoScroll
     private void UpdateState()
     {
         if (!_active || _host == null || !_host.IsVisible || _host.ActualHeight <= 0
-            || DragFx.BoundsInWindow(_host, _window) is not { } bounds)
+            || DragFx.BoundsInWindow(_host, _window) is not { } bounds
+            || _allow?.Invoke(_pointer) == false)
         {
             _state.Reset();
             _timer.Stop();

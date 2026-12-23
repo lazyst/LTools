@@ -88,9 +88,6 @@ public partial class SuperPanelWindow
         }), DispatcherPriority.Loaded);
     }
 
-    /// <summary>拖动磁贴开始时由 DragSortBase 回调：先把「＋」藏掉，别成了落点。</summary>
-    private void HideSceneAddForDrag() => RefreshSceneAddAffordance();
-
     private void RefreshSceneAddAffordance()
     {
         bool dragging = _globalDrag?.IsDragging == true || _contextDrag?.IsDragging == true;

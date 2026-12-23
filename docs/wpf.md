@@ -153,6 +153,11 @@
   仅溢出时出现。标签条外层 Grid = `*` 滚动区 + 固定 28px 加号列；最右「＋」默认透明不接鼠标，
   hover / 键盘焦点 / 触摸暂留约 120ms 淡入，不占布局不遮最右标签，点击才新建（250ms 去抖，复用
   `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴时隐藏；纯逻辑见 `SceneAddState`。
+- **分组轨道**（超级面板左缘）：列宽 22，整列在区块高度内垂直居中；分组过多溢出时由 `MaxHeight` 约束贴顶并用
+  `RailScrollBar` 竖向细滚动条滚动。锚点固定槽位 24×14、末尾加号固定槽位 24×24、中轴统一 x=11；横线 / 竖点手柄 /
+  当前分组主色线只换内部图形不改槽位，视觉状态用附加属性 `RailVisual.IsGrip` / `RailVisual.IsHot`；防误触纯逻辑
+  `RailHoverState`（200ms hover-intent / 5px 起拖 / 120ms leave grace / 250ms 加号去抖 / 250ms 重建忽略），
+  搜索态整列隐藏。
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；

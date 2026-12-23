@@ -170,6 +170,7 @@ public partial class SuperPanelWindow : Window
         InitializeComponent();
         _searchDebounce = new SearchDebounce(150, ApplyPanelSearch);
         Closed += (_, _) => _searchDebounce.Cancel();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) CancelTransientInteractions(); };
         _foreground = foreground;
         _invokeX = invokeX;
         _invokeY = invokeY;
@@ -186,16 +187,57 @@ public partial class SuperPanelWindow : Window
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
-            DragBegan = HideSceneAddForDrag,
-            Finished = () => { RebuildAll(); RefreshSceneAddAffordance(); },
+            DragBegan = OnGlobalTileDragBegan,
+            Finished = OnGlobalTileDragFinished,
+            AutoScrollHost = GlobalScroll,
+            AutoScrollGuard = p => !ContainsPoint(GlobalSceneTabsHost, p),
+            SceneDropTarget = p => FindSceneDropTarget(global: true, p),
+            PointerMoved = p => _globalSceneHover?.Update(p),
         };
         _contextDrag = new TileDragSort(this, GhostLayer, ContextGroups)
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
-            DragBegan = HideSceneAddForDrag,
-            Finished = () => { RebuildAll(); RefreshSceneAddAffordance(); },
+            DragBegan = OnContextTileDragBegan,
+            Finished = OnContextTileDragFinished,
+            AutoScrollHost = ContextScroll,
+            AutoScrollGuard = p => !ContainsPoint(ContextSceneTabsHost, p),
+            SceneDropTarget = p => FindSceneDropTarget(global: false, p),
+            PointerMoved = p => _contextSceneHover?.Update(p),
         };
+
+        _globalRail = new GroupRailController(this, GhostLayer)
+        {
+            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive,
+            ScrollToGroup = index => ScrollToGroup(GlobalScroll, GlobalGroups, _globalAnchors, index),
+            CreateGroup = () => AddGroupToZone(global: true),
+            MoveGroup = (from, to) => MoveRailGroup(global: true, from, to),
+        };
+        _contextRail = new GroupRailController(this, GhostLayer)
+        {
+            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive,
+            ScrollToGroup = index => ScrollToGroup(ContextScroll, ContextGroups, _contextAnchors, index),
+            CreateGroup = () => AddGroupToZone(global: false),
+            MoveGroup = (from, to) => MoveRailGroup(global: false, from, to),
+        };
+
+        _globalSceneHover = new SceneHoverDragSwitch(this, GlobalSceneTabs)
+        {
+            CurrentKey = () => PanelLibrary.ActiveGlobalScene()?.Id ?? "",
+            IsDragging = () => _globalDrag.IsDragging,
+            TargetChanged = OnGlobalSceneHoverTargetChanged,
+            SwitchRequested = OnGlobalSceneHoverSwitch,
+        };
+        _contextSceneHover = new SceneHoverDragSwitch(this, ContextSceneTabs)
+        {
+            CurrentKey = () => _contextSceneId ?? PanelManageView.CommonKey,
+            IsDragging = () => _contextDrag.IsDragging,
+            TargetChanged = OnContextSceneHoverTargetChanged,
+            SwitchRequested = OnContextSceneHoverSwitch,
+        };
+
+        ConfigureRailHost(GlobalRailHost, GlobalRailScroll);
+        ConfigureRailHost(ContextRailHost, ContextRailScroll);
 
         InitSceneNav();
 
@@ -526,11 +568,26 @@ public partial class SuperPanelWindow : Window
     private void CleanupSession()
     {
         _searchDebounce.Cancel();
+        CancelTransientInteractions();
         ClearDropHole();
         if (_openMenu is { IsOpen: true }) _openMenu.IsOpen = false;
         _openMenu = null;
         StashView.SetActive(false);
         SavePreferences();
+    }
+
+    /// <summary>收起 / 隐藏 / 关窗前停掉一切拖动、轨道悬停与滚动动画，别让计时器在后台继续跑。</summary>
+    private void CancelTransientInteractions()
+    {
+        if (_globalDrag.IsActive) _globalDrag.Cancel();
+        if (_contextDrag.IsActive) _contextDrag.Cancel();
+        _globalSceneHover?.Reset();
+        _contextSceneHover?.Reset();
+        long now = Environment.TickCount64;
+        _globalRail?.CancelAll(now);
+        _contextRail?.CancelAll(now);
+        _scrollAnim?.Stop();
+        _scrollAnim = null;
     }
 
     /// <summary>把窗口大小、上下区比例、停留页记进面板偏好（跟窗口一起关掉时也要记）。</summary>
