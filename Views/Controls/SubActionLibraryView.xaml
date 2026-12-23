@@ -168,9 +168,9 @@
                                       VerticalAlignment="Center" Margin="0,0,8,0"
                                       ToolTip="选中这个子动作（批量管理）"/>
 
-                            <TextBlock Grid.Column="1" Text="{Binding Glyph}" VerticalAlignment="Center"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                       Foreground="{StaticResource SecondaryTextBrush}"/>
+                            <controls:ActionIconView Grid.Column="1" Icon="{Binding IconKey}"
+                                                      Width="18" Height="18" VerticalAlignment="Center"
+                                                      Foreground="{StaticResource SecondaryTextBrush}"/>
 
                             <StackPanel Grid.Column="2" Margin="10,0,0,0">
                                 <StackPanel Orientation="Horizontal">

@@ -648,11 +648,11 @@ public partial class PanelManageView : UserControl
             BorderBrush = (Brush)Application.Current.FindResource("BorderBrush"),
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new TextBlock
+            Child = new ActionIconView
             {
-                Text = exists ? IconCatalog.GetGlyph(BindingRef.Icon(reference)) : "\uE783",
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 16,
+                Icon = exists ? BindingRef.Icon(reference) : IconCatalog.Missing,
+                Width = 17,
+                Height = 17,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)Application.Current.FindResource(exists ? "TextBrush" : "DangerBrush"),

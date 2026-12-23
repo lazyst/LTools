@@ -148,11 +148,12 @@ public partial class FloatWindow : Window
             string name = exists ? BindingRef.Name(member.ActionId) : "已删除";
 
             var stack = new StackPanel { Orientation = Orientation.Vertical };
-            stack.Children.Add(new TextBlock
+            double iconSize = Math.Max(1, Math.Round(size * 0.38));
+            stack.Children.Add(new ActionIconView
             {
-                Text = exists ? IconCatalog.GetGlyph(BindingRef.Icon(member.ActionId)) : "\uE783",
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = Math.Round(size * 0.38),
+                Icon = exists ? BindingRef.Icon(member.ActionId) : IconCatalog.Missing,
+                Width = iconSize,
+                Height = iconSize,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = (Brush)FindResource(exists ? "TextBrush" : "DangerBrush"),
             });

@@ -27,8 +27,9 @@
                 <Border Width="24" Height="24" CornerRadius="6"
                         Background="{StaticResource SurfaceAltBrush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                    <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <controls:ActionIconView Icon="{Binding IconKey}" Width="14" Height="14"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             Foreground="{StaticResource TextBrush}"/>
                 </Border>
                 <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}"
                            Margin="10,0,8,0" VerticalAlignment="Center"

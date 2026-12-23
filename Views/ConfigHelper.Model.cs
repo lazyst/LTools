@@ -70,7 +70,8 @@ public partial class ConfigHelperWindow
             Name = a.Name;
             TypeLabel = MacroAction.IsMacro(a) ? "键鼠回放"
                 : SimpleActions.KindOf(a) != null ? "简单动作" : "组合动作";
-            Glyph = IconCatalog.GetGlyph(a.Icon);
+            string icon = a.Icon ?? IconCatalog.Default;
+            IconKey = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
             Summary = ProgramSummary(a) + ParamSuffix(a);
             References = references;
         }
@@ -78,7 +79,7 @@ public partial class ConfigHelperWindow
         public string Name { get; }
         public string References { get; }
         public string TypeLabel { get; }
-        public string Glyph { get; }
+        public string IconKey { get; }
         public string Summary { get; }
 
         /// <summary>批量管理里这一行是否被勾选（DataGrid 复选框绑定）。</summary>

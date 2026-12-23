@@ -1,6 +1,7 @@
 <UserControl x:Class="LTools.Views.Controls.TrayMenuView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:LTools.Views.Controls"
              FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}">
     <UserControl.Resources>
         <!-- ConfigHelper 的 CardBox 只在那扇窗口的资源里，这个页面自带一份 -->
@@ -40,9 +41,9 @@
                     </Grid.ColumnDefinitions>
 
                     <Border x:Name="Icon" Grid.Column="0" Style="{StaticResource IconBox}">
-                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets"
-                                   FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Foreground="{StaticResource SecondaryTextBrush}"/>
+                        <controls:ActionIconView Icon="{Binding IconKey}" Width="16" Height="16"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Foreground="{StaticResource SecondaryTextBrush}"/>
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">

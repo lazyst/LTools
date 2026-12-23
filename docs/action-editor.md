@@ -10,6 +10,8 @@
   `SubNav` / `Targets` / `Jump` / `Script` / `Resident`。
 - 右栏四页签（等宽、两字标签不换行）：**基本｜变量｜运行｜参数**。
   - 基本：名称、说明、子动作调用名（`CodeHintPanel`）、图标（子动作隐藏图标）。
+    - 图标区 = 当前选中预览行（36×36 图标 chip + `内置图标 · key` / `Phosphor Bold · 中文标签`，空值 / 未知键提示回退默认「应用」图标）+ `IconPicker`（60 个语义键，34×34 格 / 18px Phosphor Bold；360 右栏正好 9×7，窄容器自动换行；选中 `#EEF1FE` 底 + `#1B1F27` 边，底部「不使用图标」与已选提示）。
+    - 图标键见 `Features/IconCatalog.cs`；矢量资源在 `Themes/ActionIcons.xaml`（Phosphor Bold，MIT，`licenses/Phosphor-NOTICE.txt`，由 `tools/generate-action-icons.ps1` 生成），统一经 `Features/ActionIconResolver.cs` + `Views/Controls/ActionIconView.cs` 绘制（前景色跟随 `Foreground`，空值 / 未知键回退 `app`）。动作单元左工具箱与 12px 菜单字形仍走 Segoe MDL2，不在动作图标管线内。
   - 变量：只有变量表、新建变量、清理无引用；不再混动作属性。
   - 运行：分组「常驻运行」（常驻开关 + 值守 + 再次运行时）与「步骤默认选项」（动作级默认：失败时 / 执行后等待 /
     失败时重试 / 重试间隔）；子动作没有动作级默认，隐藏这两组并显示子动作提示。

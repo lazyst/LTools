@@ -208,11 +208,11 @@ public sealed partial class StashPane : UserControl
             BorderBrush = Res("BorderBrush"),
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new TextBlock
+            Child = new ActionIconView
             {
-                Text = IconCatalog.GetGlyph(program?.Icon ?? IconCatalog.Default),
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 17,
+                Icon = program?.Icon ?? IconCatalog.Default,
+                Width = 18,
+                Height = 18,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Res("TextBrush"),

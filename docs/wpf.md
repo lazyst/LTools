@@ -116,6 +116,7 @@
   把列表顶下去**（最后一项只露半截时鼠标一上去就跳一格），键盘 ↑↓ / Page / Home / End 仍放行；
   关闭状态下滚轮转交外层 `ScrollViewer`（已注册 `SmoothScroll` 时走 `Nudge`，同样平滑）。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
+- **动作图标统一走 `Views/Controls/ActionIconView`**（`Icon` 键 + 继承的 `Foreground`）：内部由 `ActionIconResolver` 取 `Themes/ActionIcons.xaml` 的 Phosphor Bold 冻结 `StreamGeometry`（256 网格、Nonzero），按控件方形尺寸等比居中绘制；空值 / 未知键回退 `app`。`IconCatalog` 管 60 个键名 / 中文标签；`GetGlyph` / `TryGet` 的 Segoe MDL2 只留给未迁移的动作单元工具箱与 12px 菜单。动作图标尺寸：选择器 18、面板磁贴 19 / 紧凑 15、悬浮 `round(size*0.38)`（默认 44 → 17）、暂存 18、列表 / 设置行 14–18、头部 24；缺失引用用 `IconCatalog.Missing`（`help`）+ `DangerBrush`。悬停 / 选中 / 禁用仍只改外层背景、边框、`Opacity`，不写第二套着色逻辑。
 - **滚轮平滑滚动**：`Views/Controls/SmoothScroll.cs` 在冒泡前接管离鼠标最近的 `ScrollViewer`，
   一格 56 DIP；动画用 `CompositionTarget.Rendering` 驱动的一阶跟随（τ=60ms，约 220ms 收尾），
   **一帧最多写一次偏移**，滚轮连发只累加目标（速度连续、不重新起缓动），收尾立即摘钩子。

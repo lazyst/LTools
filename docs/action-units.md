@@ -11,7 +11,7 @@ UnitSpec
   Key           稳定身份，`domain.name`，永不改（配置 / 快捷键 / 面板 / 悬浮 / AI 草稿都按它认）
   Name          这一步做什么（短，够工具箱一行放下）
   Category      编辑器分类（见第 3 节）
-  Icon          IconCatalog 里的图标键
+  Icon          动作单元图标键（工具箱按 `IconCatalog.GetGlyph` 的 Segoe MDL2 字形渲染）
   Description   一句话说明
   Kind          action（有副作用）| pure（取值 / 计算）
   Body          none | body（循环体）| thenElse（分支）| branches（并行分支）| group（步骤组）
@@ -205,6 +205,6 @@ UnitSpec
 4. 输出写在 `Outputs`，并在 `Execute` 里每个分支都写掉（引擎只清零值，不替你补）。
 5. 可选参数给 `Default`，读取时用安全取数（空文本不能直接 `args.Number`）。
 6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`。
-7. 需要新图标就加 `IconCatalog`，并确认码点是已收录的 Segoe 字形。
+7. 需要新图标：动作单元 `UnitSpec.Icon` 取 `IconCatalog.GetGlyph` 的 Segoe MDL2 字形（未收录键回退 app）；动作自身的图标固定为 `IconCatalog` 的 60 个语义键 + `Themes/ActionIcons.xaml` 的 Phosphor Bold 矢量（`ActionIconView` 渲染），新增 / 改名须同步 `IconCatalog`、`tools/generate-action-icons.ps1` 与 `ActionIconSuite`。
 8. 跑 `--selftest --filter declaration` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
 9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数与规格卡由 `ltools_units` 现算。

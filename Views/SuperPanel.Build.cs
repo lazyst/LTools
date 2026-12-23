@@ -615,11 +615,11 @@ public partial class SuperPanelWindow
             BorderBrush = Res("BorderBrush"),
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new TextBlock
+            Child = new ActionIconView
             {
-                Text = exists ? IconCatalog.GetGlyph(BindingRef.Icon(reference)) : "\uE783",
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = compact ? 15 : 19,
+                Icon = exists ? BindingRef.Icon(reference) : IconCatalog.Missing,
+                Width = compact ? 15 : 19,
+                Height = compact ? 15 : 19,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Res(exists ? "TextBrush" : "DangerBrush"),

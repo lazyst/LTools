@@ -16,6 +16,7 @@ using LTools.Features.CapturePro.Collage;
 using LTools.Features.CapturePro.ImageEdit;
 using LTools.Features.CapturePro.Split;
 using LTools.Native;
+using LTools.Views.Controls;
 using System.Windows.Media.Media3D;
 
 namespace LTools.Views.CapturePro;
@@ -139,11 +140,11 @@ public partial class CaptureFloatingBarWindow : Window
 
     private Button MakeButton(string reference)
     {
-        var glyph = new TextBlock
+        var icon = new ActionIconView
         {
-            Text = IconCatalog.GetGlyph(BindingRef.Icon(reference)),
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 15,
+            Icon = BindingRef.Icon(reference),
+            Width = 17,
+            Height = 17,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = (Brush)FindResource("TextBrush"),
@@ -155,7 +156,7 @@ public partial class CaptureFloatingBarWindow : Window
             Width = ButtonSide,
             Height = ButtonSide,
             Margin = new Thickness(0, 0, 3, 0),
-            Content = glyph,
+            Content = icon,
             ToolTip = BindingRef.Name(reference),
             Tag = reference,
         };

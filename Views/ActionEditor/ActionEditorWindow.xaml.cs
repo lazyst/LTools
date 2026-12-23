@@ -183,6 +183,7 @@ public partial class ActionEditorWindow : Window
         ActionProgram? localOwner = null)
     {
         InitializeComponent();
+        IconPicker.SelectedIconChanged += (_, _) => UpdateIconPreview();
         UpdateRightPages();
         WindowChromeHelper.FixMaximize(this);
         _toolboxSearchDebounce = new SearchDebounce(150, BuildToolbox);
@@ -255,6 +256,7 @@ public partial class ActionEditorWindow : Window
         ReadRunSettings(_program);
         string? icon = _isSubAction ? _program.Icon : _draft!.Icon;
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
+        UpdateIconPreview();
 
         StepList.ItemsSource = _rows;
         StepList.PreviewKeyDown += StepList_PreviewKeyDown;
@@ -365,6 +367,31 @@ public partial class ActionEditorWindow : Window
 
         /// <summary>上一次确认过的变量名（改名时用它找出要同步的 ${旧名}）。</summary>
         public string LastName = "";
+    }
+
+    /// <summary>刷新「基本」页图标预览行：内置键显示名称与中文标签，空值 / 未知键说明回退默认图标。</summary>
+    private void UpdateIconPreview()
+    {
+        string? icon = IconPicker.SelectedIcon;
+        if (string.IsNullOrEmpty(icon))
+        {
+            IconPreviewView.Icon = IconCatalog.Default;
+            IconPreviewTitle.Text = "未选择图标";
+            IconPreviewSub.Text = "将使用默认「应用」图标";
+            return;
+        }
+
+        if (IconCatalog.Contains(icon))
+        {
+            IconPreviewView.Icon = icon;
+            IconPreviewTitle.Text = $"内置图标 · {icon}";
+            IconPreviewSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(icon)}";
+            return;
+        }
+
+        IconPreviewView.Icon = IconCatalog.Default;
+        IconPreviewTitle.Text = $"未知图标 · {icon}";
+        IconPreviewSub.Text = "将使用默认「应用」图标";
     }
 }
 

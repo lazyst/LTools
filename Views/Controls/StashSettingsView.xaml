@@ -127,10 +127,10 @@
                                         <ColumnDefinition Width="Auto" MaxWidth="220"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{Binding Glyph}"
-                                               FontFamily="Segoe MDL2 Assets" FontSize="15"
-                                               VerticalAlignment="Center"
-                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <controls:ActionIconView Grid.Column="0" Icon="{Binding IconKey}"
+                                                              Width="16" Height="16"
+                                                              VerticalAlignment="Center"
+                                                              Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding Name}"
                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                                ToolTip="{Binding RowTip}"/>

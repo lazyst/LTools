@@ -40,10 +40,10 @@
                                 <Border x:Name="accent" Width="3" HorizontalAlignment="Left"
                                         CornerRadius="1.5" Margin="-1,4,0,4"
                                         Background="Transparent" IsHitTestVisible="False"/>
-                                <TextBlock x:Name="glyph" Text="{TemplateBinding Content}"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                           Foreground="{TemplateBinding Foreground}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <controls:ActionIconView x:Name="glyph" Icon="{TemplateBinding Content}"
+                                                         Width="16" Height="16"
+                                                         Foreground="{TemplateBinding Foreground}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -1126,7 +1126,7 @@
 
                     <!-- 基本：动作身份信息（名称 / 说明 / 子动作调用名 / 图标）。 -->
                     <ScrollViewer x:Name="BasicPage" Grid.Row="1" Visibility="Collapsed"
-                                  VerticalScrollBarVisibility="Auto" Padding="12,10,12,8">
+                                  VerticalScrollBarVisibility="Auto" Padding="12,8,12,6">
                         <StackPanel>
                             <TextBlock Style="{StaticResource SectionLabel}" Text="名称" Margin="0,0,0,4"/>
                             <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"
@@ -1156,8 +1156,25 @@
                             </DockPanel>
 
                             <StackPanel x:Name="IconSection">
-                                <TextBlock Style="{StaticResource SectionLabel}" Text="图标" Margin="0,0,0,6"/>
-                                <controls:IconPicker x:Name="IconPicker" Margin="0,0,0,8"/>
+                                <TextBlock Style="{StaticResource SectionLabel}" Text="图标" Margin="0,0,0,4"/>
+                                <!-- 当前选中预览行：36×36 图标 chip + 主副两行（未选 / 未知键给出回退提示） -->
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <Border Width="36" Height="36" CornerRadius="8"
+                                            Background="{StaticResource SurfaceAltBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                            VerticalAlignment="Center">
+                                        <controls:ActionIconView x:Name="IconPreviewView" Width="20" Height="20"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                 Foreground="{StaticResource TextBrush}"/>
+                                    </Border>
+                                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="IconPreviewTitle" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}"/>
+                                        <TextBlock x:Name="IconPreviewSub" FontSize="11" Margin="0,2,0,0"
+                                                   Foreground="{StaticResource HintTextBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <controls:IconPicker x:Name="IconPicker"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

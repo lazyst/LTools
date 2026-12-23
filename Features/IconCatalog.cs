@@ -1,104 +1,146 @@
+using System;
 using System.Collections.Generic;
 
 namespace LTools.Features;
 
 /// <summary>
-/// 内置图标目录（对应计划）。使用 Windows 自带 Segoe MDL2 Assets 字体
-/// （Win10/11 均可用），动作存图标名称 Id；渲染时取对应字形码点。
-/// 名称→码点映射在此固定；后续可改用 Segoe Fluent Icons（Win11）扩展。
+/// 动作图标目录：60 个语义键（顺序固定）+ 中文显示名，默认键 <see cref="Default"/> = "app"。
+/// 动作 / 组合动作 / 简单动作的图标由 Phosphor Bold 矢量渲染（<c>Themes/ActionIcons.xaml</c> +
+/// <see cref="ActionIconResolver"/> + <c>ActionIconView</c>），本类只维护键名、标签与默认键。
 /// </summary>
+/// <remarks>
+/// <see cref="GetGlyph"/> / <see cref="TryGet"/> 保留给本轮未替换的渲染点：动作单元工具箱与 12px
+/// 菜单字形仍用 Segoe MDL2 Assets（<c>MenuIcons</c> / <c>ActionEditorWindow.Toolbox</c>）。
+/// 画动作图标不要再用 <see cref="GetGlyph"/>。
+/// </remarks>
 internal static class IconCatalog
 {
-    /// <summary>名称 → Segoe MDL2 Assets 字形字符。</summary>
-    private static readonly Dictionary<string, string> _glyphs = new()
+    private sealed record Entry(string Key, string Label, string Glyph);
+
+    private static readonly Entry[] _entries =
     {
         // —— 动作类型常用 ——
-        ["app"]        = "\uE737",  // 窗口/应用
-        ["file"]       = "\uE8A5",  // 文档
-        ["folder"]     = "\uE8B7",  // 文件夹
-        ["link"]       = "\uE71B",  // 链接
-        ["terminal"]   = "\uE756",  // 命令提示符
-        ["script"]     = "\uE943",  // 代码（AutoHotkey 脚本）
-        ["note"]       = "\uE70B",  // 编辑/速记
-        ["search"]     = "\uE721",  // 搜索
-        ["magnifier"]  = "\uE714",  // 放大镜
-        ["pin"]        = "\uE740",  // 固定/置顶
-        ["help"]       = "\uE897",  // 帮助
-        ["settings"]   = "\uE713",  // 设置齿轮
-        ["composite"]  = "\uE72C",  // 刷新/流程
-        ["sub"]        = "\uE8F1",  // 库（子动作）
-        ["send"]       = "\uE724",  // 纸飞机（发送文本）
-        ["keyboard"]   = "\uE765",  // 键盘（模拟按键）
-        ["mouse"]      = "\uE962",  // 鼠标（鼠标操作）
-        ["window"]     = "\uE8A7",  // 新窗口（窗口操作：切前台 / 最大化 / 调整大小）
-        ["record"]     = "\uE7C8",  // 录制
-        ["play"]       = "\uE768",  // 播放
-        ["pause"]      = "\uE769",  // 暂停
-        ["stop"]       = "\uE71A",  // 停止
-        ["return"]     = "\uE72B",  // 返回
+        new("app",        "应用 / 窗口",   "\uE737"),
+        new("file",       "文档",          "\uE8A5"),
+        new("folder",     "文件夹",        "\uE8B7"),
+        new("link",       "链接",          "\uE71B"),
+        new("terminal",   "终端",          "\uE756"),
+        new("script",     "代码",          "\uE943"),
+        new("note",       "速记 / 编辑",   "\uE70B"),
+        new("search",     "搜索",          "\uE721"),
+        new("magnifier",  "放大镜",        "\uE714"),
+        new("pin",        "固定",          "\uE740"),
+        new("help",       "帮助",          "\uE897"),
+        new("settings",   "设置",          "\uE713"),
+        new("composite",  "流程 / 刷新",   "\uE72C"),
+        new("sub",        "子动作 / 库",   "\uE8F1"),
+        new("send",       "发送",          "\uE724"),
+        new("keyboard",   "键盘",          "\uE765"),
+        new("mouse",      "鼠标",          "\uE962"),
+        new("window",     "新窗口",        "\uE8A7"),
+        new("record",     "录制",          "\uE7C8"),
+        new("play",       "播放",          "\uE768"),
+        new("pause",      "暂停",          "\uE769"),
+        new("stop",       "停止",          "\uE71A"),
+        new("return",     "返回 / 回车",   "\uE72B"),
 
         // —— 通用导航 ——
-        ["home"]       = "\uE80F",
-        ["back"]       = "\uE72B",
-        ["forward"]    = "\uE72A",
-        ["up"]         = "\uE74A",
-        ["refresh"]    = "\uE72C",
-        ["globe"]      = "\uE774",
+        new("home",       "主页",          "\uE80F"),
+        new("back",       "后退",          "\uE72B"),
+        new("forward",    "前进",          "\uE72A"),
+        new("up",         "向上",          "\uE74A"),
+        new("refresh",    "刷新",          "\uE72C"),
+        new("globe",      "网络 / 地球",   "\uE774"),
 
-        // —— 工具/应用 ——
-        ["star"]       = "\uE734",
-        ["calculator"] = "\uE1D0",
-        ["calendar"]   = "\uE787",
-        ["clock"]      = "\uE823",
-        ["camera"]     = "\uE722",
-        ["mail"]       = "\uE715",
-        ["contact"]    = "\uE77B",
-        ["phone"]      = "\uE717",
-        ["message"]    = "\uE8BD",
-        ["music"]      = "\uE8D6",
-        ["video"]      = "\uE8B2",
-        ["image"]      = "\uE8B9",
-        ["print"]      = "\uE749",
+        // —— 工具 / 应用 ——
+        new("star",       "星标",          "\uE734"),
+        new("calculator", "计算器",        "\uE1D0"),
+        new("calendar",   "日历",          "\uE787"),
+        new("clock",      "时钟",          "\uE823"),
+        new("camera",     "相机",          "\uE722"),
+        new("mail",       "邮件",          "\uE715"),
+        new("contact",    "联系人",        "\uE77B"),
+        new("phone",      "电话",          "\uE717"),
+        new("message",    "消息",          "\uE8BD"),
+        new("music",      "音乐",          "\uE8D6"),
+        new("video",      "视频",          "\uE8B2"),
+        new("image",      "图片",          "\uE8B9"),
+        new("print",      "打印",          "\uE749"),
 
         // —— 文件操作 ——
-        ["download"]   = "\uE896",
-        ["upload"]     = "\uE898",
-        ["save"]       = "\uE105",
-        ["delete"]     = "\uE74D",
-        ["add"]        = "\uE710",
-        ["edit"]       = "\uE70F",
-        ["copy"]       = "\uE8C8",
-        ["paste"]      = "\uE77F",
+        new("download",   "下载",          "\uE896"),
+        new("upload",     "上传",          "\uE898"),
+        new("save",       "保存",          "\uE105"),
+        new("delete",     "删除",          "\uE74D"),
+        new("add",        "添加",          "\uE710"),
+        new("edit",       "编辑",          "\uE70F"),
+        new("copy",       "复制",          "\uE8C8"),
+        new("paste",      "粘贴",          "\uE77F"),
 
         // —— 其他 ——
-        ["filter"]     = "\uE71C",
-        ["text"]       = "\uE8D2",  // 文本
-        ["clickText"]  = "\uE7C9",  // 点选（触摸指针）
-        ["confirm"]    = "\uE73E",  // 勾选 / 确认
-        ["power"]      = "\uE7E8",
+        new("filter",     "筛选",          "\uE71C"),
+        new("text",       "文本",          "\uE8D2"),
+        new("clickText",  "点选",          "\uE7C9"),
+        new("confirm",    "确认",          "\uE73E"),
+        new("power",      "电源",          "\uE7E8"),
 
         // —— LTools 功能（速记 / 共享 / 面板 / 暂存区 / 备份） ——
-        ["noteRead"]   = "\uE70B",  // 读速记（与 note 同一份字形）
-        ["list"]       = "\uE8FD",  // 清单
-        ["panel"]      = "\uE8A9",  // 面板（磁贴总览）
-        ["stash"]      = "\uE8F1",  // 暂存区（库）
-        ["backup"]     = "\uE78C",  // 备份（保存到本机）
+        new("noteRead",   "读速记",        "\uE70B"),
+        new("list",       "清单",          "\uE8FD"),
+        new("panel",      "面板",          "\uE8A9"),
+        new("stash",      "暂存区",        "\uE8F1"),
+        new("backup",     "备份",          "\uE78C"),
     };
 
-    /// <summary>默认图标（动作未指定图标时使用）。</summary>
-    public const string Default = "app";
+    private static readonly Dictionary<string, Entry> _byKey;
+    private static readonly Dictionary<string, string> _glyphs;
+    private static readonly string[] _names;
 
-    /// <summary>按名称取字形字符；找不到返回默认图标字形。</summary>
-    public static string GetGlyph(string? name)
+    static IconCatalog()
     {
-        if (!string.IsNullOrEmpty(name) && _glyphs.TryGetValue(name!, out var g))
-            return g;
-        return _glyphs[Default];
+        _byKey = new Dictionary<string, Entry>(_entries.Length, StringComparer.Ordinal);
+        _glyphs = new Dictionary<string, string>(_entries.Length, StringComparer.Ordinal);
+        _names = new string[_entries.Length];
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            Entry entry = _entries[i];
+            _byKey.Add(entry.Key, entry);
+            _glyphs.Add(entry.Key, entry.Glyph);
+            _names[i] = entry.Key;
+        }
     }
 
-    /// <summary>尝试取字形；名称不存在返回 false（glyph 为 null）。</summary>
-    public static bool TryGet(string name, out string? glyph) => _glyphs.TryGetValue(name, out glyph);
+    /// <summary>默认图标键（动作未指定图标、或未知键回退时使用）。</summary>
+    public const string Default = "app";
 
-    /// <summary>全部图标名称（供编辑器图标网格展示）。</summary>
-    public static IReadOnlyCollection<string> Names => _glyphs.Keys;
+    /// <summary>缺失引用（引用的动作已删除）时显示的内置图标键；调用方用 DangerBrush 着色。</summary>
+    public const string Missing = "help";
+
+    /// <summary>全部图标名称（顺序固定，供 IconPicker 与 ActionIcons.xaml 的键核对）。</summary>
+    public static IReadOnlyList<string> Names => _names;
+
+    /// <summary>是不是已收录的图标键。</summary>
+    public static bool Contains(string? name) =>
+        !string.IsNullOrEmpty(name) && _byKey.ContainsKey(name);
+
+    /// <summary>图标的中文显示名；未知键返回空串。</summary>
+    public static string LabelOf(string? name) =>
+        !string.IsNullOrEmpty(name) && _byKey.TryGetValue(name, out Entry? entry) ? entry.Label : "";
+
+    /// <summary>按名称取旧 Segoe MDL2 字形（仅未迁移的动作单元 / 12px 菜单）；找不到返回默认键字形。</summary>
+    public static string GetGlyph(string? name) =>
+        TryGet(name ?? "", out string? glyph) ? glyph! : _glyphs[Default];
+
+    /// <summary>尝试取旧 Segoe MDL2 字形（<c>MenuIcons</c> 用）；名称不存在返回 false（glyph 为 null）。</summary>
+    public static bool TryGet(string name, out string? glyph)
+    {
+        if (!string.IsNullOrEmpty(name) && _glyphs.TryGetValue(name, out string? g))
+        {
+            glyph = g;
+            return true;
+        }
+
+        glyph = null;
+        return false;
+    }
 }

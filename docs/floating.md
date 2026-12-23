@@ -13,6 +13,7 @@
 ## 2. 尺寸
 
 - 按钮是正方形：图标 + 底部动作名。边长 `size + LabelHeight(18)`（默认 44 → 62）。
+- 图标用 `ActionIconView`（Phosphor Bold，边长 `round(size * 0.38)`，默认 44 → 17）；缺失 / 已删除成员用 `IconCatalog.Missing` + `DangerBrush`。
 - 名称不参与量宽：超宽 `TextTrimming` + ToolTip（按名称量宽会让短名扁、长名宽）。
 - 窗口尺寸只算一处：`FloatWindow.MemberSide` / `MeasureItem` / `Footprint`。
   `Vertical` 只影响排列方向，单按钮忽略。

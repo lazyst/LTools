@@ -9,8 +9,8 @@ namespace LTools.Features;
 /// <param name="IsAll">是不是第一项「全部分类」（它不是注册表里的分类，没有对应的分类标题）。</param>
 /// <param name="Key">分类键（空串 = 「其它」）；全部分类这项放的是 <see cref="CategoryNav.AllCategories"/>。</param>
 /// <param name="Label">悬停提示里给人看的名字。</param>
-/// <param name="Glyph">Segoe MDL2 Assets 的字形字符。</param>
-internal sealed record CategoryNavEntry(bool IsAll, string Key, string Label, string Glyph);
+/// <param name="IconKey">动作图标目录里的键（Phosphor Bold 矢量，由 ActionIconView 渲染）。</param>
+internal sealed record CategoryNavEntry(bool IsAll, string Key, string Label, string IconKey);
 
 /// <summary>
 /// 「分类导航」的固定条目：动作编辑器左栏最左缘那列小图标的数据源。术语见 <c>CONTEXT.md</c>。
@@ -22,9 +22,9 @@ internal sealed record CategoryNavEntry(bool IsAll, string Key, string Label, st
 /// 顺序**完全一致**，所以「图标下标 i」和「第 i−1 个分类标题」能对上，定位只要按分类键找标题元素。
 /// </para>
 /// <para>
-/// 条目从注册表里真实出现过的分类派生：新增动作单元 / 新增分类都不用改这张表。字形一律取自
-/// <see cref="IconCatalog"/>（Segoe MDL2 Assets，Win10/11 都有），没登记过的分类走
-/// <see cref="FallbackGlyph"/>，不会渲染成空框。分类名只是显示层，代码里仍用英文分类键。
+/// 条目从注册表里真实出现过的分类派生：新增动作单元 / 新增分类都不用改这张表。图标键取自
+/// <see cref="IconCatalog"/> 的 60 个语义键（渲染为 Phosphor Bold），没登记过的分类走
+/// <see cref="Fallback"/>/ <see cref="IconOf(string)"/>，不会渲染成空白。分类名只是显示层，代码里仍用英文分类键。
 /// </para>
 /// <para>
 /// 图标只做**定位**（把那个分类滚到视图顶部），不切页、不筛选、不落盘；搜索时点图标先清搜索再定位。
@@ -39,28 +39,28 @@ internal static class CategoryNav
     /// <summary>空分类在界面上的显示名（与 <c>BuildToolboxHeader</c> 一致）。</summary>
     public const string OtherCategories = "其它";
 
-    /// <summary>没登记过字形的分类用它：认不出的分类不会变成空框，也不会和已有图标撞脸。</summary>
-    private static readonly string FallbackGlyph = IconCatalog.GetGlyph("filter");
+    /// <summary>没登记过图标的分类用它：认不出的分类不会空白，也不会和已有图标撞脸。</summary>
+    private static readonly string FallbackIcon = "filter";
 
     /// <summary>
-    /// 分类 → 字形。值全部走 <see cref="IconCatalog.GetGlyph"/>（只认已经证明能渲染的码点），
-    /// 刻意不引新字形：项目里「图标看起来是个空框」比「语义不够贴切」糟得多，悬停提示会给全名。
+    /// 分类 → 图标键。键全部在 <see cref="IconCatalog"/> 的 60 个语义键里（渲染为 Phosphor Bold），
+    /// 刻意不引目录外的键；悬停提示会给全名。
     /// </summary>
-    private static readonly Dictionary<string, string> GlyphByCategory = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string> IconByCategory = new(StringComparer.Ordinal)
     {
-        ["键鼠与输入"] = IconCatalog.GetGlyph("keyboard"),
-        ["流程"]       = IconCatalog.GetGlyph("composite"),
-        ["文本与数据"] = IconCatalog.GetGlyph("note"),
-        ["剪贴板"]     = IconCatalog.GetGlyph("copy"),
-        ["文件"]       = IconCatalog.GetGlyph("folder"),
-        ["网络"]       = IconCatalog.GetGlyph("globe"),
-        ["浏览器"]     = IconCatalog.GetGlyph("link"),
-        ["窗口与程序"] = IconCatalog.GetGlyph("window"),
-        ["屏幕"]       = IconCatalog.GetGlyph("camera"),
-        ["图片"]       = IconCatalog.GetGlyph("image"),
-        ["界面"]       = IconCatalog.GetGlyph("app"),
-        ["脚本"]       = IconCatalog.GetGlyph("script"),
-        ["LTools 功能"] = IconCatalog.GetGlyph("settings"),
+        ["键鼠与输入"] = "keyboard",
+        ["流程"]       = "composite",
+        ["文本与数据"] = "note",
+        ["剪贴板"]     = "copy",
+        ["文件"]       = "folder",
+        ["网络"]       = "globe",
+        ["浏览器"]     = "link",
+        ["窗口与程序"] = "window",
+        ["屏幕"]       = "camera",
+        ["图片"]       = "image",
+        ["界面"]       = "app",
+        ["脚本"]       = "script",
+        ["LTools 功能"] = "settings",
     };
 
     /// <summary>图标条的全部条目（全部分类 + 注册表里出现过的分类，排序同左栏分类组）。</summary>
@@ -69,10 +69,10 @@ internal static class CategoryNav
         List<string> categories = Categories();
         var list = new List<CategoryNavEntry>(categories.Count + 1)
         {
-            new(true, AllCategories, AllCategories, IconCatalog.GetGlyph("home")),
+            new(true, AllCategories, AllCategories, "home"),
         };
         foreach (string category in categories)
-            list.Add(new(false, category, LabelOf(category), GlyphOf(category)));
+            list.Add(new(false, category, LabelOf(category), IconOf(category)));
         return list;
     }
 
@@ -88,12 +88,12 @@ internal static class CategoryNav
     public static string LabelOf(string category) =>
         category.Length == 0 ? OtherCategories : category;
 
-    /// <summary>分类键 → 字形；没登记过的走兜底字形。</summary>
-    public static string GlyphOf(string category) =>
-        GlyphByCategory.TryGetValue(category, out string? glyph) ? glyph : FallbackGlyph;
+    /// <summary>分类键 → 图标键（<see cref="IconCatalog"/> 的键）；没登记过的走兜底图标。</summary>
+    public static string IconOf(string category) =>
+        IconByCategory.TryGetValue(category, out string? icon) ? icon : FallbackIcon;
 
-    /// <summary>兜底字形（自检 / 冒烟用，确认它不是空的）。</summary>
-    public static string Fallback => FallbackGlyph;
+    /// <summary>兜底图标键（自检 / 冒烟用，确认它在 IconCatalog 里）。</summary>
+    public static string Fallback => FallbackIcon;
 
     /// <summary>
     /// 滚动到 <paramref name="offset"/> 时高亮第几个图标：<c>0</c> = 全部分类，<c>i</c> = 第 i−1 个分类。

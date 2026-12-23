@@ -227,7 +227,7 @@
 - 只收**宿主侧、会开窗口 / 一眼能看到结果**的；截图、贴图、录制、停止、退出这类「一下就做完」的留在磁贴 / 快捷键。
   「运行中的动作」的数据在提权执行器（窗口与注册表同进程），宿主页里开出来是空的，所以它的入口仍然只在托盘。
 - 页面上按 `FeatureDef.Category` 插小标题，所以页面顺序里同一分类必须连续（`--selftest --filter features` 守着）。
-- 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`。
+- 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`（`ActionIconView` 渲染 Phosphor Bold）。
   非钉住时面板马上收，但停留页保持 `features`：下次打开还停在功能页，接着点别的功能。
 - 每次进页重建（九行，比记「哪条变了」便宜）；宿主 / 只读预览下同样能开（窗口本来就在宿主）。
 - 动作单元 `ltools.panelOpen`（`page` = 上次的页 / 动作 / 暂存区 / 内置功能）与 `ltools.panelClose`

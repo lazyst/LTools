@@ -77,11 +77,11 @@ public partial class PanelManageView : UserControl
             BorderBrush = (Brush)FindResource("BorderBrush"),
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
+            Child = new ActionIconView
             {
-                Text = IconCatalog.GetGlyph(scene.Icon),
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 10,
+                Icon = string.IsNullOrWhiteSpace(scene.Icon) ? IconCatalog.Default : scene.Icon,
+                Width = 12,
+                Height = 12,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource("TextBrush"),

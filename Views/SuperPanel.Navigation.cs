@@ -288,11 +288,11 @@ public partial class SuperPanelWindow
     /// <summary>内置功能页的一行：图标 + 名字 + 一句说明；点了就收起面板再运行它。</summary>
     private Button FeatureRow(FeatureDef def)
     {
-        var icon = new TextBlock
+        var icon = new ActionIconView
         {
-            Text = IconCatalog.GetGlyph(def.Icon),
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 14,
+            Icon = def.Icon,
+            Width = 16,
+            Height = 16,
             Foreground = Res("SecondaryTextBrush"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 9, 0),

@@ -15,7 +15,7 @@ internal static class CategoryNavSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("categoryNav", "分类导航条目：全部分类 + 注册表分类，顺序与左栏一致", Entries));
-        cases.Add(new("categoryNav", "分类导航字形：全部有效、互不相同、每个分类都有专属字形", Glyphs));
+        cases.Add(new("categoryNav", "分类导航图标：全部是 IconCatalog 的键、互不相同、每个分类都有专属图标", Icons));
         cases.Add(new("categoryNav", "分类归位：等待剪贴板变化 / 输出日志 / 图片处理", Placements));
         cases.Add(new("categoryNav", "分类显示名与兜底", LabelsAndFallback));
         cases.Add(new("categoryNav", "定位高亮（顶部 / 容差 / 中段 / 滚到底 / 空锚点）", ActiveIndex));
@@ -55,25 +55,24 @@ internal static class CategoryNavSuite
                 $"注册表分类「{CategoryNav.LabelOf(c)}」在导航里");
     }
 
-    private static void Glyphs()
+    private static void Icons()
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (CategoryNavEntry e in CategoryNav.Entries())
         {
-            Check.True(e.Glyph.Length == 1, $"「{e.Label}」字形是单个字符");
-            if (e.Glyph.Length == 1)
-                Check.True(e.Glyph[0] is >= '\uE000' and <= '\uF8FF',
-                    $"「{e.Label}」字形在 Segoe MDL2 私用区（不会渲染成空框）");
-            Check.True(seen.Add(e.Glyph), $"「{e.Label}」字形不和其它项撞脸");
+            Check.False(string.IsNullOrEmpty(e.IconKey), $"「{e.Label}」图标键非空");
+            Check.True(IconCatalog.Contains(e.IconKey),
+                $"「{e.Label}」图标键在 IconCatalog 里（{e.IconKey}）");
+            Check.True(seen.Add(e.IconKey), $"「{e.Label}」图标键不和其它项撞脸");
         }
 
-        Check.False(string.IsNullOrEmpty(CategoryNav.Fallback), "兜底字形非空");
+        Check.True(IconCatalog.Contains(CategoryNav.Fallback), "兜底图标键在 IconCatalog 里");
 
         // 直接对着注册表断言，别再抄一份分类名单：抄的那份漏了「浏览器」，35 个单元的图标
-        // 一直静默退化成兜底漏斗，自检却是绿的。新增 / 改名分类必须同步 GlyphByCategory。
+        // 一直静默退化成兜底漏斗，自检却是绿的。新增 / 改名分类必须同步 IconByCategory。
         foreach (string category in CategoryNav.Categories())
-            Check.NotEqual(CategoryNav.Fallback, CategoryNav.GlyphOf(category),
-                $"分类「{CategoryNav.LabelOf(category)}」有专属字形（没登记会退化成兜底漏斗）");
+            Check.NotEqual(CategoryNav.Fallback, CategoryNav.IconOf(category),
+                $"分类「{CategoryNav.LabelOf(category)}」有专属图标键（没登记会退化成兜底漏斗）");
     }
 
     /// <summary>
@@ -95,14 +94,14 @@ internal static class CategoryNavSuite
     {
         Check.Equal("其它", CategoryNav.LabelOf(""), "空分类叫「其它」");
         Check.Equal("文件", CategoryNav.LabelOf("文件"), "非空分类原样显示");
-        Check.Equal(CategoryNav.Fallback, CategoryNav.GlyphOf("一个不存在的分类"),
-            "认不出的分类走兜底字形");
+        Check.Equal(CategoryNav.Fallback, CategoryNav.IconOf("一个不存在的分类"),
+            "认不出的分类走兜底图标键");
 
         var byKey = CategoryNav.Entries().Where(e => !e.IsAll)
-            .ToDictionary(e => e.Key, e => e.Glyph, StringComparer.Ordinal);
+            .ToDictionary(e => e.Key, e => e.IconKey, StringComparer.Ordinal);
         foreach (string category in CategoryNav.Categories())
-            Check.Equal(CategoryNav.GlyphOf(category), byKey[category],
-                $"「{CategoryNav.LabelOf(category)}」条目字形与 GlyphOf 一致");
+            Check.Equal(CategoryNav.IconOf(category), byKey[category],
+                $"「{CategoryNav.LabelOf(category)}」条目图标与 IconOf 一致");
     }
 
     private static void ActiveIndex()

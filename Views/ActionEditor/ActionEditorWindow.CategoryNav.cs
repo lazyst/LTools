@@ -97,7 +97,7 @@ public partial class ActionEditorWindow
             var button = new Button
             {
                 Style = (Style)FindResource("CategoryNavBtn"),
-                Content = entry.Glyph,
+                Content = entry.IconKey,
                 Tag = i == 0 ? CategoryNavActiveTag : null,
                 ToolTip = entry.IsAll
                     ? $"{entry.Label}\n全部动作单元（平铺页，回顶部）"

@@ -117,12 +117,13 @@ public partial class ActionPoolPicker : Window
         {
             ActionProgram? program = a.Program;
             bool macro = MacroAction.IsMacro(a);
+            string actionIcon = string.IsNullOrWhiteSpace(a.Icon) ? IconCatalog.Default : a.Icon;
 
             var row = new ActionRow
             {
                 Id = a.Id,
                 Name = string.IsNullOrWhiteSpace(a.Name) ? a.Id : a.Name,
-                Glyph = IconCatalog.GetGlyph(a.Icon),
+                IconKey = actionIcon,
                 IsMacro = macro,
                 TypeLabel = macro ? "键鼠回放" : "动作",
                 Description = macro
@@ -154,7 +155,7 @@ public partial class ActionPoolPicker : Window
                 {
                     Id = def.DefaultReference,
                     Name = def.Name,
-                    Glyph = IconCatalog.GetGlyph(def.Icon),
+                    IconKey = string.IsNullOrWhiteSpace(def.Icon) ? IconCatalog.Default : def.Icon,
                     TypeLabel = def.Category.Length > 0 ? "功能 · " + def.Category : group,
                     Description = def.Description,
                     IsFeature = true,
@@ -386,13 +387,14 @@ public partial class ActionPoolPicker : Window
             Background = Res("SurfaceAltBrush"),
             BorderBrush = Res("BorderBrush"),
             BorderThickness = new Thickness(1),
-            Child = new TextBlock
+            Child = new ActionIconView
             {
-                Text = row.Glyph,
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 22,
+                Icon = row.IconKey,
+                Width = 24,
+                Height = 24,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Res("TextBrush"),
             },
         };
         head.Children.Add(chip);
@@ -686,7 +688,7 @@ public partial class ActionPoolPicker : Window
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
-        public string Glyph { get; set; } = "";
+        public string IconKey { get; set; } = IconCatalog.Default;
         public string TypeLabel { get; set; } = "";
         public string Description { get; set; } = "";
         public string RightText { get; set; } = "";
