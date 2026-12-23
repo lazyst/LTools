@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.Panel;
 using LTools.Views.Controls;
@@ -300,10 +301,7 @@ public partial class SimpleActionDialog : Window
 
     private ActionIconRef CurrentIconRef()
     {
-        if (string.Equals(_icon, SimpleActions.TargetIcon, StringComparison.Ordinal)
-            && SimpleActions.IsTargetKind(_kind))
-            return ActionIconRef.ForSimple(_kind, _icon, ReadValues());
-        return ActionIconRef.FromKey(_icon);
+        return ActionIconRef.ForSimple(_kind, _icon, ReadValues());
     }
 
     private void ScheduleIconPreviewRefresh()
@@ -345,6 +343,27 @@ public partial class SimpleActionDialog : Window
                 : $"{name} · 跟随目标文件";
             _iconSub.Text = sub;
             _iconSub.ToolTip = sub;
+            return;
+        }
+
+        if (IconStore.IsCustomLike(_icon))
+        {
+            if (IconStore.TryParse(_icon, out string sha16))
+            {
+                string display = IconStore.DisplayNameOf(_icon, out bool customMissing);
+                _iconTitle.Text = $"自定义图标 · {display}";
+                string sub = customMissing
+                    ? $"custom:{sha16} · 文件缺失，将回退默认图标"
+                    : $"custom:{sha16}";
+                _iconSub.Text = sub;
+                _iconSub.ToolTip = sub;
+            }
+            else
+            {
+                _iconTitle.Text = $"自定义图标 · {_icon}";
+                _iconSub.Text = "引用格式不合法，将回退默认图标";
+                _iconSub.ToolTip = _iconSub.Text;
+            }
             return;
         }
 

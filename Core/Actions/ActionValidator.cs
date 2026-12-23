@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using LTools.Core.Running;
+using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.UserUi;
 
@@ -297,6 +298,8 @@ internal static class ActionValidator
         if (string.IsNullOrWhiteSpace(program.Name))
             issues.Add(new ActionIssue("", "", "", "name", "没有名称（列表里会显示 id，仍能运行）", IssueSeverity.warning));
 
+        ValidateCustomIcon(program.Icon, "/icon", "图标", issues);
+
         ValidateScope(program, resourceRoot, draftCheck, allowReturn, resolveSubAction, issues);
 
         if (program.Steps.Count == 0)
@@ -307,6 +310,26 @@ internal static class ActionValidator
     }
 
     // ============ 作用域 ============
+
+    /// <summary>自定义图标引用必须格式合法且能在 <c>icons/</c> 找到；其它未知键照旧渲染回退 app，不在此报错。</summary>
+    private static void ValidateCustomIcon(string? icon, string path, string label, List<ActionIssue> issues)
+    {
+        string value = (icon ?? "").Trim();
+        if (!IconStore.IsCustomLike(value)) return;
+
+        if (!IconStore.TryParse(value, out string sha16))
+        {
+            issues.Add(new ActionIssue(path, label, "", "icon",
+                $"自定义图标引用格式不合法：{value}（应为 custom:<16 位小写十六进制>）", IssueSeverity.error));
+            return;
+        }
+
+        if (!IconStore.Exists(sha16))
+        {
+            issues.Add(new ActionIssue(path, label, "", "icon",
+                $"自定义图标不存在（icons/ 里找不到 {sha16}）：{value}", IssueSeverity.error));
+        }
+    }
 
     /// <summary>引擎注入的只读内置变量（不能声明、不能赋值）。</summary>
     private static bool IsBuiltIn(string name) =>

@@ -54,6 +54,9 @@ internal static class AppPaths
     /// <summary>用户资源目录（脚本 / 程序 / 素材），位于数据根下。</summary>
     public static string ResourceDir => Path.Combine(DataRoot, "resources");
 
+    /// <summary>自定义动作图标库（<c>&lt;slug&gt;-&lt;sha16&gt;.png</c>），位于数据根下，归用户资产，随备份 / 单动作导出。</summary>
+    public static string IconsDir => Path.Combine(DataRoot, "icons");
+
     /// <summary>速记目录，位于数据根下（速记与备份共用同一路径）。</summary>
     public static string NotesDir => Path.Combine(DataRoot, "速记");
 

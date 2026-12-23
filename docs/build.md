@@ -74,6 +74,7 @@ self-contained 解压约 474 MiB（`publish/` 实测约 497 MB）；v2.6.70 的 
 | `OpenCvSharp4` 4.13 | 模板匹配 |
 | `FlaUI.UIA3` 5.0 | UI Automation（控件操作 / 吸附） |
 | `RapidOcrNet` 4.2 | PP-OCRv6 推理（ONNX + SkiaSharp） |
+| `Svg.Skia` 3.0.4 | 自定义图标的 SVG 栅格化（传递依赖 `Svg.*` / `SkiaSharp.HarfBuzz`，与 RapidOcrNet 的 `SkiaSharp` 3.119.1 兼容；MIT，见 `licenses/SvgSkia-NOTICE.txt`） |
 | `NAudio` 2.2.1 | 录屏环回 / 麦克风 |
 | `ModelContextProtocol.AspNetCore` 2.3.0 | MCP 服务 |
 | `Cronos` 0.13.0 | Cron 解析 |

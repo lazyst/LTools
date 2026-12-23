@@ -5,15 +5,18 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using LTools.Core.Apps;
+using LTools.Core.Storage;
 using LTools.Features.Panel;
 
 namespace LTools.Features;
 
 /// <summary>
-/// 动作图标解析计划：同步部分只算回退内置键 +（目标类简单动作）待后台提取的 shell 图标查询。
-/// <c>TargetRequested</c> 为目标键且种类合法；<c>Query == null</c> 表示目标为空 / 不存在，直接显示回退并在编辑表单提示。
+/// 动作图标解析计划：同步部分只算回退内置键 +（目标类简单动作）待后台提取的 shell 图标查询 +
+/// <c>custom:&lt;sha16&gt;</c> 对应的规范化 PNG 路径。目标键 / 自定义键的 <c>Query == null</c>
+/// 表示目标不存在或直接显示回退。
 /// </summary>
-internal readonly record struct ActionIconTargetPlan(string FallbackKey, bool TargetRequested, ShellIconQuery? Query);
+internal readonly record struct ActionIconTargetPlan(string FallbackKey, bool TargetRequested,
+    ShellIconQuery? Query, string? CustomPath = null, string? CustomSha16 = null);
 
 /// <summary>
 /// 动作图标解析：图标键 → 内置 Phosphor Bold 矢量（<c>Themes/ActionIcons.xaml</c>）或目标类简单动作的 shell 图标计划。
@@ -21,17 +24,14 @@ internal readonly record struct ActionIconTargetPlan(string FallbackKey, bool Ta
 /// </summary>
 /// <remarks>
 /// <para>
-/// 解析顺序：<c>target</c>（仅目标类简单动作有效）→ shell 图标 + 回退链；内置键 → Phosphor 矢量；
-/// 未知键 → app。目标图标异步提取与缓存由 <c>Views/AppIcons</c> 负责，本类只做不碰 shell 的计划 / 回退。
+/// 解析顺序：<c>target</c>（仅目标类简单动作有效）→ shell 图标 + 回退链；<c>custom:&lt;sha16&gt;</c> →
+/// <c>icons/</c> 里的规范化 PNG 位图（缺失 / 坏图回退内置：简单动作回退其种类内置键，其余回退 app）；
+/// 内置键 → Phosphor 矢量；未知键 → app。目标图标异步提取与缓存由 <c>Views/AppIcons</c> 负责，
+/// 自定义位图由 <c>Views/CustomIconCache</c> 加载冻结，本类只做不碰界面资源的计划 / 回退。
 /// </para>
 /// <para>
 /// 资源是编译进程序集的 WPF ResourceDictionary，每个键是 256×256 viewBox 的 <see cref="Geometry"/>；
 /// 加载时复制一份并设置 <see cref="FillRule.Nonzero"/>（SVG 默认填充规则）后冻结，运行期只做绘制。
-/// </para>
-/// <para>
-/// P2 的自定义位图（<c>custom:&lt;sha16&gt;</c> → <c>icons/</c>）在 <see cref="FallbackKey"/> 与
-/// <see cref="Plan"/> 的未知键分支之前接入：先尝试位图引用与存在性检查，缺失同样回退内置 app。
-/// 本阶段不写任何 <c>custom:</c> 分支。
 /// </para>
 /// </remarks>
 internal static class ActionIconResolver
@@ -80,15 +80,33 @@ internal static class ActionIconResolver
             return IconCatalog.Default;
         }
 
-        // P2 自定义图标接入点：custom:<sha16> → icons/<file>.png，缺失回退 app。
+        if (IconStore.IsCustomLike(key))
+            return KindFallback(icon);
+
         return IconCatalog.Contains(key) ? key : IconCatalog.Default;
     }
 
-    /// <summary>目标类简单动作的 shell 图标计划；非目标键 / 非目标种类返回空计划（直接画内置矢量）。</summary>
+    /// <summary>简单动作上下文的内置回退键；没有种类上下文回退 app。</summary>
+    private static string KindFallback(ActionIconRef icon)
+    {
+        SimpleActions.Kind? kind = SimpleActions.Find(icon.TargetKind);
+        return kind != null ? kind.Icon : IconCatalog.Default;
+    }
+
+    /// <summary>目标类简单动作的 shell 图标 / 自定义图标计划；普通内置键返回空计划（直接画内置矢量）。</summary>
     internal static ActionIconTargetPlan Plan(ActionIconRef icon)
     {
-        string fallback = FallbackKey(icon);
         string key = (icon.Key ?? "").Trim();
+        string fallback = FallbackKey(icon);
+
+        if (IconStore.IsCustomLike(key))
+        {
+            if (IconStore.TryParse(key, out string sha16))
+                return new ActionIconTargetPlan(fallback, TargetRequested: false, Query: null,
+                    IconStore.FindPath(sha16), sha16);
+            return new ActionIconTargetPlan(fallback, TargetRequested: false, Query: null);
+        }
+
         if (!string.Equals(key, SimpleActions.TargetIcon, StringComparison.Ordinal))
             return new ActionIconTargetPlan(fallback, TargetRequested: false, Query: null);
 

@@ -192,6 +192,18 @@ internal static class TrashStore
                     continue;
                 }
 
+                if (name == "icons")
+                {
+                    foreach (string icon in SafeFiles(dir))
+                    {
+                        string file = Path.GetFileName(icon);
+                        if (!ActionStore.IsSafeId(file)) continue;
+                        entries.Add(Entry(TrashEntryKind.Other, "icons/" + file,
+                            $"自定义图标 · {file}", SafeLength(icon)));
+                    }
+                    continue;
+                }
+
                 // 批次根下的目录：有 action.json = 删除的动作，否则是空壳。
                 bool hasAction = File.Exists(Path.Combine(dir, "action.json"));
                 string actionTitle = hasAction ? ReadActionName(dir) : "";
@@ -438,7 +450,7 @@ internal static class TrashStore
     {
         try
         {
-            foreach (string name in new[] { "guides", "orphans", "note-files", "note-images" })
+            foreach (string name in new[] { "guides", "orphans", "note-files", "note-images", "icons" })
             {
                 string dir = Path.Combine(batchDir, name);
                 if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())

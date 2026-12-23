@@ -163,6 +163,39 @@
         ],
         "subActions": []
       }
+    },
+    {
+      "Id": "01jqbx7r9m2n4p6s8t0v2w4x7b",
+      "Name": "打开文件示例",
+      "Icon": "target",
+      "SimpleKind": "openFile",
+      "Program": {
+        "id": "01jqbx7r9m2n4p6s8t0v2w4x7b",
+        "name": "打开文件示例",
+        "icon": "target",
+        "description": "简单动作示例：图标默认 target，跟随目标文件；目标图标缺失时按扩展名回退内置图标。",
+        "stepDefaults": {
+          "onFail": "stop",
+          "delayMs": 0,
+          "retry": 0,
+          "retryDelayMs": 500
+        },
+        "variables": [],
+        "steps": [
+          {
+            "unit": "file.openFile",
+            "in": { "path": "C:\\Windows\\win.ini", "workdir": "" },
+            "out": {},
+            "when": { "match": "all", "rows": [] },
+            "body": [],
+            "then": [],
+            "elif": [],
+            "else": [],
+            "disabled": false
+          }
+        ],
+        "subActions": []
+      }
     }
   ],
   "SuperPanel": {

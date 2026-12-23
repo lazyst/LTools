@@ -9,13 +9,14 @@ namespace LTools.Views.Controls;
 
 /// <summary>
 /// 动作图标控件：内置键绘制 Phosphor Bold 矢量（256 网格，等比居中）；目标类简单动作的
-/// <c>"target"</c> 先画回退内置图标，后台 shell 图标就绪后替换为位图，失败保持回退并标记缺失。
+/// <c>"target"</c> 先画回退内置图标，后台 shell 图标就绪后替换为位图，失败保持回退并标记缺失；
+/// <c>custom:&lt;sha16&gt;</c> 加载 <c>icons/</c> 里的冻结位图（原色不染色），缺失 / 损坏回退内置矢量。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（选择器 18、面板磁贴 19 / 紧凑 15、悬浮
 /// <c>round(size*0.38)</c>、暂存 18、列表 / 设置行 14–18、头部 24）。悬停 / 选中 / 禁用状态仍由
-/// 外层容器背景、边框、Opacity 表达；位图（shell 图标 / P2 自定义图标）保留自身颜色，矢量填充跟随
+/// 外层容器背景、边框、Opacity 表达；位图（shell 图标 / 自定义图标）保留自身颜色，矢量填充跟随
 /// <see cref="Foreground"/>。
 /// </para>
 /// <para>
@@ -94,6 +95,11 @@ public sealed class ActionIconView : FrameworkElement
             _bitmap = cached;
             missing = _plan.TargetRequested && cached == null;
             _requestedVersion = _version;
+        }
+        else if (_plan.CustomPath is { } customPath)
+        {
+            // 自定义图标是本地已规范化 PNG：命中缓存立即冻结位图；缺失 / 坏图保持回退内置矢量。
+            _bitmap = CustomIconCache.Load(customPath);
         }
 
         SetTargetMissing(missing);

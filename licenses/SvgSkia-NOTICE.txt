@@ -1,0 +1,45 @@
+Svg.Skia / SkiaSharp / HarfBuzzSharp — third-party notices
+==========================================================
+
+Source
+------
+Svg.Skia 3.0.4: https://github.com/wieslawsoltes/Svg.Skia (NuGet package Svg.Skia 3.0.4)
+  Transitive packages: Svg.Custom / Svg.Model 3.0.4, SkiaSharp.HarfBuzz 3.119.1
+SkiaSharp 3.119.1: https://github.com/mono/SkiaSharp (used by RapidOcrNet and Svg.Skia)
+HarfBuzzSharp 3.119.1: https://github.com/mono/SkiaSharp
+
+License
+-------
+MIT License
+
+Copyright (c) Wiesław Šoltés (Svg.Skia)
+Copyright (c) 2015-2016 Xamarin, Inc.
+Copyright (c) 2017-2024 Microsoft Corporation (SkiaSharp / HarfBuzzSharp)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Usage
+-----
+LTools uses Svg.Skia to rasterize user-uploaded SVG action icons to a 256×256
+transparent PNG during import (Core/Storage/IconStore.cs). Uploads are
+pre-validated (no script / foreignObject / external references / DTD), rendered
+with a fixed viewport, and normalized to ≤256×256 PNG stored in the data root
+`icons/` directory. SkiaSharp / HarfBuzzSharp are already present in the
+dependency tree via RapidOcrNet; Svg.Skia 3.0.4 is pinned to stay on the same
+SkiaSharp 3.119.x line.

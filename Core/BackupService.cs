@@ -42,8 +42,8 @@ internal static class BackupService
     private const string ActionFormatId = "ltools-action";
     private const int FormatVersion = 1;
 
-    /// <summary>单动作包格式版本：v2 起带 <c>dependencies</c> 与 <c>subactions/</c>。</summary>
-    private const int ActionFormatVersion = 2;
+    /// <summary>单动作包格式版本：v2 起带 <c>dependencies</c> 与 <c>subactions/</c>；v3 起带自定义图标 <c>icons/</c>。</summary>
+    private const int ActionFormatVersion = 3;
 
     /// <summary>视为可执行 / 可被动作以管理员权限运行的扩展名。</summary>
     private static readonly HashSet<string> ExecExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -125,6 +125,9 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>subactions/</c> 全局子动作库。</summary>
         public bool HasSubActions { get; init; }
+
+        /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
+        public bool HasIcons { get; init; }
     }
 
     /// <summary>导入预检结果：解压到临时目录后的扫描信息；调用方确认后由 <see cref="Import"/> 执行替换。</summary>
@@ -147,6 +150,9 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>subactions/</c> 全局子动作库。</summary>
         public bool IncludeSubActions { get; init; }
+
+        /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
+        public bool IncludeIcons { get; init; }
         public int ExecutableCount { get; init; }
         public List<string> ResourceActionRefs { get; init; } = new(); // "名称 — 片段"
         public long SizeBytes { get; init; }
@@ -167,7 +173,7 @@ internal static class BackupService
     /// 按目录白名单决定这次打包什么：配置 / 动作总是带上；资源目录、速记按勾选；
     /// AI 暂存区存在就带上（用户感受不到这个选项）。
     /// </summary>
-    private static ExportPlan BuildPlan(bool includeResources, bool includeNotes)
+    private static ExportPlan BuildPlan(bool includeResources, bool includeNotes, string? iconsDir = null)
     {
         string cfgPath = ConfigLocator.FindPath();
         var plan = new ExportPlan { ConfigDir = ConfigBundle.ConfigDir(cfgPath) };
@@ -194,8 +200,16 @@ internal static class BackupService
         // 贴图历史：贴到屏幕上的图与落点（管理页 / 历史恢复用），同属用户资产。
         if (Directory.Exists(PinStore.Root))
             plan.Domains.Add(new BackupDomain("pins", "pins", PinStore.Root));
+        // 自定义图标库：动作里的 custom:<sha16> 引用它，属于用户资产；存在就总是随备份。
+        string iconDir = iconsDir ?? AppPaths.IconsDir;
+        if (Directory.Exists(iconDir))
+            plan.Domains.Add(new BackupDomain("icons", "icons", iconDir));
         return plan;
     }
+
+    /// <summary>自测用：确认备份计划会把存在的 <c>icons/</c> 域加入（不触碰真实数据根）。</summary>
+    internal static bool PlanIncludesIcons(string iconsDir) =>
+        BuildPlan(false, false, iconsDir).Domains.Any(d => d.Key == "icons");
 
     /// <summary>导出备份到 destPath；配置始终包含，资源目录 / 速记按参数决定。</summary>
     public static void Export(string destPath, bool includeResources, bool includeNotes)
@@ -240,6 +254,7 @@ internal static class BackupService
 
         string name = action?.Name ?? "";
         var dependencies = CollectDependencies(action?.Program, ActionStore.FilesDir(cfgPath, actionId));
+        var customIcons = CollectCustomIcons(action, dependencies);
 
         var manifest = new Manifest
         {
@@ -247,9 +262,7 @@ internal static class BackupService
             FormatVersion = ActionFormatVersion,
             AppVersion = AppVersion,
             CreatedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-            Includes = dependencies.Count == 0
-                ? new List<string> { "action" }
-                : new List<string> { "action", "subactions" },
+            Includes = BuildActionIncludes(dependencies.Count > 0, customIcons.Count > 0),
             ActionId = actionId,
             ActionName = name,
             Dependencies = dependencies.Count == 0
@@ -271,6 +284,13 @@ internal static class BackupService
             AddFile(zip, json, "action.json");
             AddDir(zip, ActionStore.FilesDir(cfgPath, actionId), "files");
 
+            foreach (string sha16 in customIcons)
+            {
+                IconFile? file = IconStore.Find(sha16);
+                if (file != null && File.Exists(file.Path))
+                    AddFile(zip, file.Path, "icons/" + file.FileName);
+            }
+
             for (int i = 0; i < dependencies.Count; i++)
             {
                 string key = "d" + i;
@@ -281,6 +301,36 @@ internal static class BackupService
 
             AddText(zip, "manifest.json", JsonSerializer.Serialize(manifest, ManifestOpt));
         });
+    }
+
+    private static List<string> BuildActionIncludes(bool hasDependencies, bool hasIcons)
+    {
+        var includes = new List<string> { "action" };
+        if (hasDependencies) includes.Add("subactions");
+        if (hasIcons) includes.Add("icons");
+        return includes;
+    }
+
+    /// <summary>收集单动作包里要携带的自定义图标 sha16（动作 / 动作体 / 本地子动作 / 公共子动作依赖）。</summary>
+    private static List<string> CollectCustomIcons(ActionDto? action,
+        IReadOnlyList<(string Id, SubActionDef Def)> dependencies)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? icon)
+        {
+            if (IconStore.TryParse(icon, out string sha16) && seen.Add(sha16))
+                result.Add(sha16);
+        }
+
+        Add(action?.Icon);
+        Add(action?.Program?.Icon);
+        if (action?.Program != null)
+            foreach (SubActionDef local in action.Program.SubActions)
+                Add(local.Icon);
+        foreach (var (_, def) in dependencies)
+            Add(def.Icon);
+        return result;
     }
 
     /// <summary>
@@ -402,6 +452,9 @@ internal static class BackupService
         /// <summary>包里的公共子动作依赖（v2）。</summary>
         public IReadOnlyList<ActionDependencyInfo> Dependencies { get; init; } = Array.Empty<ActionDependencyInfo>();
 
+        /// <summary>动作引用了但包内 / 本机图标库都找不到的自定义图标引用（导入后会回退默认图标）。</summary>
+        public IReadOnlyList<string> MissingCustomIcons { get; init; } = Array.Empty<string>();
+
         public int DependencyFileCount { get; init; }
         public int DependencyExecutableCount { get; init; }
     }
@@ -443,7 +496,7 @@ internal static class BackupService
             {
                 throw new InvalidDataException(manifest.FormatVersion > ActionFormatVersion
                     ? "动作文件来自更新版本，请升级 LTools 后再导入"
-                    : "动作文件格式版本过旧（v1 不含公共子动作依赖），请用新版本重新导出");
+                    : "动作文件格式版本过旧（当前需要 v3，包含自定义图标文件），请用新版本重新导出");
             }
 
             string actionJson = Path.Combine(staging, "action.json");
@@ -477,6 +530,8 @@ internal static class BackupService
             List<PackagedDependency> packages = LoadPackages(staging);
             var resolver = PackageResolver(packages);
             Dictionary<string, SubActionDef> stored = StoredImportHashes();
+            Dictionary<string, string> packagedIcons = LoadPackagedIcons(staging);
+            List<string> missingIcons = FindMissingCustomIcons(dto, packages, packagedIcons);
 
             var dependencies = new List<ActionDependencyInfo>();
             int dependencyFiles = 0, dependencyExecutables = 0;
@@ -518,6 +573,7 @@ internal static class BackupService
                 ExecutableCount = executables,
                 SizeBytes = DirSize(staging),
                 Dependencies = dependencies,
+                MissingCustomIcons = missingIcons,
                 DependencyFileCount = dependencyFiles,
                 DependencyExecutableCount = dependencyExecutables,
             };
@@ -590,9 +646,21 @@ internal static class BackupService
                 VerifyRefs(dto.Program, localIds, actionFiles);
             }
 
+            // 自定义图标：包内 icons/<file>.png 若本机没有同 hash 文件则复制进全局 icons/；缺文件则动作图标回退 app。
+            Dictionary<string, string> packagedIcons = LoadPackagedIcons(preview.StagingDir);
+            foreach (var (sha16, path) in packagedIcons)
+                if (!IconStore.Exists(sha16))
+                    IconStore.InstallPackaged(path, sha16, out _);
+
             dto.Id = actionId;
             dto.Name = name.Trim();
             dto.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? IconCatalog.Default : dto.Icon;
+            if (IconStore.IsCustomLike(dto.Icon)
+                && (!IconStore.TryParse(dto.Icon, out string importedSha) || !IconStore.Exists(importedSha)))
+            {
+                AppLog.Warn("Import", $"动作包缺少自定义图标 {dto.Icon}，导入后回退默认图标");
+                dto.Icon = IconCatalog.Default;
+            }
             if (dto.Program != null)
             {
                 dto.Program.Id = actionId;
@@ -613,6 +681,60 @@ internal static class BackupService
             RollbackImportedSubActions(created);
             throw;
         }
+    }
+
+    /// <summary>包内 <c>icons/</c> 里的规范化 PNG：按内容哈希建 <c>sha16 → 路径</c> 映射。</summary>
+    private static Dictionary<string, string> LoadPackagedIcons(string staging)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        string dir = Path.Combine(staging, "icons");
+        if (!Directory.Exists(dir)) return map;
+        foreach (string file in Directory.EnumerateFiles(dir, "*.png", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                if (new FileInfo(file).Length > IconStore.MaxFileBytes * 2) continue;
+                string sha16 = IconStore.Sha16OfContent(File.ReadAllBytes(file));
+                map.TryAdd(sha16, file);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Import", $"读取动作包里的图标失败（{Path.GetFileName(file)}）：{ex.Message}");
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>动作 / 动作内子动作 / 本地子动作 / 依赖引用的 custom: 中，本机和包内都找不到的那些。</summary>
+    private static List<string> FindMissingCustomIcons(ActionDto dto, List<PackagedDependency> packages,
+        Dictionary<string, string> packagedIcons)
+    {
+        var refs = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? icon)
+        {
+            string value = (icon ?? "").Trim();
+            if (!IconStore.IsCustomLike(value)) return;
+            if (seen.Add(value)) refs.Add(value);
+        }
+
+        Add(dto.Icon);
+        Add(dto.Program?.Icon);
+        if (dto.Program != null)
+            foreach (SubActionDef local in dto.Program.SubActions) Add(local.Icon);
+        foreach (PackagedDependency package in packages) Add(package.Def.Icon);
+
+        var missing = new List<string>();
+        foreach (string reference in refs)
+        {
+            if (IconStore.TryParse(reference, out string sha16)
+                && (packagedIcons.ContainsKey(sha16) || IconStore.Exists(sha16)))
+                continue;
+            missing.Add(reference);
+        }
+
+        return missing;
     }
 
     /// <summary>解析包里的公共子动作依赖：校验 key / id / 定义，读素材目录路径。</summary>
@@ -877,6 +999,8 @@ internal static class BackupService
                                  || Directory.Exists(Path.Combine(staging, "subactions"));
             bool hasActions = includes.Contains("actions", StringComparer.OrdinalIgnoreCase)
                               || Directory.Exists(Path.Combine(staging, "actions"));
+            bool hasIcons = includes.Contains("icons", StringComparer.OrdinalIgnoreCase)
+                            || Directory.Exists(Path.Combine(staging, "icons"));
 
             var refs = new List<string>();
             int execCount = 0;
@@ -916,6 +1040,7 @@ internal static class BackupService
                     HasActions = hasActions,
                     HasState = hasState,
                     HasSubActions = hasSubActions,
+                    HasIcons = hasIcons,
                 },
                 IncludeResources = hasResources,
                 IncludeNotes = hasNotes,
@@ -924,6 +1049,7 @@ internal static class BackupService
                 IncludeConfig = hasConfigDir,
                 IncludeActions = hasActions,
                 IncludeSubActions = hasSubActions,
+                IncludeIcons = hasIcons,
                 ExecutableCount = execCount,
                 ResourceActionRefs = refs,
                 SizeBytes = DirSize(staging),
@@ -985,6 +1111,13 @@ internal static class BackupService
                 ReplaceDir(Path.Combine(preview.StagingDir, "subactions"),
                     SubActionStore.DirectoryPath, ts, restores);
                 SubActionStore.Invalidate();
+            }
+
+            // 8) 自定义图标库（custom:<sha16> 引用 icons/ 里的 PNG）
+            if (preview.IncludeIcons)
+            {
+                ReplaceDir(Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir, ts, restores);
+                IconStore.Invalidate();
             }
         }
         catch

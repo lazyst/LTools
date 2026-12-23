@@ -406,12 +406,18 @@ internal static class PanelActionOps
                            (reused > 0 ? $"（{reused} 个目标机已有同内容，会复用）" : "") +
                            "：" + string.Join("、", one.Dependencies.Select(d => $"「{d.Name}」"));
             }
+            if (one.MissingCustomIcons.Count > 0)
+            {
+                message += $"\n缺少自定义图标文件：{string.Join("、", one.MissingCustomIcons)}" +
+                           "（包内与本机图标库都没有，导入后将回退默认图标）。";
+            }
         }
         else
         {
             int files = previews.Sum(p => p.Preview.FileCount + p.Preview.DependencyFileCount);
             int executables = previews.Sum(p => p.Preview.ExecutableCount + p.Preview.DependencyExecutableCount);
             int dependencies = previews.Sum(p => p.Preview.Dependencies.Count);
+            int missingIcons = previews.Sum(p => p.Preview.MissingCustomIcons.Count);
             long size = previews.Sum(p => p.Preview.SizeBytes);
             message = $"导入 {previews.Count} 个动作："
                       + string.Join("、", previews.Select(p => $"「{p.Preview.Name}」"))
@@ -420,6 +426,8 @@ internal static class PanelActionOps
                 message += $"\n公共子动作依赖 {dependencies} 个（目标机已有同内容的会复用）。";
             if (executables > 0)
                 message += $"\n其中 {executables} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
+            if (missingIcons > 0)
+                message += $"\n其中 {missingIcons} 个自定义图标文件在包内与本机图标库都找不到，导入后将回退默认图标。";
         }
 
         if (errors.Count > 0) message += "\n\n读不出来、会被跳过：\n" + string.Join("\n", errors);

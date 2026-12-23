@@ -45,6 +45,7 @@
 | `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴的都在这里）、脚本、数据、生成 DLL | 随动作删除 / 备份 |
 | `subactions/<id>/files/` | 公共子动作独占的素材（完整组件） | 随子动作删除 / 完整备份 |
 | `resources/` | 用户自己放的脚本 / 程序 / 素材（`${__resources}` 指向这里） | **归用户**：启动时只建目录并放一份 `README.txt`，除此之外不写、不建子目录、不清理；可勾选进备份 |
+| `icons/` | 自定义动作图标库：SVG / PNG / ICO 规范化为 ≤256×256 透明 PNG，`<slug>-<sha16>.png`，动作里只存 `custom:<sha16>`（`Core/Storage/IconStore.cs`） | **归用户**：不自动回收、`OrphanFiles` 不动；选择器里主动删除时先扫动作 / 子动作引用（被引用阻止并提示数量），未引用移 `trash/<时间戳>/icons/`；存在时总是进完整备份，`.ltact` 随动作携带被引用图标 |
 | `cache/images/` | 程序生成的临时图（剪贴板读图、MCP 试截、无资源根兜底） | 按写入时间保留 7 天（启动 / 空闲开跑时清），不进备份 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
 | `cache/record/<会话>/` | 一次录屏的分片、两路 WAV、收尾中间产物 | 录完 / 取消即删；崩溃残片启动时恢复进采集历史；过期（24h）会话开录前清掉 |
@@ -78,13 +79,15 @@
   只动 24 小时前就没再改过的图（编辑 / AI 采纳 / 运行期刚放进去的先留着），动作编辑器打开时顺延。
 - `trash/` 保留 30 天（`ActionStore.PruneTrash`）：启动清一次，长驻期间数据根维护每天再清一次。
 - 设置 →「回收站」页（`Views/Controls/TrashView`）列出回收站里的全部东西：删除的动作、操作指南、
-  动作空壳（没有 `action.json`）、动作目录的孤儿图、速记附件夹 / 多余图片，以及认不出归属的杂项。
+  动作空壳（没有 `action.json`）、动作目录的孤儿图、速记附件夹 / 多余图片、选择器里主动删除的自定义图标
+  （`trash/<时间戳>/icons/`），以及认不出归属的杂项。
   顶部胶囊按种类筛选（计数跟着列表走），搜索框按名字 / Id / 批次 / 种类分词匹配（多个词要同时命中）。
   列表由宿主直接读盘（`Core/Storage/TrashStore.List`）；恢复 / 彻底删除 / 清空经
   `trash.restore` / `trash.delete` / `trash.empty` 交给执行器——恢复动作后它必须立刻重读内存清单，
   否则下一次 `action.saveAll` 会把刚恢复的目录又当成「清单外」搬回 trash。
 - 恢复只给动作和操作指南（移回 `actions/<id>` / `guides/<id>`，目标已存在就拒绝）。空壳 / 孤儿图 /
-  速记附件只显示 + 彻底删除：空壳没有 `action.json`；孤儿图放回去还是没人引用；速记单张图没有归属信息。
+  速记附件 / 自定义图标只显示 + 彻底删除：空壳没有 `action.json`；孤儿图放回去还是没人引用；速记单张图没有归属信息；
+  自定义图标放回去也没有动作引用它。
   动作恢复后快捷键 / 面板 / 触发绑定不会回来，要重新设置。清空 = 删掉所有批次，保留 `trash/` 根目录。
 - 每日维护（`Core/Storage/Housekeeping`）的时间记在 `state/housekeeping.txt`：执行器启动跑一次并记时；
   宿主里的 `HousekeepingService` 从 24 小时后开始，每小时检查一次是否到期。
@@ -94,7 +97,8 @@
 `Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
 
 - 无条件：`configs/`。
-- 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/`。
+- 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/` / `icons/`
+  （`icons/` 是动作 `custom:<sha16>` 引用的用户资产，存在就总是带上，不像 `resources/` 可选）。
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
   （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。
@@ -102,13 +106,16 @@
   `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌与审计）。这些文件受
   `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
-- 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
-  `manifest.json` + `action.json` + `files/` + 可选 `subactions/<key>/subaction.json + files/`。
+- 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）= `manifest.json` + `action.json` + `files/` +
+  可选 `subactions/<key>/subaction.json + files/` + 可选 `icons/<slug>-<sha16>.png`。
   单动作包 v2 起带 `dependencies`，导出时收集 `sub.run` / `tickAction` / `ui.xaml` 的 `sub:` 闭包；
+  v3 起带自定义图标 `icons/`（导出时附上动作 / 动作内子动作 / 依赖引用的 `custom:<sha16>` 对应 PNG；导入时全局 `icons/`
+  没有同 hash 文件才复制进去，有则复用，`Icon` 字符串原样保留；包内与本机都缺文件时预检 `MissingCustomIcons` 提示，
+  导入后动作图标回退 `app`）。当前只接受 v3，v1 / v2 按「不做向后兼容」拒绝。
   动态引用（变量）拒绝导出。导入按「与 id 无关」的导入哈希（`SubActionStore.ImportHash`：引用递归
   代入、成环处固定标记）复用或新建依赖，依赖环重复导入也能复用；建立 oldId → newId 映射后改写引用，
   失败回滚本次新建的子动作。单动作包用 `InspectAction` 预检、`ImportAction` 换新 Id + 避重名导入；
-  v1 单动作包按「不做向后兼容」拒绝；完整备份的 `Inspect` 会拒绝 `.ltact`。
+  完整备份的 `Inspect` 会拒绝 `.ltact`。
 - 新增要备份的目录：在 `BackupDomain` 表加一行，别散写判断。
 
 ## 6. 子动作

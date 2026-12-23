@@ -62,6 +62,7 @@ internal static class SelfTestRunner
         S3BSuite.Register(cases);
         CategoryNavSuite.Register(cases);
         ActionIconSuite.Register(cases);
+        IconStoreSuite.Register(cases);
         StepRowSuite.Register(cases);
         StepAddSuite.Register(cases);
         MenuConeSuite.Register(cases);

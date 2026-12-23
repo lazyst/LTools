@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features.Panel;
 
 namespace LTools.Features;
@@ -23,11 +24,16 @@ public readonly record struct ActionIconRef(string? Key, string? TargetKind = nu
     {
         if (action == null) return FromKey(IconCatalog.Default);
         string icon = string.IsNullOrWhiteSpace(action.Icon) ? IconCatalog.Default : action.Icon!;
-        if (string.Equals(icon.Trim(), SimpleActions.TargetIcon, StringComparison.Ordinal)
-            && SimpleActions.KindOf(action) is { } kind && SimpleActions.IsTargetKind(kind))
+        if (SimpleActions.KindOf(action) is { } simpleKind)
         {
-            var values = SimpleActions.ValuesOf(kind, action);
-            return new ActionIconRef(icon, kind.Key, SimpleActions.TargetOf(kind, values));
+            var values = SimpleActions.ValuesOf(simpleKind, action);
+            if (string.Equals(icon.Trim(), SimpleActions.TargetIcon, StringComparison.Ordinal)
+                && SimpleActions.IsTargetKind(simpleKind))
+                return new ActionIconRef(icon, simpleKind.Key, SimpleActions.TargetOf(simpleKind, values));
+
+            // custom: 带上种类上下文，缺失时回退该类别的内置键；显式内置键保持纯键（未知仍回退 app）。
+            if (IconStore.IsCustomLike(icon))
+                return new ActionIconRef(icon, simpleKind.Key, SimpleActions.TargetOf(simpleKind, values));
         }
 
         return new ActionIconRef(icon);
@@ -41,6 +47,8 @@ public readonly record struct ActionIconRef(string? Key, string? TargetKind = nu
         if (string.Equals(key.Trim(), SimpleActions.TargetIcon, StringComparison.Ordinal)
             && SimpleActions.IsTargetKind(kind))
             return new ActionIconRef(key, kind.Key, SimpleActions.TargetOf(kind, values));
+        if (IconStore.IsCustomLike(key))
+            return new ActionIconRef(key, kind.Key, SimpleActions.TargetOf(kind, values));
         return new ActionIconRef(key);
     }
 
@@ -52,6 +60,9 @@ public readonly record struct ActionIconRef(string? Key, string? TargetKind = nu
     {
         string? key = icon ?? program?.Icon;
         if (string.IsNullOrWhiteSpace(key)) key = IconCatalog.Default;
+        if (IconStore.IsCustomLike(key) && program != null
+            && SimpleActions.TargetKindOfProgram(program) is { } customKind)
+            return new ActionIconRef(key, customKind.Key, SimpleActions.TargetOf(customKind, program.Steps[0]));
         if (!string.Equals(key!.Trim(), SimpleActions.TargetIcon, StringComparison.Ordinal) || program == null)
             return new ActionIconRef(key);
 

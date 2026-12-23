@@ -55,6 +55,8 @@ logs/
 # 用户资源目录：LTools 不写、不建子目录、不清理，里面的一切都归用户自己（不进仓库）
 /resources/*
 !/resources/.gitkeep
+# 自定义动作图标库（用户上传的 SVG / PNG / ICO 规范化后的 PNG，随备份走，不进仓库）
+/icons/
 # 误产生的空文件
 null
 # C# 本地构建产物（仓库根 bin/）与临时诊断目录

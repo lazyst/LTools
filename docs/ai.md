@@ -106,6 +106,8 @@
   `usedSpecs` / `specHash` / `schema` / `sourceDiff` / 全部 issues / `contracts` / `inputs`。
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
+  `ActionValidator` 也校验图标 `icon`：`custom:<sha16>` 必须格式合法（16 位小写十六进制）且能在 `icons/` 找到对应 PNG，
+  否则报 error（AI 草稿 / 手写 JSON 不能凭空引用）；其它未知键照旧渲染回退 `app`，`icon` 字符串读写原样透传。
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 与 `ui.xaml` `error`，
   带 body 的键 `warning`。
   `create / write / check` 的回执带 `needsHuman`（`path` / `label` / `unit`），先列出会等用户的步骤

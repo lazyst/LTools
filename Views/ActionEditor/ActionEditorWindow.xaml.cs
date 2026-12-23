@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Views.Controls;
 
@@ -386,6 +387,25 @@ public partial class ActionEditorWindow : Window
             IconPreviewView.IconRef = ActionIconRef.FromKey(icon);
             IconPreviewTitle.Text = $"内置图标 · {icon}";
             IconPreviewSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(icon)}";
+            return;
+        }
+
+        if (IconStore.IsCustomLike(icon))
+        {
+            IconPreviewView.IconRef = ActionIconRef.FromKey(icon);
+            if (IconStore.TryParse(icon, out string sha16))
+            {
+                string display = IconStore.DisplayNameOf(icon, out bool missing);
+                IconPreviewTitle.Text = $"自定义图标 · {display}";
+                IconPreviewSub.Text = missing
+                    ? $"custom:{sha16} · 文件缺失，将使用默认「应用」图标"
+                    : $"custom:{sha16}";
+            }
+            else
+            {
+                IconPreviewTitle.Text = $"自定义图标 · {icon}";
+                IconPreviewSub.Text = "引用格式不合法，将使用默认「应用」图标";
+            }
             return;
         }
 
