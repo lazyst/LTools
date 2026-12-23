@@ -83,7 +83,7 @@
 - 其它录入框（模拟按键、截图快捷键）共用 `HotkeyCapture`，它们不支持 capslock 前缀，
   按到 CapsLock 要明确提示「不支持 CapsLock」，不能静默录成别的键。
 - 宏的三个热键（录制 / 停止普通 / 停止常驻）用 `HotkeyCapture.Attach(..., allowCapsLock: true)`：
-  先按住 CapsLock 再按主键就录成 `capslock+…`，与「快捷键」页的写法一致。
+  先按住 CapsLock 再按主键就录成 `capslock+…`，与「热键」页的写法一致。
 - 录入框在宿主、钩子在执行器：`HotkeyCapture.Publish()` 在「要不要让路」变化时经 `input.capture` 推过去；
   断开链路要 `ResetRemote()`。新的录入 UI 走 `HotkeyCapture.Attach` 或 `PushSuspend` / `PopSuspend`，
   **别只写 `HotkeyRegistry.Suspended`**（那是进程内开关）。

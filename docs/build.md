@@ -49,7 +49,7 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true \
 
 ## 3. 发布包构成
 
-self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
+self-contained 解压约 474 MiB（`publish/` 实测约 497 MB）；v2.6.70 的 Release 资产：zip 248,600,005 字节（约 237.1 MiB）、7z 174,878,380 字节（约 166.8 MiB）。大头：
 
 - `ffmpeg.exe`（gyan.dev essentials，录屏必需）；`OpenCvSharpExtern.dll`（模板匹配）；
   `Microsoft.Windows.SDK.NET.dll`（OCR 的 WinRT 投影）；ONNX Runtime + SkiaSharp + PP-OCRv6 模型；
@@ -84,9 +84,9 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 | `Markdig` 1.6.0 | 速记预览（只取 AST，FlowDocument 自己映射） |
 
 随包运行时：`runtime/autohotkey/AutoHotkey64.exe`（`tools/fetch-autohotkey.ps1`）、
-`runtime/ffmpeg/ffmpeg.exe`（**不进仓库**，`tools/fetch-ffmpeg.ps1`）、
-`runtime/snow/snow_stitch_images_c.dll`（**不进仓库**，`tools/fetch-snow-engine.ps1`，
-长截图的拼接引擎，GPL-3.0-or-later，出处见 `licenses/SnowShot-NOTICE.txt`），
+`runtime/ffmpeg/ffmpeg.exe`（**不进仓库**，`tools/fetch-ffmpeg.ps1`）；
+长截图拼接引擎的编译产物 `runtime/snow/snow_stitch_images_c.dll`（**不进仓库**，`tools/fetch-snow-engine.ps1`，
+GPL-3.0-or-later，出处见 `licenses/SnowShot-NOTICE.txt`）。构建 / 发布经 `LTools.csproj` 的 `<Link>` 把它放在输出根目录 `snow_stitch_images_c.dll`。
 许可证与出处见 `licenses/`。
 
 拼接引擎是唯一需要原生编译的依赖：源码就放在 `vendor/snow-engine/`（上游
