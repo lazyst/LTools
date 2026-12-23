@@ -139,9 +139,14 @@
   缺了会在输入管线里抛 `FileNotFoundException`，异常被宿主的 `DispatcherUnhandledException` 吞掉：
   **只读窗口拖选不跟手、读写窗口打不进字、点一下吃下一次点击**（发布版才复现，开发构建 WinForms 在共享框架里）。
 - `SyntaxEditor` 仍保持 `Options.HideCursorWhileTyping = false`：本产品不需要「打字时藏指针」，关掉少一条系统级副作用。
-- **文本编辑器的可编辑 Markdown 与速记共用一套编辑逻辑**：`Views/Controls/MarkdownEditing.cs`
-  （续列表 / 引用、Tab 缩进、Ctrl+B/I/E/K、复制行、上下移行、自动配对）与
-  `Views/Controls/MarkdownToolbar.cs`（11 个按钮的按钮表）。不要在两处各写一份。
+- **文本编辑器与速记共用一套编辑逻辑**：通用纯规则在 `Views/Controls/EditorEditRules.cs`（进 `--selftest`），
+  AvalonEdit 接线在 `EditorEditing.cs`（ASCII 自动配对 / 选区包裹 / 跳过右半边 / 成对退格、Enter 缩进与空括号展开、
+  Tab / Shift+Tab 单行与多行缩进、复制行 / 上下移行、换行符推导、单次撤销组）；Markdown 专用逻辑在
+  `MarkdownEditing.cs`（续列表 / 引用、行首记号、链接 / 表格、Ctrl+B/I/E/K）与 `MarkdownToolbar.cs`
+  （11 个按钮的按钮表）。不要在两处各写一份。文本编辑器所有可编辑格式都挂通用辅助，底栏「配对」开关只控制
+  配对（含成对 Backspace），不控制缩进；只读与预览不接管。速记用同一核心和同名本地「配对」开关（标题行，
+  不写配置），保留 Markdown 2 空格缩进（`BodyBox.Options.IndentationSize = 2`）；文本编辑器按
+  `SyntaxEditor` 的 `Options.IndentationSize`（默认 4）。新增行沿用文档现有换行符（空文档或尚无分隔符时默认 CRLF）。
   文本编辑器另有 Ctrl+F / Ctrl+H 查找替换（区分大小写 / 全词 / 正则，源码与预览共用查找条、
   替换只对源码）、Ctrl+G 跳行、Ctrl+滚轮 / Ctrl+±0 缩放、Ctrl+Shift+V 纯文本粘贴；
   预览是只读 RichTextBox，双击某块跳回源码对应行（文本编辑器；速记的预览双击是选词，见 `docs/quicknote.md` §5）。

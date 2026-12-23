@@ -144,6 +144,10 @@
                                 Padding="8,3" FontSize="{StaticResource FontSizeHint}" Margin="8,0,0,0"
                                 Visibility="Collapsed" Click="CopyMarkdown_Click"
                                 ToolTip="把这条速记的 Markdown 源码复制到剪贴板"/>
+                        <CheckBox x:Name="AutoPairCheck" Content="配对" IsChecked="True" Focusable="False"
+                                  VerticalAlignment="Center" Margin="8,0,0,0"
+                                  FontSize="{StaticResource FontSizeHint}"
+                                  ToolTip="自动补齐括号 / 引号的另一半（可关）"/>
                         <Button x:Name="PreviewToggleBtn" Style="{StaticResource BtnGhost}" Content="预览"
                                 Padding="8,3" FontSize="{StaticResource FontSizeHint}" Margin="4,0,0,0"
                                 Click="PreviewToggle_Click" ToolTip="Ctrl+P 在源码与预览之间切换"/>

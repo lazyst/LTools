@@ -109,6 +109,8 @@ internal static class Program
         var saveButton = (System.Windows.Controls.Button)Field(win, "SaveButton");
         var saveState = (System.Windows.Controls.TextBlock)Field(win, "SaveStateText");
         var toolbar = (System.Windows.Controls.StackPanel)Field(win, "MarkdownToolbar");
+        var autoPair = (System.Windows.Controls.CheckBox)Field(win, "AutoPairCheck");
+        Check(autoPair.Visibility == Visibility.Visible, "速记标题行有本地「配对」开关");
         Check(!saveButton.IsEnabled, "新建无改动：状态栏「保存」不可点");
         Check(StyleIs(saveButton, "Btn"), "新建无改动：「保存」是次要按钮样式");
         Check((saveState.Text ?? "").Length == 0, "新建无改动：按钮旁不写字");
@@ -184,6 +186,10 @@ internal static class Program
         double contentRight = win.ActualWidth - 14;   // 右列右侧留白
         Check(toolRight <= contentRight + 0.5,
             "最小宽度下 Markdown 工具栏没有溢出右列（右缘 " + toolRight.ToString("0.#")
+            + " / 可用 " + contentRight.ToString("0.#") + "）");
+        double pairRight = autoPair.TranslatePoint(new Point(autoPair.ActualWidth, 0), win).X;
+        Check(pairRight <= contentRight + 0.5,
+            "最小宽度下「配对」开关没有溢出右列（右缘 " + pairRight.ToString("0.#")
             + " / 可用 " + contentRight.ToString("0.#") + "）");
         Save(Render(win, 2), Path.Combine(_out, "save-button-narrow-2x.png"));
         win.Width = wideWidth;
@@ -546,6 +552,7 @@ internal static class Program
 
         // 书写辅助（P3）：续列表 / 缩进 / 包裹 / 行首记号 / 链接 / 表格
         Editing(win, body);
+        EditorAssist(win, body);
 
         // 外部写入（脚本 / ltools.noteWrite）：窗口要跟上，不能等切分类。
         ExternalWriteSection(lt, win, body, title, status, root);
@@ -1164,6 +1171,154 @@ internal static class Program
         Check(toolbar.Children.Count == 11, "工具栏 11 个按钮（实际 " + toolbar.Children.Count + "）");
         Check(toolbar.Children.OfType<System.Windows.Controls.Button>().All(b => !b.Focusable),
             "工具栏按钮都不抢焦点（Focusable=False）");
+    }
+
+    /// <summary>
+    /// 通用编辑辅助：真 AvalonEdit 输入 / 按键接线、配对开关、成对退格、Enter 空括号 / 续行、
+    /// Tab 整块缩进、换行符保持、一次撤销、中文输入；速记 Markdown 缩进保留 2 空格。
+    /// </summary>
+    private static void EditorAssist(Window win, object body)
+    {
+        var autoPair = (System.Windows.Controls.CheckBox)Field(win, "AutoPairCheck");
+        object textArea = Prop(body, "TextArea")!;
+        MethodInfo performInput = textArea.GetType()
+            .GetMethod("PerformTextInput", Any, null, new[] { typeof(string) }, null)!;
+
+        void Type(string text)
+        {
+            performInput.Invoke(textArea, new object[] { text });
+            Flush(win);
+        }
+
+        void Set(string text, int? caret = null)
+        {
+            PropSet(body, "Text", text);
+            Flush(win);
+            body.GetType().GetMethod("Select", new[] { typeof(int), typeof(int) })!
+                .Invoke(body, new object[] { caret ?? text.Length, 0 });
+            Flush(win);
+        }
+
+        int Caret() => (int)Prop(body, "CaretOffset")!;
+        string Text() => Normalize((string)Prop(body, "Text")!);
+        string RawText() => (string)Prop(body, "Text")!;
+
+        void Select(int start, int length)
+        {
+            body.GetType().GetMethod("Select", new[] { typeof(int), typeof(int) })!
+                .Invoke(body, new object[] { start, length });
+            Flush(win);
+        }
+
+        void Press(Key key)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(win)!, 0, key)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent,
+            };
+            InvokeWith(win, "BodyBox_PreviewKeyDown", win, args);
+            Flush(win);
+        }
+
+        void ClearUndo()
+        {
+            object stack = Prop(Prop(body, "Document")!, "UndoStack")!;
+            stack.GetType().GetMethod("ClearAll", Any)!.Invoke(stack, null);
+        }
+
+        void Undo()
+        {
+            object stack = Prop(Prop(body, "Document")!, "UndoStack")!;
+            stack.GetType().GetMethod("Undo", Any)!.Invoke(stack, null);
+            Flush(win);
+        }
+
+        Check(autoPair.IsChecked == true, "速记配对开关默认开启");
+        Check((autoPair.Content as string) == "配对", "速记配对开关文案与文本编辑器一致");
+        Check(!autoPair.Focusable, "速记配对开关不抢焦点");
+        Check((int)Prop(Prop(body, "Options")!, "IndentationSize")! == 2,
+            "速记 Markdown 保留 2 空格缩进（Options.IndentationSize=2）");
+
+        autoPair.IsChecked = true;
+        Set("");
+        ClearUndo();
+        Type("(");
+        Check(Text() == "()" && Caret() == 1, "速记输入 ( 自动补 )：" + RawText());
+        Undo();
+        Check(Text() == "", "速记配对一次撤销还原：" + RawText());
+
+        Set("abc");
+        Select(0, 3);
+        Type("(");
+        Check(Text() == "(abc)" && (string?)Prop(body, "SelectedText") == "abc",
+            "速记选区包裹并保持内层选中：" + RawText());
+
+        Set("don", 3);
+        Type("'");
+        Check(Text() == "don'", "速记英文撇号不配对：" + RawText());
+
+        Set("()", 1);
+        Type(")");
+        Check(Text() == "()" && Caret() == 2, "速记右括号跳过不重复插入：" + RawText());
+
+        autoPair.IsChecked = false;
+        Set("");
+        Type("(");
+        Check(Text() == "(", "关闭速记配对：输入 ( 只插一个字符：" + RawText());
+        Set("()", 1);
+        Press(Key.Back);
+        Check(Text() == "()", "关闭速记配对：Backspace 不成对删除：" + RawText());
+
+        autoPair.IsChecked = true;
+        Set("()", 1);
+        ClearUndo();
+        Press(Key.Back);
+        Check(Text() == "" && Caret() == 0, "开启速记配对：Backspace 删空配对两端：" + RawText());
+        Undo();
+        Check(Text() == "()", "速记成对退格一次撤销还原：" + RawText());
+
+        Set("()", 1);
+        ClearUndo();
+        Press(Key.Enter);
+        Check(RawText() == "(\r\n  \r\n)" && Caret() == 5,
+            "速记空括号 Enter 拆三行并按 2 空格缩进：" + RawText().Replace("\r\n", "\\r\\n")
+            + " · caret " + Caret());
+        Undo();
+        Check(Text() == "()", "速记空括号展开一次撤销还原：" + RawText().Replace("\r\n", "\\r\\n"));
+
+        Set("  {", 3);
+        Press(Key.Enter);
+        Check(RawText() == "  {\r\n    ",
+            "速记行尾 { 后 Enter 按 2 空格多缩进一级：" + RawText().Replace("\r\n", "\\r\\n"));
+
+        Set("- 甲\nx", 3);
+        Press(Key.Enter);
+        Check(Text() == "- 甲\n- \nx" && !RawText().Contains('\r'),
+            "速记 Enter 续列表并沿用 LF：" + RawText().Replace("\n", "\\n"));
+
+        Set("- 甲\r\nx", 3);
+        Press(Key.Enter);
+        Check(RawText() == "- 甲\r\n- \r\nx" && !RawText().Replace("\r\n", "").Contains('\n'),
+            "速记 Enter 续列表并沿用 CRLF：" + RawText().Replace("\r\n", "\\r\\n"));
+
+        Set("a\nb");
+        Select(0, 3);
+        ClearUndo();
+        Press(Key.Tab);
+        Check(Text() == "  a\n  b" && (int?)Prop(body, "SelectionLength") == 7,
+            "速记多行 Tab 按 2 空格整块缩进并保持选区：" + RawText().Replace("\n", "\\n"));
+        Undo();
+        Check(Text() == "a\nb", "速记多行缩进一次撤销还原：" + RawText().Replace("\n", "\\n"));
+
+        Set("");
+        Type("中");
+        Check(Text() == "中" && Caret() == 1, "速记中文输入只插一次：" + RawText());
+
+        Set("()", 1);
+        Press(Key.ImeProcessed);
+        Check(Text() == "()", "速记 IME 组字按键不触发编辑辅助：" + RawText());
+
+        autoPair.IsChecked = true;
     }
 
     /// <summary>编辑器 / 文件两边的换行可能不同（AvalonEdit 与 File.WriteAllText 各自归一），比较前统一。</summary>

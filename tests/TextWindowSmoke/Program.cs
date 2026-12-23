@@ -125,6 +125,7 @@ internal static partial class Program
         EditorSection();
         MarkdownSection();
         MarkdownEditorSection();
+        EditorAssistSection();
         ResetSection();
         FooterPopupSection();
         InputSection();

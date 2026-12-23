@@ -50,6 +50,7 @@ public partial class QuickNoteWindow : Window
         _repo = repo;
         _pendingMigration = repo.MigrateTxtToMd();
         ApplyEditorTheme();
+        InitializeBodyEditing();
         BuildMarkdownToolbar();
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); ReloadList(); };

@@ -13,8 +13,14 @@
 ## 2. 窗口
 
 `Views/QuickNote.xaml`：分类下拉、搜索、笔记列表、标题、正文、Markdown 工具行、预览切换，状态栏右侧是保存状态与「保存」。
-- 正文的书写辅助 / 工具按钮表在 `Views/Controls/MarkdownEditing.cs` 与 `MarkdownToolbar.cs`，
-  与文本编辑器共用一份，别再各写一套。工具行只放共用按钮，「保存」不进共用按钮表。
+- 正文的通用编辑辅助在 `Views/Controls/EditorEditRules.cs`（纯规则，进 selftest）与
+  `EditorEditing.cs`（AvalonEdit 接线：ASCII 自动配对 / 成对退格、Enter 缩进与空括号展开、Tab 多行缩进、
+  行操作、换行符推导、单次撤销组），Markdown 专用书写辅助 / 工具按钮表在 `MarkdownEditing.cs` 与
+  `MarkdownToolbar.cs`；与文本编辑器共用一份，别再各写一套。工具行只放共用按钮，「保存」不进共用按钮表。
+- 速记正文标题行右侧有本地「配对」复选框（`AutoPairCheck`，默认开，只作用于当前窗口、不写配置），
+  控制自动配对与成对退格；缩进 / Enter 不依赖它。速记是 Markdown 专用编辑器，保留历史 **2 空格**缩进：
+  在 `InitializeBodyEditing` 里显式设 `BodyBox.Options.IndentationSize = 2`，规则统一从该选项取宽度。
+  新增行沿用文档现有行分隔符（LF→LF、CRLF→CRLF；空文档或尚无分隔符时默认 CRLF）。
 - 状态栏右侧 = 保存状态短文案（`SaveStateText`）+「保存」按钮（`SaveButton`），预览时也在；窗口最小宽度 600，
   是让 Markdown 工具行一行放得下的下限。
 
@@ -48,8 +54,12 @@
 - 正文是 AvalonEdit，Markdown 源码；高亮定义按主题现拼（`MarkdownHighlighting`，不落 `.xshd`）。
 - 正文显示行号；空正文的占位文字按 `TextArea.TextView` 的原点对齐正文起点（行号栏右边），
   不能按编辑器左边缘摆——压在行号栏上就是「正文错位」（第一行占位和后面输入的字不在一条竖线上）。
-- 书写辅助（`QuickNote.Editing.cs`）：Enter 续列表 / 引用、空项退出、Tab / Shift+Tab 缩进两格、
-  Ctrl+B/I/E/K、一行工具栏（按钮 `Focusable=False`，不抢选区）。
+- 编辑辅助（`QuickNote.Editing.cs`）：通用部分与文本编辑器共用 `EditorEditing` / `EditorEditRules` ——
+  自动配对（ASCII `() [] {} "" ''`、选区包裹、跳过右半边、成对 Backspace，受「配对」开关控制）、
+  Enter 自动缩进 / 空括号展开 / 闭括号行反缩进、Tab / Shift+Tab 单行与多行缩进（按 `Options.IndentationSize=2`）；
+  Markdown 专用部分走 `MarkdownEditing` —— Enter 续列表 / 引用、空项退出、Ctrl+B/I/E/K、一行工具栏
+  （按钮 `Focusable=False`，不抢选区）。一次手势（空括号展开 / 多行缩进 / 配对等）合并为单个撤销单元；
+  IME 组字期间（`Key.ImeProcessed` / 非空 `TextComposition`）不接管配对或续行。
 - `Ctrl+S` 与状态栏的「保存」是同一个入口（`SaveCurrent`）；改正文 / 标题标脏，按钮换成主色实心可点，
   按钮左侧文案写「未保存」；保存成功清脏，按钮换成次要样式且不可点，文案写「已保存」。
   状态只由 `NoteSaveState` 算一次（样式键 / 可点性 / 文案都从它派生），别在别处再判一遍。

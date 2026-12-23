@@ -22,8 +22,14 @@ internal static partial class Program
     private static readonly Type MarkdownEditingType =
         typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.MarkdownEditing")!;
 
+    private static readonly Type EditorEditingType =
+        typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.EditorEditing")!;
+
     private static object? Md(string name, params object?[] args) =>
         MarkdownEditingType.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.Invoke(null, args);
+
+    private static object? Ed(string name, params object?[] args) =>
+        EditorEditingType.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.Invoke(null, args);
 
     private static object? Call(TextViewWindow window, string name, params object?[] args) =>
         typeof(TextViewWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -64,12 +70,18 @@ internal static partial class Program
         Check("工具栏按钮都不抢焦点",
             toolbar.Children.OfType<Button>().All(button => !button.Focusable));
 
-        // 回车续列表
+        // 回车续列表（单行文档没有既有分隔符 → 默认 CRLF）
         editor.Text = "- 甲";
         editor.CaretOffset = editor.Text.Length;
         bool continued = (bool)Md("ContinueListOrQuote", editor)!;
-        Check("回车续列表", continued && editor.Text == "- 甲\n- ",
-            editor.Text.Replace("\n", "\\n"));
+        Check("回车续列表", continued && editor.Text == "- 甲\r\n- ",
+            editor.Text.Replace("\r\n", "\\r\\n").Replace("\n", "\\n"));
+
+        editor.Text = "- 甲\nx";
+        editor.CaretOffset = 3;
+        bool continuedLf = (bool)Md("ContinueListOrQuote", editor)!;
+        Check("回车续列表沿用 LF", continuedLf && editor.Text == "- 甲\n- \nx",
+            editor.Text.Replace("\r\n", "\\r\\n").Replace("\n", "\\n"));
 
         // 包裹 / 行操作
         editor.Text = "foo bar";
@@ -79,22 +91,22 @@ internal static partial class Program
 
         editor.Text = "A\nB";
         editor.CaretOffset = 0;
-        Md("DuplicateLine", editor);
+        Ed("DuplicateLine", editor);
         Check("Ctrl+D 复制当前行", editor.Text == "A\nA\nB", editor.Text.Replace("\n", "\\n"));
 
         editor.Text = "A\nB\nC";
         editor.CaretOffset = 2;
-        Md("MoveLine", editor, -1);
+        Ed("MoveLine", editor, -1);
         Check("Alt+↑ 上移当前行", editor.Text == "B\nA\nC", editor.Text.Replace("\n", "\\n"));
 
-        // 自动配对
+        // 自动配对（真实 AvalonEdit TextEntering 路径）
         editor.Text = "";
         editor.CaretOffset = 0;
         autoPair.IsChecked = true;
-        bool paired = (bool)Md("Pair", editor, '(')!;
-        Check("自动配对括号", paired && editor.Text == "()" && editor.CaretOffset == 1,
+        editor.TextArea.PerformTextInput("(");
+        Check("自动配对括号", editor.Text == "()" && editor.CaretOffset == 1,
             $"{editor.Text} · caret {editor.CaretOffset}");
-        Md("Pair", editor, '"');
+        editor.TextArea.PerformTextInput("\"");
         Check("自动配对引号", editor.Text == "(\"\")" && editor.CaretOffset == 2,
             $"{editor.Text} · caret {editor.CaretOffset}");
 
@@ -193,13 +205,13 @@ internal static partial class Program
         Check("可编辑时露出「配对」开关", autoPair.Visibility == Visibility.Visible);
         Check("源码编辑器仍显示行号", body.ShowLineNumbers);
 
-        // 切到代码格式：Markdown 工具栏与配对开关收起，配对逻辑也不接管
+        // 切到代码格式：Markdown 工具栏收起，但配对开关与通用编辑辅助仍对所有可编辑格式生效
         preview.IsChecked = false;
         Pump(80);
         window.ApplyLanguage(CodeLanguage.csharp, fromUser: true);
         Pump(80);
-        Check("代码格式不给 Markdown 工具栏与配对开关",
-            toolbar.Visibility == Visibility.Collapsed && autoPair.Visibility == Visibility.Collapsed,
+        Check("代码格式收起 Markdown 工具栏但保留配对开关",
+            toolbar.Visibility == Visibility.Collapsed && autoPair.Visibility == Visibility.Visible,
             $"toolbar={toolbar.Visibility} · pair={autoPair.Visibility}");
 
         window.Close();

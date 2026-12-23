@@ -7,8 +7,9 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 文本编辑器的 Markdown 编辑增强：工具栏、书写辅助、自动配对、行操作、跳行、缩放、纯文本粘贴。
-/// 行为与速记共用 <see cref="MarkdownEditing"/> / <see cref="MarkdownToolbar"/>。
+/// 文本编辑器的编辑增强：工具栏、通用编辑辅助（配对 / 缩进 / Enter / 行操作）、Markdown 书写辅助、
+/// 跳行、缩放、纯文本粘贴。通用部分与速记共用 <see cref="EditorEditing"/>，
+/// Markdown 专用部分与速记共用 <see cref="MarkdownEditing"/> / <see cref="MarkdownToolbar"/>。
 /// </summary>
 public partial class TextViewWindow
 {
@@ -31,30 +32,25 @@ public partial class TextViewWindow
         UpdateMarkdownVisibility();
     }
 
-    /// <summary>工具栏只在「可编辑 + Markdown + 源码视图」出现；配对开关只对 Markdown 有意义。</summary>
+    /// <summary>
+    /// 工具栏只在「可编辑 + Markdown + 源码视图」出现；配对开关对所有可编辑格式显示（含纯文本 / 代码）。
+    /// </summary>
     private void UpdateMarkdownVisibility()
     {
-        bool markdownEditable = _editable && IsMarkdown;
         bool source = PreviewCheck.IsChecked != true;
-        MarkdownToolbar.Visibility = markdownEditable && source
+        MarkdownToolbar.Visibility = _editable && IsMarkdown && source
             ? Visibility.Visible
             : Visibility.Collapsed;
-        AutoPairCheck.Visibility = markdownEditable ? Visibility.Visible : Visibility.Collapsed;
+        AutoPairCheck.Visibility = _editable ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnEditorPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         if (!_editable) return;
+        if (e.Key == Key.ImeProcessed) return;
 
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
-
-        if (IsMarkdown && MarkdownEditing.HandleBackspace(Body.Editor, e))
-        {
-            e.Handled = true;
-            return;
-        }
 
         if (ctrl && shift && e.Key == Key.V)
         {
@@ -63,20 +59,15 @@ public partial class TextViewWindow
             return;
         }
 
-        // 行操作不分语言：代码窗口同样好用
-        if (ctrl && !shift && !alt && e.Key == Key.D)
+        // 通用编辑辅助（配对退格 / Enter 缩进 / Tab / 行操作）对所有可编辑格式生效
+        if (EditorEditing.HandleKey(
+                Body.Editor, e, pairEnabled: AutoPairCheck.IsChecked == true, markdown: IsMarkdown))
         {
-            MarkdownEditing.DuplicateLine(Body.Editor);
-            e.Handled = true;
-            return;
-        }
-        if (alt && !ctrl && !shift && e.Key is Key.Up or Key.Down)
-        {
-            MarkdownEditing.MoveLine(Body.Editor, e.Key == Key.Up ? -1 : 1);
             e.Handled = true;
             return;
         }
 
+        // Markdown 专用快捷键（Ctrl+B/I/E/K）只在 Markdown 格式接管
         if (IsMarkdown && MarkdownEditing.HandleKey(Body.Editor, e))
         {
             e.Handled = true;
@@ -102,8 +93,8 @@ public partial class TextViewWindow
 
     private void OnEditorTextEntering(object? sender, TextCompositionEventArgs e)
     {
-        if (!_editable || !IsMarkdown || AutoPairCheck.IsChecked != true) return;
-        MarkdownEditing.HandleTextEntering(Body.Editor, e);
+        if (!_editable) return;
+        EditorEditing.HandleTextEntering(Body.Editor, e, AutoPairCheck.IsChecked == true);
     }
 
     private void OnEditorPreviewMouseWheel(object sender, MouseWheelEventArgs e)

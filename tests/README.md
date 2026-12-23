@@ -94,7 +94,7 @@ dotnet run --no-build                     # 31 条，约 9 秒
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\QuickNoteSmoke
 dotnet build -v q
-dotnet run --no-build                     # 210+ 条，约 20 秒
+dotnet run --no-build                     # 242 条，约 20 秒
 ```
 
 用临时数据根构造真 `QuickNoteWindow`（反射驱动 internal 的 `NoteRepository`），断言「看得见的行为」：
@@ -107,7 +107,10 @@ dotnet run --no-build                     # 210+ 条，约 20 秒
 设 1 会把字整块盖住）** /
 `JumpToLine` 定位到行首 / `Ctrl+S` 落盘正文一字不差；书写辅助直接调私有方法验文档：列表续写（含有序 +1、
 待办变未勾、空项退出）、引用续写、`Wrap` 包住选区、`Tab` / `Shift+Tab`、行首记号开关、插入链接 / 表格、
-工具栏 11 个按钮都不抢焦点；**预览里 Ctrl+F**：查找条露出、跨 `Run` 也命中（「1/2」）、命中处真被选中、
+工具栏 11 个按钮都不抢焦点；**通用编辑辅助**走真 AvalonEdit 输入 / 按键：配对开关默认开（标题行，不抢焦点）、
+`Options.IndentationSize=2`、自动配对 / 选区包裹 / 英文撇号不配对 / 右括号跳过、关闭开关后插入与成对 Backspace 恢复普通行为、
+Enter 空括号拆三行与自动缩进、Markdown 续列表沿用 LF / CRLF、多行 Tab 保持选区、一次撤销还原、中文输入不重复、
+IME 组字按键放行；**预览里 Ctrl+F**：查找条露出、跨 `Run` 也命中（「1/2」）、命中处真被选中、
 自己画的高亮框数量 / 深浅对得上（当前 0.6、其余 0.3，并取样那框底下的像素证明真的画在画面上）、
 `StepFind` 走到第二处后实心框跟过去、关闭后查找条与高亮一起收起；预览里切另一条速记仍停在预览；列表行摘要（`NoteRepository.Snippet`
 的断言在 `--selftest` 的 `note` 组，冒烟只验真的画出来了；附件冗余清理（孤儿 `.files` 夹 / 正文没引用的图 → `trash/`）、
@@ -280,11 +283,11 @@ dotnet run                                # 14 条，约 2 秒
 是空操作（截图 Pro 的识别以前在这里恢复了一次，屏幕顶部就留一条**空指示条**）；有运行时（往注册表放
 一个假运行）显示在屏幕顶部、截图作用域收起 / 恢复成对、运行移除后自己收起、计时器不会把空窗口画回来。
 
-### `TextWindowSmoke`（文本编辑器：默认不置顶 / 图钉 / 最小化不留小标题栏 / 第一次显示就在最前 / 真鼠标点底栏）
+### `TextWindowSmoke`（文本编辑器：默认不置顶 / 图钉 / 最小化不留小标题栏 / 第一次显示就在最前 / 真鼠标点底栏 / 编辑辅助）
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 89 条，约 20 秒
+dotnet run                                # 175 条，约 25 秒
 ```
 
 真开一扇 `TextViewWindow`（窗口行为本身不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
@@ -316,6 +319,13 @@ dotnet run                                # 89 条，约 20 秒
 的普通窗口（`WindowStartupLocation = CenterOwner`、没有 Owner、`ShowInTaskbar = false`）
 直接 `Show()`，断言它也被兜底居中并补上任务栏按钮——保证以后新窗口忘了写也不会踩同一个坑。
 另外验动作编辑器参数用的**模态**编辑路径：`TextViewWindow.ForEditor` 确定回填文本、取消返回 null。
+
+编辑辅助段（`Program.Assist.cs`）用真 AvalonEdit `TextArea.PerformTextInput` / 窗口按键处理函数验：
+所有可编辑格式显示并生效配对（括号 / 引号 / 选区包裹 / 跳过右半边 / 撇号与反斜杠不配对）、
+`AutoPairCheck` 关闭时插入 / 跳过 / 成对 Backspace 恢复普通行为、Enter 空括号拆三行 / 自动缩进 / 闭括号反缩进 /
+Markdown 续列表（LF 与 CRLF 不混行）、Tab 按 `Options.IndentationSize` 缩进与多行整块缩进、复制行 / 移行 / 表格沿用 CRLF、
+空括号 / 多行缩进 / 配对 / 成对退格 / 复制行 / 移行一次撤销还原、中文输入与 IME 组字按键不重复、
+只读窗口隐藏开关且不触发配对。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 

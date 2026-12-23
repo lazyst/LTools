@@ -16,7 +16,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
   `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
   `capturePro` / `categoryNav` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
-  `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `link` /
+  `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `editorEditing` / `link` /
   `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
   `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runHandle` / `runChild` / `runUnits` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
 - `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
@@ -41,7 +41,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
 | `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中 |
-| `TextWindowSmoke` | 文本编辑器置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / Markdown 工具栏·续写·查找替换·预览跳回·跳行·缩放·自动配对 |
+| `TextWindowSmoke` | 文本编辑器置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / Markdown 工具栏·续写·查找替换·预览跳回·跳行·缩放 / 通用编辑辅助（自动配对·成对退格·Enter·Tab·换行符·撤销·只读不接管） |
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
@@ -54,7 +54,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |
 | `BrowserSmoke` | 真 Edge / 本地测试站 / P0 + M2 + M4 浏览器单元（命令行加载扩展；不进 CI） |
 | `UiaPickSmoke` | 控件树与控件选择（两个进程） |
-| `QuickNoteSmoke` / `NotePreviewSmoke` | 速记编辑 / 预览与滚动位置 |
+| `QuickNoteSmoke` / `NotePreviewSmoke` | 速记编辑（含通用编辑辅助 / 配对开关 / 续行 / 缩进 / 撤销）/ 预览与滚动位置 |
 | `GuideSmoke` | 操作指南录制与渲染 |
 | `TrashSmoke` | 设置 →「回收站」：真列表 / 种类胶囊筛选 / 搜索 / 恢复按钮 / 离线提示 / 设置搜索索引 + 执行器侧恢复 / 删除 / 清空 |
 | `ShareSmoke` | 局域网共享（真 Kestrel / 真拖放 / `--uihost`） |

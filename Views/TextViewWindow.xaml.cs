@@ -197,7 +197,8 @@ public partial class TextViewWindow : Window
         if (string.IsNullOrEmpty(text)) return;
         if (baseDirectory != null) _baseDirectory = BaseDir(baseDirectory);
         string current = Body.Text;
-        if (current.Length > 0 && !current.EndsWith('\n')) current += "\n";
+        if (current.Length > 0 && !current.EndsWith('\n') && !current.EndsWith('\r'))
+            current += LTools.Views.Controls.EditorEditing.NewLineOf(Body.Editor.Document, current.Length);
         Body.Text = current + text;
         Body.CaretIndex = Body.Text.Length;
         Body.ScrollToEnd();
