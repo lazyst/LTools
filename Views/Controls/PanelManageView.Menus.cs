@@ -21,34 +21,24 @@ public partial class PanelManageView : UserControl
 {
     // ============ 右键菜单 ============
 
-    private static ContextMenu Menu(params (string Header, Action? Invoke)[] items)
+    private static MenuItem Item(ContextMenu menu, string header, Action? invoke, string? icon = null,
+        bool danger = false, string? gesture = null)
+    {
+        MenuItem mi = MenuBuild.Item(header,
+            invoke == null ? null : () => Application.Current.Dispatcher.InvokeAsync(invoke),
+            icon, danger, enabled: invoke != null, gesture: gesture);
+        menu.Items.Add(mi);
+        return mi;
+    }
+
+    private ContextMenu BuildSceneListBlankMenu()
     {
         var menu = new ContextMenu();
-        AddMenuItems(menu, items);
+        Item(menu, "新建全局场景", () => CreateScene(global: true), "add");
+        Item(menu, "新建上下文场景", () => CreateScene(global: false), "add");
+        Item(menu, "新建窗口子场景", NewChildSceneForSelection, "add");
         return menu;
     }
-
-    /// <summary>照 <see cref="Menu"/> 的写法往现成菜单里追加（中间要插「粘贴」时用）。</summary>
-    private static void AddMenuItems(ItemsControl menu, params (string Header, Action? Invoke)[] items)
-    {
-        foreach (var (header, invoke) in items)
-        {
-            if (header == "-") { menu.Items.Add(new Separator()); continue; }
-            var mi = new MenuItem { Header = header };
-            if (header.StartsWith("删除", StringComparison.Ordinal))
-                mi.Style = menu.TryFindResource("MenuItemDanger") as Style;
-            if (invoke != null)
-                mi.Click += (_, _) => Application.Current.Dispatcher.InvokeAsync(invoke);
-            else
-                mi.IsEnabled = false;
-            menu.Items.Add(mi);
-        }
-    }
-
-    private ContextMenu BuildSceneListBlankMenu() => Menu(
-        ("新建全局场景", () => CreateScene(global: true)),
-        ("新建上下文场景", () => CreateScene(global: false)),
-        ("新建窗口子场景", NewChildSceneForSelection));
 
     private ContextMenu BuildDetailBlankMenu()
     {
@@ -58,13 +48,12 @@ public partial class PanelManageView : UserControl
         if (groups.Count > 0)
         {
             AddSimpleMenu(menu, groups[0]);
-            AddMenuItems(menu, ("导入动作…", () => ImportActionToGroup(groups[0])));
+            Item(menu, "导入动作…", () => ImportActionToGroup(groups[0]), "import");
         }
 
-        AddMenuItems(menu,
-            ("新建组合动作", () => NewActionForSelectedScene()),
-            ("新建脚本动作", () => NewScriptForSelectedScene()),
-            ("新建分组", AddGroupToSelectedScene));
+        Item(menu, "新建组合动作", NewActionForSelectedScene, "combo");
+        Item(menu, "新建脚本动作", NewScriptForSelectedScene, "script");
+        Item(menu, "新建分组", AddGroupToSelectedScene, "add");
         PanelPasteMenu.Append(menu, groups.Count > 0 ? groups[0] : null, PasteIntoGroup);
         return menu;
     }
@@ -72,48 +61,47 @@ public partial class PanelManageView : UserControl
     /// <summary>「新建简单动作 ▸」：按预设建一个一步动作，放进这个分组。</summary>
     private void AddSimpleMenu(ItemsControl menu, PanelGroupDto group)
     {
-        var simple = MenuFx.Submenu(menu, "新建简单动作");
+        var simple = MenuBuild.Submenu(menu, "新建简单动作", "add");
         foreach (var kind in SimpleActions.Catalog)
         {
-            var item = new MenuItem { Header = kind.Name, ToolTip = kind.Description };
             SimpleActions.Kind captured = kind;
-            item.Click += (_, _) => Dispatcher.InvokeAsync(() =>
+            var item = MenuBuild.Item(kind.Name, () => Dispatcher.InvokeAsync(() =>
             {
                 if (PanelActionOps.AddSimple(Window.GetWindow(this), group, captured) != null) RefreshAll();
-            });
+            }), icon: kind.Icon, tooltip: kind.Description);
             simple.Items.Add(item);
         }
     }
 
     private ContextMenu BuildSceneRowMenu(PanelSceneDto scene, bool isGlobal)
     {
-        var items = new List<(string, Action?)>
+        var menu = new ContextMenu();
+        Item(menu, "重命名场景", () => RenameScene(scene), "edit");
+        Item(menu, "新建组合动作", () => NewActionForScene(scene), "combo");
+        Item(menu, "新建脚本动作", () => NewScriptForScene(scene), "script");
+        Item(menu, "新建分组", () => AddGroupToScene(scene), "add");
+        if (!isGlobal)
         {
-            ("重命名场景", () => RenameScene(scene)),
-            ("新建组合动作", () => NewActionForScene(scene)),
-            ("新建脚本动作", () => NewScriptForScene(scene)),
-            ("新建分组", () => AddGroupToScene(scene)),
-            ("-", null),
-        };
-        if (!isGlobal) items.Add(("新建窗口子场景", () => CreateChildScene(scene)));
-        items.Add(("-", null));
-        items.Add(("删除场景", () => DeleteScene(scene)));
-        return Menu(items.ToArray());
+            menu.Items.Add(new Separator());
+            Item(menu, "新建窗口子场景", () => CreateChildScene(scene), "add");
+        }
+        menu.Items.Add(new Separator());
+        Item(menu, "删除场景", () => DeleteScene(scene), "delete", danger: true);
+        return menu;
     }
 
     private ContextMenu BuildGroupMenu(PanelGroupDto group, List<PanelGroupDto> groups)
     {
         var menu = new ContextMenu();
-        AddMenuItems(menu, ("重命名分组", () => RenameGroup(group)));
+        Item(menu, "重命名分组", () => RenameGroup(group), "edit");
         AddSimpleMenu(menu, group);
-        AddMenuItems(menu,
-            ("新建组合动作", () => AddActionToGroup(group)),
-            ("新建脚本动作", () => AddScriptToGroup(group)),
-            ("从动作池选择", () => AddExistingToGroup(group)),
-            ("导入动作…", () => ImportActionToGroup(group)));
+        Item(menu, "新建组合动作", () => AddActionToGroup(group), "combo");
+        Item(menu, "新建脚本动作", () => AddScriptToGroup(group), "script");
+        Item(menu, "从动作池选择", () => AddExistingToGroup(group), "list");
+        Item(menu, "导入动作…", () => ImportActionToGroup(group), "import");
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
-        AddMenuItems(menu, ("删除分组", () => DeleteGroup(groups, group)));
+        Item(menu, "删除分组", () => DeleteGroup(groups, group), "delete", danger: true);
         return menu;
     }
 

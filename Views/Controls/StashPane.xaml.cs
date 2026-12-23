@@ -199,25 +199,12 @@ public sealed partial class StashPane : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        content.Children.Add(new Border
-        {
-            Width = 32,
-            Height = 32,
-            CornerRadius = new CornerRadius(8),
-            Background = Res("SurfaceAltBrush"),
-            BorderBrush = Res("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new ActionIconView
-            {
-                IconRef = ActionIconRef.ForProgram(program),
-                Width = 18,
-                Height = 18,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Res("TextBrush"),
-            },
-        });
+        content.Children.Add(IconSlot.Create(
+            ActionIconRef.ForProgram(program),
+            IconMetrics.StashCardIcon,
+            IconMetrics.StashCardSlot,
+            Res("TextBrush"),
+            IconMetrics.InlineWeight));
 
         content.Children.Add(new TextBlock
         {
@@ -308,26 +295,26 @@ public sealed partial class StashPane : UserControl
         var menu = new ContextMenu();
         Track(menu);
 
-        Add(menu, "在编辑器中打开", () => OpenDraft(meta.Id));
-        Add(menu, "试运行", () => RunDraft(meta.Id));
+        Add(menu, "在编辑器中打开", () => OpenDraft(meta.Id), "edit");
+        Add(menu, "试运行", () => RunDraft(meta.Id), "play");
         // 草稿名与它采纳后的动作同名（都取 program.Name），Id 是草稿目录名。
-        Add(menu, "复制名称", () => ClipboardCopy.Text(DisplayName(meta, program), "StashPane.CopyName"));
-        Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"));
+        Add(menu, "复制名称", () => ClipboardCopy.Text(DisplayName(meta, program), "StashPane.CopyName"), "copy");
+        Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"), "copy");
         menu.Items.Add(new Separator());
 
         // 三项平级：采纳（只进动作库）/ 采纳到场景（顺手放上板）/ 覆盖来源动作。
         // 已采纳过的一份，第一项变成「另存为新动作」——「采纳到场景」会复用那一份，不会多造副本。
         Add(menu, meta.Status == DraftStatus.promoted ? "另存为新动作" : "采纳",
-            () => Promote(meta.Id, "new"));
+            () => Promote(meta.Id, "new"), "check");
         AddAdoptToScene(menu, meta);
         if (!string.IsNullOrWhiteSpace(meta.BaseActionId))
-            Add(menu, $"覆盖「{SourceName(meta)}」", () => Promote(meta.Id, "replace"));
+            Add(menu, $"覆盖「{SourceName(meta)}」", () => Promote(meta.Id, "replace"), "refresh", danger: true);
 
         menu.Items.Add(new Separator());
-        Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)));
-        Add(menu, "删除草稿", () => DeleteDraft(meta.Id));
+        Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)), "folder");
+        Add(menu, "删除草稿", () => DeleteDraft(meta.Id), "delete", danger: true);
         menu.Items.Add(new Separator());
-        Add(menu, "刷新", () => Reload(force: true));
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
 
         menu.Placement = PlacementMode.MousePoint;
         return menu;
@@ -338,22 +325,22 @@ public sealed partial class StashPane : UserControl
         var menu = new ContextMenu();
         Track(menu);
 
-        Add(menu, "在编辑器中打开", () => OpenDraft(meta.Id));
-        Add(menu, "试运行", () => RunDraft(meta.Id));
-        Add(menu, "复制名称", () => ClipboardCopy.Text(DisplayName(meta, program), "StashPane.CopyName"));
-        Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"));
+        Add(menu, "在编辑器中打开", () => OpenDraft(meta.Id), "edit");
+        Add(menu, "试运行", () => RunDraft(meta.Id), "play");
+        Add(menu, "复制名称", () => ClipboardCopy.Text(DisplayName(meta, program), "StashPane.CopyName"), "copy");
+        Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"), "copy");
         menu.Items.Add(new Separator());
 
         Add(menu, !string.IsNullOrWhiteSpace(meta.PromotedSubActionId) ? "另存为新子动作" : "采纳为公共子动作",
-            () => Promote(meta.Id, "new"));
+            () => Promote(meta.Id, "new"), "check");
         if (!string.IsNullOrWhiteSpace(meta.BaseSubActionId))
-            Add(menu, $"覆盖「{SourceSubActionName(meta)}」", () => Promote(meta.Id, "replace"));
+            Add(menu, $"覆盖「{SourceSubActionName(meta)}」", () => Promote(meta.Id, "replace"), "refresh", danger: true);
 
         menu.Items.Add(new Separator());
-        Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)));
-        Add(menu, "删除草稿", () => DeleteDraft(meta.Id));
+        Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)), "folder");
+        Add(menu, "删除草稿", () => DeleteDraft(meta.Id), "delete", danger: true);
         menu.Items.Add(new Separator());
-        Add(menu, "刷新", () => Reload(force: true));
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
 
         menu.Placement = PlacementMode.MousePoint;
         return menu;
@@ -381,7 +368,7 @@ public sealed partial class StashPane : UserControl
         var scenes = PanelLibrary.Current.Global.Scenes;
         if (scenes.Count == 0) return;
 
-        var root = MenuFx.Submenu(menu, "采纳到场景");
+        var root = MenuBuild.Submenu(menu, "采纳到场景", "stash");
         int added = 0;
         foreach (var scene in scenes.Where(s => s.ParentId == null))
             added += AppendSceneGroups(root, scene, scenes, meta.Id);
@@ -396,17 +383,14 @@ public sealed partial class StashPane : UserControl
         var children = all.Where(s => s.ParentId == scene.Id).ToList();
         if (scene.Groups.Count == 0 && children.Count == 0) return 0;
 
-        var node = MenuFx.Submenu(parent, scene.Name);
+        var node = MenuBuild.Submenu(parent, scene.Name, "folder");
         int added = 0;
         foreach (var group in scene.Groups)
         {
             string groupId = group.Id;
-            var item = new MenuItem
-            {
-                Header = string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
-                ToolTip = $"全局 · {scene.Name}",
-            };
-            item.Click += (_, _) => Dispatcher.InvokeAsync(() => AdoptToScene(draftId, groupId));
+            var item = MenuBuild.Item(string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
+                () => Dispatcher.InvokeAsync(() => AdoptToScene(draftId, groupId)),
+                icon: "folder", tooltip: $"全局 · {scene.Name}");
             node.Items.Add(item);
             added++;
         }
@@ -421,19 +405,20 @@ public sealed partial class StashPane : UserControl
         var menu = new ContextMenu();
         Track(menu);
 
-        Add(menu, "刷新", () => Reload(force: true));
-        Add(menu, "打开暂存目录", () => OpenPath(DraftStore.Root));
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
+        Add(menu, "打开暂存目录", () => OpenPath(DraftStore.Root), "folder");
         menu.Items.Add(new Separator());
-        Add(menu, "清空暂存区", ClearAll);
+        Add(menu, "清空暂存区", ClearAll, "delete", danger: true);
         Add(menu, "AI 接入设置", () =>
         {
             Features.SuperPanel.CloseForFeature();
             Features.ConfigHelper.OpenAi();
-        });
+        }, "settings");
 
         menu.Placement = PlacementMode.MousePoint;
         return menu;
     }
+
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => Reload(force: true);
 
@@ -452,12 +437,9 @@ public sealed partial class StashPane : UserControl
     }
 
     /// <summary>菜单项点击往往要弹模态框：推迟到菜单关掉之后的 Dispatcher 周期。</summary>
-    private void Add(ContextMenu menu, string header, Action invoke)
+    private void Add(ContextMenu menu, string header, Action invoke, string? icon = null, bool danger = false)
     {
-        var item = new MenuItem { Header = header };
-        if (header.StartsWith("删除", StringComparison.Ordinal))
-            item.Style = menu.TryFindResource("MenuItemDanger") as Style;
-        item.Click += (_, _) => Dispatcher.InvokeAsync(invoke);
+        var item = MenuBuild.Item(header, () => Dispatcher.InvokeAsync(invoke), icon, danger);
         menu.Items.Add(item);
     }
 

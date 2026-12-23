@@ -21,12 +21,11 @@
             <Setter Property="MinWidth" Value="0"/>
         </Style>
 
+        <!-- 行内图标槽：20×20 透明槽放 16px Regular（无填充、无边框；悬停 / 选中只由整行表达） -->
         <Style x:Key="IconBox" TargetType="Border">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="CornerRadius" Value="4"/>
-            <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Margin" Value="0,0,18,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Visibility" Value="Visible"/>
         </Style>
@@ -42,6 +41,7 @@
 
                     <Border x:Name="Icon" Grid.Column="0" Style="{StaticResource IconBox}">
                         <controls:ActionIconView IconRef="{Binding IconRef}" Width="16" Height="16"
+                                                 Weight="Regular"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                  Foreground="{StaticResource SecondaryTextBrush}"/>
                     </Border>

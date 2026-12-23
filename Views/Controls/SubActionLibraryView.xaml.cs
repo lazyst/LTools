@@ -351,22 +351,21 @@ public partial class SubActionLibraryView : UserControl
             PlacementTarget = anchor,
             Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
         };
-        AddRowMenuItem(menu, "另存为动作…", row, ToAction_Click);
-        AddRowMenuItem(menu, "打开素材目录", row, Files_Click);
-        AddRowMenuItem(menu, "复制 id", row, CopyId_Click);
-        AddRowMenuItem(menu, "在文件夹中显示", row, Reveal_Click);
+        AddRowMenuItem(menu, "另存为动作…", row, ToAction_Click, "export");
+        AddRowMenuItem(menu, "打开素材目录", row, Files_Click, "folder");
+        AddRowMenuItem(menu, "复制 id", row, CopyId_Click, "copy");
+        AddRowMenuItem(menu, "在文件夹中显示", row, Reveal_Click, "folder");
         menu.IsOpen = true;
     }
 
     private void AddRowMenuItem(ContextMenu menu, string header, SubActionRow row,
-        RoutedEventHandler handler)
+        RoutedEventHandler handler, string? icon = null)
     {
-        var item = new MenuItem { Header = header };
-        item.Click += (_, _) =>
+        var item = MenuBuild.Item(header, () =>
         {
             List.SelectedItem = row;
             handler(this, new RoutedEventArgs());
-        };
+        }, icon);
         menu.Items.Add(item);
     }
 

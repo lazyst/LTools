@@ -1299,6 +1299,15 @@
          右键菜单
          ============================================================ -->
 
+    <!-- 菜单项图标字形：12px MDL2；不设 Foreground，随 MenuItem 字色（危险项红 / 禁用灰）。
+         XAML 内联菜单写 Icon 时用它；代码菜单经 MenuIcons.Apply 建同样的 TextBlock。 -->
+    <Style x:Key="MenuGlyph" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
     <!-- 菜单卡片：右键菜单与子菜单共用（子菜单是 MenuItem 模板里的 popup）
          **别在这里加 DropShadowEffect**：hover 变色会让整张卡片重新做一次模糊
          （实测 5.1ms/帧 → 1.7ms/帧），菜单一多就明显「跟不上鼠标」。
@@ -1312,13 +1321,20 @@
         <Setter Property="SnapsToDevicePixels" Value="True"/>
     </Style>
 
+    <!-- 根菜单与子菜单一样限高可滚：长菜单（磁贴菜单十几项）贴屏不截断。
+         方向键循环由 ItemsPresenter 承担；滚动条不拿焦点。 -->
     <Style TargetType="ContextMenu">
         <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
                     <Border Style="{StaticResource MenuCard}">
-                        <StackPanel IsItemsHost="True"/>
+                        <ScrollViewer x:Name="PART_ScrollViewer" MaxHeight="520"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </ScrollViewer>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
@@ -1329,20 +1345,26 @@
         MenuItem 模板**必须**包含 PART_Popup（子菜单）与勾选/箭头两列：
         没有 PART_Popup 时 WPF 只能把 IsSubmenuOpen 置 true，子菜单永远不显示，
         表现就是「菜单弹出来了，但点带箭头的项没反应」。
+
+        四列：22 勾选/图标槽（所有项等宽，无图标也留空，文字不跳动）｜Header *｜快捷键 Auto｜箭头 14。
+        勾选态优先于图标：IsCheckable 时隐藏图标槽内容、只显 ✓/留白。
     -->
     <Style TargetType="MenuItem">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
-        <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        <Setter Property="MinHeight" Value="32"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource CornerSm}" Padding="8,6">
+                        <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource CornerSm}"
+                                Padding="8,6" SnapsToDevicePixels="True">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="22"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="14"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="Check" Grid.Column="0" Text="&#xE73E;"
@@ -1350,10 +1372,20 @@
                                            VerticalAlignment="Center" HorizontalAlignment="Center"
                                            Foreground="{StaticResource PrimaryBrush}"
                                            Visibility="Collapsed"/>
+                                <ContentPresenter x:Name="IconHost" Grid.Column="0"
+                                                  Content="{TemplateBinding Icon}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}"/>
                                 <ContentPresenter Grid.Column="1" ContentSource="Header"
                                                   RecognizesAccessKey="True"
-                                                  VerticalAlignment="Center"/>
-                                <TextBlock x:Name="Arrow" Grid.Column="2" Text="&#xE76C;"
+                                                  VerticalAlignment="Center"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                <TextBlock x:Name="Gesture" Grid.Column="2"
+                                           Text="{TemplateBinding InputGestureText}"
+                                           Margin="18,0,0,0" FontSize="{StaticResource FontSizeHint}"
+                                           Foreground="{StaticResource HintTextBrush}"
+                                           VerticalAlignment="Center" Visibility="Visible"/>
+                                <TextBlock x:Name="Arrow" Grid.Column="3" Text="&#xE76C;"
                                            FontFamily="Segoe MDL2 Assets" FontSize="10"
                                            VerticalAlignment="Center" HorizontalAlignment="Center"
                                            Foreground="{StaticResource SecondaryTextBrush}"
@@ -1377,8 +1409,14 @@
                         <Trigger Property="HasItems" Value="True">
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
                         </Trigger>
+                        <Trigger Property="IsCheckable" Value="True">
+                            <Setter TargetName="IconHost" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
@@ -1393,7 +1431,11 @@
                             <Setter TargetName="bd" Property="Background" Value="Transparent"/>
                         </DataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.5"/>
+                            <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
+                            <Setter Property="Opacity" Value="0.55"/>
+                            <Setter TargetName="bd" Property="Background" Value="Transparent"/>
+                            <Setter TargetName="Gesture" Property="Foreground" Value="{StaticResource HintTextBrush}"/>
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{StaticResource HintTextBrush}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1404,18 +1446,22 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Separator">
-                    <Border Height="1" Background="{StaticResource BorderBrush}" Margin="6,4"/>
+                    <Border Height="1" Background="{StaticResource BorderBrush}" Margin="6,5"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- 破坏性菜单项（删除动作 / 删除分组）：字红，底仍是普通 hover，别整条铺红。 -->
+    <!-- 破坏性菜单项（删除动作 / 删除分组）：字红，底仍是普通 hover，别整条铺红。
+         禁用时字/图标一起回到灰字（样式触发器优先于模板触发器，所以这里补一条）。 -->
     <Style x:Key="MenuItemDanger" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
         <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
         <Style.Triggers>
             <Trigger Property="IsHighlighted" Value="True">
                 <Setter Property="Foreground" Value="{StaticResource DangerHoverBrush}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
             </Trigger>
         </Style.Triggers>
     </Style>

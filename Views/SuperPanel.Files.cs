@@ -131,7 +131,7 @@ public partial class SuperPanelWindow
         }
 
         // 没落在分组块上（区头 / 左栏 / 窗口空白）：按它所在的区取第一个分组，落到末尾（不显示占位）。
-        bool global = ContainsPoint(GlobalScroll, pos) || ContainsPoint(GlobalSceneTabs, pos);
+        bool global = ContainsPoint(GlobalScroll, pos) || ContainsPoint(GlobalSceneTabsHost, pos);
         PanelGroupDto? fallback = FirstGroupOf(global) ?? FirstGroupOf(global: true);
         return fallback == null ? null : (fallback, fallback.Actions.Count, null);
     }

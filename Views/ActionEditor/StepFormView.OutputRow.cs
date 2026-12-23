@@ -159,24 +159,19 @@ public partial class StepFormView
 
         if (infos.Count == 0)
         {
-            menu.Items.Add(new MenuItem { Header = "（动作里还没有变量）", IsEnabled = false });
+            menu.Items.Add(MenuBuild.Item("（动作里还没有变量）", icon: "info", enabled: false));
         }
         else
         {
             foreach (var info in infos)
             {
                 string name = info.Name;
-                var item = new MenuItem
-                {
-                    Header = name + "（" + ValueKindText.Of(info.Kind) + "）",
-                    ToolTip = string.IsNullOrWhiteSpace(info.Origin) ? null : info.Origin,
-                };
-                item.Click += (_, _) =>
+                var item = MenuBuild.Item(name + "（" + ValueKindText.Of(info.Kind) + "）", () =>
                 {
                     box.Text = name;
                     box.Focus();
                     box.CaretIndex = box.Text.Length;
-                };
+                }, icon: "text", tooltip: string.IsNullOrWhiteSpace(info.Origin) ? null : info.Origin);
                 menu.Items.Add(item);
             }
         }

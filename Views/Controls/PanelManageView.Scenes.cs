@@ -68,25 +68,12 @@ public partial class PanelManageView : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var icon = new Border
-        {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(4),
-            Background = (Brush)FindResource("SurfaceAltBrush"),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new ActionIconView
-            {
-                IconRef = ActionIconRef.FromKey(string.IsNullOrWhiteSpace(scene.Icon) ? IconCatalog.Default : scene.Icon),
-                Width = 12,
-                Height = 12,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource("TextBrush"),
-            },
-        };
+        var icon = IconSlot.Create(
+            ActionIconRef.FromKey(string.IsNullOrWhiteSpace(scene.Icon) ? IconCatalog.Default : scene.Icon),
+            IconMetrics.SceneRowIcon,
+            IconMetrics.SceneRowSlot,
+            (Brush)FindResource("TextBrush"),
+            IconMetrics.InlineWeight);
         Grid.SetColumn(icon, 0);
         row.Children.Add(icon);
 
@@ -142,18 +129,14 @@ public partial class PanelManageView : UserControl
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new Border
         {
-            Width = 18,
-            Height = 18,
-            CornerRadius = new CornerRadius(4),
-            Background = (Brush)FindResource("SurfaceAltBrush"),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
+            Width = IconMetrics.SceneRowSlot,
+            Height = IconMetrics.SceneRowSlot,
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = "\uE946",   // Info
                 FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 10,
+                FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource("SecondaryTextBrush"),
@@ -172,13 +155,12 @@ public partial class PanelManageView : UserControl
         var commonMenu = new ContextMenu();
         var commonGroups = PanelLibrary.Current.Context.Common;
         if (commonGroups.Count > 0) AddSimpleMenu(commonMenu, commonGroups[0]);
-        AddMenuItems(commonMenu,
-            ("新建组合动作", () =>
-            {
-                var groups = PanelLibrary.Current.Context.Common;
-                if (groups.Count > 0) AddActionToGroup(groups[0]);
-            }),
-            ("新建分组", () => AddGroupToScene(PanelLibrary.Current.Context.Common)));
+        Item(commonMenu, "新建组合动作", () =>
+        {
+            var groups = PanelLibrary.Current.Context.Common;
+            if (groups.Count > 0) AddActionToGroup(groups[0]);
+        }, "combo");
+        Item(commonMenu, "新建分组", () => AddGroupToScene(PanelLibrary.Current.Context.Common), "add");
         btn.ContextMenu = commonMenu;
         btn.Click += (_, _) =>
         {

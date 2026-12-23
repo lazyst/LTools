@@ -92,6 +92,7 @@ public partial class App : Application
         // （少 ComboBoxAssist = 下拉框的滚轮改值 / 页面滚动全没）。
         Views.Controls.ComboBoxAssist.Register();
         Views.Controls.SmoothScroll.Register();
+        Views.Controls.EditContextMenu.Register();
         WindowCorners.Attach();
         WindowSizing.Attach();
 

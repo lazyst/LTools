@@ -76,6 +76,19 @@ internal static class SmoothScroll
     public static void SetEnabled(DependencyObject element, bool value) =>
         element.SetValue(EnabledProperty, value);
 
+    /// <summary>
+    /// 横向滚轮：设成 <c>True</c> 的 ScrollViewer（场景标签条）把普通滚轮直接映射成横向滚动，
+    /// 不需要按 Shift；到最左 / 最右边界不吞事件，沿用同一条 60ms 一阶跟随动画。
+    /// 其它 ScrollViewer 仍按原口径：普通滚轮纵向、Shift+滚轮横向。
+    /// </summary>
+    public static readonly DependencyProperty HorizontalProperty = DependencyProperty.RegisterAttached(
+        "Horizontal", typeof(bool), typeof(SmoothScroll), new FrameworkPropertyMetadata(false));
+
+    public static bool GetHorizontal(DependencyObject element) => (bool)element.GetValue(HorizontalProperty);
+
+    public static void SetHorizontal(DependencyObject element, bool value) =>
+        element.SetValue(HorizontalProperty, value);
+
     private sealed class WheelState
     {
         /// <summary>这一轮动画的当前位置（视觉上已经在哪）。</summary>
@@ -135,6 +148,13 @@ internal static class SmoothScroll
         WheelState state = StateOf(viewer);
         if (!IsPixelScrolling(viewer, state)) return;
 
+        // 场景标签条：普通滚轮直接横向（不需要 Shift）；到头不吞，交回冒泡。
+        if (GetHorizontal(viewer))
+        {
+            if (ScrollBy(viewer, state, vertical: false, e.Delta)) e.Handled = true;
+            return;
+        }
+
         bool horizontal = (Keyboard.Modifiers & ModifierKeys.Shift) != 0
                           && viewer.ScrollableWidth > 0.5;
         if (ScrollBy(viewer, state, vertical: !horizontal, e.Delta))
@@ -168,6 +188,14 @@ internal static class SmoothScroll
         return IsPixelScrolling(viewer, state) && ScrollBy(viewer, state, vertical: true, delta);
     }
 
+    /// <summary>把一格滚轮换算成滚动后的目标位置（纯函数：横向/纵向、贴边夹回、到底返回原值）。</summary>
+    internal static double WheelTarget(double current, double max, int delta, int deltaPerLine)
+    {
+        if (max <= 0.5 || deltaPerLine <= 0) return current;
+        double pixels = -delta / (double)deltaPerLine * PixelsPerNotch;
+        return Math.Clamp(current + pixels, 0, max);
+    }
+
     /// <summary>把一格滚轮累加进目标；返回 false = 这一格滚不动（已在边界）。</summary>
     private static bool ScrollBy(ScrollViewer viewer, WheelState state, bool vertical, int delta)
     {
@@ -177,8 +205,7 @@ internal static class SmoothScroll
         double current = state.Active
             ? vertical ? state.TargetV : state.TargetH
             : vertical ? viewer.VerticalOffset : viewer.HorizontalOffset;
-        double pixels = -delta / (double)Mouse.MouseWheelDeltaForOneLine * PixelsPerNotch;
-        double target = Math.Clamp(current + pixels, 0, max);
+        double target = WheelTarget(current, max, delta, Math.Max(1, Mouse.MouseWheelDeltaForOneLine));
         if (Math.Abs(target - current) < 0.01) return false;
 
         if (!state.Active)

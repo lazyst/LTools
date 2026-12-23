@@ -66,49 +66,49 @@ public partial class ActionEditorWindow
         if (multi)
         {
             int count = selected.Count;
-            Item(menu, $"运行选中的 {count} 步", RunSelected);
+            Item(menu, $"运行选中的 {count} 步", RunSelected, icon: "play");
             menu.Items.Add(new Separator());
-            Item(menu, $"复制选中的 {count} 步", CopySelected, "Ctrl+C");
-            Item(menu, $"复制选中的 {count} 步为文本", CopyStepsAsText, "Ctrl+Shift+C");
-            Item(menu, $"复制一份选中的 {count} 步", DuplicateSelected, "Ctrl+D");
+            Item(menu, $"复制选中的 {count} 步", CopySelected, "Ctrl+C", icon: "copy");
+            Item(menu, $"复制选中的 {count} 步为文本", CopyStepsAsText, "Ctrl+Shift+C", icon: "copy");
+            Item(menu, $"复制一份选中的 {count} 步", DuplicateSelected, "Ctrl+D", icon: "copy");
             Item(menu, AllDisabled(selected) ? $"启用选中的 {count} 步" : $"跳过选中的 {count} 步",
-                ToggleDisabledSelected, "Space");
+                ToggleDisabledSelected, "Space", icon: "check");
             menu.Items.Add(new Separator());
             menu.Items.Add(InsertUnitMenu(menu, "在上方插入动作单元", row!.Owner!, row.Index));
             menu.Items.Add(InsertUnitMenu(menu, "在下方插入动作单元", row.Owner!, row.Index + 1));
             menu.Items.Add(new Separator());
-            Item(menu, $"删除选中的 {count} 步", DeleteSelected);
+            Item(menu, $"删除选中的 {count} 步", DeleteSelected, icon: "delete", danger: true);
         }
         else if (row?.Step != null && row.Owner != null)
         {
-            Item(menu, "编辑…", () => EditSelected(row), "Enter");
+            Item(menu, "编辑…", () => EditSelected(row), "Enter", icon: "edit");
             if (SubActionLookup.Resolve(row.Step, _actionProgram).CanJump)
-                Item(menu, "打开子动作", () => JumpToSubAction(row.Step!));
+                Item(menu, "打开子动作", () => JumpToSubAction(row.Step!), icon: "sub");
             if (SpecOf(row.Step)?.Body == BodyKind.thenElse)
-                Item(menu, "加一路「否则如果」…", () => AddElif(row.Step!));
+                Item(menu, "加一路「否则如果」…", () => AddElif(row.Step!), icon: "add");
             else if (SpecOf(row.Step)?.Body == BodyKind.branches)
-                Item(menu, "加一路并行分支…", () => AddParallelBranch(row.Step!));
+                Item(menu, "加一路并行分支…", () => AddParallelBranch(row.Step!), icon: "add");
             menu.Items.Add(new Separator());
-            Item(menu, "复制一份", DuplicateSelected, "Ctrl+D");
-            Item(menu, "复制", CopySelected, "Ctrl+C");
-            Item(menu, "复制为文本", CopyStepsAsText, "Ctrl+Shift+C");
+            Item(menu, "复制一份", DuplicateSelected, "Ctrl+D", icon: "copy");
+            Item(menu, "复制", CopySelected, "Ctrl+C", icon: "copy");
+            Item(menu, "复制为文本", CopyStepsAsText, "Ctrl+Shift+C", icon: "copy");
             Item(menu, "粘贴到下方", () => PasteAt(row.Owner!, row.Index + 1),
-                "Ctrl+V", _stepClipboard.Count > 0);
+                "Ctrl+V", _stepClipboard.Count > 0, icon: "paste");
             Item(menu, "粘贴步骤（文本）", PasteStepsFromText,
-                "Ctrl+Shift+V", ClipboardHasText());
+                "Ctrl+Shift+V", ClipboardHasText(), icon: "paste");
             menu.Items.Add(new Separator());
             menu.Items.Add(InsertUnitMenu(menu, "在上方插入动作单元", row.Owner, row.Index));
             menu.Items.Add(InsertUnitMenu(menu, "在下方插入动作单元", row.Owner, row.Index + 1));
             menu.Items.Add(new Separator());
-            Item(menu, "只运行这一步", RunSelected);
+            Item(menu, "只运行这一步", RunSelected, icon: "play");
             Item(menu, "从此行试运行", () =>
             {
                 StepList.SelectedItems.Clear();
                 StepList.SelectedItem = row;
                 StartRun(RunScope.FromRow);
-            }, enabled: ReferenceEquals(row.Owner, _program.Steps));
+            }, enabled: ReferenceEquals(row.Owner, _program.Steps), icon: "play");
             Item(menu, AllDisabled(selected) ? "启用这一步" : "跳过这一步",
-                ToggleDisabledSelected, "Space");
+                ToggleDisabledSelected, "Space", icon: "check");
             menu.Items.Add(new Separator());
 
             int children = row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count
@@ -123,45 +123,45 @@ public partial class ActionEditorWindow
                 menu.Items.Add(new Separator());
             }
 
-            Item(menu, "上移", () => MoveRow(row, -1), enabled: row.Index > 0);
-            Item(menu, "下移", () => MoveRow(row, 1), enabled: row.Index + 1 < row.Owner.Count);
+            Item(menu, "上移", () => MoveRow(row, -1), enabled: row.Index > 0, icon: "up");
+            Item(menu, "下移", () => MoveRow(row, 1), enabled: row.Index + 1 < row.Owner.Count, icon: "down");
             menu.Items.Add(new Separator());
-            Item(menu, "删除（含子步骤）", DeleteSelected, "Delete");
+            Item(menu, "删除（含子步骤）", DeleteSelected, "Delete", icon: "delete", danger: true);
         }
         else if (row?.Owner != null)
         {
             // 否则 / 结束如果 / 结束循环 / 空分支占位：只有「往这个位置加」有意义
             if (row.Branch != null && row.BranchOwner != null)
             {
-                Item(menu, "编辑这一支的条件…", () => EditElif(row.BranchOwner, row.Branch));
-                Item(menu, "删除这一支", () => DeleteElif(row.BranchOwner, row.Branch));
+                Item(menu, "编辑这一支的条件…", () => EditElif(row.BranchOwner, row.Branch), icon: "edit");
+                Item(menu, "删除这一支", () => DeleteElif(row.BranchOwner, row.Branch), icon: "delete", danger: true);
                 menu.Items.Add(new Separator());
             }
             else if (row.Parallel != null && row.ParallelOwner != null)
             {
-                Item(menu, "改名称 / 输出…", () => EditParallelBranch(row.ParallelOwner, row.Parallel, attached: true));
-                Item(menu, "删除这一支", () => DeleteParallelBranch(row.ParallelOwner, row.Parallel));
+                Item(menu, "改名称 / 输出…", () => EditParallelBranch(row.ParallelOwner, row.Parallel, attached: true), icon: "edit");
+                Item(menu, "删除这一支", () => DeleteParallelBranch(row.ParallelOwner, row.Parallel), icon: "delete", danger: true);
                 menu.Items.Add(new Separator());
             }
 
             Item(menu, "粘贴到此处", () => PasteAt(row.Owner!, row.Index),
-                "Ctrl+V", _stepClipboard.Count > 0);
+                "Ctrl+V", _stepClipboard.Count > 0, icon: "paste");
             Item(menu, "粘贴步骤（文本）到此处", PasteStepsFromText,
-                "Ctrl+Shift+V", ClipboardHasText());
+                "Ctrl+Shift+V", ClipboardHasText(), icon: "paste");
             menu.Items.Add(InsertUnitMenu(menu, "插入动作单元到此处", row.Owner, row.Index));
         }
         else
         {
             Item(menu, "粘贴到末尾", () => PasteAt(_program.Steps, _program.Steps.Count),
-                "Ctrl+V", _stepClipboard.Count > 0);
+                "Ctrl+V", _stepClipboard.Count > 0, icon: "paste");
             Item(menu, "粘贴步骤（文本）到末尾", PasteStepsFromText,
-                "Ctrl+Shift+V", ClipboardHasText());
+                "Ctrl+Shift+V", ClipboardHasText(), icon: "paste");
             Item(menu, "复制整份动作为文本", CopyStepsAsText, "Ctrl+Shift+C",
-                _program.Steps.Count > 0);
+                _program.Steps.Count > 0, icon: "copy");
             menu.Items.Add(InsertUnitMenu(menu, "在末尾插入动作单元", _program.Steps, _program.Steps.Count));
             menu.Items.Add(new Separator());
-            Item(menu, "全部展开", ExpandAll, enabled: _collapsed.Count > 0);
-            Item(menu, "折叠所有块", CollapseAll, enabled: _program.Steps.Count > 0);
+            Item(menu, "全部展开", ExpandAll, enabled: _collapsed.Count > 0, icon: "list");
+            Item(menu, "折叠所有块", CollapseAll, enabled: _program.Steps.Count > 0, icon: "list");
         }
 
         return menu;
@@ -171,32 +171,32 @@ public partial class ActionEditorWindow
     private ContextMenu BuildUnitMenu(UnitSpec spec)
     {
         var menu = NewEditorMenu();
-        Item(menu, "插入并填参数", () => AddStep(spec.Key));
+        Item(menu, "插入并填参数", () => AddStep(spec.Key), icon: "add");
         Item(menu, "只插入（默认参数）", () =>
         {
             var (list, index, _) = InsertionTarget();
             AddStepAt(spec.Key, list, index, openDrawer: false);
-        });
+        }, icon: "add");
         menu.Items.Add(new Separator());
         Item(menu, "添加到末尾并填参数",
-            () => AddStepAt(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true));
+            () => AddStepAt(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true), icon: "add");
         menu.Items.Add(new Separator());
         Item(menu, IsFavorite(spec.Key) ? "取消收藏" : "收藏（置顶）",
-            () => ToggleFavorite(spec.Key));
+            () => ToggleFavorite(spec.Key), icon: "star");
         return menu;
     }
 
     /// <summary>按分类列全部可插步骤的单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
     private MenuItem InsertUnitMenu(ContextMenu menu, string header, List<Step> list, int index)
     {
-        var root = MenuFx.Create(header);
+        var root = MenuBuild.CreateSubmenu(header, "add");
 
         foreach (var group in StepRegistry.Default.StepUnits
                      .GroupBy(u => u.Spec.Category ?? "")
                      .OrderBy(g => UnitCategories.Rank(g.Key))
                      .ThenBy(g => g.Key, StringComparer.CurrentCulture))
         {
-            var category = MenuFx.Create(group.Key.Length == 0 ? "其它" : group.Key);
+            var category = MenuBuild.CreateSubmenu(group.Key.Length == 0 ? "其它" : group.Key, "folder");
             foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
                 category.Items.Add(UnitItem(menu, unit.Spec, list, index));
 
@@ -208,22 +208,16 @@ public partial class ActionEditorWindow
 
     private MenuItem UnitItem(ContextMenu menu, UnitSpec spec, List<Step> list, int index)
     {
-        var item = new MenuItem { Header = spec.Name, ToolTip = spec.Key };
-        item.Click += (_, _) => InvokeAfterMenuClosed(menu,
-            () => AddStepAt(spec.Key, list, index, openDrawer: true));
+        var item = MenuBuild.Item(spec.Name, () => InvokeAfterMenuClosed(menu,
+            () => AddStepAt(spec.Key, list, index, openDrawer: true)), tooltip: spec.Key);
         return item;
     }
 
     private void Item(ContextMenu menu, string header, Action click,
-        string? gesture = null, bool enabled = true)
+        string? gesture = null, bool enabled = true, string? icon = null, bool danger = false)
     {
-        var item = new MenuItem
-        {
-            Header = header,
-            IsEnabled = enabled,
-        };
-        if (!string.IsNullOrEmpty(gesture)) item.InputGestureText = gesture;
-        item.Click += (_, _) => InvokeAfterMenuClosed(menu, click);
+        var item = MenuBuild.Item(header, () => InvokeAfterMenuClosed(menu, click),
+            icon, danger, enabled, gesture);
         menu.Items.Add(item);
     }
 

@@ -54,9 +54,15 @@
                                ToolTip="右键管理分类">
                         <ComboBox.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="新建分类..." Click="NewCategory_Click"/>
-                                <MenuItem Header="重命名分类..." Click="RenameCategory_Click"/>
-                                <MenuItem Header="删除分类" Click="DeleteCategory_Click"/>
+                                <MenuItem Header="新建分类..." Click="NewCategory_Click">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE710;"/></MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="重命名分类..." Click="RenameCategory_Click">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE70F;"/></MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="删除分类" Click="DeleteCategory_Click" Style="{StaticResource MenuItemDanger}">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE74D;"/></MenuItem.Icon>
+                                </MenuItem>
                             </ContextMenu>
                         </ComboBox.ContextMenu>
                     </ComboBox>
@@ -81,8 +87,12 @@
                              ToolTip="单击切换到这条速记；Ctrl / Shift 多选；右键移动分类或批量删除；双击把焦点拉回正文">
                         <ListBox.ContextMenu>
                             <ContextMenu>
-                                <MenuItem x:Name="MoveCategoryItem" Header="移动分类"/>
-                                <MenuItem x:Name="DeleteNoteItem" Header="删除…" Click="DeleteNote_Click"/>
+                                <MenuItem x:Name="MoveCategoryItem" Header="移动分类">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8DE;"/></MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem x:Name="DeleteNoteItem" Header="删除…" Click="DeleteNote_Click" Style="{StaticResource MenuItemDanger}">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE74D;"/></MenuItem.Icon>
+                                </MenuItem>
                             </ContextMenu>
                         </ListBox.ContextMenu>
                         <ListBox.ItemTemplate>
@@ -182,14 +192,26 @@
                             <!-- AvalonEdit 不自带右键菜单；换掉 TextBox 后这四件事要自己补回来。 -->
                             <avalonedit:TextEditor.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem Header="撤销" Command="ApplicationCommands.Undo"/>
-                                    <MenuItem Header="重做" Command="ApplicationCommands.Redo"/>
+                                    <MenuItem Header="撤销" Command="ApplicationCommands.Undo">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE7A7;"/></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="重做" Command="ApplicationCommands.Redo">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE7A6;"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <Separator/>
-                                    <MenuItem Header="剪切" Command="ApplicationCommands.Cut"/>
-                                    <MenuItem Header="复制" Command="ApplicationCommands.Copy"/>
-                                    <MenuItem Header="粘贴" Click="PasteMenu_Click"/>
+                                    <MenuItem Header="剪切" Command="ApplicationCommands.Cut">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8C6;"/></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="复制" Command="ApplicationCommands.Copy">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8C8;"/></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="粘贴" Click="PasteMenu_Click">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE77F;"/></MenuItem.Icon>
+                                    </MenuItem>
                                     <Separator/>
-                                    <MenuItem Header="全选" Command="ApplicationCommands.SelectAll"/>
+                                    <MenuItem Header="全选" Command="ApplicationCommands.SelectAll">
+                                        <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8B3;"/></MenuItem.Icon>
+                                    </MenuItem>
                                 </ContextMenu>
                             </avalonedit:TextEditor.ContextMenu>
                         </avalonedit:TextEditor>

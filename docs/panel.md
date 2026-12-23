@@ -38,6 +38,15 @@
   代价：唤起后键盘仍在目标程序里，要输入时先点一下搜索框 / 输入框（`ActivateForInput`）再打字；
   `CapsLock+T` / Esc 由全局钩子处理，不受前台影响。
 
+- **场景标签条**：全局 / 上下文两条各自放在 `*` 滚动区 + 固定 28px 加号列的外层 Grid 里；
+  `SmoothScroll.Horizontal="True"` 让普通滚轮直接横向平滑滚动（到边界不吞），专属 `SceneTabsScrollBar`
+  为 3px 圆角胶囊 / 悬停拖动 5px / 10px 隐形命中区，只在溢出时出现，不改全局隐式 `ScrollBar`。
+  最右「＋」hover / 键盘焦点 / 触摸暂留约 120ms 淡入，不占布局不遮最右标签；点击才新建（250ms 去抖，
+  复用 `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴期间隐藏。
+- 图标口径见 `docs/wpf.md`：磁贴 / 场景行 / 暂存卡 / 托盘设置行 / 动作池行都走透明 `IconSlot`（Regular），
+  只有编辑器 / 简单动作预览 chip 与选择器默认 / 上传预览卡保留浅灰底；`IconPicker` 格默认透明无边框、
+  悬停显底、选中显底 + 细边。
+
 ## 3. 交互
 
 ### 3.1 运行角标
@@ -122,7 +131,8 @@
 ## 5. 复制 / 粘贴
 
 - 磁贴右键：「复制引用」/「复制为副本」；目标分组右键：「粘贴」/「粘贴到」（区域 › 场景 › 分组）。
-- 面板右键菜单的文案统一用纯动作名，不追加省略号；以「删除」开头的项套 `MenuItemDanger` 标红。
+- 右键菜单统一走 `MenuBuild`：破坏性项（删除 / 清空 / 覆盖）显式 `danger: true` 套 `MenuItemDanger`（红字不铺红底），
+  不再按 Header 前缀猜；菜单项带图标槽与真实绑定的 `InputGestureText`，长菜单限高 520 可滚。
 - 剪贴板是进程内静态 `ActionClipboard`（不落盘，关掉 LTools 就没了）。内置功能只能复制引用。
 - 「粘贴」真正落数据：引用 = 插一个 Id；副本 = `ActionDuplicator`（新 Id + 命名「X 副本 / X 副本 2」+ 带走 `files/`，
   内容相同的素材走硬链接）。
@@ -242,7 +252,7 @@
 - 只收**宿主侧、会开窗口 / 一眼能看到结果**的；截图、贴图、录制、停止、退出这类「一下就做完」的留在磁贴 / 快捷键。
   「运行中的动作」的数据在提权执行器（窗口与注册表同进程），宿主页里开出来是空的，所以它的入口仍然只在托盘。
 - 页面上按 `FeatureDef.Category` 插小标题，所以页面顺序里同一分类必须连续（`--selftest --filter features` 守着）。
-- 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`（`ActionIconView` 渲染 Phosphor Bold，16px）。
+- 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`（`ActionIconView` 渲染 Phosphor Regular，16px，无底无框）。
   非钉住时面板马上收，但停留页保持 `features`：下次打开还停在功能页，接着点别的功能。
 - 每次进页重建（九行，比记「哪条变了」便宜）；宿主 / 只读预览下同样能开（窗口本来就在宿主）。
 - 动作单元 `ltools.panelOpen`（`page` = 上次的页 / 动作 / 暂存区 / 内置功能）与 `ltools.panelClose`

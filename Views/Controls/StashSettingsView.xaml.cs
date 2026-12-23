@@ -265,16 +265,16 @@ public partial class StashSettingsView : UserControl
             PlacementTarget = anchor,
             Placement = PlacementMode.Bottom,
         };
-        Add(menu, "复制名称", () => CopyName(row));
-        Add(menu, "复制 Id", () => CopyId(row));
+        Add(menu, "复制名称", () => CopyName(row), "copy");
+        Add(menu, "复制 Id", () => CopyId(row), "copy");
         menu.Items.Add(new Separator());
         AddAdoptToScene(menu, row);
         if (RowOverwriteHeader(row) is { Length: > 0 } overwriteMenu)
-            Add(menu, overwriteMenu, () => Promote(row, "replace"));
+            Add(menu, overwriteMenu, () => Promote(row, "replace"), "refresh", danger: true);
         menu.Items.Add(new Separator());
-        Add(menu, "打开草稿目录", () => OpenDraftDirectory(row));
+        Add(menu, "打开草稿目录", () => OpenDraftDirectory(row), "folder");
         menu.Items.Add(new Separator());
-        Add(menu, "刷新", () => Reload(force: true));
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
         menu.IsOpen = true;
     }
 
@@ -285,53 +285,53 @@ public partial class StashSettingsView : UserControl
         var menu = new ContextMenu();
         if (row.IsSubAction)
         {
-            Add(menu, "在编辑器中打开", () => OpenDraft(row));
-            Add(menu, "试运行", () => RunDraft(row));
-            Add(menu, "复制名称", () => CopyName(row));
-            Add(menu, "复制 Id", () => CopyId(row));
+            Add(menu, "在编辑器中打开", () => OpenDraft(row), "edit");
+            Add(menu, "试运行", () => RunDraft(row), "play");
+            Add(menu, "复制名称", () => CopyName(row), "copy");
+            Add(menu, "复制 Id", () => CopyId(row), "copy");
             menu.Items.Add(new Separator());
 
             Add(menu, row.Meta.PromotedSubActionId is { Length: > 0 } ? "另存为新子动作" : "采纳为公共子动作",
-                () => Promote(row, "new"));
+                () => Promote(row, "new"), "check");
             if (RowOverwriteHeader(row) is { Length: > 0 } overwriteSub)
-                Add(menu, overwriteSub, () => Promote(row, "replace"));
+                Add(menu, overwriteSub, () => Promote(row, "replace"), "refresh", danger: true);
 
             menu.Items.Add(new Separator());
-            Add(menu, "打开草稿目录", () => OpenDraftDirectory(row));
-            Add(menu, "删除草稿", () => DeleteDraft(row));
+            Add(menu, "打开草稿目录", () => OpenDraftDirectory(row), "folder");
+            Add(menu, "删除草稿", () => DeleteDraft(row), "delete", danger: true);
             menu.Items.Add(new Separator());
-            Add(menu, "刷新", () => Reload(force: true));
+            Add(menu, "刷新", () => Reload(force: true), "refresh");
             return menu;
         }
 
-        Add(menu, "在编辑器中打开", () => OpenDraft(row));
-        Add(menu, "试运行", () => RunDraft(row));
-        Add(menu, "复制名称", () => CopyName(row));
-        Add(menu, "复制 Id", () => CopyId(row));
+        Add(menu, "在编辑器中打开", () => OpenDraft(row), "edit");
+        Add(menu, "试运行", () => RunDraft(row), "play");
+        Add(menu, "复制名称", () => CopyName(row), "copy");
+        Add(menu, "复制 Id", () => CopyId(row), "copy");
         menu.Items.Add(new Separator());
 
         Add(menu, row.Meta.Status == DraftStatus.promoted ? "另存为新动作" : "采纳",
-            () => Promote(row, "new"));
+            () => Promote(row, "new"), "check");
         AddAdoptToScene(menu, row);
         if (RowOverwriteHeader(row) is { Length: > 0 } overwriteMenu)
-            Add(menu, overwriteMenu, () => Promote(row, "replace"));
+            Add(menu, overwriteMenu, () => Promote(row, "replace"), "refresh", danger: true);
 
         menu.Items.Add(new Separator());
-        Add(menu, "打开草稿目录", () => OpenDraftDirectory(row));
-        Add(menu, "删除草稿", () => DeleteDraft(row));
+        Add(menu, "打开草稿目录", () => OpenDraftDirectory(row), "folder");
+        Add(menu, "删除草稿", () => DeleteDraft(row), "delete", danger: true);
         menu.Items.Add(new Separator());
-        Add(menu, "刷新", () => Reload(force: true));
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
         return menu;
     }
 
     private ContextMenu BuildPageMenu()
     {
         var menu = new ContextMenu();
-        Add(menu, "刷新", () => Reload(force: true));
-        Add(menu, "打开暂存目录", OpenRootFolder);
+        Add(menu, "刷新", () => Reload(force: true), "refresh");
+        Add(menu, "打开暂存目录", OpenRootFolder, "folder");
         menu.Items.Add(new Separator());
-        Add(menu, "清空暂存区", ClearAll);
-        Add(menu, "AI 接入设置", OpenAiSettings);
+        Add(menu, "清空暂存区", ClearAll, "delete", danger: true);
+        Add(menu, "AI 接入设置", OpenAiSettings, "settings");
         return menu;
     }
 
@@ -355,7 +355,7 @@ public partial class StashSettingsView : UserControl
         var scenes = PanelLibrary.Current.Global.Scenes;
         if (scenes.Count == 0) return;
 
-        var root = MenuFx.Submenu(menu, "采纳到场景");
+        var root = MenuBuild.Submenu(menu, "采纳到场景", "stash");
         int added = 0;
         foreach (var scene in scenes.Where(s => s.ParentId == null))
             added += AppendSceneGroups(root, scene, scenes, row);
@@ -369,17 +369,14 @@ public partial class StashSettingsView : UserControl
         var children = all.Where(s => s.ParentId == scene.Id).ToList();
         if (scene.Groups.Count == 0 && children.Count == 0) return 0;
 
-        var node = MenuFx.Submenu(parent, scene.Name);
+        var node = MenuBuild.Submenu(parent, scene.Name, "folder");
         int added = 0;
         foreach (var group in scene.Groups)
         {
             string groupId = group.Id;
-            var item = new MenuItem
-            {
-                Header = string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
-                ToolTip = $"全局 · {scene.Name}",
-            };
-            item.Click += (_, _) => Dispatcher.InvokeAsync(() => AdoptToScene(row, groupId));
+            var item = MenuBuild.Item(string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
+                () => Dispatcher.InvokeAsync(() => AdoptToScene(row, groupId)),
+                icon: "folder", tooltip: $"全局 · {scene.Name}");
             node.Items.Add(item);
             added++;
         }
@@ -389,12 +386,9 @@ public partial class StashSettingsView : UserControl
         return added;
     }
 
-    private void Add(ContextMenu menu, string header, Action invoke)
+    private void Add(ContextMenu menu, string header, Action invoke, string? icon = null, bool danger = false)
     {
-        var item = new MenuItem { Header = header };
-        if (header.StartsWith("删除", StringComparison.Ordinal) || header.StartsWith("覆盖", StringComparison.Ordinal))
-            item.Style = TryFindResource("MenuItemDanger") as Style;
-        item.Click += (_, _) => Dispatcher.InvokeAsync(invoke);
+        var item = MenuBuild.Item(header, () => Dispatcher.InvokeAsync(invoke), icon, danger);
         menu.Items.Add(item);
     }
 

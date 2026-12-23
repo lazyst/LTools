@@ -378,12 +378,13 @@ public partial class ActionPoolPicker : Window
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+        // 详情头部预览框：保留轻量框但改白底 + 细描边（不再用浅灰填充块）
         var chip = new Border
         {
             Width = 44,
             Height = 44,
             CornerRadius = new CornerRadius(10),
-            Background = Res("SurfaceAltBrush"),
+            Background = Res("SurfaceBrush"),
             BorderBrush = Res("BorderBrush"),
             BorderThickness = new Thickness(1),
             Child = new ActionIconView
@@ -391,6 +392,7 @@ public partial class ActionPoolPicker : Window
                 IconRef = row.IconRef,
                 Width = 24,
                 Height = 24,
+                Weight = ActionIconWeight.Regular,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Res("TextBrush"),

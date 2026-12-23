@@ -186,14 +186,18 @@ public partial class SuperPanelWindow : Window
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
-            Finished = RebuildAll,
+            DragBegan = HideSceneAddForDrag,
+            Finished = () => { RebuildAll(); RefreshSceneAddAffordance(); },
         };
         _contextDrag = new TileDragSort(this, GhostLayer, ContextGroups)
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
-            Finished = RebuildAll,
+            DragBegan = HideSceneAddForDrag,
+            Finished = () => { RebuildAll(); RefreshSceneAddAffordance(); },
         };
+
+        InitSceneNav();
 
         // 分组导航只是滚动锚点：滚动时同步高亮（视口顶部所在的分组）
         GlobalScroll.ScrollChanged += (_, _) =>
@@ -298,12 +302,12 @@ public partial class SuperPanelWindow : Window
         if (IsInteractive(src)) return;                  // 输入框 / 滚动条 / 分割条等，别抢原生行为
 
         var pos = Mouse.GetPosition(this);
-        if (GlobalScroll.IsMouseOver || GlobalGroups.IsMouseOver || GlobalSceneTabs.IsMouseOver)
+        if (GlobalScroll.IsMouseOver || GlobalGroups.IsMouseOver || GlobalSceneTabsHost.IsMouseOver)
         {
             ShowZoneMenu(global: true, GroupAt(pos));
             e.Handled = true;
         }
-        else if (ContextScroll.IsMouseOver || ContextGroups.IsMouseOver || ContextSceneTabs.IsMouseOver)
+        else if (ContextScroll.IsMouseOver || ContextGroups.IsMouseOver || ContextSceneTabsHost.IsMouseOver)
         {
             ShowZoneMenu(global: false, GroupAt(pos));
             e.Handled = true;

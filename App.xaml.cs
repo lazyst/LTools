@@ -144,6 +144,8 @@ public partial class App : Application
         Views.Controls.ComboBoxAssist.Register();
         // 全局滚轮平滑滚动：所有窗口的 ScrollViewer 一次注册（见 SmoothScroll）
         Views.Controls.SmoothScroll.Register();
+        // 全局输入框编辑菜单：TextBox 默认右键菜单换成主题自绘（见 EditContextMenu）
+        Views.Controls.EditContextMenu.Register();
 
         // 窗口圆角：注册一次，之后所有非分层窗口由 DWM 画小圆角（Win10 上自动不生效）
         Views.WindowCorners.Attach();

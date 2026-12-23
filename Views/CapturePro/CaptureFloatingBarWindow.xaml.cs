@@ -145,6 +145,7 @@ public partial class CaptureFloatingBarWindow : Window
             IconRef = BindingRef.IconRef(reference),
             Width = 17,
             Height = 17,
+            Weight = ActionIconWeight.Regular,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = (Brush)FindResource("TextBrush"),

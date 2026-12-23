@@ -16,7 +16,7 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- 列表行：图标 chip + 名称 + 右侧次要信息（步数 / 回放），选中 = 淡底 + 左缘竖条 -->
+        <!-- 列表行：透明图标槽（18×18 放 14px Regular）+ 名称 + 右侧次要信息；选中 = 淡底 + 左缘竖条 -->
         <DataTemplate x:Key="RowTemplate">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -24,15 +24,14 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Border Width="24" Height="24" CornerRadius="6"
-                        Background="{StaticResource SurfaceAltBrush}"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                <Border Width="18" Height="18" VerticalAlignment="Center">
                     <controls:ActionIconView IconRef="{Binding IconRef}" Width="14" Height="14"
+                                             Weight="Regular"
                                              HorizontalAlignment="Center" VerticalAlignment="Center"
                                              Foreground="{StaticResource TextBrush}"/>
                 </Border>
                 <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}"
-                           Margin="10,0,8,0" VerticalAlignment="Center"
+                           Margin="16,0,8,0" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"/>
                 <TextBlock Grid.Column="2" Text="{Binding RightText}" VerticalAlignment="Center"
                            Foreground="{StaticResource HintTextBrush}" FontSize="11"/>

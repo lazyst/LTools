@@ -517,7 +517,7 @@ public partial class HotkeysView : UserControl
             BindingGrid.SelectedItem = row;
         }
 
-        var move = new MenuItem { Header = "移到其他预设组" };
+        var move = MenuBuild.CreateSubmenu("移到其他预设组", "move");
         var targets = HotkeyOps.MoveTargets(_file, _group.Id);
         if (targets.Count == 0)
         {
@@ -526,8 +526,8 @@ public partial class HotkeysView : UserControl
         }
         foreach (var target in targets)
         {
-            var item = new MenuItem { Header = target.Name };
-            item.Click += (_, _) => MoveSelectedTo(target);
+            HotkeyGroup captured = target;
+            var item = MenuBuild.Item(captured.Name, () => MoveSelectedTo(captured), icon: "folder");
             move.Items.Add(item);
         }
 

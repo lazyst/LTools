@@ -293,6 +293,7 @@ public partial class SuperPanelWindow
             IconRef = ActionIconRef.FromKey(def.Icon),
             Width = 16,
             Height = 16,
+            Weight = ActionIconWeight.Regular,
             Foreground = Res("SecondaryTextBrush"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 9, 0),

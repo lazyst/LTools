@@ -36,7 +36,6 @@ namespace LTools.Core;
 internal sealed class TrayMenu : IDisposable
 {
     private const double StatusDotSize = 9;
-    private const double StatusDotGap = 7;
 
     private static readonly Brush EnabledDotBrush = Frozen(0x16, 0xA3, 0x4A);
     private static readonly Brush PausedDotBrush = Frozen(0xEA, 0x58, 0x0C);
@@ -44,7 +43,7 @@ internal sealed class TrayMenu : IDisposable
     private readonly Action _exit;
     private readonly Action _toggleTrigger;
     private readonly List<(Ellipse Dot, Func<bool> IsOn, Brush? OffBrush)> _dots = new();
-    private readonly List<(TextBlock Text, Func<string> Get)> _dynamicTitles = new();
+    private readonly List<(MenuItem Item, Func<string> Get)> _dynamicTitles = new();
 
     /// <summary>配置变了但菜单正开着：等关了再重建，避免用户在菜单上点着点着条目被抽走。</summary>
     private bool _rebuildPending;
@@ -134,7 +133,7 @@ internal sealed class TrayMenu : IDisposable
         }
 
         if (items.Count > 0) Menu.Items.Add(new Separator());
-        Menu.Items.Add(NewItem("退出 LTools", _exit));
+        Menu.Items.Add(NewItem("退出 LTools", _exit, icon: "power"));
     }
 
     private static List<TrayMenuItemFile> LoadItems()
@@ -168,13 +167,16 @@ internal sealed class TrayMenu : IDisposable
         };
 
         Menu.Items.Add(NewItem(TrayMenuCatalog.FeatureTitle(reference),
-            () => RunReference(reference), isOn, null, dynamicTitle));
+            () => RunReference(reference), isOn, null, dynamicTitle,
+            FeatureCatalog.Find(id)?.Icon));
     }
 
     private void AddAction(string actionId)
     {
-        if (ActionRegistry.FindById(actionId) == null) return;
-        Menu.Items.Add(NewItem(ActionRegistry.DisplayName(actionId), () => RunReference(actionId)));
+        var action = ActionRegistry.FindById(actionId);
+        if (action == null) return;
+        Menu.Items.Add(NewItem(ActionRegistry.DisplayName(actionId), () => RunReference(actionId),
+            icon: action.Icon));
     }
 
     private void AddCommand(string key)
@@ -185,26 +187,26 @@ internal sealed class TrayMenu : IDisposable
         switch (key)
         {
             case TrayMenuCatalog.Screenshot:
-                AddScreenshotSubmenu(command.Name);
+                AddScreenshotSubmenu(command.Name, command.Icon);
                 break;
 
             case TrayMenuCatalog.Running:
                 Menu.Items.Add(NewItem(command.Name + "…", () => Views.RunningActionsWindow.Toggle(),
-                    dynamicHeader: RunningTitle));
+                    dynamicHeader: RunningTitle, icon: command.Icon));
                 break;
 
             case TrayMenuCatalog.CloseFloating:
-                Menu.Items.Add(NewItem(command.Name, FloatingManager.CloseAll));
+                Menu.Items.Add(NewItem(command.Name, FloatingManager.CloseAll, icon: command.Icon));
                 break;
 
             case TrayMenuCatalog.PauseTriggers:
                 Menu.Items.Add(NewItem(command.Name, _toggleTrigger,
-                    () => !TriggerService.EmergencyDisabled, PausedDotBrush, TriggerTitle));
+                    () => !TriggerService.EmergencyDisabled, PausedDotBrush, TriggerTitle, command.Icon));
                 break;
 
             case TrayMenuCatalog.ToggleSuperPanel:
                 Menu.Items.Add(NewItem(command.Name, Settings.ToggleSuperPanel,
-                    () => AppState.IsSuperPanelEnabled));
+                    () => AppState.IsSuperPanelEnabled, icon: command.Icon));
                 break;
         }
     }
@@ -213,9 +215,9 @@ internal sealed class TrayMenu : IDisposable
     /// 「截图」二级菜单：清单来自 <see cref="FeatureCatalog.CaptureMenuOrder"/>（与面板「内置功能」页
     /// 同一份目录），别在这里另写一遍名字与顺序——否则托盘有、面板没有的问题还会再长出来。
     /// </summary>
-    private void AddScreenshotSubmenu(string title)
+    private void AddScreenshotSubmenu(string title, string icon)
     {
-        var capture = MenuFx.Submenu(Menu, HeaderRow(title));
+        var capture = MenuBuild.Submenu(Menu, title, icon);
         foreach (string? id in FeatureCatalog.CaptureMenuOrder)
         {
             if (id == null)
@@ -226,7 +228,8 @@ internal sealed class TrayMenu : IDisposable
 
             string reference = id;
             capture.Items.Add(NewItem(FeatureCatalog.Name(reference) + "…",
-                () => RunReference(reference)));
+                () => RunReference(reference),
+                icon: FeatureCatalog.Find(FeatureRef.IdOf(reference))?.Icon));
         }
     }
 
@@ -234,7 +237,7 @@ internal sealed class TrayMenu : IDisposable
     internal void Refresh()
     {
         RefreshDots();
-        foreach (var (text, get) in _dynamicTitles) text.Text = get();
+        foreach (var (item, get) in _dynamicTitles) item.Header = get();
     }
 
     /// <summary>托盘图标的提示文字（有运行时就带上个数，照 Quicker 的托盘计数）。</summary>
@@ -269,51 +272,43 @@ internal sealed class TrayMenu : IDisposable
         TriggerService.EmergencyDisabled ? "恢复自动触发" : "暂停自动触发（紧急禁用）";
 
     /// <summary>
-    /// 托盘菜单项：标题左侧统一留出状态点列（做法同系统菜单的勾选列，保证各行文字对齐）。
+    /// 托盘菜单项：状态点 / 图标进模板第一列（22px 固定图标槽），Header 保持纯文字。
     /// <paramref name="isOn"/> 非空即开关项：启用 → 绿点（SuccessColor #16A34A），
-    /// 禁用 → 有 <paramref name="offBrush"/> 就显示它（如紧急禁用的橙点），否则透明但不收列。
+    /// 禁用 → 有 <paramref name="offBrush"/> 就显示它（如紧急禁用的橙点），否则透明但占位；
+    /// 普通项用 <paramref name="icon"/> 画字形，没有也留空槽，所有文字起点一致。
     /// <paramref name="dynamicHeader"/> 非空时在 <see cref="Refresh"/> 里重算标题。
     /// </summary>
     private MenuItem NewItem(string header, Action onClick, Func<bool>? isOn = null,
-        Brush? offBrush = null, Func<string>? dynamicHeader = null)
+        Brush? offBrush = null, Func<string>? dynamicHeader = null, string? icon = null)
     {
-        var headerRow = HeaderRow(dynamicHeader?.Invoke() ?? header);
-        var dot = (Ellipse)headerRow.Children[0];
+        var mi = new MenuItem { Header = dynamicHeader?.Invoke() ?? header };
         if (dynamicHeader != null)
-            _dynamicTitles.Add(((TextBlock)headerRow.Children[1], dynamicHeader));
+            _dynamicTitles.Add((mi, dynamicHeader));
 
-        var mi = new MenuItem { Header = headerRow };
+        if (isOn != null)
+        {
+            var dot = new Ellipse
+            {
+                Width = StatusDotSize,
+                Height = StatusDotSize,
+                Fill = Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            _dots.Add((dot, isOn, offBrush));
+            mi.Icon = dot;
+        }
+        else if (!string.IsNullOrWhiteSpace(icon))
+        {
+            MenuIcons.Apply(mi, icon);
+        }
+
         mi.Click += (_, _) =>
         {
             onClick();
             Refresh();
         };
-        if (isOn != null)
-            _dots.Add((dot, isOn, offBrush));
         return mi;
-    }
-
-    /// <summary>
-    /// 菜单标题行：左侧一个状态点（普通项透明、开关项上色），右侧文字。
-    /// 托盘每一项都走这一份，状态点列才等宽。
-    /// </summary>
-    private static StackPanel HeaderRow(string header)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(new Ellipse
-        {
-            Width = StatusDotSize,
-            Height = StatusDotSize,
-            Margin = new Thickness(0, 0, StatusDotGap, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Fill = Brushes.Transparent,
-        });
-        row.Children.Add(new TextBlock
-        {
-            Text = header,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        return row;
     }
 
     /// <summary>

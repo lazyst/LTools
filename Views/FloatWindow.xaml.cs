@@ -154,6 +154,7 @@ public partial class FloatWindow : Window
                 IconRef = exists ? BindingRef.IconRef(member.ActionId) : ActionIconRef.FromKey(IconCatalog.Missing),
                 Width = iconSize,
                 Height = iconSize,
+                Weight = ActionIconWeight.Regular,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = (Brush)FindResource(exists ? "TextBrush" : "DangerBrush"),
             });

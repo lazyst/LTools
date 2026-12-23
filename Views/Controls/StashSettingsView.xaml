@@ -128,7 +128,7 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <controls:ActionIconView Grid.Column="0" IconRef="{Binding IconRef}"
-                                                              Width="16" Height="16"
+                                                              Width="16" Height="16" Weight="Regular"
                                                               VerticalAlignment="Center"
                                                               Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding Name}"

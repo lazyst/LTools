@@ -41,7 +41,7 @@
                                         CornerRadius="1.5" Margin="-1,4,0,4"
                                         Background="Transparent" IsHitTestVisible="False"/>
                                 <controls:ActionIconView x:Name="glyph" IconRef="{TemplateBinding Content}"
-                                                         Width="16" Height="16"
+                                                         Width="16" Height="16" Weight="Regular"
                                                          Foreground="{TemplateBinding Foreground}"
                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>

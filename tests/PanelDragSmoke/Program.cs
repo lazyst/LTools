@@ -512,7 +512,7 @@ internal static class Program
                 bool invoked = false;
                 var order = new List<string>();
                 panelType.GetMethod("AddMenuItem", Any)!.Invoke(panel, new object?[]
-                    { quick, "编辑", (Action)(() => { invoked = true; order.Add("action"); }), false });
+                    { quick, "编辑", (Action)(() => { invoked = true; order.Add("action"); }), false, null, null });
                 quick.Closed += (_, _) => order.Add("closed");
                 quick.PlacementTarget = panel;
                 quick.IsOpen = true;

@@ -4,7 +4,8 @@
              xmlns:controls="clr-namespace:LTools.Views.Controls"
              FontFamily="{StaticResource UiFont}">
     <UserControl.Resources>
-        <!-- 图标格子：34×34，Phosphor Regular 20px 矢量 / 自定义位图（同槽 20px）；悬停 / 选中只改容器底色与边框 -->
+        <!-- 图标格子：34×34，Phosphor Regular 20px 矢量 / 自定义位图（同槽 20px）；
+             默认透明、无可见边框；悬停只显浅灰底，选中才显浅主色底 + 深色细边（边框始终占 1px，不跳布局） -->
         <Style x:Key="IconCell" TargetType="RadioButton">
             <Setter Property="Margin" Value="1"/>
             <Setter Property="Padding" Value="0"/>
@@ -16,7 +17,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="bd" Background="Transparent"
-                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                BorderBrush="Transparent" BorderThickness="1"
                                 CornerRadius="4">
                             <controls:ActionIconView IconRef="{TemplateBinding Tag}" Width="20" Height="20"
                                                      Weight="Regular"
@@ -104,8 +105,8 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -120,6 +121,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>

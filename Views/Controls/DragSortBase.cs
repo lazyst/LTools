@@ -31,6 +31,9 @@ internal abstract class DragSortBase
     /// <summary>拖动结束（提交或取消）后调用；调用方应重建可视内容。</summary>
     public Action? Finished { get; set; }
 
+    /// <summary>刚跨过阈值进入拖动（此时幽灵/占位已建好）；调用方用来隐藏不适合当落点的控件。</summary>
+    public Action? DragBegan { get; set; }
+
     /// <summary>右侧滚动容器：拖到它上下边缘自动滚动，拖拽中滚轮也滚它；为空则不启用。</summary>
     public ScrollViewer? AutoScrollHost { get; set; }
 
@@ -103,6 +106,7 @@ internal abstract class DragSortBase
             _dragging = true;
             _pending = false;
             LastPoint = p;
+            DragBegan?.Invoke();
             Window.CaptureMouse();
             Window.UpdateLayout();
             _autoScroll.Begin(AutoScrollHost, p);

@@ -17,7 +17,8 @@ namespace LTools.Views.Controls;
 /// </para>
 /// <para>
 /// 「粘贴到」是两级菜单（<b>区域 › 场景 › 分组</b>，上下文子场景再嵌一层），
-/// 跨场景粘贴不用先切过去；两边都走 <see cref="MenuFx.Submenu"/>，所以悬停用的是同一套预测锥。
+/// 跨场景粘贴不用先切过去；两边都走 <see cref="MenuBuild.Submenu"/>（内部仍是
+/// <see cref="MenuFx"/> 的预测锥），与其它菜单同一套手感。
 /// </para>
 /// </remarks>
 internal static class PanelPasteMenu
@@ -36,24 +37,21 @@ internal static class PanelPasteMenu
         if (!ActionClipboard.Has) return false;
         var entry = ActionClipboard.Entry!;
 
-        var here = new MenuItem
-        {
-            Header = entry.PasteLabel,
-            IsEnabled = current != null,
-            ToolTip = current != null
+        var here = MenuBuild.Item(entry.PasteLabel, current != null ? () => paste(current, index) : null,
+            icon: "paste",
+            enabled: current != null,
+            tooltip: current != null
                 ? $"粘到「{current.Name}」"
-                : "这里没有可粘的分组，用下面的「粘贴到」选一个",
-        };
-        if (current != null) here.Click += (_, _) => paste(current, index);
+                : "这里没有可粘的分组，用下面的「粘贴到」选一个");
         menu.Items.Add(here);
 
-        var root = MenuFx.Submenu(menu, "粘贴到");
+        var root = MenuBuild.Submenu(menu, "粘贴到", "move");
         var panel = PanelLibrary.Current;
         AddArea(root, "全局", panel.Global.Scenes, paste);
         AddArea(root, "上下文", panel.Context.Scenes, paste);
         if (panel.Context.Common.Count > 0)
         {
-            var common = MenuFx.Submenu(root, "上下文 · 通用");
+            var common = MenuBuild.Submenu(root, "上下文 · 通用", "folder");
             foreach (var group in panel.Context.Common) AddGroup(common, group, "通用", paste);
         }
 
@@ -66,7 +64,7 @@ internal static class PanelPasteMenu
     private static void AddArea(ItemsControl parent, string header, IReadOnlyList<PanelSceneDto> scenes,
         Action<PanelGroupDto, int> paste)
     {
-        var area = MenuFx.Submenu(parent, header);
+        var area = MenuBuild.Submenu(parent, header, "folder");
         foreach (var scene in scenes.Where(s => s.ParentId == null))
             AddScene(area, scene, scenes, paste);
         if (area.Items.Count == 0) parent.Items.Remove(area);
@@ -79,7 +77,7 @@ internal static class PanelPasteMenu
         var children = all.Where(s => s.ParentId == scene.Id).ToList();
         if (scene.Groups.Count == 0 && children.Count == 0) return;
 
-        var node = MenuFx.Submenu(parent, scene.Name);
+        var node = MenuBuild.Submenu(parent, scene.Name, "folder");
         foreach (var group in scene.Groups) AddGroup(node, group, scene.Name, paste);
         foreach (var child in children) AddScene(node, child, all, paste);
     }
@@ -87,12 +85,8 @@ internal static class PanelPasteMenu
     private static void AddGroup(ItemsControl parent, PanelGroupDto group, string sceneName,
         Action<PanelGroupDto, int> paste)
     {
-        var item = new MenuItem
-        {
-            Header = string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
-            ToolTip = $"{sceneName} · {group.Name}",
-        };
-        item.Click += (_, _) => paste(group, -1);
+        var item = MenuBuild.Item(string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
+            () => paste(group, -1), icon: "folder", tooltip: $"{sceneName} · {group.Name}");
         parent.Items.Add(item);
     }
 }

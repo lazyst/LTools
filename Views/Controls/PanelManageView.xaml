@@ -204,9 +204,15 @@
                                     Click="NewSceneBtn_Click">
                                 <Button.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem Header="全局场景" Click="NewGlobalScene_Click"/>
-                                        <MenuItem Header="上下文程序场景" Click="NewContextScene_Click"/>
-                                        <MenuItem Header="窗口子场景" Click="NewChildScene_Click"/>
+                                        <MenuItem Header="全局场景" Click="NewGlobalScene_Click">
+                                            <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE710;"/></MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="上下文程序场景" Click="NewContextScene_Click">
+                                            <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE710;"/></MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="窗口子场景" Click="NewChildScene_Click">
+                                            <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE710;"/></MenuItem.Icon>
+                                        </MenuItem>
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>

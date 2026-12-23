@@ -185,9 +185,15 @@
                             Click="Shot_Click" ToolTip="截一张 png 并给出文件路径">
                         <Button.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="整个屏幕" Click="ShotFull_Click"/>
-                                <MenuItem Header="框选区域" Click="ShotRegion_Click"/>
-                                <MenuItem Header="选一个窗口" Click="ShotWindow_Click"/>
+                                <MenuItem Header="整个屏幕" Click="ShotFull_Click">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE740;"/></MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="框选区域" Click="ShotRegion_Click">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8B9;"/></MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="选一个窗口" Click="ShotWindow_Click">
+                                    <MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="&#xE8A7;"/></MenuItem.Icon>
+                                </MenuItem>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>

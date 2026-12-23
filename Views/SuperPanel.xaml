@@ -254,6 +254,116 @@
             </Setter>
         </Style>
 
+        <!-- ============ 场景标签条：专属 3px 细滚动条 + 悬停加号 ============ -->
+        <!-- 默认 3px 圆角胶囊、悬停 / 拖动 5px，轨道透明；控件保持 10px 高 → 隐形命中区 10px 方便抓取，
+             加粗只改内部胶囊高度、不引发布局跳动。不改 Modern.xaml 全局隐式 ScrollBar。 -->
+        <Style x:Key="SceneScrollPageButton" TargetType="RepeatButton">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SceneScrollThumb" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent" Height="10">
+                            <Border x:Name="pill" Height="3" VerticalAlignment="Center"
+                                    CornerRadius="1.5" Background="{StaticResource ScrollThumbBrush}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="pill" Property="Height" Value="5"/>
+                                <Setter TargetName="pill" Property="CornerRadius" Value="2.5"/>
+                                <Setter TargetName="pill" Property="Background" Value="{StaticResource ScrollThumbHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="pill" Property="Height" Value="5"/>
+                                <Setter TargetName="pill" Property="CornerRadius" Value="2.5"/>
+                                <Setter TargetName="pill" Property="Background" Value="{StaticResource SecondaryTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SceneTabsScrollBar" TargetType="ScrollBar">
+            <Setter Property="Height" Value="10"/>
+            <Setter Property="MinHeight" Value="10"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent" Height="10">
+                            <Track x:Name="PART_Track" IsDirectionReversed="False" Orientation="Horizontal">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageLeftCommand"
+                                                  Style="{StaticResource SceneScrollPageButton}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SceneScrollThumb}"/>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageRightCommand"
+                                                  Style="{StaticResource SceneScrollPageButton}"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 场景标签条最右「＋」：默认透明且不接鼠标；悬停 / 键盘焦点 / 触摸暂留时由代码淡入（120ms） -->
+        <Style x:Key="SceneAddBtn" TargetType="Button">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1" CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <TextBlock x:Name="glyph" Text="&#xE710;"
+                                       FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                                <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource PressedBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 双区之间的可拖动分割条：1px 线 + 悬停 / 拖动时显示主色抓手 -->
         <Style x:Key="PaneSplitterStyle" TargetType="GridSplitter">
             <Setter Property="Background" Value="Transparent"/>
@@ -390,13 +500,28 @@
                     <RowDefinition x:Name="ContextRow" Height="*" MinHeight="96"/>
                 </Grid.RowDefinitions>
 
-                <!-- 全局区：场景标签靠左，点击切换；内容左侧是分组导航条（悬停切换分组） -->
+                <!-- 全局区：场景标签靠左（滚轮横向 + 3px 细滚动条 + 悬停加号），点击切换；内容左侧是分组导航条（悬停切换分组） -->
                 <DockPanel Grid.Row="0">
-                    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled" Padding="8,7,8,3"
-                                  Background="{StaticResource SurfaceBrush}">
-                        <StackPanel x:Name="GlobalSceneTabs" Orientation="Horizontal"/>
-                    </ScrollViewer>
+                    <Grid x:Name="GlobalSceneTabsHost" DockPanel.Dock="Top"
+                          Background="{StaticResource SurfaceBrush}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="28"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer x:Name="GlobalSceneTabsScroll" Grid.Column="0"
+                                      controls:SmoothScroll.Horizontal="True"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled" Padding="8,7,8,3"
+                                      Background="Transparent">
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource SceneTabsScrollBar}"/>
+                            </ScrollViewer.Resources>
+                            <StackPanel x:Name="GlobalSceneTabs" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                        <Button x:Name="GlobalSceneAddBtn" Grid.Column="1" Style="{StaticResource SceneAddBtn}"
+                                VerticalAlignment="Top" Margin="0,7,4,0" Click="GlobalSceneAdd_Click"
+                                ToolTip="新建全局场景" AutomationProperties.Name="新建全局场景"/>
+                    </Grid>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -417,13 +542,28 @@
                               ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                               DragDelta="PaneSplitter_DragDelta"/>
 
-                <!-- 上下文区：同样靠左的场景标签，点击可切换（含「通用」） -->
+                <!-- 上下文区：同样靠左的场景标签（滚轮横向 + 3px 细滚动条 + 悬停加号），点击可切换（含「通用」） -->
                 <DockPanel Grid.Row="2">
-                    <ScrollViewer DockPanel.Dock="Top" HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled" Padding="8,7,8,3"
-                                  Background="{StaticResource SurfaceBrush}">
-                        <StackPanel x:Name="ContextSceneTabs" Orientation="Horizontal"/>
-                    </ScrollViewer>
+                    <Grid x:Name="ContextSceneTabsHost" DockPanel.Dock="Top"
+                          Background="{StaticResource SurfaceBrush}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="28"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer x:Name="ContextSceneTabsScroll" Grid.Column="0"
+                                      controls:SmoothScroll.Horizontal="True"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled" Padding="8,7,8,3"
+                                      Background="Transparent">
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource SceneTabsScrollBar}"/>
+                            </ScrollViewer.Resources>
+                            <StackPanel x:Name="ContextSceneTabs" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                        <Button x:Name="ContextSceneAddBtn" Grid.Column="1" Style="{StaticResource SceneAddBtn}"
+                                VerticalAlignment="Top" Margin="0,7,4,0" Click="ContextSceneAdd_Click"
+                                ToolTip="新建上下文场景" AutomationProperties.Name="新建上下文场景"/>
+                    </Grid>
 
                     <!-- 未配置场景提示（照 Quicker：左侧说明 + 右侧「添加专用设置」行内按钮 + 淡红 ⊘） -->
                     <Border x:Name="ContextHintBar" DockPanel.Dock="Bottom" Visibility="Collapsed"

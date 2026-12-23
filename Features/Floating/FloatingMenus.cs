@@ -37,15 +37,15 @@ internal static class FloatingMenus
 
         if (group)
         {
-            Add(menu, $"悬浮分组「{(string.IsNullOrWhiteSpace(item.Name) ? "未命名" : item.Name)}」· {item.Members.Count} 个动作", null);
-            var run = MenuFx.Submenu(menu, "运行");
+            Add(menu, $"悬浮分组「{(string.IsNullOrWhiteSpace(item.Name) ? "未命名" : item.Name)}」· {item.Members.Count} 个动作", null, "float");
+            var run = MenuBuild.Submenu(menu, "运行", "play");
             foreach (var member in item.Members)
-                AddItem(run, BindingRef.Describe(member.ActionId), () => Run(member.ActionId));
+                AddItem(run, BindingRef.Describe(member.ActionId), () => Run(member.ActionId), "combo");
         }
         else
         {
             string name = BindingRef.Describe(item.Members[0].ActionId);
-            Add(menu, $"运行「{name}」", () => Run(item.Members[0].ActionId));
+            Add(menu, $"运行「{name}」", () => Run(item.Members[0].ActionId), "play");
             AppendScriptMenu(menu, item.Members[0].ActionId);
         }
 
@@ -55,9 +55,9 @@ internal static class FloatingMenus
             .ToList();
         if (actionMembers.Count > 0)
         {
-            var edit = MenuFx.Submenu(menu, "编辑动作…");
+            var edit = MenuBuild.Submenu(menu, "编辑动作…", "edit");
             foreach (var member in actionMembers)
-                AddItem(edit, BindingRef.Name(member.ActionId), () => EditAction(member.ActionId));
+                AddItem(edit, BindingRef.Name(member.ActionId), () => EditAction(member.ActionId), "edit");
         }
 
         var paramMembers = item.Members
@@ -65,23 +65,18 @@ internal static class FloatingMenus
             .ToList();
         if (paramMembers.Count > 0)
         {
-            var param = MenuFx.Submenu(menu, "功能参数…");
+            var param = MenuBuild.Submenu(menu, "功能参数…", "settings");
             foreach (var member in paramMembers)
             {
                 string id = member.ActionId;
-                AddItem(param, BindingRef.Describe(id), () => EditFeatureParams(item, id));
+                AddItem(param, BindingRef.Describe(id), () => EditFeatureParams(item, id), "settings");
             }
         }
 
         menu.Items.Add(new Separator());
 
-        var locked = new MenuItem
-        {
-            Header = "锁定位置",
-            IsCheckable = true,
-            IsChecked = item.PositionLocked,
-            ToolTip = "锁定后拖不动，避免误触",
-        };
+        var locked = MenuBuild.CheckItem("锁定位置", item.PositionLocked,
+            tooltip: "锁定后拖不动，避免误触", icon: "pin");
         locked.Click += (_, _) =>
         {
             item.PositionLocked = !item.PositionLocked;
@@ -89,7 +84,7 @@ internal static class FloatingMenus
         };
         menu.Items.Add(locked);
 
-        var size = MenuFx.Submenu(menu, "按钮大小");
+        var size = MenuBuild.Submenu(menu, "按钮大小", "window");
         foreach (double value in Sizes)
         {
             double v = value;
@@ -98,7 +93,7 @@ internal static class FloatingMenus
             mi.IsChecked = Math.Abs(item.Size - v) < 0.5;
         }
 
-        var opacity = MenuFx.Submenu(menu, "不透明度");
+        var opacity = MenuBuild.Submenu(menu, "不透明度", "star");
         foreach (double value in Opacities)
         {
             double v = value;
@@ -110,7 +105,7 @@ internal static class FloatingMenus
         if (group)
         {
             // 方向只对分组有意义（单个按钮横竖一样）
-            var direction = MenuFx.Submenu(menu, "方向");
+            var direction = MenuBuild.Submenu(menu, "方向", "move");
             var horizontal = AddItem(direction, "横向一排", () => SetVertical(item, false));
             horizontal.IsCheckable = true;
             horizontal.IsChecked = !item.Vertical;
@@ -124,38 +119,36 @@ internal static class FloatingMenus
         if (group)
         {
             // 「该动作」= 子菜单里挑一个；「全部」= 一次全拆成独立项
-            var one = MenuFx.Submenu(menu, "拆分为独立悬浮（该动作）");
+            var one = MenuBuild.Submenu(menu, "拆分为独立悬浮（该动作）", "float");
             foreach (var member in item.Members)
             {
                 string id = member.ActionId;
                 string name = BindingRef.Name(id);
-                AddItem(one, name, () => SplitOne(item, id, name));
+                AddItem(one, name, () => SplitOne(item, id, name), "float");
             }
 
-            Add(menu, "拆分为独立悬浮（全部）", () => SplitAll(item));
-            Add(menu, "关闭此分组", () => FloatingManager.Close(item.Id));
+            Add(menu, "拆分为独立悬浮（全部）", () => SplitAll(item), "float");
+            Add(menu, "关闭此分组", () => FloatingManager.Close(item.Id), "close");
         }
         else
         {
-            Add(menu, "关闭悬浮", () => FloatingManager.Close(item.Id));
+            Add(menu, "关闭悬浮", () => FloatingManager.Close(item.Id), "close");
         }
 
-        Add(menu, "关闭全部悬浮", FloatingManager.CloseAll);
+        Add(menu, "关闭全部悬浮", FloatingManager.CloseAll, "close");
         return menu;
     }
 
-    private static void Add(ContextMenu menu, string header, Action? onClick)
+    private static void Add(ContextMenu menu, string header, Action? onClick, string? icon = null,
+        bool danger = false)
     {
-        var mi = new MenuItem { Header = header };
-        if (onClick == null) mi.IsEnabled = false;
-        else mi.Click += (_, _) => onClick();
+        var mi = MenuBuild.Item(header, onClick, icon, danger, enabled: onClick != null);
         menu.Items.Add(mi);
     }
 
-    private static MenuItem AddItem(ItemsControl parent, string header, Action onClick)
+    private static MenuItem AddItem(ItemsControl parent, string header, Action onClick, string? icon = null)
     {
-        var mi = new MenuItem { Header = header };
-        mi.Click += (_, _) => onClick();
+        var mi = MenuBuild.Item(header, onClick, icon);
         parent.Items.Add(mi);
         return mi;
     }

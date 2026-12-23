@@ -96,18 +96,13 @@ public partial class TrayMenuView : UserControl
 
         foreach (var command in TrayMenuCatalog.Commands)
         {
-            var item = new MenuItem
-            {
-                Header = command.Name,
-                ToolTip = command.Description,
-                Tag = command.Key,
-            };
-            item.Click += (_, _) =>
+            var item = MenuBuild.Item(command.Name, () =>
             {
                 var items = CurrentItems();
                 items.Add(new TrayMenuItemFile { Kind = TrayMenuKinds.Command, Ref = command.Key });
                 Save(items);
-            };
+            }, icon: command.Icon, tooltip: command.Description);
+            item.Tag = command.Key;
             menu.Items.Add(item);
         }
 

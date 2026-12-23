@@ -87,8 +87,19 @@
 - 圆角三档：`CornerSm 4`（控件）/ `CornerMd 6`（容器 / 菜单 / 搜索框）/ `CornerLg 8`（浮层 / 窗口）。
   别就地写 5 / 9 / 12 / 14。窗口圆角交给 DWM（`WindowCorners`）；最大化时边框与圆角归零；
   标题栏按钮方角满铺（最大化后能甩到右上角点关闭）。
-- `MenuItem` 模板必须保留 `PART_Popup`（双向绑 `IsSubmenuOpen`）、勾选列、箭头列；
-  子菜单父项走 `MenuFx.Submenu()`（悬停停留 260ms 展开、点了立即展开，离开后 260ms 收起）。
+- `MenuItem` 模板必须保留 `PART_Popup`（双向绑 `IsSubmenuOpen`）、四列布局（22 勾选/图标槽｜Header *｜快捷键 Auto｜14 箭头）：
+  勾选态隐藏图标槽只显 ✓/留白，无图标留空不跳字；`Icon` 继承 `Foreground`，`InputGestureText` 为空折叠；
+  禁用时字 / 图标 / 快捷键一起灰且不响应 hover；根菜单与子菜单 `ScrollViewer MaxHeight=520`，方向键循环保留。
+  子菜单父项走 `MenuFx.Submenu()`（悬停停留 260ms 展开、点了立即展开，离开后 260ms 收起）；
+  代码菜单统一走 `Views/Controls/MenuBuild`（`Item` / `Add` / `CheckItem` / `Submenu` / `Separator`），
+  破坏性项显式传 `danger: true`（套 `MenuItemDanger`：红字不铺红底，悬停 `DangerHoverBrush`，禁用灰），
+  别再按 Header 前缀猜危险项。菜单图标键经 `Features/MenuIcons`（命令词表 + `IconCatalog` 回退）；
+  XAML 内联菜单写 `<MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="…"/></MenuItem.Icon>`。
+- **输入框编辑菜单**：`Views/Controls/EditContextMenu` 在 `TextBox.Loaded` 类处理器里为未显式设置
+  `ContextMenu`（`ReadLocalValue` 仍为 Unset）的输入框挂自绘菜单（撤销 / 重做 / 剪切 / 复制 / 粘贴 / 删除 / 全选，
+  按 `ApplicationCommands` CanExecute 置灰）；已有自定义菜单（`SyntaxEditor`、速记 AvalonEdit、`e.Handled=true`）
+  原样保留，`PasswordBox` 不挂；每次 `Opened` 把 `CommandTarget` 指向 `PlacementTarget` 并重查 CanExecute。
+  两个 `App.OnStartup` 各 `Register()` 一次。
 - 「预测锥」`Views/Controls/MenuCone.cs`：斜穿相邻项不换子菜单、划过项压高亮、**停在通道里多久都不让位**
   （明确走出通道才交给指针下那一项；**点击邻项优先于通道**，`MenuCone.Override`）；锥顶在指针离开父项前
   一直跟着指针；`HandOff` 前 `owner.Focus()`、结束显式收子菜单并补高亮。通道里还会停掉 WPF 自己的
@@ -116,7 +127,15 @@
   把列表顶下去**（最后一项只露半截时鼠标一上去就跳一格），键盘 ↑↓ / Page / Home / End 仍放行；
   关闭状态下滚轮转交外层 `ScrollViewer`（已注册 `SmoothScroll` 时走 `Nudge`，同样平滑）。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
-- **动作图标统一走 `Views/Controls/ActionIconView`**（`IconRef` = `ActionIconRef(Key, TargetKind, Target)` + 继承的 `Foreground`）：普通键由 `ActionIconResolver` 按 `ActionIconView.Weight` 取 `Themes/ActionIcons.xaml`（Bold）或 `Themes/ActionIconsRegular.xaml`（Regular）的冻结 `StreamGeometry`（256 网格、Nonzero），按控件方形尺寸等比居中绘制；`Weight` 默认 Bold，Regular 缺资源 / 缺键时回退 Bold，再回退 `app`；空值 / 未知键 / 裸 `target` 回退 `app`。`custom:<sha16>` 经 `Views/CustomIconCache` 加载 `icons/` 里的规范化 PNG（按路径 + mtime + 大小缓存冻结位图，缺失 / 坏图不缓存并回退内置：简单动作回退其种类内置键，其余回退 `app`），位图原色绘制不随 `Foreground` 染色。目标类简单动作的 `"target"` 先画回退矢量，控件 `Loaded && IsVisible` 后向 `AppIcons` 请求 shell 位图（`ShellIconCache` 256px，`IShellItemImageFactory` 优先、失败回退 `SHGetFileInfo`；后台 STA 串行队列 + 冻结位图 + 按路径 / 类型 / mtime+size 内存缓存 + 负缓存），缓存命中同步显示；目标缺失 / 提取失败标 `TargetMissing` 并触发 `TargetStateChanged`。所有渲染点（面板磁贴常规 / 紧凑、悬浮、暂存区卡片与设置、动作池、公共子动作库、托盘菜单、配置辅助、截图浮条、动作编辑器 / 分类导航等）都传 `IconRef` 带出目标上下文。`IconCatalog` 管 60 个键名 / 中文标签；`GetGlyph` / `TryGet` 的 Segoe MDL2 只留给未迁移的动作单元工具箱与 12px 菜单。动作图标尺寸：面板常规磁贴 24（Regular，36×36 透明槽、无底色无边框）/ 紧凑 15（Bold，26×26 透明槽）、选择器格 20（Regular，34×34 格）、编辑器「基本」与简单动作预览 22（Regular，36×36 浅灰 chip 不变）、选择器默认目标预览 64（Bold）；其余未列位置保持原尺寸 Bold：悬浮 `round(size*0.38)`（默认 44 → 17）、暂存 18、面板管理明细 17 / 场景行 12、图标池列表 14 / 平铺 24、托盘 / 配置 / 子动作库 / 截图浮条 16–18 等；动作已删除的磁贴引用用 `IconCatalog.Missing`（`help`）+ `DangerBrush`，自定义图标文件缺失 / 损坏回退内置矢量（简单动作回退种类内置键，其余回退 `app`）。悬停 / 选中 / 禁用仍只改外层背景、边框、`Opacity`，不写第二套着色逻辑。`IconPicker` 的「自定义」页与上传流程在同一控件内实现（`IconPickerDialog` 与动作编辑器共用）。
+- **动作图标统一走 `Views/Controls/ActionIconView`**（`IconRef` = `ActionIconRef(Key, TargetKind, Target)` + 继承的 `Foreground`）：普通键由 `ActionIconResolver` 按 `ActionIconView.Weight` 取 `Themes/ActionIcons.xaml`（Bold）或 `Themes/ActionIconsRegular.xaml`（Regular）的冻结 `StreamGeometry`（256 网格、Nonzero），按控件方形尺寸等比居中绘制；`Weight` 默认 Bold，Regular 缺资源 / 缺键时回退 Bold，再回退 `app`；空值 / 未知键 / 裸 `target` 回退 `app`。`custom:<sha16>` 经 `Views/CustomIconCache` 加载 `icons/` 里的规范化 PNG（按路径 + mtime + 大小缓存冻结位图，缺失 / 坏图不缓存并回退内置：简单动作回退其种类内置键，其余回退 `app`），位图原色绘制不随 `Foreground` 染色。目标类简单动作的 `"target"` 先画回退矢量，控件 `Loaded && IsVisible` 后向 `AppIcons` 请求 shell 位图（`ShellIconCache` 256px，`IShellItemImageFactory` 优先、失败回退 `SHGetFileInfo`；后台 STA 串行队列 + 冻结位图 + 按路径 / 类型 / mtime+size 内存缓存 + 负缓存），缓存命中同步显示；目标缺失 / 提取失败标 `TargetMissing` 并触发 `TargetStateChanged`。所有渲染点（面板磁贴常规 / 紧凑、悬浮、暂存区卡片与设置、动作池、公共子动作库、托盘菜单、配置辅助、截图浮条、动作编辑器 / 分类导航等）都传 `IconRef` 带出目标上下文。`IconCatalog` 管 60 个键名 / 中文标签；`GetGlyph` / `TryGet` 的 Segoe MDL2 只留给未迁移的动作单元工具箱与 12px 菜单。动作图标尺寸与槽位（`Views/Controls/IconSlot` / `IconMetrics` 收口，列表 / 行内 / 卡片一律 Regular）：
+面板磁贴 24（36×36 透明槽）、紧凑 15（Bold，26×26 透明槽）、面板管理磁贴 24（36×36 透明槽，不再 30 底框 / Bold17）、
+场景行与通用行 12（18×18 透明槽；通用行保留 MDL2 info 12）、暂存卡 18（24×24 透明槽）、
+托盘设置行 16（20×20 透明槽，去 IconBox 底）、动作池列表 14（18×18 透明槽）、动作池详情头部 24（44×44 白底 + 细边预览框）、
+图标选择器格 20（34×34 格：默认透明无边框，悬停才显 `HoverBg`，选中 `SelectedBg` + `TextBrush` 细边）、
+编辑器「基本」与简单动作预览 22（Regular，36×36 浅灰 chip 保留）、选择器默认目标预览 64（Bold）、
+上传预览卡 44×44 保留；悬浮 `round(size*0.38)`、配置辅助 / 子动作库 / 截图浮条等未列位置保持原尺寸但统一 Regular、无底无框。
+**列表 / 行内 / 卡片 / 磁贴的图标槽一律透明（无填充、无边框）**，悬停 / 选中 / 禁用只由外层表达；只有编辑器 / 简单动作预览 chip
+与选择器默认 / 上传预览卡保留浅灰底和细边。菜单项图标是 12px MDL2（`MenuGlyph`），随菜单项字色；动作已删除的磁贴引用用 `IconCatalog.Missing`（`help`）+ `DangerBrush`，自定义图标文件缺失 / 损坏回退内置矢量（简单动作回退种类内置键，其余回退 `app`）。悬停 / 选中 / 禁用仍只改外层背景、边框、`Opacity`，不写第二套着色逻辑。`IconPicker` 的「自定义」页与上传流程在同一控件内实现（`IconPickerDialog` 与动作编辑器共用）。
 - **滚轮平滑滚动**：`Views/Controls/SmoothScroll.cs` 在冒泡前接管离鼠标最近的 `ScrollViewer`，
   一格 56 DIP；动画用 `CompositionTarget.Rendering` 驱动的一阶跟随（τ=60ms，约 220ms 收尾），
   **一帧最多写一次偏移**，滚轮连发只累加目标（速度连续、不重新起缓动），收尾立即摘钩子。
@@ -126,6 +145,14 @@
   自己吃滚轮缩放的画布（原图预览、查看大图）要 `SmoothScroll.SetEnabled(viewer, false)`。
   拖滚动条 / PageUp/Down 一起步就让位。两个 `App.OnStartup`
   各 `Register()` 一次；系统关闭界面动画时自动不接管。改这里跑 `ParamFormSmoke` 的「平滑滚动」「滚动性能」两段。
+  `SmoothScroll.Horizontal` 附加属性：设 `True` 的 `ScrollViewer` 把普通滚轮直接横向映射成同一套 60ms 一阶跟随，
+  无需按 Shift；到最左 / 最右边界不吞事件（交回冒泡），不影响其它区域的 Shift+滚轮。
+- **场景标签条专属细滚动条**（仅超级面板全局 / 上下文两条，**不改全局隐式 `ScrollBar`**）：
+  `SceneTabsScrollBar` 轨道透明、控件高 10px 作不可见命中区；默认 Thumb 高 3px 圆角胶囊（`ScrollThumbBrush`），
+  悬停滚动条或拖动时加粗到 5px（`ScrollThumbHoverBrush` / `SecondaryTextBrush`），只改内部胶囊高度、不引发布局跳动；
+  仅溢出时出现。标签条外层 Grid = `*` 滚动区 + 固定 28px 加号列；最右「＋」默认透明不接鼠标，
+  hover / 键盘焦点 / 触摸暂留约 120ms 淡入，不占布局不遮最右标签，点击才新建（250ms 去抖，复用
+  `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴时隐藏；纯逻辑见 `SceneAddState`。
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；

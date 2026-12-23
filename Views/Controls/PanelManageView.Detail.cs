@@ -630,7 +630,8 @@ public partial class PanelManageView : UserControl
         SetStatus("分组已删除", ok: true);
     }
 
-    /// <summary>磁贴内容（图标 chip + 标题）；磁贴与拖动幽灵共用。</summary>
+    /// <summary>磁贴内容（透明图标槽 + 标题）；磁贴与拖动幽灵共用。
+    /// 图标槽 36×36 放 24px Regular（与超级面板常规磁贴同参），无填充、无边框。</summary>
     private static StackPanel TileContent(string? reference)
     {
         bool exists = BindingRef.Exists(reference);
@@ -639,25 +640,12 @@ public partial class PanelManageView : UserControl
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        content.Children.Add(new Border
-        {
-            Width = 30,
-            Height = 30,
-            CornerRadius = new CornerRadius(7),
-            Background = (Brush)Application.Current.FindResource("SurfaceAltBrush"),
-            BorderBrush = (Brush)Application.Current.FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new ActionIconView
-            {
-                IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
-                Width = 17,
-                Height = 17,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)Application.Current.FindResource(exists ? "TextBrush" : "DangerBrush"),
-            },
-        });
+        content.Children.Add(IconSlot.Create(
+            exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
+            IconMetrics.PanelTileIcon,
+            IconMetrics.PanelTileSlot,
+            (Brush)Application.Current.FindResource(exists ? "TextBrush" : "DangerBrush"),
+            IconMetrics.InlineWeight));
         content.Children.Add(new TextBlock
         {
             Text = exists ? BindingRef.Name(reference) : "缺失",
@@ -688,21 +676,18 @@ public partial class PanelManageView : UserControl
         AttachTileDrag(btn);
 
         var menu = new ContextMenu();
-        var remove = new MenuItem { Header = "从此组移除" };
-        remove.Click += (_, _) =>
+        var remove = MenuBuild.Item("从此组移除", () =>
         {
             PanelActionOps.RemoveFromGroup(group, index);
             RefreshAll();
-        };
+        }, icon: "remove");
 
         if (feature)
         {
             var def = FeatureCatalog.Find(FeatureRef.IdOf(id));
             if (def is { HasParams: true })
             {
-                var param = new MenuItem { Header = "参数" };
-                param.Click += (_, _) => EditFeatureParams(group, index, id);
-                menu.Items.Add(param);
+                menu.Items.Add(MenuBuild.Item("参数", () => EditFeatureParams(group, index, id), icon: "settings"));
                 menu.Items.Add(new Separator());
             }
             menu.Items.Add(remove);
@@ -721,51 +706,43 @@ public partial class PanelManageView : UserControl
         };
 
         var simple = SimpleActions.KindOf(a);
-        var edit = new MenuItem { Header = simple != null ? "编辑简单动作" : "编辑" };
-        edit.Click += (_, _) => PanelActionOps.Edit(Window.GetWindow(this), id, RefreshAll);
+        var edit = MenuBuild.Item(simple != null ? "编辑简单动作" : "编辑",
+            () => PanelActionOps.Edit(Window.GetWindow(this), id, RefreshAll), icon: "edit");
         menu.Items.Add(edit);
         if (simple != null)
         {
-            var convert = new MenuItem { Header = "转换为组合动作" };
-            convert.Click += (_, _) =>
-            {
-                PanelActionOps.ConvertToComposite(Window.GetWindow(this), id, RefreshAll);
-            };
+            var convert = MenuBuild.Item("转换为组合动作",
+                () => PanelActionOps.ConvertToComposite(Window.GetWindow(this), id, RefreshAll), icon: "combo");
             menu.Items.Add(convert);
         }
 
-        var copyRef = new MenuItem { Header = "复制引用" };
-        copyRef.Click += (_, _) => PanelActionOps.CopyReference(id);
+        var copyRef = MenuBuild.Item("复制引用", () => PanelActionOps.CopyReference(id), icon: "copy");
         menu.Items.Add(copyRef);
         if (a != null)
         {
-            var copyCopy = new MenuItem { Header = "复制为副本" };
-            copyCopy.Click += (_, _) => PanelActionOps.CopyCopy(id);
+            var copyCopy = MenuBuild.Item("复制为副本", () => PanelActionOps.CopyCopy(id), icon: "copy");
             menu.Items.Add(copyCopy);
         }
         PanelPasteMenu.Append(menu, group, PasteIntoGroup, index + 1);
 
         if (a != null)
         {
-            var export = new MenuItem { Header = "导出动作" };
-            export.Click += (_, _) => PanelActionOps.Export(Window.GetWindow(this), id);
+            var export = MenuBuild.Item("导出动作", () => PanelActionOps.Export(Window.GetWindow(this), id), icon: "export");
             menu.Items.Add(export);
 
-            var openDir = new MenuItem { Header = "打开动作目录" };
-            openDir.Click += (_, _) => PanelActionOps.OpenDirectory(id);
+            var openDir = MenuBuild.Item("打开动作目录", () => PanelActionOps.OpenDirectory(id), icon: "folder");
             menu.Items.Add(openDir);
 
-            var toSubAction = new MenuItem { Header = "另存为子动作" };
-            toSubAction.Click += (_, _) => PanelActionOps.ToSubAction(Window.GetWindow(this), id);
+            var toSubAction = MenuBuild.Item("另存为子动作", () => PanelActionOps.ToSubAction(Window.GetWindow(this), id), icon: "sub");
             menu.Items.Add(toSubAction);
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(remove);
         if (a != null)
         {
-            var del = new MenuItem { Header = "删除动作" };
-            del.Style = (Style)FindResource("MenuItemDanger");
-            del.Click += (_, _) => { if (PanelActionOps.Delete(Window.GetWindow(this), id)) RefreshAll(); };
+            var del = MenuBuild.Item("删除动作",
+                () => { if (PanelActionOps.Delete(Window.GetWindow(this), id)) RefreshAll(); },
+                icon: "delete", danger: true);
             menu.Items.Add(del);
         }
         btn.ContextMenu = menu;
@@ -823,16 +800,15 @@ public partial class PanelManageView : UserControl
         // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu。
         var menu = new ContextMenu();
         var owner = Window.GetWindow(this);
-        void Add(string header, Action act)
+        void Add(string header, Action act, string? icon = null)
         {
-            var mi = new MenuItem { Header = header };
-            mi.Click += (_, _) => Dispatcher.InvokeAsync(() => { act(); RefreshAll(); });
+            var mi = MenuBuild.Item(header, () => Dispatcher.InvokeAsync(() => { act(); RefreshAll(); }), icon);
             menu.Items.Add(mi);
         }
         AddSimpleMenu(menu, group);
-        Add("新建组合动作", () => PanelActionOps.AddNew(owner, group, _ => RefreshAll()));
-        Add("新建脚本动作", () => PanelActionOps.AddNewScript(owner, group, _ => RefreshAll()));
-        Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
+        Add("新建组合动作", () => PanelActionOps.AddNew(owner, group, _ => RefreshAll()), "combo");
+        Add("新建脚本动作", () => PanelActionOps.AddNewScript(owner, group, _ => RefreshAll()), "script");
+        Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group), "list");
         menu.PlacementTarget = btn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         btn.ContextMenu = menu;
