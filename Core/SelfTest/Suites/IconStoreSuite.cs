@@ -818,4 +818,3 @@ internal static class IconStoreSuite
 
     private static BitmapSource? GetBitmap(ActionIconView view) => FieldBitmap(view) as BitmapSource;
 }
-
