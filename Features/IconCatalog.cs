@@ -5,8 +5,9 @@ namespace LTools.Features;
 
 /// <summary>
 /// 内置动作图标目录：60 个语义键（顺序固定）+ 中文显示名，默认键 <see cref="Default"/> = "app"。
-/// 动作 / 组合动作 / 简单动作的内置图标由 Phosphor Bold 矢量渲染（<c>Themes/ActionIcons.xaml</c> +
-/// <see cref="ActionIconResolver"/> + <c>ActionIconView</c>）；自定义图标 <c>custom:&lt;sha16&gt;</c> 与
+/// 动作 / 组合动作 / 简单动作的内置图标由 Phosphor Bold / Regular 矢量渲染（<c>Themes/ActionIcons.xaml</c> Bold、
+/// <c>Themes/ActionIconsRegular.xaml</c> Regular，按 <c>ActionIconView.Weight</c> 选择，<see cref="ActionIconResolver"/> +
+/// <c>ActionIconView</c>）；自定义图标 <c>custom:&lt;sha16&gt;</c> 与
 /// 目标类简单动作的 <c>target</c> 由解析器另行处理。本类只维护内置键名、标签与默认键。
 /// </summary>
 /// <remarks>

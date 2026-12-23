@@ -8,16 +8,16 @@ using LTools.Features;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 动作图标控件：内置键绘制 Phosphor Bold 矢量（256 网格，等比居中）；目标类简单动作的
-/// <c>"target"</c> 先画回退内置图标，后台 shell 图标就绪后替换为位图，失败保持回退并标记缺失；
+/// 动作图标控件：内置键绘制 Phosphor Bold / Regular 矢量（256 网格，等比居中，字重由 <see cref="Weight"/> 选择）；目标类简单动作的
+/// <c>"target"</c> 先画回退内置图标（按当前字重），后台 shell 图标就绪后替换为位图，失败保持回退并标记缺失；
 /// <c>custom:&lt;sha16&gt;</c> 加载 <c>icons/</c> 里的冻结位图（原色不染色），缺失 / 损坏回退内置矢量。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（选择器 18、面板磁贴 19 / 紧凑 15、悬浮
-/// <c>round(size*0.38)</c>、暂存 18、列表 / 设置行 14–18、头部 24）。悬停 / 选中 / 禁用状态仍由
-/// 外层容器背景、边框、Opacity 表达；位图（shell 图标 / 自定义图标）保留自身颜色，矢量填充跟随
-/// <see cref="Foreground"/>。
+/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（面板常规 24 Regular、紧凑 15 Bold、选择器 20 Regular、
+/// 编辑器 / 简单动作预览 22 Regular；其余列表 / 托盘 / 悬浮 / 暂存 / 头部等保持原尺寸 Bold）。悬停 / 选中 /
+/// 禁用状态仍由外层容器背景、边框、Opacity 表达；位图（shell 图标 / 自定义图标）保留自身颜色，矢量填充跟随
+/// <see cref="Foreground"/>。默认字重为 Bold，避免未显式设置的小图标误切细线。
 /// </para>
 /// <para>
 /// shell 提取只在控件进入可视树并可见后发起，不阻塞首帧；同一目标由 <see cref="AppIcons"/> 的
@@ -37,6 +37,10 @@ public sealed class ActionIconView : FrameworkElement
         typeof(ActionIconView),
         new FrameworkPropertyMetadata(Brushes.Black,
             FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty WeightProperty = DependencyProperty.Register(
+        nameof(Weight), typeof(ActionIconWeight), typeof(ActionIconView),
+        new FrameworkPropertyMetadata(ActionIconWeight.Bold, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private ActionIconTargetPlan _plan;
     private ImageSource? _bitmap;
@@ -68,6 +72,13 @@ public sealed class ActionIconView : FrameworkElement
     {
         get => (Brush)GetValue(ForegroundProperty);
         set => SetValue(ForegroundProperty, value);
+    }
+
+    /// <summary>内置矢量字重；默认 Bold。大尺寸点显式设 Regular，位图路径不受影响。</summary>
+    public ActionIconWeight Weight
+    {
+        get => (ActionIconWeight)GetValue(WeightProperty);
+        set => SetValue(WeightProperty, value);
     }
 
     /// <summary>
@@ -174,7 +185,7 @@ public sealed class ActionIconView : FrameworkElement
 
         double geometryScale = side / GridSize;
         drawingContext.PushTransform(new MatrixTransform(geometryScale, 0, 0, geometryScale, offsetX, offsetY));
-        drawingContext.DrawGeometry(Foreground ?? Brushes.Black, null, ActionIconResolver.Resolve(IconRef));
+        drawingContext.DrawGeometry(Foreground ?? Brushes.Black, null, ActionIconResolver.Resolve(IconRef, Weight));
         drawingContext.Pop();
     }
 }

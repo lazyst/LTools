@@ -17,7 +17,7 @@ using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 图标选择器：60 个 Phosphor Bold 内置图标铺成 34×34 格子（360 右栏 9×7，窄容器自动换行）；
+/// 图标选择器：60 个 Phosphor Regular 内置图标（20px，34×34 格子；360 右栏 9×7，窄容器自动换行）；
 /// 简单动作目标类可额外打开「默认（目标图标）」页签；「自定义」页签列出 icons/ 里的自定义图标，
 /// 支持选择、上传（SVG / PNG / ICO 规范化预览）与删除（引用保护）。
 /// </summary>
@@ -491,8 +491,8 @@ public partial class IconPicker : UserControl
         _pending = result;
         BitmapSource? bitmap = DecodePreview(result.Png);
         UploadThumb.Source = bitmap;
-        UploadPreview16.Source = bitmap;
-        UploadPreview19.Source = bitmap;
+        UploadPreview15.Source = bitmap;
+        UploadPreview20.Source = bitmap;
         UploadPreview24.Source = bitmap;
         UploadPreview36.Source = bitmap;
         UploadNameText.Text = $"{result.SourceName} → {result.FileName}";
@@ -511,8 +511,8 @@ public partial class IconPicker : UserControl
     {
         _pending = null;
         UploadThumb.Source = null;
-        UploadPreview16.Source = null;
-        UploadPreview19.Source = null;
+        UploadPreview15.Source = null;
+        UploadPreview20.Source = null;
         UploadPreview24.Source = null;
         UploadPreview36.Source = null;
         UploadDropZone.Visibility = Visibility.Visible;
@@ -526,8 +526,8 @@ public partial class IconPicker : UserControl
     {
         _pending = null;
         UploadThumb.Source = null;
-        UploadPreview16.Source = null;
-        UploadPreview19.Source = null;
+        UploadPreview15.Source = null;
+        UploadPreview20.Source = null;
         UploadPreview24.Source = null;
         UploadPreview36.Source = null;
         UploadDropZone.Visibility = Visibility.Visible;

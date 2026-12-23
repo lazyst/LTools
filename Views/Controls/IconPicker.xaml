@@ -4,7 +4,7 @@
              xmlns:controls="clr-namespace:LTools.Views.Controls"
              FontFamily="{StaticResource UiFont}">
     <UserControl.Resources>
-        <!-- 图标格子：34×34，Phosphor Bold 18px 矢量 / 自定义位图；悬停 / 选中只改容器底色与边框 -->
+        <!-- 图标格子：34×34，Phosphor Regular 20px 矢量 / 自定义位图（同槽 20px）；悬停 / 选中只改容器底色与边框 -->
         <Style x:Key="IconCell" TargetType="RadioButton">
             <Setter Property="Margin" Value="1"/>
             <Setter Property="Padding" Value="0"/>
@@ -18,7 +18,8 @@
                         <Border x:Name="bd" Background="Transparent"
                                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                                 CornerRadius="4">
-                            <controls:ActionIconView IconRef="{TemplateBinding Tag}" Width="18" Height="18"
+                            <controls:ActionIconView IconRef="{TemplateBinding Tag}" Width="20" Height="20"
+                                                     Weight="Regular"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center"
                                                      Foreground="{StaticResource TextBrush}"/>
                         </Border>
@@ -168,7 +169,7 @@
                                 </StackPanel>
                             </RadioButton>
                         </StackPanel>
-                        <TextBlock x:Name="BuiltInBadge" Text="Phosphor Bold" FontSize="10"
+                        <TextBlock x:Name="BuiltInBadge" Text="Phosphor Regular" FontSize="10"
                                    Foreground="{StaticResource HintTextBrush}" VerticalAlignment="Center"
                                    HorizontalAlignment="Right" Margin="0,0,6,0"/>
                         <TextBlock x:Name="CustomBadge" Text="最多 200 个" FontSize="10"
@@ -287,10 +288,10 @@
                                     <Border Width="44" Height="44" CornerRadius="8"
                                             Background="{StaticResource SurfaceAltBrush}"
                                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                        <Image x:Name="UploadPreview16" Width="16" Height="16" Stretch="Uniform"
+                                        <Image x:Name="UploadPreview15" Width="15" Height="15" Stretch="Uniform"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
-                                    <TextBlock Text="16px · 紧凑" FontSize="9.5" Margin="0,3,0,0"
+                                    <TextBlock Text="15px · 紧凑" FontSize="9.5" Margin="0,3,0,0"
                                                Foreground="{StaticResource HintTextBrush}"
                                                HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -298,10 +299,10 @@
                                     <Border Width="44" Height="44" CornerRadius="8"
                                             Background="{StaticResource SurfaceAltBrush}"
                                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                        <Image x:Name="UploadPreview19" Width="19" Height="19" Stretch="Uniform"
+                                        <Image x:Name="UploadPreview20" Width="20" Height="20" Stretch="Uniform"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
-                                    <TextBlock Text="19px · 磁贴" FontSize="9.5" Margin="0,3,0,0"
+                                    <TextBlock Text="20px · 选择器" FontSize="9.5" Margin="0,3,0,0"
                                                Foreground="{StaticResource HintTextBrush}"
                                                HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -312,7 +313,7 @@
                                         <Image x:Name="UploadPreview24" Width="24" Height="24" Stretch="Uniform"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
-                                    <TextBlock Text="24px" FontSize="9.5" Margin="0,3,0,0"
+                                    <TextBlock Text="24px · 磁贴" FontSize="9.5" Margin="0,3,0,0"
                                                Foreground="{StaticResource HintTextBrush}"
                                                HorizontalAlignment="Center"/>
                                 </StackPanel>
@@ -323,7 +324,7 @@
                                         <Image x:Name="UploadPreview36" Width="36" Height="36" Stretch="Uniform"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
-                                    <TextBlock Text="36px" FontSize="9.5" Margin="0,3,0,0"
+                                    <TextBlock Text="36px · 大图" FontSize="9.5" Margin="0,3,0,0"
                                                Foreground="{StaticResource HintTextBrush}"
                                                HorizontalAlignment="Center"/>
                                 </StackPanel>

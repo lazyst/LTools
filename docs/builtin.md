@@ -76,4 +76,4 @@ LTools 功能（`ltools.*`）：
 
 - 功能 Id 不是动作 Id，别混用；`BindingRef` 是判断「这个引用还活着吗」的唯一入口。
 - 新增条目要同步：分类连续性、菜单顺序、`--filter features`。
-- 图标只用 `IconCatalog` 已收录的键（动作图标渲染为 Phosphor Bold 矢量，`ActionIconView`）。
+- 图标只用 `IconCatalog` 已收录的键（动作图标渲染为 Phosphor Bold / Regular 矢量，`ActionIconView` 按 `Weight` 选择）。

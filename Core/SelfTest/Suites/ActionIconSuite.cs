@@ -1,17 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using LTools.Core.Apps;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Views;
+using LTools.Views.Controls;
 
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 动作内置图标：60 个键的顺序 / 标签、Phosphor Bold Geometry 资源（Themes/ActionIcons.xaml）、
-/// 未知键回退 app。只读资源与纯数据，不开窗口。
+/// 动作内置图标：60 个键的顺序 / 标签、Phosphor Bold / Regular Geometry 资源
+/// （Themes/ActionIcons.xaml、Themes/ActionIconsRegular.xaml）、按字重解析与回退、未知键回退 app。
+/// 只读资源与纯数据，不开窗口。
 /// </summary>
 internal static class ActionIconSuite
 {
@@ -28,8 +34,10 @@ internal static class ActionIconSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("actionIcon", "图标目录：60 键顺序 / 标签 / 默认键 / 旧字形兼容", Catalog));
-        cases.Add(new("actionIcon", "Phosphor 资源：60 键都有冻结的非空 StreamGeometry", Geometry));
-        cases.Add(new("actionIcon", "图标解析：空值 / 未知键回退 app", Fallback));
+        cases.Add(new("actionIcon", "Phosphor 资源：Bold / Regular 各 60 键冻结非空 StreamGeometry", Geometry));
+        cases.Add(new("actionIcon", "字重解析：空值 / 未知键回退 app，缺 Regular 回退 Bold", Fallback));
+        cases.Add(new("actionIcon", "控件字重：ActionIconView 默认 Bold，Weight 变更触发重绘", ViewWeight));
+        cases.Add(new("actionIcon", "磁贴尺寸：常规槽 36 / 24 Regular，紧凑槽 26 / 15 Bold，角标留在槽内", TileRules));
         cases.Add(new("actionIcon", "目标图标：ActionIconRef 提取 / target 仅目标类有效 / 回退链", TargetResolution));
         cases.Add(new("actionIcon", "shell 缓存键：规范化 / mtime+size 变化 / 目录与包会话键", CacheKeys));
     }
@@ -69,40 +77,124 @@ internal static class ActionIconSuite
 
     private static void Geometry()
     {
-        int resolved = 0;
-        foreach (string key in IconCatalog.Names)
+        foreach (ActionIconWeight weight in new[] { ActionIconWeight.Bold, ActionIconWeight.Regular })
         {
-            Check.True(ActionIconResolver.TryResolve(key, out Geometry? geometry), $"{key} 能解析到几何");
-            if (geometry == null) continue;
+            int resolved = 0;
+            foreach (string key in IconCatalog.Names)
+            {
+                string label = weight + "/" + key;
+                Check.True(ActionIconResolver.TryResolve(key, weight, out Geometry? geometry), label + " resolved");
+                if (geometry == null) continue;
 
-            Check.True(geometry is StreamGeometry, $"{key} 是 StreamGeometry");
-            Check.True(geometry.IsFrozen, $"{key} 几何已冻结");
-            Check.False(geometry.Bounds.IsEmpty, $"{key} 几何边界非空");
-            Check.True(geometry.Bounds.Width > 0 && geometry.Bounds.Height > 0,
-                $"{key} 几何宽高大于 0（{geometry.Bounds.Width}×{geometry.Bounds.Height}）");
-            if (geometry is StreamGeometry stream)
-                Check.Equal(FillRule.Nonzero, stream.FillRule, $"{key} 使用 Nonzero 填充规则");
-            Check.True(geometry.Bounds.Left >= -0.5 && geometry.Bounds.Top >= -0.5 &&
-                       geometry.Bounds.Right <= 256.5 && geometry.Bounds.Bottom <= 256.5,
-                $"{key} 几何落在 256×256 viewBox 内");
-            resolved++;
+                Check.True(geometry is StreamGeometry, label + " StreamGeometry");
+                Check.True(geometry.IsFrozen, label + " frozen");
+                Check.False(geometry.Bounds.IsEmpty, label + " non-empty");
+                Check.True(geometry.Bounds.Width > 0 && geometry.Bounds.Height > 0, label + " positive bounds");
+                if (geometry is StreamGeometry stream)
+                    Check.Equal(FillRule.Nonzero, stream.FillRule, label + " Nonzero");
+                Check.True(geometry.Bounds.Left >= -0.5 && geometry.Bounds.Top >= -0.5 &&
+                           geometry.Bounds.Right <= 256.5 && geometry.Bounds.Bottom <= 256.5,
+                    label + " inside 256 viewBox");
+                resolved++;
+            }
+
+            Check.Equal(60, resolved, weight + " 60 keys resolved");
         }
 
-        Check.Equal(60, resolved, "60 个键全部解析到几何");
+        Check.False(ReferenceEquals(ActionIconResolver.Resolve("app", ActionIconWeight.Bold),
+            ActionIconResolver.Resolve("app", ActionIconWeight.Regular)), "Bold/Regular separated");
     }
 
     private static void Fallback()
     {
-        Geometry app = ActionIconResolver.Resolve("app");
-        Check.True(ActionIconResolver.TryResolve("app", out Geometry? direct), "app 可直接解析");
-        Check.True(ReferenceEquals(app, direct), "app 解析返回同一份冻结几何");
+        Geometry boldApp = ActionIconResolver.Resolve("app", ActionIconWeight.Bold);
+        Geometry regularApp = ActionIconResolver.Resolve("app", ActionIconWeight.Regular);
 
-        Check.True(ReferenceEquals(app, ActionIconResolver.Resolve(null)), "null 回退 app");
-        Check.True(ReferenceEquals(app, ActionIconResolver.Resolve("")), "空串回退 app");
-        Check.True(ReferenceEquals(app, ActionIconResolver.Resolve("no-such-icon")), "未知键回退 app");
-        Check.False(ActionIconResolver.TryResolve("no-such-icon", out Geometry? unknown), "未知键 TryResolve 为 false");
-        Check.Equal(null, unknown, "未知键 TryResolve 不返回几何");
-        Check.False(ActionIconResolver.TryResolve(null, out _), "null TryResolve 为 false");
+        Check.True(ActionIconResolver.TryResolve("app", ActionIconWeight.Bold, out Geometry? boldDirect), "bold app direct");
+        Check.True(ReferenceEquals(boldApp, boldDirect), "bold app cached");
+        Check.True(ActionIconResolver.TryResolve("app", ActionIconWeight.Regular, out Geometry? regularDirect), "regular app direct");
+        Check.True(ReferenceEquals(regularApp, regularDirect), "regular app cached");
+        Check.False(ReferenceEquals(boldApp, regularApp), "bold and regular differ");
+
+        foreach (ActionIconWeight weight in new[] { ActionIconWeight.Bold, ActionIconWeight.Regular })
+        {
+            Geometry app = weight == ActionIconWeight.Bold ? boldApp : regularApp;
+            Check.True(ReferenceEquals(app, ActionIconResolver.Resolve(null, weight)), weight + " null -> app");
+            Check.True(ReferenceEquals(app, ActionIconResolver.Resolve("", weight)), weight + " empty -> app");
+            Check.True(ReferenceEquals(app, ActionIconResolver.Resolve("no-such-icon", weight)), weight + " unknown -> app");
+            Check.False(ActionIconResolver.TryResolve("no-such-icon", weight, out Geometry? unknown), weight + " unknown TryResolve false");
+            Check.Equal(null, unknown, weight + " unknown TryResolve null");
+            Check.False(ActionIconResolver.TryResolve(null, weight, out _), weight + " null TryResolve false");
+        }
+
+        // Missing Regular resource falls back to Bold per key, then to app.
+        var bold = new Dictionary<string, Geometry>(StringComparer.Ordinal)
+        {
+            ["app"] = boldApp,
+            ["star"] = ActionIconResolver.Resolve("star", ActionIconWeight.Bold),
+        };
+        var partialRegular = new Dictionary<string, Geometry>(StringComparer.Ordinal)
+        {
+            ["app"] = regularApp,
+        };
+        var emptyRegular = new Dictionary<string, Geometry>(StringComparer.Ordinal);
+
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore("star", ActionIconWeight.Regular, bold, partialRegular), bold["star"]),
+            "missing key in Regular falls back Bold");
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore("star", ActionIconWeight.Regular, bold, emptyRegular), bold["star"]),
+            "missing Regular dictionary falls back Bold");
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore("no-such", ActionIconWeight.Regular, bold, partialRegular), regularApp),
+            "unknown key uses Regular app when available");
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore("no-such", ActionIconWeight.Regular, bold, emptyRegular), boldApp),
+            "missing Regular app falls back Bold app");
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore("star", ActionIconWeight.Bold, bold, partialRegular), bold["star"]),
+            "Bold ignores Regular");
+        Check.True(ReferenceEquals(ActionIconResolver.ResolveCore(null, ActionIconWeight.Regular, bold, emptyRegular), boldApp),
+            "null key with empty Regular falls back Bold app");
+    }
+
+    private static void ViewWeight()
+    {
+        var view = new ActionIconView();
+        Check.Equal(ActionIconWeight.Bold, view.Weight, "default weight Bold");
+        Check.Equal(ActionIconRef.FromKey("app"), view.IconRef, "default IconRef app");
+
+        Check.True(ActionIconView.WeightProperty.GetMetadata(typeof(ActionIconView)) is FrameworkPropertyMetadata,
+            "Weight metadata is FrameworkPropertyMetadata");
+        if (ActionIconView.WeightProperty.GetMetadata(typeof(ActionIconView)) is FrameworkPropertyMetadata meta)
+            Check.True(meta.AffectsRender, "Weight metadata affects render");
+
+        view.Weight = ActionIconWeight.Regular;
+        Check.Equal(ActionIconWeight.Regular, view.Weight, "weight switch to Regular");
+        Check.False(ReferenceEquals(
+            ActionIconResolver.Resolve(view.IconRef, view.Weight),
+            ActionIconResolver.Resolve(view.IconRef, ActionIconWeight.Bold)), "Regular view resolves Regular geometry");
+    }
+
+    private static void TileRules()
+    {
+        MethodInfo tileContent = typeof(SuperPanelWindow).GetMethod("TileContent", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var badge = new Border { Width = 8, Height = 8 };
+        StackPanel normal = (StackPanel)tileContent.Invoke(null, new object?[] { null, false, badge })!;
+        Grid normalSlot = (Grid)normal.Children[0];
+        Check.Equal(36.0, normalSlot.Width, "normal slot width 36");
+        Check.Equal(36.0, normalSlot.Height, "normal slot height 36");
+        Check.Equal(2, normalSlot.Children.Count, "normal slot has icon and run badge");
+        Check.True(ReferenceEquals(normalSlot.Children[1], badge), "run badge sits in icon slot");
+        var normalIcon = (ActionIconView)normalSlot.Children[0];
+        Check.Equal(24.0, normalIcon.Width, "normal icon 24");
+        Check.Equal(24.0, normalIcon.Height, "normal icon 24 height");
+        Check.Equal(ActionIconWeight.Regular, normalIcon.Weight, "normal icon Regular");
+
+        StackPanel compact = (StackPanel)tileContent.Invoke(null, new object?[] { null, true, null })!;
+        Grid compactSlot = (Grid)compact.Children[0];
+        Check.Equal(26.0, compactSlot.Width, "compact slot width 26");
+        Check.Equal(26.0, compactSlot.Height, "compact slot height 26");
+        var compactIcon = (ActionIconView)compactSlot.Children[0];
+        Check.Equal(15.0, compactIcon.Width, "compact icon 15");
+        Check.Equal(15.0, compactIcon.Height, "compact icon 15 height");
+        Check.Equal(ActionIconWeight.Bold, compactIcon.Weight, "compact icon Bold");
+        Check.Equal(2, compact.Children.Count, "compact tile has slot and label");
     }
 
     private static void TargetResolution()
@@ -129,10 +221,12 @@ internal static class ActionIconSuite
         Check.Equal(@"C:\__ltools_no_such_dir__\季度报表.xlsx", fileRef.Target, "打开文件目标取步骤 path");
         Check.Equal("file", ActionIconResolver.FallbackKey(fileRef), "xlsx 目标缺失回退 file");
         Check.Equal("app", ActionIconResolver.FallbackKey(ActionIconRef.FromKey("target")), "裸 target 没有目标类上下文 → app");
-        Check.True(ReferenceEquals(ActionIconResolver.Resolve("app"), ActionIconResolver.Resolve("target")),
-            "裸 target 解析几何回退 app");
-        Check.True(ReferenceEquals(ActionIconResolver.Resolve("file"), ActionIconResolver.Resolve(fileRef)),
-            "目标缺失时解析几何 = 回退回退链的内置图标");
+        Check.True(ReferenceEquals(ActionIconResolver.Resolve("app", ActionIconWeight.Bold),
+            ActionIconResolver.Resolve("target", ActionIconWeight.Bold)), "target without context falls back app");
+        Check.True(ReferenceEquals(ActionIconResolver.Resolve("file", ActionIconWeight.Bold),
+            ActionIconResolver.Resolve(fileRef, ActionIconWeight.Bold)), "missing target geometry follows fallback key (Bold)");
+        Check.True(ReferenceEquals(ActionIconResolver.Resolve("file", ActionIconWeight.Regular),
+            ActionIconResolver.Resolve(fileRef, ActionIconWeight.Regular)), "missing target geometry follows fallback key (Regular)");
 
         var missingPlan = ActionIconResolver.Plan(fileRef);
         Check.True(missingPlan.TargetRequested, "目标类 target 标记为请求目标图标");

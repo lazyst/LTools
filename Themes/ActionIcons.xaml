@@ -2,8 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        动作内置图标几何：60 个语义键（顺序与 Features\IconCatalog.cs 一致），Phosphor Icons Bold。
-        来源：https://github.com/phosphor-icons/core commit 2b75f3ad12b420c9504ef05df8d2564a28f8500e（MIT）。
+        动作内置图标几何（Bold）：60 个语义键（顺序与 Features\IconCatalog.cs 一致），Phosphor Icons Bold。
+        来源：https://github.com/phosphor-icons/core commit 2b75f3ad12b420c9504ef05df8d2564a28f8500e（assets/bold/*-bold.svg，MIT）。
         许可与出处见 licenses\Phosphor-NOTICE.txt。
         本文件由 tools\generate-action-icons.ps1 生成，别手改；路径为 256×256 viewBox，
         由 ActionIconResolver 转成冻结的 StreamGeometry（FillRule=Nonzero）并按方形尺寸绘制。

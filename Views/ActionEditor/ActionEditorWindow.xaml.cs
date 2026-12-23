@@ -386,7 +386,7 @@ public partial class ActionEditorWindow : Window
         {
             IconPreviewView.IconRef = ActionIconRef.FromKey(icon);
             IconPreviewTitle.Text = $"内置图标 · {icon}";
-            IconPreviewSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(icon)}";
+            IconPreviewSub.Text = $"Phosphor Regular · {IconCatalog.LabelOf(icon)}";
             return;
         }
 

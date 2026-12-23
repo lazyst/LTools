@@ -1163,7 +1163,8 @@
                                             Background="{StaticResource SurfaceAltBrush}"
                                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                                             VerticalAlignment="Center">
-                                        <controls:ActionIconView x:Name="IconPreviewView" Width="20" Height="20"
+                                        <controls:ActionIconView x:Name="IconPreviewView" Width="22" Height="22"
+                                                                 Weight="Regular"
                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                  Foreground="{StaticResource TextBrush}"/>
                                     </Border>

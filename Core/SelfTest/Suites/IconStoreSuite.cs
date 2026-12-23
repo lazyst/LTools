@@ -419,8 +419,12 @@ internal static class IconStoreSuite
             Check.Equal(file.Sha16, plan.CustomSha16, "计划带 sha16");
             Check.False(plan.TargetRequested, "custom 不是 shell 目标请求");
             Check.Equal("app", plan.FallbackKey, "非简单动作自定义缺失回退 app");
-            Check.True(ReferenceEquals(ActionIconResolver.Resolve("app"), ActionIconResolver.Resolve(plain)),
-                "Resolve(ActionIconRef) 返回回退几何");
+            Check.True(ReferenceEquals(ActionIconResolver.Resolve("app", ActionIconWeight.Bold),
+                    ActionIconResolver.Resolve(plain, ActionIconWeight.Bold)),
+                "Resolve(ActionIconRef, Bold) returns fallback geometry");
+            Check.True(ReferenceEquals(ActionIconResolver.Resolve("app", ActionIconWeight.Regular),
+                    ActionIconResolver.Resolve(plain, ActionIconWeight.Regular)),
+                "Resolve(ActionIconRef, Regular) returns fallback geometry");
 
             // 简单动作上下文的 custom：缺失回退其种类内置图标。
             var simple = new ActionDto

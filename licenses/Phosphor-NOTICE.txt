@@ -6,6 +6,7 @@ Source
 Phosphor Icons (core): https://github.com/phosphor-icons/core
 Commit: 2b75f3ad12b420c9504ef05df8d2564a28f8500e
 Files: assets/bold/*-bold.svg (60 icons, one per semantic key in Themes/ActionIcons.xaml)
+       assets/regular/*.svg (60 icons, one per semantic key in Themes/ActionIconsRegular.xaml)
 
 License
 -------
@@ -33,10 +34,10 @@ SOFTWARE.
 
 Usage
 -----
-LTools renders built-in action/combined-action icon keys with these 60 Phosphor Bold
-outlines (Features/ActionIconResolver.cs + Views/Controls/ActionIconView.cs).
+LTools renders built-in action/combined-action icon keys with these 60 Phosphor Bold and
+60 Phosphor Regular outlines (Features/ActionIconResolver.cs + Views/Controls/ActionIconView.cs).
 The original SVG paths are converted to WPF Geometry resources in
-Themes/ActionIcons.xaml by tools/generate-action-icons.ps1; the SVGs themselves
-are not bundled. The action keys and their Chinese labels live in
+Themes/ActionIcons.xaml and Themes/ActionIconsRegular.xaml by tools/generate-action-icons.ps1;
+the SVGs themselves are not bundled. The action keys and their Chinese labels live in
 Features/IconCatalog.cs. Unit toolbox glyphs and 12px menu glyphs are out of
 scope and still use Segoe MDL2 Assets.

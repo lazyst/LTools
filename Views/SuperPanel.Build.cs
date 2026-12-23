@@ -594,8 +594,9 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 磁贴内容（图标 chip + 标题 + 图标右上角的运行角标）。磁贴与拖动幽灵共用一份；
+    /// 磁贴内容（图标槽 + 标题 + 图标右上角的运行角标）。磁贴与拖动幽灵共用一份；
     /// 幽灵不传 <paramref name="badge"/>，所以拖动时不会带一颗旧角标。
+    /// 常规图标槽 36×36 放 24px Regular，紧凑槽 26×26 放 15px Bold；槽本身无底色、无边框。
     /// </summary>
     private static StackPanel TileContent(string? reference, bool compact, Border? badge = null)
     {
@@ -606,44 +607,30 @@ public partial class SuperPanelWindow
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var icon = new Border
+        var icon = new Grid
         {
             Width = compact ? 26 : 36,
             Height = compact ? 26 : 36,
-            CornerRadius = new CornerRadius(compact ? 6 : 8),
-            Background = Res("SurfaceAltBrush"),
-            BorderBrush = Res("BorderBrush"),
-            BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = new ActionIconView
-            {
-                IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
-                Width = compact ? 15 : 19,
-                Height = compact ? 15 : 19,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Res(exists ? "TextBrush" : "DangerBrush"),
-            },
         };
+        icon.Children.Add(new ActionIconView
+        {
+            IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
+            Width = compact ? 15 : 24,
+            Height = compact ? 15 : 24,
+            Weight = compact ? ActionIconWeight.Bold : ActionIconWeight.Regular,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Res(exists ? "TextBrush" : "DangerBrush"),
+        });
 
-        if (badge == null)
+        if (badge != null)
         {
-            content.Children.Add(icon);
+            // 角标贴在图标槽右上角（像应用图标上的通知点），不再贴着整块磁贴的角。
+            // Grid 与图标槽同尺寸，负 Margin 让圆点跨在图标边上；Grid 不裁剪，超出部分照常画。
+            icon.Children.Add(badge);
         }
-        else
-        {
-            // 角标贴在**图标**右上角（像应用图标上的通知点），不再贴着整块磁贴的角。
-            // Grid 与图标同尺寸，负 Margin 让圆点跨在图标边上；Grid 不裁剪，超出部分照常画。
-            var chip = new Grid
-            {
-                Width = compact ? 26 : 36,
-                Height = compact ? 26 : 36,
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            chip.Children.Add(icon);
-            chip.Children.Add(badge);
-            content.Children.Add(chip);
-        }
+        content.Children.Add(icon);
         content.Children.Add(new TextBlock
         {
             Text = exists ? BindingRef.Name(reference) : "缺失",
@@ -744,7 +731,7 @@ public partial class SuperPanelWindow
             Tag = new PanelTileRef { Group = group, Index = index, ActionId = id },
         };
 
-        // 照 Quicker：36px 图标 chip（淡底 + 1px 内描边）+ 11px 次要色标题，垂直居中；
+        // 36px 图标槽无底色（常规 24px Regular / 紧凑 15px Bold）+ 11px 次要色标题，垂直居中；
         // 右上角再叠一颗运行角标（默认收起，由 ApplyRunState 点亮）。
         btn.Content = BuildTileContent(btn, id, compact);
         btn.ToolTip = BindingRef.Detail(id);

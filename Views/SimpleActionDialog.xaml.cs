@@ -210,7 +210,7 @@ public partial class SimpleActionDialog : Window
 
     // ============ 图标行 ============
 
-    /// <summary>参数行之后、种类说明之前的「图标」行：36×36 预览 + 两行文字 + 更换 / 恢复默认。</summary>
+    /// <summary>参数行之后、种类说明之前的「图标」行：36×36 预览（图标 22px Regular）+ 两行文字 + 更换 / 恢复默认。</summary>
     private void AddIconRow()
     {
         var host = FieldHost("图标");
@@ -221,8 +221,9 @@ public partial class SimpleActionDialog : Window
 
         _iconPreview = new ActionIconView
         {
-            Width = 20,
-            Height = 20,
+            Width = 22,
+            Height = 22,
+            Weight = ActionIconWeight.Regular,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = (Brush)FindResource("TextBrush"),
@@ -375,7 +376,7 @@ public partial class SimpleActionDialog : Window
         else if (IconCatalog.Contains(_icon))
         {
             _iconTitle.Text = $"内置图标 · {_icon}";
-            _iconSub.Text = $"Phosphor Bold · {IconCatalog.LabelOf(_icon)}";
+            _iconSub.Text = $"Phosphor Regular · {IconCatalog.LabelOf(_icon)}";
         }
         else
         {
