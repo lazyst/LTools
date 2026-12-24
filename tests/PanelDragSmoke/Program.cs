@@ -1737,6 +1737,123 @@ internal static class Program
                 && !rereadA1.Actions.Contains(dragIds[4])
                 && rereadB1.Actions.Contains(dragIds[32]),
                 $"gA1=[{string.Join(",", rereadA1.Actions)}] gB1=[{string.Join(",", rereadB1.Actions)}]");
+
+            // ---- ㉒ 用户实测回归：空分组（上下文「通用·常用」为空 / 全局「新分组」为空）也能看到占位并落到位置 0 ----
+            {
+                var emptyCfg = (PanelConfig)Get(panels, "Current")!;
+                emptyCfg.Context.Common.Clear();
+                emptyCfg.Context.Common.Add(new PanelGroupDto { Id = "cmtEmpty", Name = "常用", Actions = new List<string>() });
+                var emptyScene = emptyCfg.Global.Scenes.First(s => s.Id == "sA");
+                emptyScene.Groups.Insert(1, new PanelGroupDto { Id = "gEmpty", Name = "新分组", Actions = new List<string>() });
+                emptyCfg.Global.ActiveSceneId = "sA";
+                Call(panels, "Save");
+
+                Window p3 = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
+                p3.WindowStartupLocation = WindowStartupLocation.Manual;
+                p3.Show();
+                p3.Left = 80;
+                p3.Top = 40;
+                p3.Width = 760;
+                p3.Height = 620;
+                p3.Activate();
+                Pump(p3, 300);
+
+                var p3GlobalScroll = (ScrollViewer)p3.FindName("GlobalScroll")!;
+                var p3ContextScroll = (ScrollViewer)p3.FindName("ContextScroll")!;
+                var p3GlobalHost = (StackPanel)p3.FindName("GlobalGroups")!;
+                var p3ContextHost = (StackPanel)p3.FindName("ContextGroups")!;
+                p3GlobalScroll.ScrollToTop();
+                p3ContextScroll.ScrollToTop();
+                p3.UpdateLayout();
+                Pump(p3, 160);
+
+                TileGridPanel? P3Grid(StackPanel host, string groupId)
+                {
+                    StackPanel? block = host.Children.OfType<StackPanel>()
+                        .FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
+                    return block?.Children.OfType<TileGridPanel>().FirstOrDefault();
+                }
+
+                Button? P3Tile(TileGridPanel grid, string actionId) =>
+                    grid.Children.OfType<Button>().FirstOrDefault(b =>
+                        b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) as string == actionId);
+
+                TileGridPanel? emptyCommonGrid = P3Grid(p3ContextHost, "cmtEmpty");
+                TileGridPanel? emptyGroupGrid = P3Grid(p3GlobalHost, "gEmpty");
+                TileGridPanel? sourceGrid3 = P3Grid(p3GlobalHost, "gA2");
+                Button? tileToContext = sourceGrid3 == null ? null : P3Tile(sourceGrid3, dragIds[6]);
+                Button? tileToEmpty = sourceGrid3 == null ? null : P3Tile(sourceGrid3, dragIds[7]);
+                Check("㉒ 前置：上下文空「常用」/ 全局空分组 / 源磁贴在",
+                    emptyCommonGrid != null && emptyGroupGrid != null && tileToContext != null && tileToEmpty != null,
+                    $"common={emptyCommonGrid != null} emptyGroup={emptyGroupGrid != null} " +
+                    $"tileA={tileToContext != null} tileB={tileToEmpty != null}");
+
+                if (emptyCommonGrid != null && emptyGroupGrid != null && tileToContext != null && tileToEmpty != null)
+                {
+                    // a) 全局磁贴拖到上下文大块空白（「常用」空分组没有网格高度）：按视口内最近分组归到空「常用」。
+                    Point ctxFrom = Center(Rect(tileToContext));
+                    Rect csr = Rect(p3ContextScroll);
+                    Point ctxBlank = new(csr.Left + csr.Width * 0.55, csr.Top + 56);
+                    MoveTo(ctxFrom);
+                    Pump(p3, 100);
+                    MouseDown(p3);
+                    MoveSteps(p3, ctxFrom, ctxBlank, steps: 18);
+                    Pump(p3, 180);
+                    Check("㉒ 拖到上下文空分组区域：占位插入空「常用」网格",
+                        emptyCommonGrid.Children.Count == 1,
+                        $"commonChildren={emptyCommonGrid.Children.Count} gridRect={Rect(emptyCommonGrid)} target={ctxBlank}");
+                    MouseUp(p3);
+                    Pump(p3, 320);
+                    var afterCtx = (PanelConfig)Get(panels, "Current")!;
+                    var commonEmpty = afterCtx.Context.Common.First(g => g.Id == "cmtEmpty");
+                    Check("㉒ 松手后动作落入上下文空「常用」位置 0",
+                        commonEmpty.Actions.SequenceEqual(new[] { dragIds[6] })
+                        && afterCtx.Global.Scenes.First(s => s.Id == "sA").Groups.First(g => g.Id == "gA2")
+                            .Actions.Contains(dragIds[6]) == false,
+                        $"cmtEmpty=[{string.Join(",", commonEmpty.Actions)}]");
+
+                    // b) 全局磁贴拖到全局空分组「新分组」标题：空网格插入占位，松手落到位置 0。
+                    p3GlobalScroll.ScrollToTop();
+                    p3.UpdateLayout();
+                    Pump(p3, 160);
+                    TileGridPanel? emptyGroupGrid2 = P3Grid(p3GlobalHost, "gEmpty");
+                    TileGridPanel? sourceGrid3b = P3Grid(p3GlobalHost, "gA2");
+                    Button? tileToEmpty2 = sourceGrid3b == null ? null : P3Tile(sourceGrid3b, dragIds[7]);
+                    Check("㉒ 前置：重建后空分组网格 / 源磁贴在", emptyGroupGrid2 != null && tileToEmpty2 != null);
+                    if (emptyGroupGrid2 != null && tileToEmpty2 != null)
+                    {
+                        StackPanel emptyBlock = p3GlobalHost.Children.OfType<StackPanel>()
+                            .First(b => b.Tag is PanelGroupDto g && g.Id == "gEmpty");
+                        TextBlock emptyTitle = emptyBlock.Children.OfType<TextBlock>().First();
+                        Point emptyFrom = Center(Rect(tileToEmpty2));
+                        Point emptyTarget = Center(Rect(emptyTitle));
+                        MoveTo(emptyFrom);
+                        Pump(p3, 100);
+                        MouseDown(p3);
+                        MoveSteps(p3, emptyFrom, emptyTarget, steps: 16);
+                        Pump(p3, 180);
+                        Check("㉒ 拖到全局空分组标题：占位插入空「新分组」网格",
+                            emptyGroupGrid2.Children.Count == 1,
+                            $"emptyChildren={emptyGroupGrid2.Children.Count} titleRect={Rect(emptyTitle)} target={emptyTarget}");
+                        MouseUp(p3);
+                        Pump(p3, 320);
+                        var afterEmpty = (PanelConfig)Get(panels, "Current")!;
+                        var gEmpty = afterEmpty.Global.Scenes.First(s => s.Id == "sA").Groups.First(g => g.Id == "gEmpty");
+                        Check("㉒ 松手后动作落入全局空分组位置 0",
+                            gEmpty.Actions.SequenceEqual(new[] { dragIds[7] }),
+                            $"gEmpty=[{string.Join(",", gEmpty.Actions)}]");
+                    }
+                }
+
+                p3.Close();
+                Pump(null, 140);
+                Call(panels, "Initialize", configPath);
+                var rereadEmpty = (PanelConfig)Get(panels, "Current")!;
+                Check("㉒ 重读 panel.json 后空分组落盘一致",
+                    rereadEmpty.Context.Common.First(g => g.Id == "cmtEmpty").Actions.SequenceEqual(new[] { dragIds[6] })
+                    && rereadEmpty.Global.Scenes.First(s => s.Id == "sA")
+                        .Groups.First(g => g.Id == "gEmpty").Actions.SequenceEqual(new[] { dragIds[7] }));
+            }
         }
         catch (Exception ex)
         {

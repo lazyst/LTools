@@ -151,9 +151,11 @@
   `SmoothScroll.Horizontal` 附加属性：设 `True` 的 `ScrollViewer` 把普通滚轮直接横向映射成同一套 60ms 一阶跟随，
   无需按 Shift；到最左 / 最右边界不吞事件（交回冒泡），不影响其它区域的 Shift+滚轮。
 - **场景标签条专属细滚动条**（仅超级面板全局 / 上下文两条，**不改全局隐式 `ScrollBar`**）：
-  `SceneTabsScrollBar` 轨道透明、控件高 10px 作不可见命中区；默认 Thumb 高 3px 圆角胶囊（`ScrollThumbBrush`），
-  悬停滚动条或拖动时加粗到 5px（`ScrollThumbHoverBrush` / `SecondaryTextBrush`），只改内部胶囊高度、不引发布局跳动；
-  仅溢出时出现。标签条外层 Grid = `*` 滚动区 + 固定 28px 加号列；最右「＋」默认透明不接鼠标，
+  `SceneTabsScrollBar` 轨道透明、控件高 10px 作不可见命中区；默认 Thumb 为 1px 细下划线（`ScrollThumbBrush`、圆角 0.5），
+  鼠标进入该区场景导航栏宿主区（整个标签条，不必压在滑块上；`SceneTabsScrollVisual.IsHot` 附加属性继承到 Thumb）
+  或按住滑块拖动时变 5px 圆角胶囊（悬停 `ScrollThumbHoverBrush` / 拖动 `SecondaryTextBrush`），只改内部胶囊高度 /
+  圆角 / 颜色、不引发布局跳动；状态逻辑 `SceneTabsHotState`，仅溢出时出现。分组轨道 `RailScrollBar` 仍走自己的细胶囊，不受影响。
+  标签条外层 Grid = `*` 滚动区 + 固定 28px 加号列；最右「＋」默认透明不接鼠标，
   hover / 键盘焦点 / 触摸暂留约 120ms 淡入，不占布局不遮最右标签，点击才新建（250ms 去抖，复用
   `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴时隐藏；纯逻辑见 `SceneAddState`。
   拖动磁贴可悬停任意一条标签条的场景标签（含另一区与「通用」）约 650ms 后切换该区场景；标签底色高亮 + 底部 2px

@@ -284,9 +284,10 @@
             </Setter>
         </Style>
 
-        <!-- ============ 场景标签条：专属 3px 细滚动条 + 悬停加号 ============ -->
-        <!-- 默认 3px 圆角胶囊、悬停 / 拖动 5px，轨道透明；控件保持 10px 高 → 隐形命中区 10px 方便抓取，
-             加粗只改内部胶囊高度、不引发布局跳动。不改 Modern.xaml 全局隐式 ScrollBar。 -->
+        <!-- ============ 场景标签条：专属细下划线滚动条 + 悬停加号 ============ -->
+        <!-- 平时 1px 细下划线（圆角 0.5 贴合）；鼠标在标签条宿主区域内（controls:SceneTabsScrollVisual.IsHot，
+             由宿主 MouseEnter/Leave 与 Thumb 拖动切换）或拖动时变 5px 圆角胶囊，只改内部胶囊高度/圆角/颜色，
+             不引发布局跳动。控件高 10px = 隐形命中区便于抓取；不改 Modern.xaml 全局隐式 ScrollBar，分组轨道也不走这套。 -->
         <Style x:Key="SceneScrollPageButton" TargetType="RepeatButton">
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Focusable" Value="False"/>
@@ -308,11 +309,11 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
                         <Grid Background="Transparent" Height="10">
-                            <Border x:Name="pill" Height="3" VerticalAlignment="Center"
-                                    CornerRadius="1.5" Background="{StaticResource ScrollThumbBrush}"/>
+                            <Border x:Name="pill" Height="1" VerticalAlignment="Center"
+                                    CornerRadius="0.5" Background="{StaticResource ScrollThumbBrush}"/>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger Property="controls:SceneTabsScrollVisual.IsHot" Value="True">
                                 <Setter TargetName="pill" Property="Height" Value="5"/>
                                 <Setter TargetName="pill" Property="CornerRadius" Value="2.5"/>
                                 <Setter TargetName="pill" Property="Background" Value="{StaticResource ScrollThumbHoverBrush}"/>
@@ -586,7 +587,7 @@
                     <RowDefinition x:Name="ContextRow" Height="*" MinHeight="96"/>
                 </Grid.RowDefinitions>
 
-                <!-- 全局区：场景标签靠左（滚轮横向 + 3px 细滚动条 + 悬停加号），点击切换；内容左侧是分组导航条（悬停切换分组） -->
+                <!-- 全局区：场景标签靠左（滚轮横向 + 细下划线滚动条，悬停导航栏或拖动加粗 + 悬停加号），点击切换；内容左侧是分组导航条（悬停切换分组） -->
                 <DockPanel Grid.Row="0">
                     <Grid x:Name="GlobalSceneTabsHost" DockPanel.Dock="Top"
                           Background="{StaticResource SurfaceBrush}">
@@ -639,7 +640,7 @@
                               ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                               DragDelta="PaneSplitter_DragDelta"/>
 
-                <!-- 上下文区：同样靠左的场景标签（滚轮横向 + 3px 细滚动条 + 悬停加号），点击可切换（含「通用」） -->
+                <!-- 上下文区：同样靠左的场景标签（滚轮横向 + 细下划线滚动条，悬停导航栏或拖动加粗 + 悬停加号），点击可切换（含「通用」） -->
                 <DockPanel Grid.Row="2">
                     <Grid x:Name="ContextSceneTabsHost" DockPanel.Dock="Top"
                           Background="{StaticResource SurfaceBrush}">

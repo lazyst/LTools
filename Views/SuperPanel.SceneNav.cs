@@ -1,6 +1,8 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using LTools.Views.Controls;
@@ -9,12 +11,15 @@ namespace LTools.Views;
 
 /// <summary>
 /// 场景标签条的最右「＋」：hover / 键盘焦点 / 触摸暂留时淡入（120ms），点击才新建（250ms 去抖），
-/// 拖动磁贴期间隐藏。滚轮横向滚动与 3px 细滚动条在 XAML / SmoothScroll 里，这里只管加号显隐与新建。
+/// 拖动磁贴期间隐藏。滚轮横向滚动与「平时 1px 细下划线 / 悬停导航栏或拖动时 5px 胶囊」的滚动条
+/// 在 XAML / SmoothScroll 里，这里管加号显隐、新建与滚动条悬停状态。
 /// </summary>
 public partial class SuperPanelWindow
 {
     private readonly SceneAddState _globalAddState = new();
     private readonly SceneAddState _contextAddState = new();
+    private readonly SceneTabsHotState _globalTabsHot = new();
+    private readonly SceneTabsHotState _contextTabsHot = new();
     private bool _globalAddShown;
     private bool _contextAddShown;
     private long _globalAddTouchAt;
@@ -34,8 +39,43 @@ public partial class SuperPanelWindow
 
         WireSceneAdd(GlobalSceneTabsHost, GlobalSceneAddBtn, global: true);
         WireSceneAdd(ContextSceneTabsHost, ContextSceneAddBtn, global: false);
+        WireSceneTabsHot(GlobalSceneTabsHost, _globalTabsHot);
+        WireSceneTabsHot(ContextSceneTabsHost, _contextTabsHot);
         RefreshSceneAddAffordance();
     }
+
+    /// <summary>
+    /// 场景导航栏滚动条：鼠标进入整条标签栏宿主（不必压在滑块上）即从 1px 细下划线变 5px 胶囊，
+    /// 离开收回；按住 Thumb 拖动期间保持加粗（DragStart / DragCompleted 由 Thumb 路由事件冒到宿主）。
+    /// </summary>
+    private void WireSceneTabsHot(Grid host, SceneTabsHotState state)
+    {
+        host.MouseEnter += (_, _) =>
+        {
+            state.HostEnter();
+            ApplySceneTabsHot(host, state);
+        };
+        host.MouseLeave += (_, _) =>
+        {
+            state.HostLeave();
+            ApplySceneTabsHot(host, state);
+        };
+        host.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
+        {
+            state.DragStarted();
+            ApplySceneTabsHot(host, state);
+        }), handledEventsToo: true);
+        host.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
+        {
+            Point p = Mouse.GetPosition(host);
+            bool inside = p.X >= 0 && p.Y >= 0 && p.X <= host.ActualWidth && p.Y <= host.ActualHeight;
+            state.DragCompleted(inside);
+            ApplySceneTabsHot(host, state);
+        }), handledEventsToo: true);
+    }
+
+    private static void ApplySceneTabsHot(Grid host, SceneTabsHotState state) =>
+        SceneTabsScrollVisual.SetIsHot(host, state.IsHot);
 
     private void WireSceneAdd(Grid host, Button button, bool global)
     {

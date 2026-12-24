@@ -13,6 +13,7 @@ internal static class UiPolishSuite
     {
         cases.Add(new("uiPolish", "wheel notch target math", WheelTarget));
         cases.Add(new("uiPolish", "scene add button show/debounce/touch", SceneAddLogic));
+        cases.Add(new("uiPolish", "scene tabs scrollbar underline / hot pill state", SceneTabsHotLogic));
         cases.Add(new("uiPolish", "menu glyph lookup", MenuGlyphs));
         cases.Add(new("uiPolish", "icon slot metrics", IconSlotLogic));
         cases.Add(new("uiPolish", "menu builder items", MenuBuildItems));
@@ -50,6 +51,48 @@ internal static class UiPolishSuite
         Check.False(SceneAddState.IsTouchLatched(0, 1000), "no touch");
         Check.True(SceneAddState.IsTouchLatched(1000, 2500), "touch latched");
         Check.False(SceneAddState.IsTouchLatched(1000, 14000), "touch expired");
+    }
+
+    private static void SceneTabsHotLogic()
+    {
+        Check.Equal(10.0, SceneTabsHotState.HitHeight, "hit area stays 10px");
+        Check.Equal(1.0, SceneTabsHotState.IdleThickness, "idle underline 1px");
+        Check.Equal(0.5, SceneTabsHotState.IdleCornerRadius, "idle underline radius 0.5");
+        Check.Equal(5.0, SceneTabsHotState.HotThickness, "hot pill 5px");
+        Check.Equal(2.5, SceneTabsHotState.HotCornerRadius, "hot pill radius 2.5");
+
+        var state = new SceneTabsHotState();
+        Check.False(state.IsHot, "cold by default");
+        Check.Equal(1.0, state.Thickness, "cold thickness 1px");
+        Check.Equal(0.5, state.CornerRadius, "cold radius 0.5");
+
+        state.HostEnter();
+        Check.True(state.IsHot, "host hover makes nav hot");
+        Check.Equal(5.0, state.Thickness, "host hover thickness 5px");
+        Check.Equal(2.5, state.CornerRadius, "host hover radius 2.5");
+
+        state.HostLeave();
+        Check.False(state.IsHot, "leaving nav returns to underline");
+
+        state.DragStarted();
+        Check.True(state.IsHot, "dragging thumb keeps nav hot even without host hover");
+        Check.Equal(5.0, state.Thickness, "dragging thickness 5px");
+
+        state.HostLeave();
+        Check.True(state.IsHot, "host leave while dragging still hot");
+        state.DragCompleted(pointerInHost: false);
+        Check.False(state.IsHot, "drag end outside host returns to underline");
+        Check.Equal(1.0, state.Thickness, "back to 1px after drag outside");
+        Check.Equal(0.5, state.CornerRadius, "back to 0.5 after drag outside");
+
+        state.DragStarted();
+        state.HostEnter();
+        state.DragCompleted(pointerInHost: true);
+        Check.True(state.IsHot, "drag end inside host stays hot");
+        Check.Equal(5.0, state.Thickness, "stays 5px inside host");
+
+        state.HostLeave();
+        Check.False(state.IsHot, "leave after drag returns to underline");
     }
 
     private static void MenuGlyphs()

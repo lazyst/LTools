@@ -45,7 +45,9 @@
 
 - **场景标签条**：全局 / 上下文两条各自放在 `*` 滚动区 + 固定 28px 加号列的外层 Grid 里；
   `SmoothScroll.Horizontal="True"` 让普通滚轮直接横向平滑滚动（到边界不吞），专属 `SceneTabsScrollBar`
-  为 3px 圆角胶囊 / 悬停拖动 5px / 10px 隐形命中区，只在溢出时出现，不改全局隐式 `ScrollBar`。
+  轨道透明、控件高 10px 作隐形命中区：鼠标不在该条场景导航栏区域内时 Thumb 常显为 1px 细下划线（圆角 0.5 贴合）；
+  鼠标进入整条标签导航栏宿主区（不必压在滑块上）或按住拖动时变 5px 圆角胶囊（悬停 `ScrollThumbHoverBrush`、拖动
+  `SecondaryTextBrush`），只改内部胶囊高度 / 圆角 / 颜色、不引发布局跳动，只在溢出时出现，不改全局隐式 `ScrollBar`。
   最右「＋」hover / 键盘焦点 / 触摸暂留约 120ms 淡入，不占布局不遮最右标签；点击才新建（250ms 去抖，
   复用 `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴期间隐藏。
 - 图标口径见 `docs/wpf.md`：磁贴 / 场景行 / 暂存卡 / 托盘设置行 / 动作池行都走透明 `IconSlot`（Regular），
@@ -134,20 +136,22 @@
   直接落在左侧任一行（全局场景 / 上下文场景含子场景 / 通用）松手不经 650ms，落到该场景第一组末尾；
   落到源场景行 no-op；取消 / 空白 / 无效行不写模型。
 - 超级面板拖动磁贴跨区域（全局 ↔ 上下文 / 通用）：`TileDragSort` 同时接收 `GlobalGroups` 与 `ContextGroups`
-  两个落点根容器，占位可插到任一区的磁贴网格（只认裁到所在 `ScrollViewer` 视口内的网格，滚出视口的隐藏网格不抢落点）；
-  松手经 `PanelLibrary.MoveAction` 提交（同动作去重、源空组保留）。
+  两个落点根容器，占位可插到任一区的磁贴网格；松手经 `PanelLibrary.MoveAction` 提交（同动作去重、源空组保留）。
+  - 落点命中（`PanelDragTargets.PickDropGroup`，网格 / 分组块都裁到所在 `ScrollViewer` 视口，滚出视口的隐藏分组不抢落点）：
+    先认磁贴网格，再认分组块（标题与上下内边距，空分组点标题也能命中、插入位置 0）；落在区滚动视口内空白处
+    （空「常用」或只有一行磁贴的分组下方大片空白）按纵向最近的分组归属，空分组会立刻在网格里插入虚线占位并按磁贴高度撑开。
   - 两区场景标签（含上下文「通用」、非激活标签）都接受 650ms 悬停切换与底色高亮 + 2px 主色进度；切换重建后
     `ResetTargetAfterRebuild` 丢掉旧落点并保持幽灵与鼠标捕获，可继续拖入新场景分组。
   - 直接在任一区标签上松手走 `TileDragSort.SceneDropTarget`（`SceneDropTargetResult` 优先于旧占位）：
     同区源场景标签 no-op；同区其它标签 / 另一区任意标签（含另一区激活标签、通用）落到目标场景第一组末尾；
-    空白 / 面板外取消。切换目标场景后自动滚动仍按指针所在容器选择。
+    标签条空白 / 面板外取消。切换目标场景后自动滚动仍按指针所在容器选择。
   - 搜索态禁止拖动；Esc 取消不切（未到 650ms）/ 不移动 / 清幽灵与占位；分组轨道悬停与按压在全部磁贴拖动期间阻塞。
 - 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景 / 跨区域移动引用；目标分组已有同一个动作引用时
   只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）；源分组移空仍保留空分组。
 - 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 轨道防误触 / 悬停阈值 / 跨区标签落点 /
-  跨区自动滚动容器选择 / 跨区磁贴移动去重与落盘 / 窗口空白右键范围）；真鼠标轨迹与落盘同步靠
-  `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`（`PanelDragSmoke` 含两区标签悬停切换、直落、自动滚动目标容器、
-  源标签 no-op 与三类菜单已移除断言）。
+  跨区自动滚动容器选择 / 分组落点命中（网格 / 空分组标题 / 视口空白就近 / 视口外）/ 跨区磁贴移动去重与落盘 /
+  窗口空白右键范围）；真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`
+  （`PanelDragSmoke` 含两区标签悬停切换、直落、自动滚动目标容器、空「常用」与全局空分组真实落位、源标签 no-op 与三类菜单已移除断言）。
 
 ## 5. 复制 / 粘贴
 

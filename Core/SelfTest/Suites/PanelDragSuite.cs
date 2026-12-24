@@ -39,6 +39,7 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "跨区标签落点：全局↔上下文↔通用第一组 / 停用或空场景无目标", CrossAreaLabelDropTargets));
         cases.Add(new("panelDrag", "跨区自动滚动容器：指针所在容器优先 / 上下 56px 边缘 / 横向范围外", CrossAreaScrollPick));
         cases.Add(new("panelDrag", "跨区自动滚动边界：两容器之间与滞回距离 / 不可见容器跳过", CrossAreaScrollEdges));
+        cases.Add(new("panelDrag", "分组落点命中：网格 / 空分组标题 / 视口空白就近 / 视口外不命中", DropGroupPick));
         cases.Add(new("panelDrag", "跨区磁贴移动：全局↔上下文↔通用、去重、源空组保留、落盘重读", CrossAreaTileMove));
         cases.Add(new("panelDrag", "窗口空白右键菜单范围：两区空白弹菜单 / 标题栏左栏空白不弹空菜单", WindowMenuPolicy));
     }
@@ -995,6 +996,57 @@ internal static class PanelDragSuite
         var overlapping = new[] { new Rect(10, 80, 400, 180), new Rect(10, 280, 400, 180) };
         Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 250), overlapping),
             "指针在全局容器内部时优先全局而不是更近的上下文边缘区");
+    }
+
+    private static void DropGroupPick()
+    {
+        var zone = new Rect(10, 100, 400, 200);
+        var candidates = new[]
+        {
+            new PanelDropCandidate(
+                new Rect(10, 120, 380, 70),
+                new Rect(10, 100, 380, 90),
+                zone),
+            new PanelDropCandidate(
+                Rect.Empty,
+                new Rect(10, 200, 380, 20),
+                zone),
+            new PanelDropCandidate(
+                Rect.Empty,
+                new Rect(10, 270, 380, 20),
+                zone),
+        };
+
+        Check.Equal(0, PanelDragTargets.PickDropGroup(new Point(200, 150), candidates),
+            "指针在磁贴网格内命中该组");
+        Check.Equal(0, PanelDragTargets.PickDropGroup(new Point(200, 108), candidates),
+            "指针在分组标题（网格上方）命中该组");
+        Check.Equal(1, PanelDragTargets.PickDropGroup(new Point(200, 210), candidates),
+            "空分组（网格高度 0）点标题命中，插入位置由空网格给 0");
+        Check.Equal(2, PanelDragTargets.PickDropGroup(new Point(200, 250), candidates),
+            "空分组下方视口空白按纵向最近分组归属最后一个空组");
+        Check.Equal(1, PanelDragTargets.PickDropGroup(new Point(200, 235), candidates),
+            "两组之间空白按距离更近的分组归属");
+        Check.Equal(0, PanelDragTargets.PickDropGroup(new Point(200, 192), candidates),
+            "紧邻上一组底边仍归上一组");
+        Check.Equal(-1, PanelDragTargets.PickDropGroup(new Point(200, 60), candidates),
+            "标签条等视口外区域不命中分组");
+        Check.Equal(-1, PanelDragTargets.PickDropGroup(new Point(200, 420), candidates),
+            "滚动视口下方不命中分组");
+        Check.Equal(-1, PanelDragTargets.PickDropGroup(new Point(200, 210), Array.Empty<PanelDropCandidate>()),
+            "没有候选分组返回 -1");
+
+        var clipped = new[] { new PanelDropCandidate(Rect.Empty, Rect.Empty, zone) };
+        Check.Equal(-1, PanelDragTargets.PickDropGroup(new Point(200, 210), clipped),
+            "只剩视口、分组块已被裁掉的候选不命中");
+
+        var scrolledAway = new[]
+        {
+            new PanelDropCandidate(Rect.Empty, new Rect(10, -80, 380, 60), new Rect(10, 0, 400, 100)),
+            new PanelDropCandidate(Rect.Empty, new Rect(10, 10, 380, 20), new Rect(10, 0, 400, 100)),
+        };
+        Check.Equal(1, PanelDragTargets.PickDropGroup(new Point(200, 20), scrolledAway),
+            "已滚出视口上方的分组块不抢落点");
     }
 
     private static void CrossAreaScrollEdges()

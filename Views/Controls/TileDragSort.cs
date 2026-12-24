@@ -286,30 +286,75 @@ internal sealed class TileDragSort : DragSortBase
 
     private TileGridPanel? FindPanel(Point windowPoint)
     {
-        TileGridPanel? best = null;
-        double bestDist = double.MaxValue;
-        foreach (var panel in Panels())
+        var candidates = new List<PanelDropCandidate>();
+        var panels = new List<TileGridPanel>();
+        foreach (TileGridPanel panel in Panels())
         {
-            var rect = PanelRect(panel);
-            if (rect is not { } r) continue;
-
-            // 四周放宽一点，分组卡片边缘也能命中
-            var hit = new Rect(r.X - 16, r.Y - 6, r.Width + 32, r.Height + 12);
-            if (hit.Contains(windowPoint)) return panel;
-
-            double dist = Math.Abs(windowPoint.Y - (r.Y + r.Height / 2));
-            if (dist < bestDist) { bestDist = dist; best = panel; }
+            if (!TryCandidate(panel, out PanelDropCandidate candidate)) continue;
+            candidates.Add(candidate);
+            panels.Add(panel);
         }
 
-        // 邻近分组（间距内）也算命中
-        if (best != null && bestDist < 24)
+        int index = PanelDragTargets.PickDropGroup(windowPoint, candidates);
+        return index >= 0 ? panels[index] : null;
+    }
+
+    /// <summary>
+    /// 一个网格的落点几何：网格矩形（空分组高度 0 时为空）、向上最近的带 <see cref="PanelGroupDto"/> Tag 的分组块
+    /// （面板里是分组块 StackPanel、设置页是分组卡片 Border），以及所在 ScrollViewer 视口。
+    /// 网格与分组块都裁到视口：滚出视口的旧分组不能抢另一区的落点。
+    /// </summary>
+    private bool TryCandidate(TileGridPanel panel, out PanelDropCandidate candidate)
+    {
+        candidate = default;
+        if (!panel.IsVisible || panel.ActualWidth <= 0) return false;
+        if (ViewportOf(panel) is not { } zone) return false;
+
+        Rect grid = BoundsClipped(panel, zone) ?? Rect.Empty;
+
+        FrameworkElement blockElement = panel;
+        for (DependencyObject? parent = VisualTreeHelper.GetParent(panel); parent != null;
+             parent = VisualTreeHelper.GetParent(parent))
         {
-            var r = PanelRect(best);
-            if (r is { } rr
-                && windowPoint.X >= rr.Left - 16 && windowPoint.X <= rr.Right + 16
-                && windowPoint.Y >= rr.Top - 18 && windowPoint.Y <= rr.Bottom + 18) return best;
+            if (parent is FrameworkElement { Tag: PanelGroupDto } blockParent)
+            {
+                blockElement = blockParent;
+                break;
+            }
+        }
+
+        Rect block = grid;
+        if (!ReferenceEquals(blockElement, panel) && BoundsClipped(blockElement, zone) is { } blockRect)
+            block = blockRect;
+        if (grid.IsEmpty && block.IsEmpty) return false;
+
+        candidate = new PanelDropCandidate(grid, block, zone);
+        return true;
+    }
+
+    private Rect? ViewportOf(DependencyObject node)
+    {
+        for (DependencyObject? parent = VisualTreeHelper.GetParent(node); parent != null;
+             parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is ScrollViewer scroll)
+                return DragFx.BoundsInWindow(scroll, Window);
         }
         return null;
+    }
+
+    private Rect? BoundsClipped(FrameworkElement element, Rect viewport)
+    {
+        if (!element.IsVisible || element.ActualWidth <= 0 || element.ActualHeight <= 0) return null;
+        try
+        {
+            var topLeft = element.TransformToAncestor(Window).Transform(new Point(0, 0));
+            var rect = new Rect(topLeft, element.RenderSize);
+            rect.Intersect(viewport);
+            return rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0 ? null : rect;
+        }
+        catch (InvalidOperationException) { return null; }
+        catch (ArgumentException) { return null; }
     }
 
     private bool IsUnderRoots(DependencyObject node)
@@ -335,31 +380,6 @@ internal sealed class TileDragSort : DragSortBase
             catch (ArgumentException) { }
         }
         return true;
-    }
-
-    private Rect? PanelRect(TileGridPanel panel)
-    {
-        if (!panel.IsVisible || panel.ActualWidth <= 0) return null;
-        try
-        {
-            var topLeft = panel.TransformToAncestor(Window).Transform(new Point(0, 0));
-            var rect = new Rect(topLeft, panel.RenderSize);
-
-            // 裁到所在 ScrollViewer 的视口：被滚出视口的隐藏网格仍会排在别的区域坐标上，
-            // 不裁剪的话跨区域拖动会把落点误判给源区里滚出可视范围的分组。
-            for (DependencyObject? parent = VisualTreeHelper.GetParent(panel); parent != null;
-                 parent = VisualTreeHelper.GetParent(parent))
-            {
-                if (parent is not ScrollViewer scroll) continue;
-                if (DragFx.BoundsInWindow(scroll, Window) is not { } viewport) return null;
-                rect.Intersect(viewport);
-                break;
-            }
-
-            return rect.IsEmpty || rect.Width <= 1 || rect.Height <= 1 ? null : rect;
-        }
-        catch (InvalidOperationException) { return null; }
-        catch (ArgumentException) { return null; }
     }
 
     private IEnumerable<TileGridPanel> Panels()

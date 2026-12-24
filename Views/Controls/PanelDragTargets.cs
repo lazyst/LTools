@@ -25,12 +25,59 @@ internal readonly record struct SceneDropTargetResult(bool OnTarget, PanelGroupD
 }
 
 /// <summary>
-/// 超级面板跨区域拖磁贴的纯逻辑：场景标签落点解析、自动滚动容器选择。
+/// 一个分组在窗口坐标系里的落点几何（已裁到所在滚动视口）：
+/// <see cref="Grid"/> 为磁贴网格矩形（空分组没有高度时为空矩形）、<see cref="Block"/> 为分组块（标题 + 网格）、
+/// <see cref="Zone"/> 为该区滚动容器视口（落在视口空白处时按纵向最近的 <see cref="Block"/> 归组）。
+/// </summary>
+internal readonly record struct PanelDropCandidate(Rect Grid, Rect Block, Rect Zone);
+
+/// <summary>
+/// 超级面板跨区域拖磁贴的纯逻辑：场景标签落点解析、自动滚动容器选择、分组落点命中。
 /// 不碰可视树，<c>--selftest</c> 直接断言。
 /// </summary>
 internal static class PanelDragTargets
 {
     public const string CommonKey = "common";
+
+    /// <summary>
+    /// 指针落在哪个分组网格上：
+    /// 1) 先认磁贴网格（含空分组插入占位后扩出的网格）；
+    /// 2) 再认分组块（标题 / 上下内边距，空分组点标题即可命中）；
+    /// 3) 最后在所属区滚动视口内按纵向最近的 <see cref="PanelDropCandidate.Block"/> 归属
+    ///    （少磁贴 / 空分组下方的大片空白也能落到该区最后一个分组）。
+    /// 不在任何区视口（标签条 / 分隔条 / 面板外）返回 -1。
+    /// </summary>
+    public static int PickDropGroup(Point pointer, IReadOnlyList<PanelDropCandidate> candidates)
+    {
+        if (candidates == null || candidates.Count == 0) return -1;
+
+        for (int i = 0; i < candidates.Count; i++)
+            if (!candidates[i].Grid.IsEmpty && candidates[i].Grid.Contains(pointer)) return i;
+
+        for (int i = 0; i < candidates.Count; i++)
+            if (!candidates[i].Block.IsEmpty && candidates[i].Block.Contains(pointer)) return i;
+
+        int best = -1;
+        double bestDist = double.MaxValue;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            PanelDropCandidate candidate = candidates[i];
+            if (candidate.Zone.IsEmpty || !candidate.Zone.Contains(pointer)) continue;
+            if (candidate.Block.IsEmpty) continue;
+
+            double distance = pointer.Y < candidate.Block.Top
+                ? candidate.Block.Top - pointer.Y
+                : pointer.Y > candidate.Block.Bottom
+                    ? pointer.Y - candidate.Block.Bottom
+                    : 0;
+            if (distance < bestDist)
+            {
+                bestDist = distance;
+                best = i;
+            }
+        }
+        return best;
+    }
 
     /// <summary>
     /// 指针落在某个场景标签上时的落点：
