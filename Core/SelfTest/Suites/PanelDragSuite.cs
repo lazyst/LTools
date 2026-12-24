@@ -37,7 +37,7 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "合并确认文案：源与动作数、目标、并入跳过、移除与补默认组", ConfirmText));
         cases.Add(new("panelDrag", "跨区标签落点：源场景 no-op / 同区其它标签 / 另一区激活标签与通用", CrossAreaLabelDropSource));
         cases.Add(new("panelDrag", "跨区标签落点：全局↔上下文↔通用第一组 / 停用或空场景无目标", CrossAreaLabelDropTargets));
-        cases.Add(new("panelDrag", "跨区自动滚动容器：指针所在容器优先 / 上下 56px 边缘 / 横向范围外", CrossAreaScrollPick));
+        cases.Add(new("panelDrag", "跨区自动滚动容器：指针所在容器优先 / 上下 32px 边缘 / 横向范围外", CrossAreaScrollPick));
         cases.Add(new("panelDrag", "跨区自动滚动边界：两容器之间与滞回距离 / 不可见容器跳过", CrossAreaScrollEdges));
         cases.Add(new("panelDrag", "分组落点命中：网格 / 空分组标题 / 视口空白就近 / 视口外不命中", DropGroupPick));
         cases.Add(new("panelDrag", "跨区磁贴移动：全局↔上下文↔通用、去重、源空组保留、落盘重读", CrossAreaTileMove));
@@ -104,12 +104,43 @@ internal static class PanelDragSuite
         Check.Equal(12.0, DragScrollMath.StepForElapsed(6, 32), "两帧时间 → 两倍步长");
         Check.Equal(18.0, DragScrollMath.StepForElapsed(6, 200), "卡顿时间封顶 3 帧");
         Check.Equal(0.0, DragScrollMath.StepForElapsed(6, 0), "零耗时不起步");
+        Check.Equal(0.0, DragScrollMath.StepForElapsed(6, -16), "负耗时按 0 封底");
 
-        Check.Equal(56.0, DragScrollMath.EdgeZone, "边缘触发区 56px");
+        Check.Equal(32.0, DragScrollMath.EdgeZone, "边缘触发区 32px");
         Check.Equal(10.0, DragScrollMath.Hysteresis, "滞回 10px");
-        Check.Equal(18.0, DragScrollMath.MaxStepPerFrame, "每帧上限 18px");
+        Check.Equal(220, DragScrollMath.ActivateDelayMs, "停留确认 220ms");
+        Check.Equal(120, DragScrollMath.RampMs, "渐加速 120ms");
+        Check.Equal(10.0, DragScrollMath.MaxStepPerFrame, "每帧上限 10px");
         Check.Equal(16.0, DragScrollMath.FrameMs, "按 16ms 一帧归一化");
-        Check.Equal(0.12, DragScrollMath.MinSpeedFactor, "最小速度比例 0.12");
+        Near(0.07, DragScrollMath.MinSpeedFactor, 1e-12, "最小速度比例 0.07");
+
+        // 二次缓起曲线：贴边满分、内侧最小、滞回带按 ratio=0、中点低于线性。
+        Near(1.0, DragScrollMath.DepthRatio(0), 1e-12, "贴边深度比例 1");
+        Near(0.5, DragScrollMath.DepthRatio(16), 1e-12, "边缘区中点深度比例 0.5");
+        Near(0.0, DragScrollMath.DepthRatio(32), 1e-12, "边缘区内侧深度比例 0");
+        Near(0.0, DragScrollMath.DepthRatio(42), 1e-12, "滞回带深度按 0（不把滞回算进 ratio）");
+        Near(1.0, DragScrollMath.DepthRatio(-8), 1e-12, "容器外侧贴边按 1 封顶");
+
+        Near(10.0, DragScrollMath.TargetSpeedPerFrame(0), 1e-9, "贴边一帧 10px");
+        Near(0.7, DragScrollMath.TargetSpeedPerFrame(32), 1e-9, "边缘区内侧一帧约 0.7px（≈42px/s）");
+        Near(0.7, DragScrollMath.TargetSpeedPerFrame(42), 1e-9, "滞回带内一帧保持最小 0.7px（不跳速）");
+        Near(0.3025, DragScrollMath.SpeedFactor(16), 1e-9, "中点二次缓起 factor 0.3025");
+        Near(3.025, DragScrollMath.TargetSpeedPerFrame(16), 1e-9, "中点一帧 3.025px");
+        Near(1.28125, DragScrollMath.TargetSpeedPerFrame(24), 1e-9, "距边 24px 一帧 1.28125px");
+
+        double linearMid = DragScrollMath.MinSpeedFactor + (1 - DragScrollMath.MinSpeedFactor) * 0.5;
+        Check.True(DragScrollMath.SpeedFactor(16) < linearMid, "二次曲线中点低于线性速度");
+        Check.True(DragScrollMath.TargetSpeedPerFrame(24) < DragScrollMath.TargetSpeedPerFrame(16)
+                   && DragScrollMath.TargetSpeedPerFrame(16) < DragScrollMath.TargetSpeedPerFrame(0),
+            "越靠近边缘速度单调增大");
+
+        // 渐加速 ramp：0 → 1、120ms 到目标、封顶不超调。
+        Near(0.0, DragScrollMath.RampFactor(0), 1e-12, "ramp 0ms = 0");
+        Near(0.5, DragScrollMath.RampFactor(60), 1e-12, "ramp 60ms = 0.5");
+        Near(0.75, DragScrollMath.RampFactor(90), 1e-12, "ramp 90ms = 0.75");
+        Near(1.0, DragScrollMath.RampFactor(120), 1e-12, "ramp 120ms = 1");
+        Near(1.0, DragScrollMath.RampFactor(400), 1e-12, "ramp 超时封顶 1");
+        Near(0.0, DragScrollMath.RampFactor(-30), 1e-12, "ramp 负耗时封底 0");
     }
 
     private static void EdgeScroll()
@@ -117,51 +148,125 @@ internal static class PanelDragSuite
         var bounds = new Rect(0, 100, 300, 200);   // 容器纵向 100..300，高 200
         var state = new EdgeScrollState();
 
-        state.Update(bounds, new Point(150, 90), scrollableHeight: 500, verticalOffset: 100);
-        Check.True(state.IsActive, "指针进入上边缘区 → 开始自动滚动");
+        // 停留确认：进入上边缘后 219ms 不滚、220ms 激活；激活后 120ms 渐加速到深度目标、之后不超调。
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1000);   // 距上边 20
+        Check.True(state.IsWaiting && state.IsEngaged, "进入上边缘先进入停留等待");
+        Check.False(state.IsActive, "刚进入边缘不立即激活");
+        Check.Equal(-1, state.Direction, "等待中已锁定上边缘方向但速度仍为 0");
+        Check.Equal(0.0, state.SpeedPerFrame, "等待中速度 0");
+
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1219);
+        Check.True(state.IsWaiting, "219ms 仍在停留等待");
+        Check.False(state.IsActive, "219ms 未激活不滚");
+        Check.Equal(0.0, state.SpeedPerFrame, "219ms 速度为 0");
+
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1220);
+        Check.True(state.IsActive && !state.IsWaiting, "220ms 激活开始自动滚动");
         Check.Equal(-1, state.Direction, "上边缘向上滚");
-        Check.True(state.SpeedPerFrame < 0, "速度带向上方向");
+        Check.Equal(0.0, state.SpeedPerFrame, "激活瞬间 ramp elapsed=0 速度从 0 起步");
 
-        state.Update(bounds, new Point(-20, 90), 500, 100);
-        Check.False(state.IsActive, "指针在容器横向范围外（左侧场景栏）不触发");
-        Check.Equal(0, state.Direction, "离开横向范围清方向");
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1235);
+        Check.True(state.SpeedPerFrame < 0, "激活后速度带向上方向");
+        double target20 = DragScrollMath.TargetSpeedPerFrame(20);
+        Near(-target20 / 8, state.SpeedPerFrame, 1e-9, "激活 15ms → ramp 1/8 目标速度");
 
-        state.Update(bounds, new Point(150, 310), 500, 100);
-        Check.True(state.IsActive, "指针进入下边缘区 → 自动向下滚");
-        Check.Equal(1, state.Direction, "下边缘方向 +1");
-        Check.True(state.SpeedPerFrame > 0, "速度带向下方向");
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1280);
+        Near(-target20 * 0.5, state.SpeedPerFrame, 1e-9, "激活 60ms → ramp 一半目标速度");
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1340);
+        Near(-target20, state.SpeedPerFrame, 1e-9, "激活 120ms → 到达当前深度目标速度");
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 1700);
+        Near(-target20, state.SpeedPerFrame, 1e-9, "120ms 之后保持目标不超调");
 
-        state.Update(bounds, new Point(150, 250), 500, 100);
-        Check.Equal(1, state.Direction, "刚进下边缘区（距底 50）激活");
-        state.Update(bounds, new Point(150, 236), 500, 100);
-        Check.Equal(1, state.Direction, "滞回区内（距底 64）保持激活");
-        state.Update(bounds, new Point(150, 225), 500, 100);
-        Check.False(state.IsActive, "离开滞回区（距底 75）停滚");
+        // 深度实时变化：仍在同一方向边缘区时目标随深度变化。
+        state.Update(bounds, new Point(150, 104), 500, 100, nowMs: 1720);
+        Near(-DragScrollMath.TargetSpeedPerFrame(4), state.SpeedPerFrame, 1e-9, "激活后指针更深 → 目标速度更快");
 
-        state.Update(bounds, new Point(150, 310), 500, 500);
-        Check.False(state.IsActive, "到底自动停");
-        Check.Equal(0, state.Direction, "到底清方向");
-
-        state.Update(bounds, new Point(150, 90), 500, 0);
-        Check.False(state.IsActive, "到顶自动停");
-
-        state.Update(bounds, new Point(150, 90), 0, 100);
-        Check.False(state.IsActive, "没有可滚动高度不触发");
-
-        state.Update(new Rect(0, 0, 0, 0), new Point(0, 0), 500, 100);
-        Check.False(state.IsActive, "空容器不触发");
-
+        // 停留不足离开边缘区：立即取消、不滚；再次进入需重新停留 220ms。
         state.Reset();
-        state.Update(bounds, new Point(150, 104), 500, 100);
-        double near = state.SpeedPerFrame;
-        state.Reset();
-        state.Update(bounds, new Point(150, 144), 500, 100);
-        double far = state.SpeedPerFrame;
-        Check.True(Math.Abs(near) > Math.Abs(far) && Math.Abs(far) > 0, "越靠近边缘滚动越快");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 2000);   // 距下边 10
+        Check.True(state.IsWaiting, "进入下边缘开始等待");
+        state.Update(bounds, new Point(150, 230), 500, 100, nowMs: 2100);
+        Check.False(state.IsEngaged || state.IsWaiting || state.IsActive, "停留不足离开边缘区立即取消");
+        Check.Equal(0.0, state.SpeedPerFrame, "取消后速度为 0");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 2300);
+        Check.True(state.IsWaiting && !state.IsActive, "重新进入边缘重新计时，不沿用上次等待");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 2519);
+        Check.False(state.IsActive, "重新进入 219ms 不激活");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 2520);
+        Check.True(state.IsActive && state.Direction == 1, "重新进入满 220ms 才向下滚");
 
+        // 快速划过：进入后很快离开，不滚任何像素。
         state.Reset();
-        state.Update(bounds, new Point(150, bounds.Top - DragScrollMath.EdgeZone - 1), 500, 100);
-        Check.False(state.IsActive, "超出边缘区（容器上方）不触发");
+        state.Update(bounds, new Point(150, 90), 500, 100, nowMs: 3000);
+        Check.True(state.IsWaiting, "快速划入边缘先等待");
+        state.Update(bounds, new Point(150, 200), 500, 100, nowMs: 3050);
+        Check.False(state.IsEngaged, "快速划出边缘立即取消");
+        state.Update(bounds, new Point(150, 200), 500, 100, nowMs: 3300);
+        Check.False(state.IsActive, "快速划过之后也不补激活");
+        Check.Equal(0.0, state.SpeedPerFrame, "快速划过无速度");
+
+        // 等待中横向移出容器 / 方向切换重置延迟。
+        state.Reset();
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 4000);
+        state.Update(bounds, new Point(-1, 120), 500, 100, nowMs: 4100);
+        Check.False(state.IsEngaged, "等待中横向移出容器立即取消");
+        state.Update(bounds, new Point(150, 120), 500, 100, nowMs: 4200);
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 4300);
+        Check.True(state.IsWaiting && state.Direction == 1, "等上边时切到下边 → 新方向重新等待");
+        Check.False(state.IsActive, "切方向不沿用旧方向等待");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 4519);
+        Check.False(state.IsActive, "切方向后 219ms 未激活");
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 4520);
+        Check.True(state.IsActive && state.Direction == 1, "切方向满 220ms 才向下滚");
+
+        // 激活后滞回 +10px 仍滚，超过即停；再次进入需重新等 220ms。
+        state.Reset();
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 5000);   // 距下边 10
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 5220);
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 5340);
+        double target10 = DragScrollMath.TargetSpeedPerFrame(10);
+        Near(target10, state.SpeedPerFrame, 1e-9, "下边缘距 10 达目标速度");
+        state.Update(bounds, new Point(150, 258), 500, 100, nowMs: 5360);   // 距下边 42 = 32 + 10
+        Check.True(state.IsActive && state.Direction == 1, "激活后滞回 +10px 仍保持滚动");
+        Near(0.7, state.SpeedPerFrame, 1e-9, "滞回带内 ratio 按 0 → 最小速度 0.7px 不跳速");
+        state.Update(bounds, new Point(150, 257), 500, 100, nowMs: 5380);   // 距下边 43 > 32 + 10
+        Check.False(state.IsEngaged || state.IsActive, "离开滞回带（>+10px）立即停止并清状态");
+        Check.Equal(0.0, state.SpeedPerFrame, "离开滞回带速度归零");
+        state.Update(bounds, new Point(150, 258), 500, 100, nowMs: 5400);
+        Check.False(state.IsEngaged, "原有滞回带内未重新进入边缘区不复活");
+        state.Update(bounds, new Point(150, 280), 500, 100, nowMs: 5500);   // 距下边 20 重新进入
+        Check.True(state.IsWaiting && !state.IsActive, "重新进入需重新停留 220ms");
+        state.Update(bounds, new Point(150, 280), 500, 100, nowMs: 5719);
+        Check.False(state.IsActive, "重新进入 219ms 不激活");
+        state.Update(bounds, new Point(150, 280), 500, 100, nowMs: 5720);
+        Check.True(state.IsActive, "重新进入满 220ms 才恢复滚动");
+
+        // 到顶 / 到底立即停；不可滚动不等待。
+        state.Update(bounds, new Point(150, 290), 500, 500, nowMs: 5740);
+        Check.False(state.IsEngaged || state.IsActive, "到底立即停并清状态");
+        state.Reset();
+        state.Update(bounds, new Point(150, 120), 500, 0, nowMs: 6000);
+        Check.False(state.IsEngaged, "到顶不进入等待 / 滚动");
+        state.Update(bounds, new Point(150, 120), 0, 100, nowMs: 6100);
+        Check.False(state.IsEngaged, "没有可滚动高度不触发");
+        state.Update(new Rect(0, 0, 0, 0), new Point(0, 0), 500, 100, nowMs: 6200);
+        Check.False(state.IsEngaged, "空容器不触发");
+        state.Update(bounds, new Point(150, bounds.Top - DragScrollMath.EdgeZone - 1), 500, 100, nowMs: 6300);
+        Check.False(state.IsEngaged, "超出 32px 边缘区（容器上方）不触发");
+
+        // 激活中到界：向下滚动抵达底部后立即停。
+        state.Reset();
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 7000);
+        state.Update(bounds, new Point(150, 290), 500, 100, nowMs: 7220);
+        Check.True(state.IsActive, "底部激活前置");
+        state.Update(bounds, new Point(150, 290), 500, 499.8, nowMs: 7240);
+        Check.False(state.IsEngaged, "激活后滚动到底立即停");
+    }
+
+    private static void Near(double expected, double actual, double tolerance, string what)
+    {
+        Check.True(Math.Abs(expected - actual) <= tolerance,
+            $"{what}（期望 {expected:0.######}，实际 {actual:0.######}，容差 {tolerance:0.#########}）");
     }
 
     private static void RailIntent()
@@ -986,9 +1091,17 @@ internal static class PanelDragSuite
         Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(5, 150), hosts),
             "横向在容器范围外不选（左侧栏不触发）");
         Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 560), hosts),
-            "距上下文下边缘超过 56px 不选");
+            "距上下文下边缘超过 32px 不选");
         Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 20), hosts),
-            "距全局上边缘超过 56px 不选");
+            "距全局上边缘超过 32px 不选");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 532), hosts),
+            "恰好距上下文下边缘 32px 仍选上下文容器");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 533), hosts),
+            "距上下文下边缘 33px 不选");
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 48), hosts),
+            "恰好距全局上边缘 32px 仍选全局容器");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 47), hosts),
+            "距全局上边缘 33px 不选");
         Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 300), Array.Empty<Rect>()),
             "没有容器返回 -1");
 

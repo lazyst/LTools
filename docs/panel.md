@@ -124,9 +124,16 @@
   会穿过去导致占位闪）。
 - 拖拽中滚轮与自动滚动封装在 `DragAutoScroll`（纯计算 `DragScrollMath` / `EdgeScrollState`）：`DragSortBase.AutoScrollHostAt`
   按指针位置解析当前容器；窗口 `PreviewMouseWheel` 仅在拖动中、指针位于解析出的容器内时接管并滚动该容器，滚完立刻重算落点。
-  指针进入容器上 / 下 `EdgeZone` 后按距离渐进滚动，带 `Hysteresis` 滞回，到顶 / 到底 / 离开容器 / 横向移出
-  （如左侧场景栏）即停。面板管理把它固定解析为 `DetailScroll`；超级面板按指针在 `GlobalScroll` / `ContextScroll`
-  之间选目标（指针在哪个容器或在它的 56px 边缘区内就滚哪个，不误滚源区），并通过 `AutoScrollGuard` 在两条场景标签条上方
+  自动滚动采用「停留确认 + 渐加速」：`EdgeZone = 32 DIP`，指针进入容器上 / 下边缘区且容器可向该方向滚动后先进入等待，
+  连续停留满 `ActivateDelayMs = 220ms` 才激活；220ms 内离开边缘区、横向移出、切换方向或松手 / 取消立即取消且不滚任何像素
+  （再次进入重新等待 220ms）。激活后允许 `Hysteresis = 10 DIP` 滞回带（滞回带内深度比例按 0 算，不跳速），
+  离开滞回带、横向移出、到顶 / 到底、松手 / Esc 或反向切侧立即停并清状态。速度按深度二次缓起：
+  `ratio = clamp(1 - distance / 32, 0, 1)`、`factor = 0.07 + (1 - 0.07) × ratio²`，边缘区内侧约 `0.7px/16ms`（≈42px/s），
+  贴边最高 `MaxStepPerFrame = 10`（`10px/16ms` ≈ 600px/s，约为旧版一半）；激活后以 `RampMs = 120ms` 线性渐加速
+  （`clamp(elapsed / 120, 0, 1)`，单调且不超调）到当前深度目标速度，之后随指针深度实时变化。时间取自
+  `Environment.TickCount64` 并作为参数注入 `EdgeScrollState`，便于 selftest 用确定性时间戳断言 219/220ms 与 ramp；
+  拖拽中滚轮滚动保持原行为不受影响。面板管理把滚动容器固定解析为 `DetailScroll`；超级面板按指针在 `GlobalScroll` /
+  `ContextScroll` 或它们的 32px 边缘区内选目标（不误滚源区），并通过 `AutoScrollGuard` 在两条场景标签条上方
   压住顶部误触发。切换目标场景后容器仍按指针重新解析，自动滚动对正确容器继续生效。
 - 分组卡片左侧手柄起拖（不抢名称 TextBox）；`PanelLibrary.MoveGroup` 原地改场景分组列表并立即 `Save` +
   `ConfigStore.NotifyChanged`，`Revision` 让超级面板显示顺序同步。超级面板分组轨道拖拽复用同一 `MoveGroup` 口径。
@@ -148,10 +155,11 @@
   - 搜索态禁止拖动；Esc 取消不切（未到 650ms）/ 不移动 / 清幽灵与占位；分组轨道悬停与按压在全部磁贴拖动期间阻塞。
 - 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景 / 跨区域移动引用；目标分组已有同一个动作引用时
   只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）；源分组移空仍保留空分组。
-- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 轨道防误触 / 悬停阈值 / 跨区标签落点 /
-  跨区自动滚动容器选择 / 分组落点命中（网格 / 空分组标题 / 视口空白就近 / 视口外）/ 跨区磁贴移动去重与落盘 /
-  窗口空白右键范围）；真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`
-  （`PanelDragSmoke` 含两区标签悬停切换、直落、自动滚动目标容器、空「常用」与全局空分组真实落位、源标签 no-op 与三类菜单已移除断言）。
+- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机（32px、220ms 停留、10px 滞回、120ms 渐加速、二次缓起）/
+  轨道防误触 / 悬停阈值 / 跨区标签落点 / 跨区自动滚动容器选择 / 分组落点命中（网格 / 空分组标题 / 视口空白就近 / 视口外）/
+  跨区磁贴移动去重与落盘 / 窗口空白右键范围）；真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`
+  （`PanelDragSmoke` 含两区标签悬停切换、直落、自动滚动真实计时（快扫不滚 / 停留约 220ms 激活 / 渐加速 / 停止）与目标容器、
+  空「常用」与全局空分组真实落位、源标签 no-op 与三类菜单已移除断言）。
 
 ## 5. 复制 / 粘贴
 

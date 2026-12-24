@@ -160,6 +160,8 @@
   `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴时隐藏；纯逻辑见 `SceneAddState`。
   拖动磁贴可悬停任意一条标签条的场景标签（含另一区与「通用」）约 650ms 后切换该区场景；标签底色高亮 + 底部 2px
   主色进度，两条标签条行为一致，并都作为拖拽自动滚动禁区；直接落到任一标签按目标场景第一组末尾（同区源场景标签 no-op）。
+  拖拽边缘自动滚动参数单一来源 `DragScrollMath`：边缘区 32 DIP / 停留确认 220ms / 滞回 10 DIP / 渐加速 120ms /
+  二次缓起最高约 600px/s（详见 `docs/panel.md` §4）。
 - **分组轨道**（超级面板左缘）：列宽 22，整列在区块高度内垂直居中；分组过多溢出时由 `MaxHeight` 约束贴顶并用
   `RailScrollBar` 竖向细滚动条滚动。锚点固定槽位 24×14、末尾加号固定槽位 24×24、中轴统一 x=11；横线 / 竖点手柄 /
   当前分组主色线只换内部图形不改槽位，视觉状态用附加属性 `RailVisual.IsGrip` / `RailVisual.IsHot`；防误触纯逻辑

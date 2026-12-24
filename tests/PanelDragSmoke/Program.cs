@@ -1276,15 +1276,87 @@ internal static class Program
                 Check("⑳ 拖动中滚轮仍可滚动当前区", afterWheel > beforeWheel + 10,
                     $"offset {beforeWheel:F1} → {afterWheel:F1}");
 
-                MoveTo(edge);
-                Pump(p2, 100);
-                double beforeAuto = scroll.VerticalOffset;
-                Pump(p2, 520);
-                double afterAuto = scroll.VerticalOffset;
-                Check("⑳ 靠近下边缘自动向下滚动", afterAuto > beforeAuto + 10,
-                    $"offset {beforeAuto:F1} → {afterAuto:F1}");
+                // 方案 A 手感（真实计时）：快扫 <220ms 不滚；停留 >=220ms 激活；120ms 渐加速；离开/移出/到底即停。
+                scroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 80);
+                Type dragMath = Lt.GetType("LTools.Views.Controls.DragScrollMath", true)!;
+                double TargetSpeedPerFrame(double distance) => (double)dragMath
+                    .GetMethod("TargetSpeedPerFrame", Any)!.Invoke(null, new object[] { distance })!;
+                TileGridPanel? HoleGrid()
+                {
+                    foreach (StackPanel blk in globalHost.Children.OfType<StackPanel>())
+                    {
+                        TileGridPanel? g = blk.Children.OfType<TileGridPanel>().FirstOrDefault();
+                        if (g != null && g.Children.OfType<System.Windows.Shapes.Rectangle>().Any()) return g;
+                    }
+                    return null;
+                }
 
                 Point outside = new(sr.Left - 14, edge.Y);
+                double dpiScale = VisualTreeHelper.GetDpi(p2).DpiScaleY;
+                double edgeDistanceDip = Math.Max(0, (sr.Bottom - edge.Y) / dpiScale);
+                double expectedSpeed = TargetSpeedPerFrame(edgeDistanceDip) / 16.0 * 1000.0;
+
+                // 1) 快扫：进入下边缘 130ms（<220ms）就离开，取消且不滚任何像素。
+                double baseOffset = scroll.VerticalOffset;
+                MoveTo(edge);
+                Pump(p2, 130);
+                double quickHold = scroll.VerticalOffset - baseOffset;
+                MoveTo(mid);
+                Pump(p2, 240);
+                Check("⑳ 边缘快扫（停留不足 220ms）离开后不滚",
+                    Math.Abs(quickHold) < 0.2 && Math.Abs(scroll.VerticalOffset - baseOffset) < 0.2,
+                    $"入边130ms={quickHold:F2} 离开后={scroll.VerticalOffset - baseOffset:F2}");
+
+                // 2) 停留 140ms 仍未滚；满 220ms 后激活并开始向下滚（小步轮询记下首次滚动时刻）。
+                double enterOffset = scroll.VerticalOffset;
+                MoveTo(edge);
+                Pump(p2, 140);
+                double wait140 = scroll.VerticalOffset - enterOffset;
+                Check("⑳ 停留 140ms 未到 220ms 不滚",
+                    Math.Abs(wait140) < 0.05, $"delta={wait140:F2}");
+                var firstWatch = System.Diagnostics.Stopwatch.StartNew();
+                while (scroll.VerticalOffset <= enterOffset + 0.02 && firstWatch.ElapsedMilliseconds < 600)
+                    Pump(p2, 8);
+                firstWatch.Stop();
+                double activationWait = 140 + firstWatch.Elapsed.TotalMilliseconds;
+                Check("⑳ 停留约 220ms 后激活并开始向下滚动",
+                    scroll.VerticalOffset > enterOffset + 0.02 && activationWait >= 180 && activationWait <= 450,
+                    $"start≈{activationWait:F0}ms delta={scroll.VerticalOffset - enterOffset:F2}");
+
+                // 3) 渐加速：首次滚动后的早段速度明显低于稳定目标速度；稳定段符合深度二次曲线口径。
+                double ramp0 = scroll.VerticalOffset;
+                var rampWatch = System.Diagnostics.Stopwatch.StartNew();
+                Pump(p2, 60);
+                rampWatch.Stop();
+                double rampSpeed = (scroll.VerticalOffset - ramp0) /
+                                   Math.Max(1.0, rampWatch.Elapsed.TotalMilliseconds) * 1000.0;
+                Pump(p2, 140);
+                double sus0 = scroll.VerticalOffset;
+                var susWatch = System.Diagnostics.Stopwatch.StartNew();
+                Pump(p2, 180);
+                susWatch.Stop();
+                double susSpeed = (scroll.VerticalOffset - sus0) /
+                                  Math.Max(1.0, susWatch.Elapsed.TotalMilliseconds) * 1000.0;
+                Check("⑳ 激活后 120ms 渐加速：早段速度明显低于稳定速度",
+                    rampSpeed > 0 && susSpeed > rampSpeed * 1.35,
+                    $"ramp={rampSpeed:F0}px/s sustain={susSpeed:F0}px/s");
+                Check("⑳ 稳定段速度符合二次缓起 + 贴边限速口径",
+                    Math.Abs(susSpeed - expectedSpeed) <= expectedSpeed * 0.45,
+                    $"actual={susSpeed:F0}px/s expected≈{expectedSpeed:F0}px/s dist={edgeDistanceDip:F1}DIP");
+
+                TileGridPanel? holeGrid = HoleGrid();
+                var holeRect = (holeGrid?.Children.OfType<System.Windows.Shapes.Rectangle>().FirstOrDefault() is { } holeFx)
+                    ? Rect(holeFx)
+                    : System.Windows.Rect.Empty;
+                Rect viewport = Rect(scroll);
+                Check("⑳ 自动滚动中占位随落点更新并留在可见视口",
+                    holeGrid != null && !holeRect.IsEmpty
+                    && holeRect.Bottom > viewport.Top - 16 && holeRect.Top < viewport.Bottom + 16,
+                    $"hole={(holeGrid != null ? "有" : "无")} rect={holeRect} viewport={viewport}");
+
+                // 4) 横向移出滚动区立即停并清状态。
                 MoveTo(outside);
                 Pump(p2, 120);
                 double stoppedOut = scroll.VerticalOffset;
@@ -1293,9 +1365,14 @@ internal static class Program
                     Math.Abs(scroll.VerticalOffset - stoppedOut) < 1.0,
                     $"{stoppedOut:F1} → {scroll.VerticalOffset:F1}");
 
+                // 5) 再次进入需重新停留 220ms；随后滚到底并立即停。
+                double reenterOffset = scroll.VerticalOffset;
                 MoveTo(edge);
                 Pump(p2, 100);
-                for (int i = 0; i < 30 && scroll.VerticalOffset < scroll.ScrollableHeight - 1; i++)
+                double reenterWait = scroll.VerticalOffset - reenterOffset;
+                Check("⑳ 重新进入边缘 100ms 未到 220ms 不滚",
+                    Math.Abs(reenterWait) < 0.05, $"delta={reenterWait:F2}");
+                for (int i = 0; i < 35 && scroll.VerticalOffset < scroll.ScrollableHeight - 1; i++)
                     Pump(p2, 100);
                 double atBottom = scroll.VerticalOffset;
                 Check("⑳ 滚到底部", atBottom >= scroll.ScrollableHeight - 1.5,
