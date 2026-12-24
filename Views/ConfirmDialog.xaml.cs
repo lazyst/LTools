@@ -55,6 +55,17 @@ public partial class ConfirmDialog : Window
         Loaded += (_, _) => OkBtn.Focus();
     }
 
+    /// <summary>通用确认 / 提示对话框：面板是 Owner 时标记模态交互态（钩子不把点确认框算点外部）。</summary>
+    private static void ShowDialogTracked(Window dialog, Window? owner)
+    {
+        if (owner is SuperPanelWindow panel)
+        {
+            using (panel.BeginModal()) dialog.ShowDialog();
+            return;
+        }
+        dialog.ShowDialog();
+    }
+
     /// <summary>是/否确认。danger=true 时确认按钮为红色。返回是否确认。</summary>
     /// <param name="topmost">跨进程宿主（钉住的置顶面板）传来时强制置顶，不让模态框被置顶面板盖住。</param>
     public static bool Confirm(Window? owner, string title, string message, bool danger = false,
@@ -62,7 +73,7 @@ public partial class ConfirmDialog : Window
     {
         var dlg = new ConfirmDialog(title, message, danger, false, false, okText, cancelText);
         ApplyOwner(dlg, owner, topmost);
-        dlg.ShowDialog();
+        ShowDialogTracked(dlg, owner);
         return dlg._ok;
     }
 
@@ -83,7 +94,7 @@ public partial class ConfirmDialog : Window
         // 所以显示出来后再补一次——否则这一扇会一直挂着。
         using var registration = cancel.Register(() => CloseFromAnyThread(dlg));
         dlg.Loaded += (_, _) => { if (cancel.IsCancellationRequested) CloseFromAnyThread(dlg); };
-        dlg.ShowDialog();
+        ShowDialogTracked(dlg, owner);
         return dlg._ok;
     }
 
@@ -108,7 +119,7 @@ public partial class ConfirmDialog : Window
     {
         var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null, null);
         ApplyOwner(dlg, owner, topmost);
-        dlg.ShowDialog();
+        ShowDialogTracked(dlg, owner);
     }
 
     /// <summary>三选：保存 / 不保存 / 取消（速记、动作编辑器关闭时共用）。</summary>
@@ -116,7 +127,7 @@ public partial class ConfirmDialog : Window
     {
         var dlg = new ConfirmDialog(title, message, false, false, true, null, null);
         ApplyOwner(dlg, owner);
-        dlg.ShowDialog();
+        ShowDialogTracked(dlg, owner);
         if (dlg._ok) return SaveConfirmResult.Save;
         if (dlg._discard) return SaveConfirmResult.Discard;
         return SaveConfirmResult.Cancel;

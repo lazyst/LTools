@@ -265,6 +265,9 @@ internal static class LinkSuite
         Check.True(state?.Open == true, "面板状态往返：开着");
         Check.True(state?.Pinned == true && state.Active && state.Hwnd == 4242, "面板状态往返：钉住 / 前台 / 句柄");
         Check.True(state?.Menus is [{ Left: 1, Top: 2, Right: 3, Bottom: 4 }], "面板状态往返：菜单矩形");
+        PanelStateEvent? modalState = RoundTrip(LinkMessage.Request(13, LinkMethods.EventPanelState,
+            new PanelStateEvent(true, Modal: true, Interacting: true))).Read<PanelStateEvent>();
+        Check.True(modalState is { Modal: true, Interacting: true }, "面板状态往返：模态确认框");
 
         // 运行表（执行器 → 宿主）：面板磁贴右上角的绿色角标靠它。
         RunStateEvent? runState = RoundTrip(LinkMessage.Request(14, LinkMethods.EventRunState,
@@ -298,6 +301,11 @@ internal static class LinkSuite
         PanelHostBridge.ApplyPanelState(state! with { Pinned = false });
         Check.True(MouseHook.IsOutsidePanel(HookMirror.Panel, 0, 0), "未钉住：点外面算关闭");
         Check.True(Features.SuperPanel.ShouldDismissAfterUse(false), "未钉住：用完即收要收");
+
+        // 面板内模态确认框开着：镜像带 Modal / Interacting，点在面板外也不算「点外部」。
+        PanelHostBridge.ApplyPanelState(state! with { Pinned = false, Modal = true, Interacting = true });
+        Check.True(HookMirror.Panel.Modal && HookMirror.Panel.Interacting, "模态确认框：镜像带 Modal / Interacting");
+        Check.False(MouseHook.IsOutsidePanel(HookMirror.Panel, 0, 0), "模态确认框：点外面不算关闭");
 
         PanelHostBridge.DropPanelState();
         Check.False(HookMirror.Panel.Open, "断开：面板按关处理");

@@ -20,8 +20,9 @@ namespace LTools.Features.Panel;
 /// 面板窗口与设置「面板管理」页共用，保证两处的「新建 / 选择 / 编辑 / 删除」行为一致。
 /// </summary>
 /// <remarks>
-/// 面板窗口是「用完即收」的：未钉住时调用方先关面板并把 <c>owner</c> 传 null；钉住时面板保留，
-/// 把自己的窗口当 <c>owner</c> 传进来（对话框居中在面板上、置顶跟随面板）。设置页传自己的窗口。
+/// 打开编辑器等外部窗口沿用「用完即收」：未钉住时调用方先关面板并把 <c>owner</c> 传 null；钉住时面板保留，
+/// 把自己的窗口当 <c>owner</c> 传进来（对话框居中在面板上、置顶跟随面板）。磁贴右键「删除动作」例外：
+/// 确认框直接拿面板当 <c>owner</c>，未钉住与钉住都保持面板可见、不关不隐藏。设置页传自己的窗口。
 /// </remarks>
 internal static class PanelActionOps
 {
@@ -293,7 +294,7 @@ internal static class PanelActionOps
         });
     }
 
-    /// <summary>删除动作（确认框列出面板引用位置）；返回是否删除。</summary>
+    /// <summary>删除动作（确认框列出面板引用位置；owner 传面板时对话框随面板居中置顶且面板保持）；返回是否删除。</summary>
     public static bool Delete(Window? owner, string id)
     {
         if (!ConfirmDialog.Confirm(owner, "删除动作", ActionRemoval.ConfirmMessage(id), danger: true))

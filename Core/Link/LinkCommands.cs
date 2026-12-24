@@ -247,7 +247,8 @@ internal sealed record PanelStateEvent(
     bool Interacting = false,
     bool Active = false,
     long Hwnd = 0,
-    List<PanelMenuRect>? Menus = null);
+    List<PanelMenuRect>? Menus = null,
+    bool Modal = false);
 
 /// <summary>面板上开着的一块右键菜单（含已展开的子菜单），屏幕物理像素。</summary>
 internal sealed record PanelMenuRect(int Left, int Top, int Right, int Bottom);

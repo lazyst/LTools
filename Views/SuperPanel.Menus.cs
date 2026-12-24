@@ -977,10 +977,10 @@ public partial class SuperPanelWindow
         RebuildAll();
     }
 
+    /// <summary>面板里删除动作：确认框以面板为 Owner 原地弹出（不关不隐藏面板），确认删除后重建磁贴。</summary>
     private void DeleteAction(string id)
     {
-        using var aside = Features.SuperPanel.StepAside();
-        PanelActionOps.Delete(null, id);
+        if (PanelActionOps.Delete(this, id)) RebuildAll();
     }
 
     /// <summary>导出一个动作（<c>.ltact</c>）：先让开面板再开保存对话框。</summary>

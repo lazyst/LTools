@@ -191,6 +191,7 @@ internal static class SuperPanel
             Open = true,
             Pinned = w.IsPinned,
             Interacting = w.InteractCount > 0,
+            Modal = w.ModalCount > 0,
             Active = w.IsActive,
             Hwnd = hwnd,
             MenuRects = w.OpenMenuRects(),

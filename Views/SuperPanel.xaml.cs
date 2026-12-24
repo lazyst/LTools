@@ -26,8 +26,9 @@ namespace LTools.Views;
 /// </summary>
 /// <remarks>
 /// <para>
-/// **用完即收**：执行动作、打开设置、新建 / 编辑 / 复制 / 删除动作等入口都先关面板再开对话框，
-/// 不把隐藏的面板当 Owner（隐藏 Owner 会让模态框出现时闪黑块，还会挡住长按右键手势）。
+/// **用完即收**：执行动作、打开设置、新建 / 编辑 / 复制等入口未钉住时先关面板；需要打开的模态面板用
+/// `StepAside` 隐藏让开，不把隐藏的面板当 Owner（隐藏 Owner 会让模态框出现时闪黑块，还会挡住长按右键手势）。
+/// 磁贴右键「删除动作」与删除分组 / 场景等面板内确认框不同：以本面板为 Owner 原地弹出，面板保持可见（不关不隐藏）。
 /// </para>
 /// <para>
 /// 搜索框是普通 <see cref="TextBox"/>：打开即聚焦，正常 IME 输入。全局钩子只拦 Esc，
@@ -52,6 +53,7 @@ public partial class SuperPanelWindow : Window
     private int _selected = -1;
     private bool _pinned;
     private int _interactCount;
+    private int _modalCount;
     private ContextMenu? _openMenu;
 
     /// <summary>面板主区停在哪一页（左栏三个入口）。只在窗口关闭时落盘，切页不落盘。</summary>
@@ -95,7 +97,33 @@ public partial class SuperPanelWindow : Window
     private Border? _contextPad;
 
     /// <summary>供 <see cref="Features.SuperPanel"/> 判断是否有菜单 / 对话框正打开。</summary>
-    internal int InteractCount => _interactCount;
+    internal int InteractCount => _interactCount + _modalCount;
+
+    /// <summary>面板上是否正开着以本面板为 Owner 的模态确认框。</summary>
+    internal int ModalCount => _modalCount;
+
+    /// <summary>面板内模态框显示期间：钩子镜像标记 <c>Modal</c> / <c>Interacting</c>，点确认框不算点外部。</summary>
+    internal IDisposable BeginModal()
+    {
+        _modalCount++;
+        Features.SuperPanel.PublishMirror();
+        return new ModalScope(this);
+    }
+
+    private sealed class ModalScope : IDisposable
+    {
+        private SuperPanelWindow? _owner;
+        public ModalScope(SuperPanelWindow owner) => _owner = owner;
+
+        public void Dispose()
+        {
+            SuperPanelWindow? owner = _owner;
+            if (owner == null) return;
+            _owner = null;
+            if (owner._modalCount > 0) owner._modalCount--;
+            Features.SuperPanel.PublishMirror();
+        }
+    }
 
     /// <summary>是否已钉住（点外部不关闭）。</summary>
     internal bool IsPinned => _pinned;
@@ -454,6 +482,7 @@ public partial class SuperPanelWindow : Window
         _selected = -1;
         _blankDragArmed = false;
         _interactCount = 0;
+        _modalCount = 0;
         SetPinned(false);
         if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Text = string.Empty;
         _searchDebounce.Cancel();   // 清空搜索框引起的那次防抖不用再跑，重建与否交给下面的内容指纹

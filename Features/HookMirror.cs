@@ -29,6 +29,8 @@ internal static class HookMirror
         public bool Open;
         public bool Pinned;
         public bool Interacting;
+        /// <summary>面板上正开着以面板为 Owner 的模态确认框：点确认框（即使坐标在面板外）不算点外部。</summary>
+        public bool Modal;
         public bool Active;
         public IntPtr Hwnd;
         /// <summary>当前打开的右键菜单（含已展开子菜单）矩形；菜单未开为空数组。</summary>

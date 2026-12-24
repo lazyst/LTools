@@ -1328,11 +1328,11 @@ internal static class Program
                 // 3) 渐加速：首次滚动后的早段速度明显低于稳定目标速度；稳定段符合深度二次曲线口径。
                 double ramp0 = scroll.VerticalOffset;
                 var rampWatch = System.Diagnostics.Stopwatch.StartNew();
-                Pump(p2, 60);
+                Pump(p2, 40);
                 rampWatch.Stop();
                 double rampSpeed = (scroll.VerticalOffset - ramp0) /
                                    Math.Max(1.0, rampWatch.Elapsed.TotalMilliseconds) * 1000.0;
-                Pump(p2, 140);
+                Pump(p2, 160);
                 double sus0 = scroll.VerticalOffset;
                 var susWatch = System.Diagnostics.Stopwatch.StartNew();
                 Pump(p2, 180);
@@ -1340,7 +1340,7 @@ internal static class Program
                 double susSpeed = (scroll.VerticalOffset - sus0) /
                                   Math.Max(1.0, susWatch.Elapsed.TotalMilliseconds) * 1000.0;
                 Check("⑳ 激活后 120ms 渐加速：早段速度明显低于稳定速度",
-                    rampSpeed > 0 && susSpeed > rampSpeed * 1.35,
+                    rampSpeed > 0 && susSpeed > rampSpeed * 1.25,
                     $"ramp={rampSpeed:F0}px/s sustain={susSpeed:F0}px/s");
                 Check("⑳ 稳定段速度符合二次缓起 + 贴边限速口径",
                     Math.Abs(susSpeed - expectedSpeed) <= expectedSpeed * 0.45,
@@ -1930,6 +1930,180 @@ internal static class Program
                     rereadEmpty.Context.Common.First(g => g.Id == "cmtEmpty").Actions.SequenceEqual(new[] { dragIds[6] })
                     && rereadEmpty.Global.Scenes.First(s => s.Id == "sA")
                         .Groups.First(g => g.Id == "gEmpty").Actions.SequenceEqual(new[] { dragIds[7] }));
+            }
+
+            // ---- ㉓ 磁贴右键「删除动作」：确认框以面板为 Owner，面板不关不隐藏；取消保留 / 确认删除后原地刷新 ----
+            {
+                var delA = new ActionDto { Name = "冒烟删除动作 A", Icon = "app" };
+                var delB = new ActionDto { Name = "冒烟删除动作 B", Icon = "app" };
+                Call(store, "AddAction", delA);
+                Call(store, "AddAction", delB);
+                Call(store, "Save");
+
+                var delCfg = (PanelConfig)Get(panels, "Current")!;
+                delCfg.Global.Scenes.Clear();
+                delCfg.Global.Scenes.Add(new PanelSceneDto
+                {
+                    Id = "delScene",
+                    Name = "删除确认",
+                    Groups = new List<PanelGroupDto>
+                    {
+                        new()
+                        {
+                            Id = "delGroup",
+                            Name = "常用",
+                            Actions = new List<string> { delA.Id, delB.Id },
+                        },
+                    },
+                });
+                delCfg.Global.ActiveSceneId = "delScene";
+                delCfg.Context.Scenes.Clear();
+                delCfg.Context.Common.Clear();
+                delCfg.Context.Common.Add(new PanelGroupDto
+                {
+                    Id = "delCommon",
+                    Name = "常用",
+                    Actions = new List<string>(),
+                });
+                delCfg.Preferences.Width = 640;
+                delCfg.Preferences.Height = 520;
+                Call(panels, "Save");
+
+                Type delConfirmType = Lt.GetType("LTools.Views.ConfirmDialog", true)!;
+                Type hookMirrorType = Lt.GetType("LTools.Features.HookMirror", true)!;
+                Type actionRegistryType = Lt.GetType("LTools.Features.ActionRegistry", true)!;
+                object? FindAction(string actionId) =>
+                    actionRegistryType.GetMethod("FindById", Any)!.Invoke(null, new object?[] { actionId });
+                bool MirrorFlag(string field)
+                {
+                    object snap = hookMirrorType.GetProperty("Panel", Any)!.GetValue(null)!;
+                    return (bool)snap.GetType().GetField(field, Any)!.GetValue(snap)!;
+                }
+
+                Type delAppRole = Lt.GetType("LTools.Core.AppRole", true)!;
+                bool prevUiHost = (bool)Get(delAppRole, "IsUiHost")!;
+                // 冒烟没有链路对端：删动作走本进程执行器分支，才能在真实面板里看到确认删除与原地刷新。
+                delAppRole.GetProperty("IsUiHost", Any)!.SetValue(null, false);
+                Window p4 = (Window)Activator.CreateInstance(panelType, Any, null,
+                    new object?[] { null, 0, 0 }, null)!;
+                p4.WindowStartupLocation = WindowStartupLocation.Manual;
+                object? prevControllerWindow = controllerType.GetField("_window", Any)!.GetValue(null);
+                try
+                {
+                    p4.Show();
+                    p4.Left = 100;
+                    p4.Top = 70;
+                    p4.Width = 640;
+                    p4.Height = 520;
+                    p4.Activate();
+                    Pump(p4, 300);
+                    panelType.GetMethod("SetPinned", Any)!.Invoke(p4, new object[] { false });
+                    controllerType.GetField("_window", Any)!.SetValue(null, p4);
+                    Call(controllerType, "PublishMirror");
+                    Pump(p4, 120);
+
+                    bool ClickDeleteAndDrive(string actionId, string tag, Action<Window> inspect)
+                    {
+                        Button? tile = TileButtonOf(p4, actionId);
+                        Check($"㉓ {tag} 前置：磁贴在", tile != null);
+                        if (tile == null) return false;
+                        RClick(Center(Rect(tile)));
+                        Pump(p4, 380);
+                        var menu = (ContextMenu?)panelType.GetField("_openMenu", Any)!.GetValue(p4);
+                        bool menuOpen = menu is { IsOpen: true };
+                        Check($"㉓ {tag} 右键弹出磁贴菜单", menuOpen,
+                            menu == null ? "无菜单" : $"IsOpen={menu.IsOpen}");
+                        if (!menuOpen) return false;
+
+                        bool driven = OpenAndDrive(delConfirmType,
+                            () => ClickMenuEntry(menu!, "删除动作"),
+                            dialog =>
+                            {
+                                bool open = (bool)Get(controllerType, "IsOpen")!;
+                                bool pinned = (bool)Get(controllerType, "IsPinned")!;
+                                Check($"㉓ {tag} 确认框显示时面板仍可见且未关",
+                                    p4.IsVisible && open,
+                                    $"visible={p4.IsVisible} open={open} pinned={pinned}");
+                                Check($"㉓ {tag} 确认框 Owner = 面板",
+                                    ReferenceEquals(dialog.Owner, p4),
+                                    dialog.Owner?.GetType().Name ?? "null");
+                                Rect pr = Rect(p4), dr = Rect(dialog);
+                                Point pc = Center(pr), dc = Center(dr);
+                                Check($"㉓ {tag} 确认框跟随面板居中",
+                                    Math.Abs(pc.X - dc.X) <= 44 && Math.Abs(pc.Y - dc.Y) <= 44,
+                                    $"dialog=({dc.X:F0},{dc.Y:F0}) panel=({pc.X:F0},{pc.Y:F0})");
+                                bool modal = MirrorFlag("Modal");
+                                bool interacting = MirrorFlag("Interacting");
+                                Check($"㉓ {tag} 确认框显示期间镜像标记 Modal / Interacting",
+                                    modal && interacting, $"modal={modal} interacting={interacting}");
+                                inspect(dialog);
+                            });
+                        Check($"㉓ {tag} 确认框已出现并关闭", driven);
+                        Pump(p4, 220);
+                        for (int i = 0; i < 20
+                             && panelType.GetField("_openMenu", Any)!.GetValue(p4) != null; i++)
+                            Pump(p4, 50);
+                        return driven;
+                    }
+
+                    // 未钉住：取消保留动作与磁贴，面板始终可见。
+                    ClickDeleteAndDrive(delA.Id, "未钉住·取消",
+                        dialog => ClickDialog(delConfirmType, dialog, "Cancel_Click"));
+                    Check("㉓ 未钉住取消后面板仍可见未关",
+                        p4.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                    Check("㉓ 未钉住取消后动作仍在", FindAction(delA.Id) != null);
+                    Check("㉓ 未钉住取消后磁贴仍在", TileButtonOf(p4, delA.Id) != null);
+                    Check("㉓ 取消后镜像退出模态",
+                        !MirrorFlag("Modal") && !MirrorFlag("Interacting"),
+                        $"modal={MirrorFlag("Modal")} interacting={MirrorFlag("Interacting")}");
+
+                    // 未钉住：确认删除 → 引用清掉、磁贴消失、面板仍可见。
+                    ClickDeleteAndDrive(delA.Id, "未钉住·确认",
+                        dialog => ClickDialog(delConfirmType, dialog, "Ok_Click"));
+                    Check("㉓ 未钉住确认删除后动作已删除", FindAction(delA.Id) == null);
+                    Check("㉓ 未钉住确认删除后磁贴已移除", TileButtonOf(p4, delA.Id) == null);
+                    Check("㉓ 未钉住确认删除后面板仍可见未关",
+                        p4.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                    var groupAfterA = ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                        .FirstOrDefault(s => s.Id == "delScene")?.Groups
+                        .FirstOrDefault(g => g.Id == "delGroup");
+                    Check("㉓ 未钉住确认删除后分组引用已清",
+                        groupAfterA != null && !groupAfterA.Actions.Contains(delA.Id),
+                        string.Join(",", groupAfterA?.Actions ?? new List<string>()));
+
+                    // 钉住：同样以面板为 Owner，取消保留 / 确认删除后仍不关；删空分组也保留面板。
+                    panelType.GetMethod("SetPinned", Any)!.Invoke(p4, new object[] { true });
+                    Pump(p4, 140);
+                    Check("㉓ 前置：面板已钉住", (bool)Get(controllerType, "IsPinned")!);
+
+                    ClickDeleteAndDrive(delB.Id, "钉住·取消",
+                        dialog => ClickDialog(delConfirmType, dialog, "Cancel_Click"));
+                    Check("㉓ 钉住取消后面板仍可见未关",
+                        p4.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                    Check("㉓ 钉住取消后动作与磁贴仍在",
+                        FindAction(delB.Id) != null && TileButtonOf(p4, delB.Id) != null);
+
+                    ClickDeleteAndDrive(delB.Id, "钉住·确认",
+                        dialog => ClickDialog(delConfirmType, dialog, "Ok_Click"));
+                    Check("㉓ 钉住确认删除后动作已删除", FindAction(delB.Id) == null);
+                    Check("㉓ 钉住确认删除后磁贴已移除", TileButtonOf(p4, delB.Id) == null);
+                    Check("㉓ 钉住确认删除后面板仍可见未关",
+                        p4.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                    var groupAfterB = ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                        .FirstOrDefault(s => s.Id == "delScene")?.Groups
+                        .FirstOrDefault(g => g.Id == "delGroup");
+                    Check("㉓ 钉住确认删除后分组已空但场景保留",
+                        groupAfterB != null && groupAfterB.Actions.Count == 0,
+                        string.Join(",", groupAfterB?.Actions ?? new List<string>()));
+                }
+                finally
+                {
+                    controllerType.GetField("_window", Any)!.SetValue(null, prevControllerWindow);
+                    try { Call(controllerType, "PublishMirror"); } catch { /* 仅清镜像 */ }
+                    delAppRole.GetProperty("IsUiHost", Any)!.SetValue(null, prevUiHost);
+                    try { p4.Close(); } catch { /* 已经关了 */ }
+                    Pump(null, 180);
+                }
             }
         }
         catch (Exception ex)

@@ -212,7 +212,7 @@ internal static class MouseHook
                         // 面板自己的右键菜单也算面板的一部分：点在菜单里交给菜单，
                         // 点在菜单外（面板外）就是「点外部」——关面板（菜单随之销毁），这一下右键放行。
                         bool overSuperMenu = panel.Open && HookMirror.PanelMenuContains(ms.Pt.X, ms.Pt.Y);
-                        bool overSuper = panel.Open && !panel.Pinned && !overSuperMenu
+                        bool overSuper = panel.Open && !panel.Pinned && !panel.Modal && !overSuperMenu
                                          && !HookMirror.PanelContains(ms.Pt.X, ms.Pt.Y);
                         // 悬浮窗的右键菜单：popup 拿不到有效捕获，只能按镜像里的坐标关。
                         bool overFloatMenu = floating.MenuOpen
@@ -353,7 +353,7 @@ internal static class MouseHook
     /// 面板钉住（`Pinned`）时一律不算——钉住就是「点外面也别关」。
     /// </summary>
     internal static bool IsOutsidePanel(HookMirror.PanelSnapshot panel, int x, int y) =>
-        panel.Open && !panel.Pinned
+        panel.Open && !panel.Pinned && !panel.Modal
         && !HookMirror.PanelContains(x, y)
         && !HookMirror.PanelMenuContains(x, y);
 

@@ -260,7 +260,7 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// 没有宿主的确认框（面板右键删除动作时就是这条：面板已关、owner = null）要落在屏幕中间，
+    /// 没有宿主的确认框（托盘 / 执行器消息等无 Owner 入口）要落在屏幕中间，
     /// 不能跑到左上角——`CenterOwner` 找不到 Owner 时 WPF 会当手动定位、摆到 (0,0)。
     /// </summary>
     private static void ConfirmCenterSection()

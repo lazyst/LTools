@@ -184,6 +184,7 @@ internal static class PanelHostBridge
             Open = state.Open,
             Pinned = state.Pinned,
             Interacting = state.Interacting,
+            Modal = state.Modal,
             Active = state.Active,
             Hwnd = new IntPtr(state.Hwnd),
             MenuRects = (state.Menus ?? new List<PanelMenuRect>())
