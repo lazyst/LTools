@@ -36,6 +36,7 @@ public partial class PanelManageView : UserControl
             {
                 GhostBody = tref => TileContent(tref.ActionId),
                 AutoScrollHost = DetailScroll,
+                AllowDrag = () => _groupDrag?.IsActive != true,
                 PointerMoved = p => _sceneHover?.Update(p),
                 Finished = OnTileDragFinished,
             };
@@ -46,7 +47,10 @@ public partial class PanelManageView : UserControl
             _groupDrag = new GroupDragSort(win, GhostLayer, DetailHost)
             {
                 AutoScrollHost = DetailScroll,
-                Finished = RefreshAll,
+                PointerMoved = p => _sceneHover?.Update(p),
+                SceneDropTarget = GroupSceneDropAt,
+                CrossSceneMoved = OnGroupCrossSceneMoved,
+                Finished = OnGroupDragFinished,
             };
         }
 
@@ -55,7 +59,7 @@ public partial class PanelManageView : UserControl
             _sceneHover = new SceneHoverDragSwitch(win, SceneList)
             {
                 CurrentKey = () => _selectedKey,
-                IsDragging = () => _tileDrag?.IsDragging == true,
+                IsDragging = () => _tileDrag?.IsDragging == true || _groupDrag?.IsDragging == true,
                 TargetChanged = OnSceneHoverTargetChanged,
                 SwitchRequested = OnSceneHoverSwitch,
             };
@@ -75,6 +79,7 @@ public partial class PanelManageView : UserControl
         MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
+        if (_tileDrag?.IsActive == true) return;
         EnsureTileDrag();
         var win = Window.GetWindow(this);
         if (win == null || _groupDrag == null) return;
@@ -86,6 +91,41 @@ public partial class PanelManageView : UserControl
     {
         _sceneHover?.Reset();
         RefreshAll();
+    }
+
+    private void OnGroupDragFinished()
+    {
+        _sceneHover?.Reset();
+        RefreshAll();
+    }
+
+    private void OnGroupCrossSceneMoved(string groupName, string sceneName)
+    {
+        Features.SuperPanel.Refresh();
+        SetStatus($"已移动分组「{groupName}」到「{sceneName}」", ok: true);
+    }
+
+    /// <summary>拖动分组时指针落在左侧场景行：返回该行对应的场景 / 通用分组列表；不在行上返回 null。</summary>
+    private GroupSceneDropTarget? GroupSceneDropAt(Point windowPoint)
+    {
+        var win = Window.GetWindow(this);
+        if (win == null) return null;
+        foreach (UIElement child in SceneList.Children)
+        {
+            if (child is not Button { IsVisible: true, CommandParameter: string key } button || key.Length == 0)
+                continue;
+            if (DragFx.BoundsInWindow(button, win) is not { } rect || !rect.Contains(windowPoint)) continue;
+
+            string name = SceneDisplayName(key);
+            if (name.Length == 0) return null;
+            List<PanelGroupDto>? groups;
+            if (key == CommonKey)
+                groups = PanelLibrary.Current.Context.Common;
+            else
+                groups = PanelLibrary.FindScene(key)?.Groups;
+            return groups == null ? null : new GroupSceneDropTarget(key, name, groups);
+        }
+        return null;
     }
 
     private void OnSceneHoverTargetChanged(string? key)
@@ -109,7 +149,9 @@ public partial class PanelManageView : UserControl
 
     private void OnSceneHoverSwitch(string key)
     {
-        if (_tileDrag?.IsDragging != true)
+        bool tileDragging = _tileDrag?.IsDragging == true;
+        bool groupDragging = _groupDrag?.IsDragging == true;
+        if (!tileDragging && !groupDragging)
         {
             _sceneHover?.Reset();
             return;
@@ -125,9 +167,17 @@ public partial class PanelManageView : UserControl
         BuildSceneList();
         RenderDetail();
         DetailScroll.UpdateLayout();
-        _tileDrag.ResetTargetAfterRebuild();
+        if (tileDragging)
+        {
+            _tileDrag!.ResetTargetAfterRebuild();
+            SetStatus($"已切换到场景「{name}」，移到右侧分组后松手落位", ok: true);
+        }
+        else
+        {
+            _groupDrag!.ResetTargetAfterRebuild();
+            SetStatus($"已切换到场景「{name}」，仍在场景行上松手可把分组移到该场景末尾", ok: true);
+        }
         _sceneHoverHintShown = false;
-        SetStatus($"已切换到场景「{name}」，移到右侧分组后松手落位", ok: true);
     }
 
     private static string SceneDisplayName(string key)

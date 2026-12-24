@@ -8,13 +8,17 @@ using LTools.Features.Panel;
 
 namespace LTools.Views.Controls;
 
+/// <summary>设置页分组拖动经过左侧场景行时的目标场景（键 / 展示名 / 分组列表）。</summary>
+internal sealed record GroupSceneDropTarget(string SceneKey, string SceneName, List<PanelGroupDto> Groups);
+
 /// <summary>
-/// 面板管理页「拖动分组卡片重排」：拖手柄起拖，幽灵跟随，两卡之间画主色插入指示线，
-/// 松手按边界写回 <c>Border.Tag</c> 对应的分组列表并刷新。
+/// 面板管理页「拖动分组卡片」：拖手柄起拖，幽灵跟随，同场景内两卡之间画主色插入指示线，
+/// 拖到左侧场景行上松手则把整个分组移到该场景 / 通用末尾（只做移动，不做拖拽合并）。
 /// </summary>
 /// <remarks>
 /// 输入 / 捕获 / 自动滚动 / Esc 由 <see cref="DragSortBase"/> 统一处理；
 /// 分组卡片仍留在可视树里（只降到半透明），落位提示由覆盖层的指示线负责。
+/// 场景行悬停 650ms 切换由调用方订阅 <see cref="PointerMoved"/> 驱动。
 /// </remarks>
 internal sealed class GroupDragSort : DragSortBase
 {
@@ -27,6 +31,15 @@ internal sealed class GroupDragSort : DragSortBase
     private Border? _indicator;
     private GroupDropResult _drop;
     private bool _hasDrop;
+
+    /// <summary>拖动中指针移动（窗口坐标）；面板管理页用它做左侧场景栏悬停切换。</summary>
+    public Action<Point>? PointerMoved { get; set; }
+
+    /// <summary>指针落在左侧场景行上时返回目标场景；松手按目标场景末尾移动。</summary>
+    public Func<Point, GroupSceneDropTarget?>? SceneDropTarget { get; set; }
+
+    /// <summary>跨场景 / 跨区域移动成功（分组名，目标场景名）；调用方用来写状态栏。</summary>
+    public Action<string, string>? CrossSceneMoved { get; set; }
 
     public GroupDragSort(Window window, Canvas layer, FrameworkElement root) : base(window, layer)
     {
@@ -64,14 +77,40 @@ internal sealed class GroupDragSort : DragSortBase
 
     protected override void UpdateDragCore(Point p) => UpdateIndicator(p);
 
+    protected override void OnPointerMoved(Point p) => PointerMoved?.Invoke(p);
+
     protected override void CommitDragCore()
     {
-        if (!_hasDrop || _groups == null || _sourceGroup == null) return;
-        if (!_drop.Changed) return;
+        if (_groups == null || _sourceGroup == null) return;
+
+        // 指针停在左侧场景行：跨场景 / 跨区域移动整个分组到目标列表末尾（同场景行忽略）。
+        GroupSceneDropTarget? cross = SceneDropTarget?.Invoke(LastPoint);
+        if (cross != null)
+        {
+            if (ReferenceEquals(cross.Groups, _groups)) return;
+            PanelLibrary.GroupMoveResult result =
+                PanelLibrary.MoveGroupToWithInfo(_sourceGroup, _groups, cross.Groups, cross.SceneName);
+            if (result.Moved) CrossSceneMoved?.Invoke(result.GroupName, result.TargetSceneName);
+            return;
+        }
+
+        if (!_hasDrop || !_drop.Changed) return;
 
         int from = _groups.IndexOf(_sourceGroup);
         if (from < 0) return;
         PanelLibrary.MoveGroup(_groups, from, _drop.FinalIndex);
+    }
+
+    /// <summary>
+    /// 拖动中左侧场景悬停切换导致右侧详情整表重建后调用：丢掉旧插入指示线与旧落点，
+    /// 源分组 / 幽灵 / 鼠标捕获保留；本次释放仍可按左侧场景行跨场景移动。
+    /// </summary>
+    public void ResetTargetAfterRebuild()
+    {
+        if (!IsActive) return;
+        _hasDrop = false;
+        _drop = default;
+        HideIndicator();
     }
 
     protected override void CleanupDragCore()

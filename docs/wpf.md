@@ -95,6 +95,9 @@
   破坏性项显式传 `danger: true`（套 `MenuItemDanger`：红字不铺红底，悬停 `DangerHoverBrush`，禁用灰），
   别再按 Header 前缀猜危险项。菜单图标键经 `Features/MenuIcons`（命令词表 + `IconCatalog` 回退）；
   XAML 内联菜单写 `<MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="…"/></MenuItem.Icon>`。
+  低频菜单收尾也统一走 `MenuBuild` / `MenuIcons`：截图工具条参数下拉 / 水印模板（添加模板、删除模板子菜单与删除项显式 `danger`）、
+  工具条布局（恢复默认工具栏 `danger`）、「更多」菜单，宏数据选择的录制 / 复制 / 清空（`danger`），
+  触发规则「插入变量」，都补齐图标槽或明确危险项，不再裸建 `MenuItem`。
 - **输入框编辑菜单**：`Views/Controls/EditContextMenu` 在 `TextBox.Loaded` 类处理器里为未显式设置
   `ContextMenu`（`ReadLocalValue` 仍为 Unset）的输入框挂自绘菜单（撤销 / 重做 / 剪切 / 复制 / 粘贴 / 删除 / 全选，
   按 `ApplicationCommands` CanExecute 置灰）；已有自定义菜单（`SyntaxEditor`、速记 AvalonEdit、`e.Handled=true`）

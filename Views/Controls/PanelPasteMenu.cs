@@ -46,13 +46,19 @@ internal static class PanelPasteMenu
         menu.Items.Add(here);
 
         var root = MenuBuild.Submenu(menu, "粘贴到", "move");
-        var panel = PanelLibrary.Current;
-        AddArea(root, "全局", panel.Global.Scenes, paste);
-        AddArea(root, "上下文", panel.Context.Scenes, paste);
-        if (panel.Context.Common.Count > 0)
+        // 目标层级复用 PanelGroupTargets（与分组「移动 / 合并」菜单同一份遍历顺序）。
+        IReadOnlyList<PanelAreaTargets> areas = PanelGroupTargets.Areas();
+        foreach (PanelAreaTargets area in areas)
         {
-            var common = MenuBuild.Submenu(root, "上下文 · 通用", "folder");
-            foreach (var group in panel.Context.Common) AddGroup(common, group, "通用", paste);
+            if (area.Key == "global")
+                AddArea(root, "全局", area.Scenes, paste);
+            else if (area.Key == "context")
+                AddArea(root, "上下文", area.Scenes, paste);
+            else if (area.Scenes.Count > 0 && area.Scenes[0].Groups.Count > 0)
+            {
+                var common = MenuBuild.Submenu(root, "上下文 · 通用", "folder");
+                foreach (var group in area.Scenes[0].Groups) AddGroup(common, group, "通用", paste);
+            }
         }
 
         // 一个分组都没有（全新配置、场景被清空）：别留一个点开是空的「粘贴到」
@@ -61,24 +67,26 @@ internal static class PanelPasteMenu
     }
 
     /// <summary>一个区域（全局 / 上下文）的分支；没有可粘的场景时整支抽掉。</summary>
-    private static void AddArea(ItemsControl parent, string header, IReadOnlyList<PanelSceneDto> scenes,
+    private static void AddArea(ItemsControl parent, string header, IReadOnlyList<PanelSceneTarget> scenes,
         Action<PanelGroupDto, int> paste)
     {
         var area = MenuBuild.Submenu(parent, header, "folder");
-        foreach (var scene in scenes.Where(s => s.ParentId == null))
+        foreach (PanelSceneTarget scene in scenes.Where(s => s.Depth == 0))
             AddScene(area, scene, scenes, paste);
         if (area.Items.Count == 0) parent.Items.Remove(area);
     }
 
     /// <summary>一个场景的分支：自己的分组 + 它的窗口子场景（照面板设置页的场景树）。</summary>
-    private static void AddScene(ItemsControl parent, PanelSceneDto scene, IReadOnlyList<PanelSceneDto> all,
+    private static void AddScene(ItemsControl parent, PanelSceneTarget target, IReadOnlyList<PanelSceneTarget> all,
         Action<PanelGroupDto, int> paste)
     {
-        var children = all.Where(s => s.ParentId == scene.Id).ToList();
-        if (scene.Groups.Count == 0 && children.Count == 0) return;
+        List<PanelSceneTarget> children = all
+            .Where(s => s.Depth > target.Depth && s.Scene?.ParentId == target.Scene?.Id)
+            .ToList();
+        if (target.Groups.Count == 0 && children.Count == 0) return;
 
-        var node = MenuBuild.Submenu(parent, scene.Name, "folder");
-        foreach (var group in scene.Groups) AddGroup(node, group, scene.Name, paste);
+        var node = MenuBuild.Submenu(parent, target.SceneName, "folder");
+        foreach (var group in target.Groups) AddGroup(node, group, target.SceneName, paste);
         foreach (var child in children) AddScene(node, child, all, paste);
     }
 

@@ -367,6 +367,189 @@ internal static class PanelLibrary
         return true;
     }
 
+    /// <summary>合并计数（纯计算）：按目标原有动作引用去重，口径与 <see cref="MoveAction"/> 一致。</summary>
+    internal readonly record struct MergeCounts(int Added, int Skipped);
+
+    /// <summary>跨场景 / 跨区域移动分组的落位信息（用于设置页状态与轻提示）。</summary>
+    internal sealed record GroupMoveResult(bool Moved, string GroupName, string TargetSceneName, string? AutoGroupName);
+
+    /// <summary>
+    /// 合并分组的完整结果：并入 / 跳过计数、源分组名、目标场景与目标分组名、新建目标分组与源处补默认组的名字。
+    /// </summary>
+    internal sealed record GroupMergeResult(bool Merged, string SourceGroupName, string TargetSceneName,
+        string TargetGroupName, int Added, int Skipped, bool TargetGroupCreated, string? AutoGroupName);
+
+    /// <summary>合并时会新增 / 跳过多少动作引用（源顺序不变、目标已有引用不重复加；不修改任何列表）。</summary>
+    internal static MergeCounts PreviewMergeActions(IReadOnlyList<string>? source, IReadOnlyList<string>? target)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (target != null)
+        {
+            foreach (string id in target)
+                if (!string.IsNullOrEmpty(id)) seen.Add(id);
+        }
+
+        int added = 0, skipped = 0;
+        if (source != null)
+        {
+            foreach (string id in source)
+            {
+                if (string.IsNullOrEmpty(id)) continue;
+                if (seen.Add(id)) added++;
+                else skipped++;
+            }
+        }
+        return new MergeCounts(added, skipped);
+    }
+
+    /// <summary>源分组被移除后，所属列表为空时补的默认分组名（场景「开始」/ 通用「常用」）。</summary>
+    internal static string DefaultGroupNameFor(List<PanelGroupDto> groups) =>
+        ReferenceEquals(groups, Current.Context.Common) ? "常用" : "开始";
+
+    internal static PanelGroupDto? FindGroupById(string? id) =>
+        string.IsNullOrEmpty(id) ? null : AllGroups().FirstOrDefault(g => g.Id == id);
+
+    /// <summary>
+    /// 移动整个分组到另一个场景 / 通用列表末尾：保留 Id、名称与动作顺序；源列表移空自动补默认分组。
+    /// 同一列表（含目标为源场景本身）或源分组不在来源列表里时 no-op。
+    /// </summary>
+    public static bool MoveGroupTo(PanelGroupDto group, List<PanelGroupDto> fromGroups, List<PanelGroupDto> toGroups)
+    {
+        if (group == null || fromGroups == null || toGroups == null) return false;
+        if (ReferenceEquals(fromGroups, toGroups)) return false;
+        if (!fromGroups.Contains(group) || toGroups.Contains(group)) return false;
+
+        fromGroups.Remove(group);
+        toGroups.Add(group);
+        if (fromGroups.Count == 0)
+            fromGroups.Add(NewGroup(DefaultGroupNameFor(fromGroups)));
+
+        Save();
+        ConfigStore.NotifyChanged();   // 面板 / 设置页跟着刷新
+        return true;
+    }
+
+    /// <summary>带描述信息的 <see cref="MoveGroupTo"/>：返回是否改动、源 / 目标场景名与源处补的默认组（状态提示用）。</summary>
+    internal static GroupMoveResult MoveGroupToWithInfo(PanelGroupDto group, List<PanelGroupDto> fromGroups,
+        List<PanelGroupDto> toGroups, string targetSceneName)
+    {
+        string name = DisplayGroupName(group);
+        if (group == null || fromGroups == null || toGroups == null)
+            return new GroupMoveResult(false, name, targetSceneName, null);
+        bool willRefill = fromGroups.Count == 1 && fromGroups.Contains(group);
+        string defaultName = willRefill ? DefaultGroupNameFor(fromGroups) : "";
+        if (!MoveGroupTo(group, fromGroups, toGroups))
+            return new GroupMoveResult(false, name, targetSceneName, null);
+        return new GroupMoveResult(true, name, targetSceneName, willRefill ? defaultName : null);
+    }
+
+    /// <summary>
+    /// 合并到分组：源分组的动作按顺序追加到目标分组末尾（同一引用去重），删除源分组；
+    /// 源列表为空自动补默认分组。目标是源分组自身或不在任何列表里时 no-op。
+    /// </summary>
+    internal static GroupMergeResult MergeGroupIntoGroup(PanelGroupDto source, List<PanelGroupDto> fromGroups,
+        PanelGroupDto target)
+    {
+        string sourceName = DisplayGroupName(source);
+        if (source == null || fromGroups == null || target == null) return NoMerge(sourceName);
+        if (ReferenceEquals(source, target) || !fromGroups.Contains(source)) return NoMerge(sourceName);
+        if (!AllGroups().Contains(target)) return NoMerge(sourceName);
+
+        PanelSceneTarget? targetPlacement = PanelGroupTargets.LocateGroup(target);
+        string targetSceneName = targetPlacement?.PathName ?? "通用";
+        string targetGroupName = DisplayGroupName(target);
+        MergeCounts counts = AppendUniqueActions(source.Actions, target.Actions);
+
+        fromGroups.Remove(source);
+        string? auto = null;
+        if (fromGroups.Count == 0)
+        {
+            var added = NewGroup(DefaultGroupNameFor(fromGroups));
+            fromGroups.Add(added);
+            auto = added.Name;
+        }
+
+        Save();
+        ConfigStore.NotifyChanged();
+        return new GroupMergeResult(true, sourceName, targetSceneName, targetGroupName,
+            counts.Added, counts.Skipped, false, auto);
+    }
+
+    /// <summary>
+    /// 合并到场景：源分组的动作按顺序追加到目标场景第一个分组末尾（同一引用去重）；
+    /// 目标场景没有分组时新建一个与源同名的分组；删除源分组并按需补默认分组。
+    /// 目标是源所在场景本身时 no-op。
+    /// </summary>
+    internal static GroupMergeResult MergeGroupIntoScene(PanelGroupDto source, List<PanelGroupDto> fromGroups,
+        List<PanelGroupDto> targetSceneGroups, string targetSceneName)
+    {
+        string sourceName = DisplayGroupName(source);
+        if (source == null || fromGroups == null || targetSceneGroups == null) return NoMerge(sourceName);
+        if (ReferenceEquals(fromGroups, targetSceneGroups) || !fromGroups.Contains(source))
+            return NoMerge(sourceName);
+
+        bool created = false;
+        PanelGroupDto target;
+        if (targetSceneGroups.Count == 0)
+        {
+            target = NewGroup(sourceName);
+            targetSceneGroups.Add(target);
+            created = true;
+        }
+        else
+        {
+            target = targetSceneGroups[0];
+        }
+
+        if (ReferenceEquals(source, target)) return NoMerge(sourceName);
+
+        string targetGroupName = DisplayGroupName(target);
+        MergeCounts counts = AppendUniqueActions(source.Actions, target.Actions);
+
+        fromGroups.Remove(source);
+        string? auto = null;
+        if (fromGroups.Count == 0)
+        {
+            var added = NewGroup(DefaultGroupNameFor(fromGroups));
+            fromGroups.Add(added);
+            auto = added.Name;
+        }
+
+        Save();
+        ConfigStore.NotifyChanged();
+        return new GroupMergeResult(true, sourceName, targetSceneName, targetGroupName,
+            counts.Added, counts.Skipped, created, auto);
+    }
+
+    /// <summary>合并源分组到同一个场景内另一个分组的 no-op 结果占位（无改动）。</summary>
+    private static GroupMergeResult NoMerge(string sourceName) =>
+        new(false, sourceName, "", "", 0, 0, false, null);
+
+    private static MergeCounts AppendUniqueActions(List<string> source, List<string> target)
+    {
+        source ??= new List<string>();
+        target ??= new List<string>();
+        var seen = new HashSet<string>(target, StringComparer.Ordinal);
+        int added = 0, skipped = 0;
+        foreach (string id in source)
+        {
+            if (string.IsNullOrEmpty(id)) continue;
+            if (seen.Add(id))
+            {
+                target.Add(id);
+                added++;
+            }
+            else
+            {
+                skipped++;
+            }
+        }
+        return new MergeCounts(added, skipped);
+    }
+
+    internal static string DisplayGroupName(PanelGroupDto? group) =>
+        group == null ? "开始" : string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name;
+
     // —— 内部 ——
 
     private static void TryLoad(out AppConfig cfg)

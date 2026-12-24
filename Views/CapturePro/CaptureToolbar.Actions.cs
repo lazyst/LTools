@@ -236,19 +236,18 @@ public partial class CaptureToolbar
     {
         var menu = new ContextMenu { PlacementTarget = target, Placement = PlacementMode.Top };
 
-        MenuItem Item(string header, CaptureAction action)
+        MenuItem Item(string header, CaptureAction action, string? icon = null)
         {
-            var item = new MenuItem { Header = header };
-            item.Click += (_, _) => ActionRequested?.Invoke(action);
-            return item;
+            var captured = action;
+            return MenuBuild.Item(header, () => ActionRequested?.Invoke(captured), icon: icon);
         }
 
-        menu.Items.Add(Item("全屏（Ctrl+A）", CaptureAction.FullScreen));
-        menu.Items.Add(Item("采集历史：上一张（,）", CaptureAction.HistoryPrev));
-        menu.Items.Add(Item("采集历史：下一张（.）", CaptureAction.HistoryNext));
+        menu.Items.Add(Item("全屏（Ctrl+A）", CaptureAction.FullScreen, "window"));
+        menu.Items.Add(Item("采集历史：上一张（,）", CaptureAction.HistoryPrev, "move"));
+        menu.Items.Add(Item("采集历史：下一张（.）", CaptureAction.HistoryNext, "move"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("录屏选项…（声音 / 摄像头 / 特效 / 编码）", CaptureAction.RecordOptions));
-        menu.Items.Add(Item("采集历史窗口…", CaptureAction.HistoryWindow));
+        menu.Items.Add(Item("录屏选项…（声音 / 摄像头 / 特效 / 编码）", CaptureAction.RecordOptions, "record"));
+        menu.Items.Add(Item("采集历史窗口…", CaptureAction.HistoryWindow, "list"));
 
         menu.IsOpen = true;
     }

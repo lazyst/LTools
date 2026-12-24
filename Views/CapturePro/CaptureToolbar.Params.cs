@@ -149,20 +149,14 @@ public partial class CaptureToolbar
             var menu = new ContextMenu();
             foreach (var value in values)
             {
-                var item = new MenuItem
-                {
-                    Header = text(value),
-                    IsCheckable = true,
-                    IsChecked = EqualityComparer<T>.Default.Equals(value, current),
-                    ToolTip = tip(value),
-                };
                 var captured = value;
-                item.Click += (_, _) =>
-                {
-                    set(captured);
-                    RefreshValues();
-                    StyleChanged?.Invoke();
-                };
+                MenuItem item = MenuBuild.CheckItem(text(captured),
+                    EqualityComparer<T>.Default.Equals(captured, current), () =>
+                    {
+                        set(captured);
+                        RefreshValues();
+                        StyleChanged?.Invoke();
+                    }, tooltip: tip(captured));
                 menu.Items.Add(item);
             }
 
@@ -494,27 +488,24 @@ public partial class CaptureToolbar
             foreach (var template in _styles?.WatermarkTemplates ?? Array.Empty<WatermarkTemplate>())
             {
                 var captured = template;
-                var item = new MenuItem { Header = captured.Name, ToolTip = captured.Value };
-                item.Click += (_, _) => ApplyWatermarkTemplate(captured);
-                menu.Items.Add(item);
+                menu.Items.Add(MenuBuild.Item(captured.Name, () => ApplyWatermarkTemplate(captured),
+                    icon: "image", tooltip: captured.Value));
             }
 
             if (menu.Items.Count > 0) menu.Items.Add(new Separator());
 
-            var add = new MenuItem { Header = "添加模板…" };
-            add.Click += (_, _) => AddWatermarkTemplate();
-            menu.Items.Add(add);
+            menu.Items.Add(MenuBuild.Item("添加模板…", AddWatermarkTemplate, icon: "add"));
 
             var removable = _styles?.WatermarkTemplates;
             if (removable is { Count: > 0 })
             {
-                var delete = MenuFx.Submenu(menu, "删除模板");
+                MenuItem delete = MenuBuild.CreateSubmenu("删除模板", "delete");
+                menu.Items.Add(delete);
                 foreach (var template in removable)
                 {
                     var captured = template.Name;
-                    var item = new MenuItem { Header = captured };
-                    item.Click += (_, _) => DeleteWatermarkTemplate(captured);
-                    delete.Items.Add(item);
+                    delete.Items.Add(MenuBuild.Item(captured, () => DeleteWatermarkTemplate(captured),
+                        icon: "delete", danger: true));
                 }
             }
 

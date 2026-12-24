@@ -101,8 +101,48 @@ public partial class PanelManageView : UserControl
         Item(menu, "导入动作…", () => ImportActionToGroup(group), "import");
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
+        AddGroupTransferMenus(menu, group, groups);
         Item(menu, "删除分组", () => DeleteGroup(groups, group), "delete", danger: true);
         return menu;
+    }
+
+    /// <summary>「移动到场景 / 合并到分组 / 合并到场景」：跨区域目标由共用 helper 枚举，点击等菜单收起后再执行。</summary>
+    private void AddGroupTransferMenus(ContextMenu menu, PanelGroupDto group, List<PanelGroupDto> groups)
+    {
+        bool added = PanelGroupMoveMenu.Append(menu, group, groups,
+            target => Dispatcher.InvokeAsync(() => MoveGroupAcross(group, groups, target)),
+            target => Dispatcher.InvokeAsync(() => MergeGroupIntoAcross(group, groups, target.Group)),
+            target => Dispatcher.InvokeAsync(() => MergeGroupIntoSceneAcross(group, groups, target)));
+        if (added) menu.Items.Add(new Separator());
+    }
+
+    private void MoveGroupAcross(PanelGroupDto source, List<PanelGroupDto> groups, PanelSceneTarget target)
+    {
+        PanelLibrary.GroupMoveResult? result = PanelGroupOps.Move(source, groups, target);
+        if (result == null) return;
+        RefreshAll();
+        Features.SuperPanel.Refresh();
+        SetStatus(PanelGroupOps.DescribeMove(result), ok: true);
+    }
+
+    private void MergeGroupIntoAcross(PanelGroupDto source, List<PanelGroupDto> groups, PanelGroupDto target)
+    {
+        PanelLibrary.GroupMergeResult? result =
+            PanelGroupOps.ConfirmAndMergeIntoGroup(Window.GetWindow(this), source, groups, target);
+        if (result is not { Merged: true }) return;
+        RefreshAll();
+        Features.SuperPanel.Refresh();
+        SetStatus(PanelGroupOps.DescribeMerge(result), ok: true);
+    }
+
+    private void MergeGroupIntoSceneAcross(PanelGroupDto source, List<PanelGroupDto> groups, PanelSceneTarget target)
+    {
+        PanelLibrary.GroupMergeResult? result =
+            PanelGroupOps.ConfirmAndMergeIntoScene(Window.GetWindow(this), source, groups, target);
+        if (result is not { Merged: true }) return;
+        RefreshAll();
+        Features.SuperPanel.Refresh();
+        SetStatus(PanelGroupOps.DescribeMerge(result), ok: true);
     }
 
     /// <summary>粘贴进某个分组（索引 -1 = 末尾）；粘完就地刷新场景页。</summary>

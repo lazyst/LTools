@@ -352,6 +352,190 @@ internal static class Program
             SaveShot(super, Path.Combine(_shotDir, "05-superpanel-order.png"));
             super.Close();
             Pump(null, 120);
+
+            // ============ ⑥ 设置页分组跨区域拖拽 + 菜单目标 + 跨区域合并 ============
+            var crossView = new PanelManageView();
+            var crossWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = crossView,
+            };
+            crossWin.Show();
+            Pump(crossWin, 100);
+            crossView.SelectScene("s1");
+            crossView.Reload();
+            crossWin.UpdateLayout();
+            Pump(crossWin, 280);
+
+            var crossCardG4 = Card(crossView, "g4");
+            ContextMenu? g4Menu = crossCardG4?.ContextMenu;
+            Check("设置分组右键菜单存在", g4Menu != null);
+            List<MenuItem> transferRoots = g4Menu?.Items.OfType<MenuItem>()
+                .Where(m => m.Header?.ToString() is "移动到场景" or "合并到分组" or "合并到场景")
+                .ToList() ?? new List<MenuItem>();
+            Check("设置分组菜单含移动到场景/合并到分组/合并到场景", transferRoots.Count == 3,
+                string.Join(",", transferRoots.Select(m => m.Header)));
+            MenuItem? moveRoot = transferRoots.FirstOrDefault(m => (string?)m.Header == "移动到场景");
+            List<string> moveHeads = moveRoot?.Items.OfType<MenuItem>()
+                .Where(m => (string?)m.Tag == "TargetSection")
+                .Select(m => m.Header?.ToString() ?? "").ToList() ?? new List<string>();
+            List<string> moveLeaves = moveRoot?.Items.OfType<MenuItem>()
+                .Where(m => (string?)m.Tag != "TargetSection")
+                .Select(m => m.Header?.ToString() ?? "").ToList() ?? new List<string>();
+            Check("设置移动到场景子菜单按区域分组标题", moveHeads.Contains("全局场景") && moveHeads.Contains("通用"),
+                string.Join(",", moveHeads));
+            Check("设置移动到场景跨区域列目标且排除源场景",
+                moveLeaves.Contains("场景二") && moveLeaves.Contains("通用") && !moveLeaves.Contains("场景一"),
+                string.Join(" | ", moveLeaves));
+            MenuItem? mergeGroupRoot = transferRoots.FirstOrDefault(m => (string?)m.Header == "合并到分组");
+            List<string> mergeGroupLeaves = mergeGroupRoot?.Items.OfType<MenuItem>()
+                .Where(m => (string?)m.Tag != "TargetSection")
+                .Select(m => m.Header?.ToString() ?? "").ToList() ?? new List<string>();
+            Check("设置合并到分组排除源分组并含跨区目标",
+                mergeGroupLeaves.Any(h => h.StartsWith("通用 · ", StringComparison.Ordinal))
+                && mergeGroupLeaves.Any(h => h.StartsWith("场景二 · ", StringComparison.Ordinal))
+                && !mergeGroupLeaves.Any(h => h.StartsWith("场景一 · 分组丁", StringComparison.Ordinal)),
+                string.Join(" | ", mergeGroupLeaves));
+
+            var crossSceneList = (StackPanel)crossView.FindName("SceneList")!;
+            var crossGhost = (Canvas)crossView.FindName("GhostLayer")!;
+            var crossScroll = (ScrollViewer)crossView.FindName("DetailScroll")!;
+
+            // 拖分组 g2 到左侧场景二行：未到 0.65s 不切，到点切换后幽灵仍在，松手落到场景二末尾。
+            var s2Row = crossSceneList.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "s2");
+            var crossCardG2 = Card(crossView, "g2");
+            var grip2 = crossCardG2 == null ? null : Descendants<Border>(crossCardG2)
+                .FirstOrDefault(b => b.ToolTip is string tip && tip.Contains("拖动"));
+            Check("设置分组跨场景拖拽前置（g2 卡片 / 手柄 / 场景二行）",
+                crossCardG2 != null && grip2 != null && s2Row != null);
+            if (crossCardG2 != null && grip2 != null && s2Row != null)
+            {
+                Point from = Center(Rect(grip2));
+                Point row = Center(Rect(s2Row));
+                MoveTo(from);
+                Pump(crossWin, 120);
+                MouseDown(crossWin);
+                MoveSteps(crossWin, from, row, steps: 16);
+                Pump(crossWin, 240);
+                Check("拖分组悬停场景行未到 0.65s 不切换", SelectedKey(crossView) == "s1",
+                    SelectedKey(crossView));
+                Check("拖分组悬停中幽灵在场", crossGhost.Children.Count > 0, crossGhost.Children.Count.ToString());
+                Pump(crossWin, 500);
+                Check("拖分组悬停约 0.65s 切到场景二", SelectedKey(crossView) == "s2",
+                    SelectedKey(crossView));
+                Check("拖分组切场景后幽灵仍在", crossGhost.Children.Count > 0, crossGhost.Children.Count.ToString());
+                SaveShot(crossWin, Path.Combine(_shotDir, "06-group-drag-hover-scene.png"));
+                MouseUp(crossWin);   // 仍在场景二行上松手 → 落到场景二末尾
+                Pump(crossWin, 320);
+            }
+            Check("拖分组到场景行：源场景移除 g2", CurrentGroupOrder(panels, "s1") == "g1,g3,g4",
+                CurrentGroupOrder(panels, "s1"));
+            Check("拖分组到场景行：目标场景末尾追加 g2", CurrentGroupOrder(panels, "s2") == "g20,g2",
+                CurrentGroupOrder(panels, "s2"));
+            Check("拖分组跨场景保留动作引用",
+                CurrentGroupActions(panels, "s2", "g2") == $"{ids[5]},{ids[6]},{ids[7]}",
+                CurrentGroupActions(panels, "s2", "g2"));
+            Check("拖分组跨场景落位后当前场景为场景二", SelectedKey(crossView) == "s2", SelectedKey(crossView));
+            SaveShot(crossWin, Path.Combine(_shotDir, "07-group-dropped-scene.png"));
+
+            // 回到场景一，再把分组 g3 跨区域拖到左侧「通用」行。
+            crossView.SelectScene("s1");
+            crossView.Reload();
+            crossWin.UpdateLayout();
+            Pump(crossWin, 260);
+            var commonRow = crossSceneList.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "common");
+            var g3Card = Card(crossView, "g3");
+            var grip3 = g3Card == null ? null : Descendants<Border>(g3Card)
+                .FirstOrDefault(b => b.ToolTip is string tip && tip.Contains("拖动"));
+            Check("设置分组跨区拖拽前置（g3 卡片 / 通用行）", g3Card != null && grip3 != null && commonRow != null);
+            if (g3Card != null && grip3 != null && commonRow != null)
+            {
+                Point from = Center(Rect(grip3));
+                Point row = Center(Rect(commonRow));
+                MoveTo(from);
+                Pump(crossWin, 120);
+                MouseDown(crossWin);
+                MoveSteps(crossWin, from, row, steps: 16);
+                Pump(crossWin, 760);
+                Check("拖分组悬停切换到通用区", SelectedKey(crossView) == "common", SelectedKey(crossView));
+                Check("拖分组切到通用区后幽灵仍在", crossGhost.Children.Count > 0, crossGhost.Children.Count.ToString());
+                MouseUp(crossWin);
+                Pump(crossWin, 320);
+            }
+            Check("拖分组到通用行：通用末尾追加 g3", CommonGroupIds(panels) == "common1,g3",
+                CommonGroupIds(panels));
+            Check("拖分组到通用行：动作顺序与引用保留",
+                CurrentGroupActionsInAny(panels, "g3") == string.Join(",", ids.Skip(8).Take(24)),
+                CurrentGroupActionsInAny(panels, "g3"));
+            Check("拖分组跨区后源场景一剩 g1,g4", CurrentGroupOrder(panels, "s1") == "g1,g4",
+                CurrentGroupOrder(panels, "s1"));
+            Check("拖分组跨区后无残留幽灵", crossGhost.Children.Count == 0, crossGhost.Children.Count.ToString());
+            SaveShot(crossWin, Path.Combine(_shotDir, "08-group-dropped-common.png"));
+
+            crossWin.Close();
+            Pump(null, 120);
+            Call(panels, "Reload");
+            Check("重读配置后拖分组跨场景 / 跨区落盘一致",
+                CurrentGroupOrder(panels, "s1") == "g1,g4"
+                && CurrentGroupOrder(panels, "s2") == "g20,g2"
+                && CommonGroupIds(panels) == "common1,g3",
+                $"{CurrentGroupOrder(panels, "s1")} | {CurrentGroupOrder(panels, "s2")} | {CommonGroupIds(panels)}");
+
+            // 菜单背后的数据操作：跨区域合并到分组 + 合并到场景（真实确认框与菜单点击见真窗口 harness）。
+            var crossConfig = (PanelConfig)Get(panels, "Current")!;
+            var onlyScene1 = crossConfig.Global.Scenes.First(s => s.Id == "s1");
+            var scene2Now = crossConfig.Global.Scenes.First(s => s.Id == "s2");
+            var g1Now = onlyScene1.Groups.First(g => g.Id == "g1");
+            var common1Now = crossConfig.Context.Common.First(g => g.Id == "common1");
+            object mergeGroupResult = Call(panels, "MergeGroupIntoGroup", g1Now, onlyScene1.Groups, common1Now)!;
+            Check("跨区域合并到分组返回并入 4 / 跳过 0",
+                Prop(mergeGroupResult, "Merged") is true
+                && Prop(mergeGroupResult, "Added") is int mgAdded && mgAdded == 4
+                && Prop(mergeGroupResult, "Skipped") is int mgSkipped && mgSkipped == 0,
+                string.Join(",", common1Now.Actions));
+            Check("合并到分组删除源分组并追加目标末尾",
+                onlyScene1.Groups.Count == 1 && onlyScene1.Groups[0].Id == "g4"
+                && common1Now.Actions.SequenceEqual(new[] { ids[35], ids[1], ids[2], ids[0], ids[3] }),
+                $"{CommonGroupIds(panels)} | {string.Join(",", common1Now.Actions)}");
+
+            var g3Now = crossConfig.Context.Common.First(g => g.Id == "g3");
+            var g20Now = scene2Now.Groups.First(g => g.Id == "g20");
+            object mergeSceneResult = Call(panels, "MergeGroupIntoScene", g3Now,
+                crossConfig.Context.Common, scene2Now.Groups, "场景二")!;
+            var expectedG3 = ids.Skip(8).Take(24).ToArray();
+            Check("跨区域合并到场景返回并入 24 / 跳过 0",
+                Prop(mergeSceneResult, "Merged") is true
+                && Prop(mergeSceneResult, "Added") is int msAdded && msAdded == 24
+                && Prop(mergeSceneResult, "Skipped") is int msSkipped && msSkipped == 0
+                && Prop(mergeSceneResult, "TargetGroupName") as string == "目标分组",
+                string.Join(",", g20Now.Actions.TakeLast(5)));
+            Check("合并到场景并入目标首组末尾",
+                g20Now.Actions.Count == 3 + 24
+                && g20Now.Actions.Skip(3).SequenceEqual(expectedG3),
+                $"count={g20Now.Actions.Count}");
+            Check("合并到场景删除通用源分组且其它组保留",
+                CommonGroupIds(panels) == "common1", CommonGroupIds(panels));
+
+            Call(panels, "Reload");
+            var reloaded = (PanelConfig)Get(panels, "Current")!;
+            Check("重读后跨区域合并结果已落盘",
+                CurrentGroupOrder(panels, "s1") == "g4"
+                && CurrentGroupOrder(panels, "s2") == "g20,g2"
+                && CommonGroupIds(panels) == "common1"
+                && CurrentGroupActionsInAny(panels, "common1") == string.Join(",", new[] { ids[35], ids[1], ids[2], ids[0], ids[3] })
+                && CurrentGroupActionsInAny(panels, "g20") == string.Join(",", new[] { ids[4], ids[33], ids[34] }.Concat(expectedG3)),
+                $"{CurrentGroupOrder(panels, "s1")} | {CommonGroupIds(panels)}");
+            _ = reloaded;
             _ = app;
         }
         catch (Exception ex)
@@ -421,6 +605,27 @@ internal static class Program
         var group = scene?.Groups.FirstOrDefault(g => g.Id == groupId);
         return string.Join(",", group?.Actions ?? new List<string>());
     }
+
+    private static string CommonGroupIds(Type panels)
+    {
+        var config = (PanelConfig)Get(panels, "Current")!;
+        return string.Join(",", config.Context.Common.Select(g => g.Id));
+    }
+
+    private static string CurrentGroupActionsInAny(Type panels, string groupId)
+    {
+        var config = (PanelConfig)Get(panels, "Current")!;
+        foreach (var scene in config.Global.Scenes.Concat(config.Context.Scenes))
+        {
+            var group = scene.Groups.FirstOrDefault(g => g.Id == groupId);
+            if (group != null) return string.Join(",", group.Actions);
+        }
+        var common = config.Context.Common.FirstOrDefault(g => g.Id == groupId);
+        return common == null ? "" : string.Join(",", common.Actions);
+    }
+
+    private static object? Prop(object? instance, string name) =>
+        instance?.GetType().GetProperty(name, Any)?.GetValue(instance);
 
     private static string DiskGroupOrder(string configPath, string sceneId)
     {

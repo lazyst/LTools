@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -237,7 +238,8 @@ internal sealed class MacroDataPicker : Grid
     {
         var menu = new ContextMenu();
 
-        menu.Items.Add(Item("● 录制一段…", Record));
+        menu.Items.Add(MenuBuild.Item("录制一段…", Record, icon: "record",
+            tooltip: "录制一段新的键鼠回放数据"));
 
         var sources = ActionRegistry.All
             .Where(MacroAction.IsMacro)
@@ -248,43 +250,31 @@ internal sealed class MacroDataPicker : Grid
         if (sources.Count > 0)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(new MenuItem
-            {
-                Header = "从键鼠回放复制",
-                IsEnabled = false,
-                ToolTip = "把别的动作里那段数据复制过来（之后各改各的）",
-            });
+            menu.Items.Add(MenuBuild.Item("从键鼠回放复制", enabled: false, icon: "copy",
+                tooltip: "把别的动作里那段数据复制过来（之后各改各的）"));
 
             foreach (ActionDto action in sources)
             {
                 MacroData? data = MacroAction.DataOf(action);
                 if (data == null || data.IsEmpty) continue;
 
-                var item = new MenuItem
-                {
-                    Header = $"{action.Name} — {data.Summary}",
-                    ToolTip = "复制这段录制数据到这一步",
-                };
-                item.Click += (_, _) => CopyFrom(action, data);
-                menu.Items.Add(item);
+                ActionDto captured = action;
+                MacroData capturedData = data;
+                menu.Items.Add(MenuBuild.Item($"{action.Name} — {data.Summary}",
+                    () => CopyFrom(captured, capturedData), icon: "copy",
+                    tooltip: "复制这段录制数据到这一步"));
             }
         }
 
         if (_text.Length > 0)
         {
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item("清空", Clear));
+            menu.Items.Add(MenuBuild.Item("清空", Clear, icon: "delete", danger: true,
+                tooltip: "清空当前录制数据（动作本体保留）"));
         }
 
         menu.PlacementTarget = _menu;
         menu.IsOpen = true;
-    }
-
-    private static MenuItem Item(string header, Action click)
-    {
-        var item = new MenuItem { Header = header };
-        item.Click += (_, _) => click();
-        return item;
     }
 
     private void CopyFrom(ActionDto action, MacroData data)

@@ -9,6 +9,7 @@ using System.Windows.Media;
 using LTools.Config;
 using LTools.Features;
 using LTools.Features.Builtin;
+using LTools.Views.Controls;
 using ParamMode = LTools.Features.TriggerParamMode;
 using ParamSpec = LTools.Features.TriggerParamSpec;
 
@@ -556,12 +557,12 @@ public partial class TriggerRuleEditDialog : Window
         foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             string captured = name;
-            var item = new MenuItem { Header = "${" + captured + "}", Tag = captured };
-            item.Click += (_, _) =>
+            MenuItem item = MenuBuild.Item("${" + captured + "}", () =>
             {
                 ActionParamBox.SelectedText = "${" + captured + "}";
                 ActionParamBox.Focus();
-            };
+            }, icon: "text", tooltip: "插入变量 " + captured);
+            item.Tag = captured;
             menu.Items.Add(item);
         }
         menu.PlacementTarget = (FrameworkElement)sender;

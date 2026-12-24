@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using LTools.Config;
 using LTools.Features;
 using LTools.Features.Panel;
@@ -25,6 +26,15 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "轨道锚点防误触：hover-intent / 拖拽阈值 / 加号去抖 / 重建忽略 / leave grace", RailIntent));
         cases.Add(new("panelDrag", "悬停切场景：0.65s 阈值 / 换行重计 / 离开重置 / 切后清空", SceneHover));
         cases.Add(new("panelDrag", "移动语义：同组 / 跨组 / 跨场景 / 目标已有不重复 / 顺序落盘重读", MovesPersist));
+        cases.Add(new("panelDrag", "分组跨区域移动：保留 Id/名称/动作顺序，源清空补默认组", CrossAreaMove));
+        cases.Add(new("panelDrag", "分组移动 no-op：同场景 / 同通用 / 来源不存在 / 目标已含", MoveNoOps));
+        cases.Add(new("panelDrag", "合并到分组：顺序追加去重计数、删除源组、空源补默认组", MergeIntoGroup));
+        cases.Add(new("panelDrag", "合并到分组 no-op：自身 / 不存在 / 越界目标", MergeIntoGroupNoOps));
+        cases.Add(new("panelDrag", "合并到场景：并入首组、空场景建同名组、同名不另建、源空补默认组", MergeIntoScene));
+        cases.Add(new("panelDrag", "合并到场景 no-op：源所在场景本身 / 来源不存在", MergeIntoSceneNoOps));
+        cases.Add(new("panelDrag", "跨区域隔离与落盘重读：全局 / 上下文 / 通用移动与合并一致", CrossAreaPersist));
+        cases.Add(new("panelDrag", "目标枚举：区域标题与顺序、源排除、窗口子场景层级", TargetEnumeration));
+        cases.Add(new("panelDrag", "合并确认文案：源与动作数、目标、并入跳过、移除与补默认组", ConfirmText));
     }
 
     private static void GroupDrop()
@@ -435,6 +445,502 @@ internal static class PanelDragSuite
             Field(panelType, "_path").SetValue(null, savedPanelPath);
             try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响断言 */ }
         }
+    }
+
+    private static void CrossAreaMove()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var c1 = PanelLibrary.FindScene("cs1")!;
+            var c2 = PanelLibrary.FindScene("cs2")!;
+            var common = panel.Context.Common;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var gB = s1.Groups.First(g => g.Id == "gB");
+            var cP = c1.Groups.First(g => g.Id == "cP");
+            int rev = PanelLibrary.Revision;
+
+            Check.True(PanelLibrary.MoveGroupTo(gA, s1.Groups, s2.Groups), "全局甲 gA 移到全局乙末尾");
+            Check.True(PanelLibrary.Revision > rev, "移动保存后 Revision 递增");
+            Check.Equal("gA", gA.Id, "移动保留分组 Id");
+            Check.Equal("甲", gA.Name, "移动保留分组名");
+            Check.Equal("a1,a2,a3", string.Join(",", gA.Actions), "移动保留动作顺序与引用");
+            Check.Equal("gSolo,gA", string.Join(",", s2.Groups.Select(g => g.Id)), "目标场景末尾追加");
+            Check.Equal("gB", string.Join(",", s1.Groups.Select(g => g.Id)), "源场景移除源分组");
+
+            Check.True(PanelLibrary.MoveGroupTo(gB, s1.Groups, c1.Groups), "全局 gB 跨区域移到上下文场景");
+            Check.Equal("cP,cSibling,gB", string.Join(",", c1.Groups.Select(g => g.Id)), "上下文场景末尾追加 gB");
+            Check.Equal(1, s1.Groups.Count, "源场景移空后补一个默认组");
+            Check.Equal("开始", s1.Groups[0].Name, "源场景补的默认组名为「开始」");
+            Check.Equal(0, s1.Groups[0].Actions.Count, "补的默认组为空");
+            Check.True(!s1.Groups.Contains(gB), "源场景不再包含已移动分组");
+
+            Check.True(PanelLibrary.MoveGroupTo(cP, c1.Groups, common), "上下文分组移到通用末尾");
+            Check.Equal("u1,u2,cP", string.Join(",", common.Select(g => g.Id)), "通用列表末尾追加 cP");
+            Check.True(PanelLibrary.MoveGroupTo(cP, common, c2.Groups), "通用分组再移到窗口子场景");
+            Check.Equal("cC,cP", string.Join(",", c2.Groups.Select(g => g.Id)), "子场景末尾追加 cP");
+            Check.True(PanelLibrary.MoveGroupTo(common.First(g => g.Id == "u1"), common, s2.Groups), "通用 u1 移到全局乙");
+            Check.True(PanelLibrary.MoveGroupTo(common.First(g => g.Id == "u2"), common, s2.Groups), "通用 u2 移到全局乙");
+            Check.Equal(1, common.Count, "通用列表移空后补默认组");
+            Check.Equal("常用", common[0].Name, "通用区补的默认组名为「常用」");
+            Check.Equal(0, common[0].Actions.Count, "通用默认组为空");
+            Check.Equal("gSolo,gA,u1,u2", string.Join(",", s2.Groups.Select(g => g.Id)), "多次移动后目标顺序保持追加");
+            Check.Equal("p1,p2", string.Join(",", cP.Actions), "跨区域移动不改动作引用");
+        });
+    }
+
+    private static void MoveNoOps()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var common = panel.Context.Common;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var u1 = common.First(g => g.Id == "u1");
+            int rev = PanelLibrary.Revision;
+
+            Check.False(PanelLibrary.MoveGroupTo(gA, s1.Groups, s1.Groups), "目标为源所在场景本身 no-op");
+            Check.False(PanelLibrary.MoveGroupTo(u1, common, common), "目标为源所在通用本身 no-op");
+            Check.False(PanelLibrary.MoveGroupTo(gA, s2.Groups, common), "源分组不在来源列表 no-op");
+            Check.False(PanelLibrary.MoveGroupTo(null!, s1.Groups, s2.Groups), "空分组 no-op");
+            Check.False(PanelLibrary.MoveGroupTo(gA, null!, s2.Groups), "空来源列表 no-op");
+            Check.False(PanelLibrary.MoveGroupTo(gA, s1.Groups, null!), "空目标列表 no-op");
+            Check.Equal(rev, PanelLibrary.Revision, "no-op 不写盘 / 不推进 Revision");
+            Check.Equal("gA,gB", string.Join(",", s1.Groups.Select(g => g.Id)), "no-op 后源场景顺序不变");
+            Check.Equal("gSolo", string.Join(",", s2.Groups.Select(g => g.Id)), "no-op 后目标场景顺序不变");
+        });
+    }
+
+    private static void MergeIntoGroup()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var common = panel.Context.Common;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var gB = s1.Groups.First(g => g.Id == "gB");
+            var u1 = common.First(g => g.Id == "u1");
+            var u2 = common.First(g => g.Id == "u2");
+
+            PanelLibrary.GroupMergeResult first = PanelLibrary.MergeGroupIntoGroup(gA, s1.Groups, gB);
+            Check.True(first.Merged, "合并到同场景另一分组成功");
+            Check.Equal("甲", first.SourceGroupName, "结果含源分组名");
+            Check.Equal("全局甲", first.TargetSceneName, "结果含目标场景名");
+            Check.Equal("乙", first.TargetGroupName, "结果含目标分组名");
+            Check.Equal(2, first.Added, "并入数 = 2（a1 / a3）");
+            Check.Equal(1, first.Skipped, "跳过重复数 = 1（a2）");
+            Check.False(first.TargetGroupCreated, "已有目标分组不新建");
+            Check.True(first.AutoGroupName == null, "源场景还有分组不补默认组");
+            Check.Equal("a2,b1,a1,a3", string.Join(",", gB.Actions), "目标原顺序 + 源顺序新增（去重）");
+            Check.Equal("gB", string.Join(",", s1.Groups.Select(g => g.Id)), "源分组已删除，目标保留");
+
+            PanelLibrary.GroupMergeResult second = PanelLibrary.MergeGroupIntoGroup(gB, s1.Groups, u1);
+            Check.True(second.Merged, "合并到通用分组（跨区域）成功");
+            Check.Equal("乙", second.SourceGroupName, "跨区域源分组名");
+            Check.Equal("通用", second.TargetSceneName, "跨区域目标场景名为通用");
+            Check.Equal("通用组", second.TargetGroupName, "跨区域目标分组名");
+            Check.Equal(3, second.Added, "并入数 = 3（a2 / b1 / a3）");
+            Check.Equal(1, second.Skipped, "跳过重复数 = 1（a1）");
+            Check.Equal("开始", second.AutoGroupName, "源场景移空自动补默认组「开始」");
+            Check.Equal("u1,a1,a2,b1,a3", string.Join(",", u1.Actions), "通用目标分组追加并去重");
+            Check.Equal(1, s1.Groups.Count, "源场景保留一个默认组");
+            Check.Equal("开始", s1.Groups[0].Name, "默认组名称沿用「开始」");
+            Check.Equal(0, s1.Groups[0].Actions.Count, "默认组无动作");
+
+            var empty = new PanelGroupDto { Id = "gEmpty", Name = "空组", Actions = new List<string>() };
+            s2.Groups.Add(empty);
+            PanelLibrary.GroupMergeResult third = PanelLibrary.MergeGroupIntoGroup(empty, s2.Groups, u2);
+            Check.True(third.Merged, "0 动作源分组也可合并（等于移除空组）");
+            Check.Equal(0, third.Added, "空组并入 0");
+            Check.Equal(0, third.Skipped, "空组跳过 0");
+            Check.Equal("gSolo", string.Join(",", s2.Groups.Select(g => g.Id)), "空源分组已删除");
+            Check.Equal("u2", string.Join(",", u2.Actions), "目标分组不变");
+        });
+    }
+
+    private static void MergeIntoGroupNoOps()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            int rev = PanelLibrary.Revision;
+
+            PanelLibrary.GroupMergeResult self = PanelLibrary.MergeGroupIntoGroup(gA, s1.Groups, gA);
+            Check.False(self.Merged, "合并到源分组自身 no-op");
+            PanelLibrary.GroupMergeResult wrongList = PanelLibrary.MergeGroupIntoGroup(gA, s2.Groups, s1.Groups[1]);
+            Check.False(wrongList.Merged, "源分组不在来源列表 no-op");
+            var orphan = new PanelGroupDto { Id = "orphan", Name = "孤儿", Actions = new List<string> { "z" } };
+            PanelLibrary.GroupMergeResult orphanResult = PanelLibrary.MergeGroupIntoGroup(gA, s1.Groups, orphan);
+            Check.False(orphanResult.Merged, "目标分组不在任何列表 no-op");
+            PanelLibrary.GroupMergeResult nullSource = PanelLibrary.MergeGroupIntoGroup(null!, s1.Groups, s1.Groups[1]);
+            Check.False(nullSource.Merged, "空源 no-op");
+            Check.Equal(rev, PanelLibrary.Revision, "no-op 不写盘 / 不推进 Revision");
+            Check.Equal("gA,gB", string.Join(",", s1.Groups.Select(g => g.Id)), "no-op 后源场景顺序不变");
+            Check.Equal("a1,a2,a3", string.Join(",", gA.Actions), "no-op 后源分组动作不变");
+            Check.Equal("a2,b1", string.Join(",", s1.Groups[1].Actions), "no-op 后目标动作不变");
+        });
+    }
+
+    private static void MergeIntoScene()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var c1 = PanelLibrary.FindScene("cs1")!;
+            var emptyScene = new PanelSceneDto
+            {
+                Id = "gs3",
+                Name = "空场景",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>(),
+            };
+            panel.Global.Scenes.Add(emptyScene);
+            s1.Groups.RemoveAll(g => g.Id == "gB");   // 源场景只剩 gA，验证移空补默认组
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var gF = s2.Groups.First(g => g.Id == "gSolo");
+            // 让场景二拥有两个分组：首组 gF、第二组 gSecond。
+            gF.Id = "gF";
+            gF.Name = "首组";
+            gF.Actions = new List<string> { "a2", "x1" };
+            var gSecond = new PanelGroupDto { Id = "gSecond", Name = "第二组", Actions = new List<string> { "y1" } };
+            s2.Groups.Add(gSecond);
+
+            PanelLibrary.GroupMergeResult first = PanelLibrary.MergeGroupIntoScene(gA, s1.Groups, s2.Groups, "全局乙");
+            Check.True(first.Merged, "合并到场景成功");
+            Check.Equal("全局乙", first.TargetSceneName, "目标场景名");
+            Check.Equal("首组", first.TargetGroupName, "并入目标场景第一个分组");
+            Check.Equal(2, first.Added, "并入 2 个（a1 / a3）");
+            Check.Equal(1, first.Skipped, "跳过 1 个（a2）");
+            Check.False(first.TargetGroupCreated, "目标场景已有分组不新建");
+            Check.Equal("开始", first.AutoGroupName, "源场景只剩该组时自动补「开始」");
+            Check.Equal("a2,x1,a1,a3", string.Join(",", s2.Groups[0].Actions), "首组顺序追加且去重");
+            Check.Equal("gF,gSecond", string.Join(",", s2.Groups.Select(g => g.Id)), "不合并到第二个分组");
+            Check.Equal("开始", s1.Groups[0].Name, "源场景已补默认组");
+
+            PanelLibrary.GroupMergeResult toEmpty = PanelLibrary.MergeGroupIntoScene(gSecond, s2.Groups, emptyScene.Groups, "空场景");
+            Check.True(toEmpty.Merged, "合并到无分组场景成功");
+            Check.True(toEmpty.TargetGroupCreated, "目标场景无分组时新建分组");
+            Check.Equal("第二组", toEmpty.TargetGroupName, "新建分组与源同名");
+            Check.Equal(1, toEmpty.Added, "空场景并入 1 个");
+            Check.Equal(0, toEmpty.Skipped, "空场景跳过 0 个");
+            Check.True(toEmpty.AutoGroupName == null, "源场景还有首组不补默认组");
+            Check.Equal(1, emptyScene.Groups.Count, "空场景新建一个分组");
+            Check.Equal("第二组", emptyScene.Groups[0].Name, "新建分组名称");
+            Check.Equal("y1", string.Join(",", emptyScene.Groups[0].Actions), "动作放进新建分组");
+
+            // 目标场景已含同名分组：仍并入第一个分组，不另建重名组。
+            var sameName = new PanelGroupDto { Id = "gSame", Name = "第二组", Actions = new List<string> { "y2", "a1" } };
+            s2.Groups.Add(sameName);
+            PanelLibrary.GroupMergeResult intoSameName = PanelLibrary.MergeGroupIntoScene(sameName, s2.Groups, emptyScene.Groups, "空场景");
+            Check.True(intoSameName.Merged, "合并到已有同名分组的场景成功");
+            Check.False(intoSameName.TargetGroupCreated, "已含同名分组不另建重名组");
+            Check.Equal("第二组", intoSameName.TargetGroupName, "目标分组仍是第一个同名组");
+            Check.Equal(2, intoSameName.Added, "同名组合并并入 2 个");
+            Check.Equal(1, emptyScene.Groups.Count, "同名场景分组数量不增加");
+            Check.Equal("y1,y2,a1", string.Join(",", emptyScene.Groups[0].Actions), "同名组顺序追加");
+
+            PanelLibrary.GroupMergeResult fromContext = PanelLibrary.MergeGroupIntoScene(gF, s2.Groups, c1.Groups, "上下文甲");
+            Check.True(fromContext.Merged, "跨区域合并到上下文场景成功");
+            Check.Equal("上下文甲", fromContext.TargetSceneName, "上下文目标场景名");
+            Check.Equal("父组", fromContext.TargetGroupName, "并入上下文场景首组");
+            Check.Equal(4, fromContext.Added, "上下文首组并入 4 个");
+            Check.Equal(0, fromContext.Skipped, "上下文首组无重复");
+            Check.Equal("开始", fromContext.AutoGroupName, "源场景二移空补默认组");
+            Check.Equal("p1,p2,a2,x1,a1,a3", string.Join(",", c1.Groups[0].Actions), "上下文首组追加顺序");
+        });
+    }
+
+    private static void MergeIntoSceneNoOps()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var s2 = PanelLibrary.FindScene("gs2")!;
+            var common = panel.Context.Common;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var u1 = common.First(g => g.Id == "u1");
+            int rev = PanelLibrary.Revision;
+
+            PanelLibrary.GroupMergeResult same = PanelLibrary.MergeGroupIntoScene(gA, s1.Groups, s1.Groups, "全局甲");
+            Check.False(same.Merged, "目标为源所在场景本身 no-op");
+            PanelLibrary.GroupMergeResult wrongSource = PanelLibrary.MergeGroupIntoScene(gA, s2.Groups, s1.Groups, "全局甲");
+            Check.False(wrongSource.Merged, "源分组不在来源列表 no-op");
+            PanelLibrary.GroupMergeResult nullTarget = PanelLibrary.MergeGroupIntoScene(gA, s1.Groups, null!, "空场景");
+            Check.False(nullTarget.Merged, "空目标场景 no-op");
+            PanelLibrary.GroupMergeResult nullSource = PanelLibrary.MergeGroupIntoScene(null!, s1.Groups, s2.Groups, "全局乙");
+            Check.False(nullSource.Merged, "空源 no-op");
+            PanelLibrary.GroupMergeResult sameCommon = PanelLibrary.MergeGroupIntoScene(u1, common, common, "通用");
+            Check.False(sameCommon.Merged, "通用源合并到通用本身 no-op");
+            Check.Equal(rev, PanelLibrary.Revision, "no-op 不写盘 / 不推进 Revision");
+            Check.Equal("gA,gB", string.Join(",", s1.Groups.Select(g => g.Id)), "no-op 后源场景顺序不变");
+        });
+    }
+
+    private static void CrossAreaPersist()
+    {
+        WithTempPanel((anchor, panel) =>
+        {
+            int notified = 0;
+            Action handler = () => notified++;
+            ConfigStore.Changed += handler;
+            try
+            {
+                var s1 = PanelLibrary.FindScene("gs1")!;
+                var c1 = PanelLibrary.FindScene("cs1")!;
+                var common = panel.Context.Common;
+                int rev = PanelLibrary.Revision;
+                var gA = s1.Groups.First(g => g.Id == "gA");
+                var gB = s1.Groups.First(g => g.Id == "gB");
+                var cP = c1.Groups.First(g => g.Id == "cP");
+                var u1 = common.First(g => g.Id == "u1");
+
+                Check.True(PanelLibrary.MoveGroupTo(gA, s1.Groups, common), "全局 gA 移到通用");
+                Check.True(notified >= 1, "移动后触发 NotifyChanged");
+                Check.Equal("u1,u2,gA", string.Join(",", common.Select(g => g.Id)), "通用内存顺序正确");
+
+                PanelLibrary.GroupMergeResult merged = PanelLibrary.MergeGroupIntoGroup(cP, c1.Groups, gB);
+                Check.True(merged.Merged && merged.Added == 2 && merged.Skipped == 0, "上下文分组合并进全局分组");
+                Check.True(notified >= 2, "合并后触发 NotifyChanged");
+                Check.Equal("cSibling", string.Join(",", c1.Groups.Select(g => g.Id)), "上下文源场景移除源分组且未串区");
+
+                PanelLibrary.GroupMergeResult intoCommon = PanelLibrary.MergeGroupIntoScene(gB, s1.Groups, common, "通用");
+                Check.True(intoCommon.Merged, "全局分组合并到通用场景首组");
+                Check.Equal("开始", intoCommon.AutoGroupName, "全局源场景移空补默认组");
+                Check.Equal("a2,b1,p1,p2", string.Join(",", u1.Actions.Skip(2)), "通用首组追加全局动作（去重）");
+                Check.True(notified >= 3, "合并到场景后触发 NotifyChanged");
+                Check.True(PanelLibrary.Revision > rev, "Revision 多轮推进");
+
+                PanelLibrary.Initialize(anchor);
+                var diskGlobal = PanelLibrary.FindScene("gs1")!;
+                var diskContext = PanelLibrary.FindScene("cs1")!;
+                var diskCommon = PanelLibrary.Current.Context.Common;
+                Check.Equal("gs1", PanelLibrary.Current.Global.ActiveSceneId, "重读后活动全局场景保持");
+                Check.Equal("开始", diskGlobal.Groups[0].Name, "重读后全局源场景默认组仍在");
+                Check.Equal(0, diskGlobal.Groups[0].Actions.Count, "重读后默认组为空");
+                Check.Equal("u1,u2,gA", string.Join(",", diskCommon.Select(g => g.Id)), "重读后通用分组顺序与移动一致");
+                var diskGA = diskCommon.First(g => g.Id == "gA");
+                Check.Equal("a1,a2,a3", string.Join(",", diskGA.Actions), "重读后移动的 gA 动作顺序保留");
+                Check.Equal("u1,a1,a2,b1,p1,p2", string.Join(",", diskCommon[0].Actions), "重读后通用首组去重追加一致");
+                Check.Equal("cSibling", string.Join(",", diskContext.Groups.Select(g => g.Id)), "重读后上下文场景源组已删除");
+                Check.Equal("a1,c2", string.Join(",", diskContext.Groups[0].Actions), "重读后上下文其它分组不受影响");
+                var untouched = PanelLibrary.FindScene("cs2")!;
+                Check.Equal("cC", string.Join(",", untouched.Groups.Select(g => g.Id)), "重读后未涉及的子场景隔离不变");
+            }
+            finally
+            {
+                ConfigStore.Changed -= handler;
+            }
+        });
+    }
+
+    private static void TargetEnumeration()
+    {
+        WithTempPanel((_, panel) =>
+        {
+            var s1 = PanelLibrary.FindScene("gs1")!;
+            var gA = s1.Groups.First(g => g.Id == "gA");
+            var gB = s1.Groups.First(g => g.Id == "gB");
+            var cC = PanelLibrary.FindScene("cs2")!.Groups.First(g => g.Id == "cC");
+
+            IReadOnlyList<PanelAreaTargets> areas = PanelGroupTargets.Areas();
+            Check.Equal(3, areas.Count, "目标按三个区域分组");
+            Check.Equal("全局场景,上下文场景,通用", string.Join(",", areas.Select(a => a.Title)), "区域标题顺序");
+            Check.Equal("全局甲,全局乙", string.Join(",", areas[0].Scenes.Select(s => s.PathName)), "全局场景顺序");
+            Check.Equal("上下文甲,上下文甲 › 子窗口,上下文丙",
+                string.Join(",", areas[1].Scenes.Select(s => s.PathName)), "上下文场景含子场景层级顺序");
+            Check.Equal("0,1,0", string.Join(",", areas[1].Scenes.Select(s => s.Depth)), "子场景 Depth=1");
+            PanelSceneTarget commonTarget = areas[2].Scenes[0];
+            Check.True(commonTarget.IsCommon, "通用目标标记 IsCommon");
+            Check.Equal("common", commonTarget.SceneKey, "通用目标 SceneKey=common");
+            Check.True(ReferenceEquals(commonTarget.Groups, panel.Context.Common), "通用目标直接引用 Common 列表");
+            Check.Equal("上下文甲 › 子窗口", PanelGroupTargets.LocateGroup(cC)!.PathName, "按分组定位子场景展示名");
+            Check.Equal("通用", PanelGroupTargets.SceneNameOf(panel.Context.Common[0]), "通用分组定位到通用");
+            PanelSceneTarget? locatedCommon = PanelGroupTargets.LocateScene(panel.Context.Common);
+            Check.True(locatedCommon != null && locatedCommon.IsCommon
+                       && ReferenceEquals(locatedCommon.Groups, panel.Context.Common),
+                "按列表引用定位通用目标");
+
+            var menu = new ContextMenu();
+            bool added = PanelGroupMoveMenu.Append(menu, gA, s1.Groups, _ => { }, _ => { }, _ => { });
+            Check.True(added, "三个转移入口已追加");
+            List<MenuItem> roots = menu.Items.OfType<MenuItem>().ToList();
+            Check.Equal("移动到场景,合并到分组,合并到场景",
+                string.Join(",", roots.Select(r => r.Header?.ToString())), "三个菜单标题");
+            List<MenuItem> moveItems = roots[0].Items.OfType<MenuItem>().ToList();
+            Check.Equal("全局场景,上下文场景,通用",
+                string.Join(",", moveItems.Where(i => (string?)i.Tag == "TargetSection").Select(i => i.Header?.ToString())),
+                "移动到场景子菜单按区域标题分组");
+            Check.True(moveItems.Where(i => (string?)i.Tag == "TargetSection").All(i => !i.IsEnabled),
+                "区域标题项不可点");
+            string[] moveTargets = moveItems.Where(i => (string?)i.Tag != "TargetSection")
+                .Select(i => i.Header?.ToString() ?? "").ToArray();
+            Check.Equal("全局乙,上下文甲,上下文甲 › 子窗口,上下文丙,通用",
+                string.Join(",", moveTargets), "移动到场景列出跨区域目标并排除源场景");
+            var groupItems = roots[1].Items.OfType<MenuItem>().ToList();
+            Check.Equal("全局场景,上下文场景,通用",
+                string.Join(",", groupItems.Where(i => (string?)i.Tag == "TargetSection").Select(i => i.Header?.ToString())),
+                "合并到分组子菜单按区域标题分组");
+            string[] groupTargets = groupItems.Where(i => (string?)i.Tag != "TargetSection")
+                .Select(i => i.Header?.ToString() ?? "").ToArray();
+            Check.True(groupTargets.Contains("全局甲 · 乙"), "合并到分组含同场景兄弟分组");
+            Check.True(groupTargets.Contains("通用 · 通用组"), "合并到分组含通用区目标分组");
+            Check.True(!groupTargets.Contains("全局甲 · 甲"), "合并到分组排除源分组自身");
+            string[] sceneMergeTargets = roots[2].Items.OfType<MenuItem>()
+                .Where(i => (string?)i.Tag != "TargetSection")
+                .Select(i => i.Header?.ToString() ?? "").ToArray();
+            Check.Equal(string.Join(",", moveTargets), string.Join(",", sceneMergeTargets),
+                "合并到场景与移动到场景目标集合一致");
+            Check.True(!sceneMergeTargets.Contains("全局甲"), "合并到场景排除源所在场景");
+            Check.True(groupTargets.Length >= 4 && moveTargets.Length == 5,
+                $"跨区域目标数量正确 (move={moveTargets.Length}, group={groupTargets.Length})");
+        });
+    }
+
+    private static void ConfirmText()
+    {
+        var source = new List<string> { "a", "b", "a", "c" };
+        var target = new List<string> { "b" };
+        PanelLibrary.MergeCounts counts = PanelLibrary.PreviewMergeActions(source, target);
+        Check.Equal(2, counts.Added, "预览并入 2 个（a / c）");
+        Check.Equal(2, counts.Skipped, "预览跳过 2 个（b / 重复 a）");
+        Check.Equal("a,b,a,c", string.Join(",", source), "预览不修改源列表");
+        Check.Equal("b", string.Join(",", target), "预览不修改目标列表");
+
+        string groupText = PanelGroupOps.MergeIntoGroupMessage("甲", 3, 2, 1, "全局乙", "首组",
+            willRefillSource: true, defaultGroupName: "开始", sourceIsCommon: false);
+        Check.True(groupText.Contains("分组「甲」的 3 个动作"), "确认文案含源分组名与动作数");
+        Check.True(groupText.Contains("全局乙 › 首组"), "确认文案含目标场景与目标分组");
+        Check.True(groupText.Contains("预计并入 2 个动作"), "确认文案含将并入数");
+        Check.True(groupText.Contains("跳过重复引用 1 个"), "确认文案含跳过重复数");
+        Check.True(groupText.Contains("源分组「甲」会被移除"), "确认文案写明源分组将被移除");
+        Check.True(groupText.Contains("自动补默认空分组「开始」"), "确认文案写明源场景只剩该组会补默认组");
+        Check.True(groupText.Contains("动作本体不会删除"), "确认文案写明动作本体保留");
+
+        string sceneText = PanelGroupOps.MergeIntoSceneMessage("甲", 3, 1, 2, "全局乙", "首组",
+            targetGroupCreated: false, willRefillSource: false, defaultGroupName: "开始", sourceIsCommon: false);
+        Check.True(sceneText.Contains("并入场景「全局乙」的分组「首组」"), "合并到场景文案含场景与首组名");
+        Check.True(sceneText.Contains("预计并入 1 个动作"), "合并到场景文案含并入数");
+        Check.True(sceneText.Contains("跳过重复引用 2 个"), "合并到场景文案含跳过数");
+        Check.True(sceneText.Contains("源分组「甲」会被移除"), "合并到场景文案含源移除");
+        Check.True(!sceneText.Contains("自动补默认空分组"), "源场景还有分组时不写自动补组");
+
+        string newGroupText = PanelGroupOps.MergeIntoSceneMessage("乙", 0, 0, 0, "空场景", "乙",
+            targetGroupCreated: true, willRefillSource: true, defaultGroupName: "常用", sourceIsCommon: true);
+        Check.True(newGroupText.Contains("暂无分组"), "空目标场景文案写明暂无分组");
+        Check.True(newGroupText.Contains("新建与源分组同名的分组「乙」"), "空目标场景写明新建同名分组");
+        Check.True(newGroupText.Contains("通用区只剩这一个分组"), "通用源文案说明通用区");
+        Check.True(newGroupText.Contains("自动补默认空分组「常用」"), "通用源文案默认组名为常用");
+
+        var moveResult = new PanelLibrary.GroupMoveResult(true, "甲", "通用", "开始");
+        Check.True(PanelGroupOps.DescribeMove(moveResult).Contains("已移动分组「甲」到「通用」"), "移动结果文案");
+        Check.True(PanelGroupOps.DescribeMove(moveResult).Contains("自动补默认分组「开始」"), "移动结果含补默认组");
+        var mergeResult = new PanelLibrary.GroupMergeResult(true, "甲", "全局乙", "首组", 2, 1, true, "开始");
+        string mergeText = PanelGroupOps.DescribeMerge(mergeResult);
+        Check.True(mergeText.Contains("并入 2 个") && mergeText.Contains("跳过重复 1 个"), "合并结果文案含计数");
+        Check.True(mergeText.Contains("目标场景新建同名分组"), "合并结果文案含新建同名组");
+        Check.True(mergeText.Contains("自动补默认分组「开始」"), "合并结果文案含源处默认组");
+    }
+
+    private static void WithTempPanel(Action<string, PanelConfig> test)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "panel-groups-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        Type panelType = typeof(PanelLibrary);
+        PanelConfig savedPanel = PanelLibrary.Current;
+        int savedRevision = PanelLibrary.Revision;
+        object? savedPanelPath = Field(panelType, "_path").GetValue(null);
+
+        try
+        {
+            Directory.CreateDirectory(ConfigBundle.ConfigDir(anchor));
+            Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(anchor)!, "actions"));
+            ConfigBundle.WriteSettings(anchor, new SettingsFile());
+            ConfigBundle.WriteUi(anchor, new UiStateFile());
+            ConfigBundle.WriteHotkeys(anchor, new HotkeyFile());
+            ConfigBundle.WriteFloating(anchor, new FloatingFile());
+            ConfigBundle.WriteMacros(anchor, new MacroFile());
+            ConfigBundle.WriteTriggers(anchor, new TriggersFile());
+            ConfigBundle.WritePanel(anchor, new PanelFile { Panel = GroupFixturePanel() });
+
+            PanelLibrary.Initialize(anchor);
+            test(anchor, PanelLibrary.Current);
+        }
+        finally
+        {
+            Field(panelType, "<Current>k__BackingField").SetValue(null, savedPanel);
+            Field(panelType, "<Revision>k__BackingField").SetValue(null, savedRevision);
+            Field(panelType, "_path").SetValue(null, savedPanelPath);
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响断言 */ }
+        }
+    }
+
+    private static PanelConfig GroupFixturePanel()
+    {
+        var panel = new PanelConfig();
+        panel.Global.Scenes.Add(new PanelSceneDto
+        {
+            Id = "gs1",
+            Name = "全局甲",
+            Icon = "app",
+            Groups = new List<PanelGroupDto>
+            {
+                new() { Id = "gA", Name = "甲", Actions = new List<string> { "a1", "a2", "a3" } },
+                new() { Id = "gB", Name = "乙", Actions = new List<string> { "a2", "b1" } },
+            },
+        });
+        panel.Global.Scenes.Add(new PanelSceneDto
+        {
+            Id = "gs2",
+            Name = "全局乙",
+            Icon = "app",
+            Groups = new List<PanelGroupDto>
+            {
+                new() { Id = "gSolo", Name = "独", Actions = new List<string> { "s1", "s2" } },
+            },
+        });
+        panel.Global.ActiveSceneId = "gs1";
+        panel.Context.Scenes.Add(new PanelSceneDto
+        {
+            Id = "cs1",
+            Name = "上下文甲",
+            Icon = "app",
+            Groups = new List<PanelGroupDto>
+            {
+                new() { Id = "cP", Name = "父组", Actions = new List<string> { "p1", "p2" } },
+                new() { Id = "cSibling", Name = "旁组", Actions = new List<string> { "a1", "c2" } },
+            },
+        });
+        panel.Context.Scenes.Add(new PanelSceneDto
+        {
+            Id = "cs2",
+            Name = "子窗口",
+            Icon = "app",
+            ParentId = "cs1",
+            Groups = new List<PanelGroupDto>
+            {
+                new() { Id = "cC", Name = "子组", Actions = new List<string> { "c1" } },
+            },
+        });
+        panel.Context.Scenes.Add(new PanelSceneDto
+        {
+            Id = "cs3",
+            Name = "上下文丙",
+            Icon = "app",
+            Groups = new List<PanelGroupDto>
+            {
+                new() { Id = "cT", Name = "单组", Actions = new List<string> { "t1" } },
+            },
+        });
+        panel.Context.Common.Add(new PanelGroupDto { Id = "u1", Name = "通用组", Actions = new List<string> { "u1", "a1" } });
+        panel.Context.Common.Add(new PanelGroupDto { Id = "u2", Name = "通用二", Actions = new List<string> { "u2" } });
+        return panel;
     }
 
     private static string GroupIds(PanelSceneDto scene) =>

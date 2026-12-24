@@ -44,24 +44,18 @@ public partial class CaptureToolbar
         var info = ToolCatalog.Of(tool);
         var menu = new ContextMenu { PlacementTarget = target };
 
-        var hide = new MenuItem { Header = $"收起「{info.Name}」" };
-        hide.Click += (_, _) => ChangeLayout(l => l.Hide(tool));
-        menu.Items.Add(hide);
+        menu.Items.Add(MenuBuild.Item($"收起「{info.Name}」", () => ChangeLayout(l => l.Hide(tool)),
+            icon: "close", tooltip: "从工具栏收起来（可在空白处右键放回）"));
 
         if (cell.Tools.Count > 1)
         {
-            var split = new MenuItem { Header = $"把「{info.Name}」拆成单独一格" };
-            split.Click += (_, _) => ChangeLayout(l => l.Split(tool));
-            menu.Items.Add(split);
+            menu.Items.Add(MenuBuild.Item($"把「{info.Name}」拆成单独一格",
+                () => ChangeLayout(l => l.Split(tool)), icon: "window"));
         }
 
-        var merge = new MenuItem
-        {
-            Header = "并到左边一格",
-            IsEnabled = _cells.IndexOf(cell) > 0,      // 第一格左边没东西
-        };
-        merge.Click += (_, _) => ChangeLayout(l => l.MergeLeft(tool));
-        menu.Items.Add(merge);
+        menu.Items.Add(MenuBuild.Item("并到左边一格", () => ChangeLayout(l => l.MergeLeft(tool)),
+            icon: "merge", enabled: _cells.IndexOf(cell) > 0,
+            tooltip: _cells.IndexOf(cell) > 0 ? "把当前工具并到左边相邻那一格" : "第一格左边没有相邻格"));
 
         menu.Items.Add(new Separator());
         menu.Items.Add(ResetItem());
@@ -82,17 +76,19 @@ public partial class CaptureToolbar
         var hidden = _layout.HiddenTools;
         if (hidden.Count == 0)
         {
-            menu.Items.Add(new MenuItem { Header = "（没有收起来的工具）", IsEnabled = false });
+            menu.Items.Add(MenuBuild.Item("（没有收起来的工具）", enabled: false, icon: "info"));
         }
         else
         {
-            var restore = MenuFx.Submenu(menu, $"收起来的工具（{hidden.Count}）");
+            MenuItem restore = MenuBuild.CreateSubmenu($"收起来的工具（{hidden.Count}）", "folder");
+            menu.Items.Add(restore);
             foreach (var tool in hidden)
             {
                 var info = ToolCatalog.Of(tool);
-                var item = new MenuItem { Header = $"{info.Name}（{info.Shortcut}）" };
-                item.Click += (_, _) => ChangeLayout(l => l.Insert(tool));
-                restore.Items.Add(item);
+                var captured = tool;
+                restore.Items.Add(MenuBuild.Item($"{info.Name}（{info.Shortcut}）",
+                    () => ChangeLayout(l => l.Insert(captured)), icon: "folder",
+                    tooltip: "把收起来的工具放回工具栏"));
             }
         }
 
@@ -103,12 +99,9 @@ public partial class CaptureToolbar
         return menu;
     }
 
-    private MenuItem ResetItem()
-    {
-        var reset = new MenuItem { Header = "恢复默认工具栏" };
-        reset.Click += (_, _) => ChangeLayout(_ => ToolLayout.Default());
-        return reset;
-    }
+    private MenuItem ResetItem() =>
+        MenuBuild.Item("恢复默认工具栏", () => ChangeLayout(_ => ToolLayout.Default()),
+            icon: "refresh", danger: true, tooltip: "恢复默认布局（自定义的收起 / 合并会丢失）");
 
     /// <summary>工具栏空白处右键 = 布局菜单（点在格子上时是格子自己的菜单）。</summary>
     private void Chrome_RightDown(object sender, MouseButtonEventArgs e)

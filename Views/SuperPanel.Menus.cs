@@ -469,11 +469,52 @@ public partial class SuperPanelWindow
         menu.Items.Add(new Separator());
         AddFloatGroupItem(menu, group);
         menu.Items.Add(new Separator());
+        AddGroupTransferMenus(menu, group, global);
         AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global), icon: "edit");
         AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true, icon: "delete");
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global), icon: "settings");
         return menu;
+    }
+
+    /// <summary>
+    /// 分组菜单里的「移动到场景 / 合并到分组 / 合并到场景」三项（跨区域目标由共用 helper 枚举）；
+    /// 点击统一经 <see cref="InvokeAfterMenuClosed"/> 等菜单真正收起后再执行 / 弹确认框。
+    /// </summary>
+    private void AddGroupTransferMenus(ContextMenu menu, PanelGroupDto group, bool global)
+    {
+        List<PanelGroupDto> sourceGroups = PanelGroupTargets.LocateGroup(group)?.Groups ?? ZoneGroups(global);
+        bool added = PanelGroupMoveMenu.Append(menu, group, sourceGroups,
+            target => InvokeAfterMenuClosed(menu, () => MoveGroupAcross(group, sourceGroups, target)),
+            target => InvokeAfterMenuClosed(menu, () => MergeGroupIntoAcross(group, sourceGroups, target)),
+            target => InvokeAfterMenuClosed(menu, () => MergeGroupIntoSceneAcross(group, sourceGroups, target)));
+        if (added) menu.Items.Add(new Separator());
+    }
+
+    private void MoveGroupAcross(PanelGroupDto group, List<PanelGroupDto> sourceGroups, PanelSceneTarget target)
+    {
+        PanelLibrary.GroupMoveResult? result = PanelGroupOps.Move(group, sourceGroups, target);
+        if (result == null) return;
+        RebuildAll();
+        ToastService.Show(PanelGroupOps.DescribeMove(result), "超级面板", ToastService.DefaultDurationMs, ToastKind.success);
+    }
+
+    private void MergeGroupIntoAcross(PanelGroupDto group, List<PanelGroupDto> sourceGroups, PanelGroupTarget target)
+    {
+        PanelLibrary.GroupMergeResult? result =
+            PanelGroupOps.ConfirmAndMergeIntoGroup(this, group, sourceGroups, target.Group);
+        if (result is not { Merged: true }) return;
+        RebuildAll();
+        ToastService.Show(PanelGroupOps.DescribeMerge(result), "超级面板", ToastService.DefaultDurationMs, ToastKind.success);
+    }
+
+    private void MergeGroupIntoSceneAcross(PanelGroupDto group, List<PanelGroupDto> sourceGroups, PanelSceneTarget target)
+    {
+        PanelLibrary.GroupMergeResult? result =
+            PanelGroupOps.ConfirmAndMergeIntoScene(this, group, sourceGroups, target);
+        if (result is not { Merged: true }) return;
+        RebuildAll();
+        ToastService.Show(PanelGroupOps.DescribeMerge(result), "超级面板", ToastService.DefaultDurationMs, ToastKind.success);
     }
 
     /// <summary>分组菜单里的「悬浮此分组」（分组为空或动作都已在桌面时置灰）。</summary>
@@ -515,6 +556,7 @@ public partial class SuperPanelWindow
         {
             AddFloatGroupItem(menu, group);
             menu.Items.Add(new Separator());
+            AddGroupTransferMenus(menu, group, global);
             AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global), icon: "edit");
             AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true, icon: "delete");
             menu.Items.Add(new Separator());
