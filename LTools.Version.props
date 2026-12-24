@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- 主程序与 BrowserHost 共用同一版本号；浏览器宿主副本目录按它命名。 -->
-    <LToolsVersion>2.6.72</LToolsVersion>
+    <LToolsVersion>2.6.73</LToolsVersion>
   </PropertyGroup>
 </Project>
