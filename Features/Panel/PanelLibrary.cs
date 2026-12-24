@@ -367,6 +367,113 @@ internal static class PanelLibrary
         return true;
     }
 
+    /// <summary>
+    /// 调整场景顺序：把 <paramref name="scene"/> 移到同一排序类别里 <paramref name="target"/> 的前面 / 后面。
+    /// 只在同一类别内移动：全局场景只在 <c>Global.Scenes</c> 里；上下文根场景（<c>ParentId</c> 为空）只在根之间；
+    /// 子场景只在同一父场景的兄弟之间。跨区域 / 跨类型 / 目标就是自己 / 顺序没有变化时返回 false，不改模型也不写盘。
+    /// </summary>
+    /// <remarks>
+    /// 目标 <paramref name="after"/> 的插入语义：先把源从类别中抽出，再插到目标元素前（false）或后（true）。
+    /// 对象本身原样搬动（Id / 名称 / Enabled / ParentId / Groups / ActiveSceneId 都不改）；
+    /// 不出现在调用方可见列表里的场景（例如停用场景）仍留在原类别中，不会丢失或改归属。
+    /// 有改动时立即 <see cref="Save"/> 并通知设置页 / 面板刷新。
+    /// </remarks>
+    public static bool MoveScene(PanelSceneDto scene, PanelSceneDto target, bool after)
+    {
+        if (scene == null || target == null || ReferenceEquals(scene, target)) return false;
+
+        if (Current.Global.Scenes.Contains(scene))
+        {
+            // 跨区域（目标不在全局区）no-op。
+            if (!Current.Global.Scenes.Contains(target)) return false;
+            var next = new List<PanelSceneDto>(Current.Global.Scenes);
+            next.Remove(scene);
+            int targetIndex = next.IndexOf(target);
+            if (targetIndex < 0) return false;
+            next.Insert(targetIndex + (after ? 1 : 0), scene);
+            if (SameSceneOrder(Current.Global.Scenes, next)) return false;
+            for (int i = 0; i < next.Count; i++) Current.Global.Scenes[i] = next[i];
+        }
+        else if (Current.Context.Scenes.Contains(scene))
+        {
+            // 上下文是扁平列表：根与子场景 / 不同父的子场景混存，只在同一类别的槽位之间换序。
+            if (!Current.Context.Scenes.Contains(target)) return false;
+            bool sceneRoot = string.IsNullOrEmpty(scene.ParentId);
+            bool targetRoot = string.IsNullOrEmpty(target.ParentId);
+            if (sceneRoot != targetRoot) return false;   // 根 ↔ 子跨类型 no-op
+            if (!sceneRoot && !string.Equals(scene.ParentId, target.ParentId, StringComparison.Ordinal))
+                return false;                            // 不同父的兄弟 no-op
+
+            var all = Current.Context.Scenes;
+            var slots = new List<int>();
+            var ordered = new List<PanelSceneDto>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                PanelSceneDto candidate = all[i];
+                bool sameCategory = sceneRoot
+                    ? string.IsNullOrEmpty(candidate.ParentId)
+                    : string.Equals(candidate.ParentId, scene.ParentId, StringComparison.Ordinal);
+                if (!sameCategory) continue;
+                slots.Add(i);
+                ordered.Add(candidate);
+            }
+
+            ordered.Remove(scene);
+            int targetIndex = ordered.IndexOf(target);
+            if (targetIndex < 0) return false;
+            ordered.Insert(targetIndex + (after ? 1 : 0), scene);
+            if (SameSceneOrder(slots.Select(i => all[i]), ordered)) return false;
+            for (int k = 0; k < slots.Count; k++) all[slots[k]] = ordered[k];
+        }
+        else
+        {
+            return false;
+        }
+
+        Save();
+        ConfigStore.NotifyChanged();   // 场景顺序变了：已打开的面板 / 设置页跟着刷新
+        return true;
+    }
+
+    /// <summary>
+    /// 按可见列表的插入边界提交排序：<paramref name="visible"/> 是调用方实际能拖 / 能看到的同类场景（含源），
+    /// <paramref name="boundary"/> 为 0..Count 的边界下标。边界落在源原位（最终下标不变）时不写模型、不写盘；
+    /// 其余映射到相邻元素：0 → 第一项前；否则 → 前一项后，再走 <see cref="MoveScene"/>。
+    /// </summary>
+    public static bool MoveSceneToBoundary(PanelSceneDto scene, IReadOnlyList<PanelSceneDto> visible, int boundary)
+    {
+        if (scene == null || visible == null || visible.Count == 0) return false;
+        if (boundary < 0 || boundary > visible.Count) return false;
+
+        int sourceIndex = -1;
+        for (int i = 0; i < visible.Count; i++)
+        {
+            if (ReferenceEquals(visible[i], scene)) { sourceIndex = i; break; }
+        }
+        if (sourceIndex < 0) return false;
+
+        int finalIndex = boundary <= sourceIndex ? boundary : boundary - 1;
+        finalIndex = Math.Clamp(finalIndex, 0, visible.Count - 1);
+        if (finalIndex == sourceIndex) return false;
+
+        if (boundary == 0) return MoveScene(scene, visible[0], after: false);
+        return MoveScene(scene, visible[boundary - 1], after: true);
+    }
+
+    private static bool SameSceneOrder(IEnumerable<PanelSceneDto> left, IEnumerable<PanelSceneDto> right)
+    {
+        using var a = left.GetEnumerator();
+        using var b = right.GetEnumerator();
+        while (true)
+        {
+            bool hasA = a.MoveNext();
+            bool hasB = b.MoveNext();
+            if (hasA != hasB) return false;
+            if (!hasA) return true;
+            if (!ReferenceEquals(a.Current, b.Current)) return false;
+        }
+    }
+
     /// <summary>合并计数（纯计算）：按目标原有动作引用去重，口径与 <see cref="MoveAction"/> 一致。</summary>
     internal readonly record struct MergeCounts(int Added, int Skipped);
 

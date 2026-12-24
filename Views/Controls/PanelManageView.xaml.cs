@@ -36,6 +36,7 @@ public partial class PanelManageView : UserControl
     private bool _rulesExpanded;       // 匹配条件默认折叠（方案 3：规则折叠、动作管理常驻）
     private TileDragSort? _tileDrag;
     private GroupDragSort? _groupDrag;
+    private SceneRowDragSort? _sceneRowDrag;
     private SceneHoverDragSwitch? _sceneHover;
     private bool _sceneHoverHintShown;
     private TextBox? _sceneNameBox;    // 右侧场景名输入框（右键「重命名场景」用）
@@ -59,12 +60,14 @@ public partial class PanelManageView : UserControl
         // 首次 Loaded 只补建拖动实例，不重建详情区（切页 / 导入由 Reload 重建，避免首次建页刷两遍）。
         Loaded += (_, _) =>
         {
-            if (_tileDrag == null || _groupDrag == null || _sceneHover == null) EnsureTileDrag();
+            if (_tileDrag == null || _groupDrag == null || _sceneRowDrag == null || _sceneHover == null)
+                EnsureTileDrag();
         };
         Unloaded += (_, _) =>
         {
             _thresholdTimer.Stop();
             _sceneHover?.Reset();
+            if (_sceneRowDrag?.IsActive == true) _sceneRowDrag.Cancel();
             if (_tileDrag?.IsActive == true) _tileDrag.Cancel();
             if (_groupDrag?.IsActive == true) _groupDrag.Cancel();
         };

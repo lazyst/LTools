@@ -7,6 +7,9 @@ namespace LTools.Views.Controls;
 /// <summary>分组拖动落点：<see cref="Boundary"/> 是原列表的插入边界，<see cref="FinalIndex"/> 是拔掉源后的最终下标。</summary>
 internal readonly record struct GroupDropResult(int Boundary, int FinalIndex, bool Changed);
 
+/// <summary>场景标签 / 场景行拖动落点（与 <see cref="GroupDropResult"/> 同一套边界 / 最终下标口径）。</summary>
+internal readonly record struct SceneOrderDrop(int Boundary, int FinalIndex, bool Changed);
+
 /// <summary>
 /// 面板管理的拖动几何 / 悬停状态纯计算（不碰 WPF 可视树，<c>--selftest</c> 直接断言）。
 /// </summary>
@@ -18,13 +21,27 @@ internal static class PanelDragLayout
     /// </summary>
     public static GroupDropResult GroupDrop(IReadOnlyList<Rect> cards, int fromIndex, Point pointer)
     {
-        if (cards.Count == 0 || fromIndex < 0 || fromIndex >= cards.Count)
-            return new GroupDropResult(0, Math.Max(0, fromIndex), false);
+        SceneOrderDrop drop = SceneOrderDrop(cards, fromIndex, pointer, horizontal: false);
+        return new GroupDropResult(drop.Boundary, drop.FinalIndex, drop.Changed);
+    }
 
-        int boundary = cards.Count;
-        for (int i = 0; i < cards.Count; i++)
+    /// <summary>
+    /// 一维排序落点：<paramref name="horizontal"/> 按 X（场景标签条），否则按 Y（设置页场景行 / 分组卡）。
+    /// 取各元素中线决定原始边界（0..Count），再换算成拔掉源后的最终下标；最终下标等于源下标即原位 no-op。
+    /// </summary>
+    public static SceneOrderDrop SceneOrderDrop(IReadOnlyList<Rect> items, int fromIndex, Point pointer,
+        bool horizontal)
+    {
+        if (items.Count == 0 || fromIndex < 0 || fromIndex >= items.Count)
+            return new SceneOrderDrop(0, Math.Max(0, fromIndex), false);
+
+        double position = horizontal ? pointer.X : pointer.Y;
+        int boundary = items.Count;
+        for (int i = 0; i < items.Count; i++)
         {
-            if (pointer.Y < cards[i].Top + cards[i].Height / 2)
+            double start = horizontal ? items[i].Left : items[i].Top;
+            double length = horizontal ? items[i].Width : items[i].Height;
+            if (position < start + length / 2)
             {
                 boundary = i;
                 break;
@@ -32,8 +49,8 @@ internal static class PanelDragLayout
         }
 
         int final = boundary <= fromIndex ? boundary : boundary - 1;
-        final = Math.Clamp(final, 0, cards.Count - 1);
-        return new GroupDropResult(boundary, final, final != fromIndex);
+        final = Math.Clamp(final, 0, items.Count - 1);
+        return new SceneOrderDrop(boundary, final, final != fromIndex);
     }
 }
 

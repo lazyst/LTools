@@ -55,8 +55,11 @@ public partial class ConfirmDialog : Window
         Loaded += (_, _) => OkBtn.Focus();
     }
 
-    /// <summary>通用确认 / 提示对话框：面板是 Owner 时标记模态交互态（钩子不把点确认框算点外部）。</summary>
-    private static void ShowDialogTracked(Window dialog, Window? owner)
+    /// <summary>
+    /// 显示模态对话框；Owner 是面板时标记模态交互态（钩子不把点对话框 / 面板外坐标算点外部）。
+    /// 确认框与输入框共用这一份口径。
+    /// </summary>
+    internal static void ShowDialogTracked(Window dialog, Window? owner)
     {
         if (owner is SuperPanelWindow panel)
         {

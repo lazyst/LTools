@@ -25,6 +25,9 @@ public partial class SuperPanelWindow
     private string? _globalDragSourceSceneKey;
     private string? _contextDragSourceSceneKey;
 
+    private bool CanStartTileDrag() =>
+        string.IsNullOrEmpty(SearchBox.Text?.Trim()) && !_sceneTabDrag.IsActive;
+
     private void OnGlobalTileDragBegan()
     {
         _globalDragSourceSceneKey = PanelLibrary.ActiveGlobalScene()?.Id ?? "";
@@ -57,6 +60,43 @@ public partial class SuperPanelWindow
         _globalDragSourceSceneKey = null;
         RebuildAll();
         RefreshSceneAddAffordance();
+    }
+
+    private void OnSceneTabDragBegan()
+    {
+        _globalSceneHover?.Reset();
+        _contextSceneHover?.Reset();
+        CancelRailHovers();
+        RefreshSceneAddAffordance();
+    }
+
+    private void OnSceneTabDragFinished()
+    {
+        _globalSceneHover?.Reset();
+        _contextSceneHover?.Reset();
+        RefreshSceneTabsPreservingScroll();
+    }
+
+    /// <summary>
+    /// 只重建两区场景标签（保留当前全局 / 上下文选择），恢复横向滚动位置；
+    /// 场景换序 / 改名后调，不重建磁贴内容也不把标签条滚回最左。
+    /// </summary>
+    private void RefreshSceneTabsPreservingScroll()
+    {
+        double globalOffset = GlobalSceneTabsScroll.HorizontalOffset;
+        double contextOffset = ContextSceneTabsScroll.HorizontalOffset;
+
+        BuildSceneTabs();
+        BuildContextTabs();
+
+        GlobalSceneTabsScroll.UpdateLayout();
+        ContextSceneTabsScroll.UpdateLayout();
+        GlobalSceneTabsScroll.ScrollToHorizontalOffset(
+            Math.Min(globalOffset, Math.Max(0, GlobalSceneTabsScroll.ScrollableWidth)));
+        ContextSceneTabsScroll.ScrollToHorizontalOffset(
+            Math.Min(contextOffset, Math.Max(0, ContextSceneTabsScroll.ScrollableWidth)));
+        RefreshSceneAddAffordance();
+        _builtRevision = PanelLibrary.Revision;
     }
 
     private void CancelRailHovers()

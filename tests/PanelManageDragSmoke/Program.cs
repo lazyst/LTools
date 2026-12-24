@@ -645,6 +645,293 @@ internal static class Program
                 && CurrentGroupActionsInAny(panels, "common1") == $"{ids[1]},{ids[2]},{ids[0]},{ids[3]},{ids[32]}"
                 && CurrentGroupActions(panels, "s2", "g20").Split(',').Contains(ids[35]),
                 $"g4=[{CurrentGroupActions(panels, "s1", "g4")}] common1=[{CurrentGroupActionsInAny(panels, "common1")}] g20tail=[{CurrentGroupActions(panels, "s2", "g20").Split(',').LastOrDefault()}]");
+
+            // ============ ⑧ 场景行拖动重排：全局 / 上下文根 / 同父兄弟 / 跨类别 no-op / 通用固定 / Esc 取消 ============
+            PanelSceneDto MakeScene(string id, string name, string? parent = null, bool enabled = true) => new()
+            {
+                Id = id,
+                Name = name,
+                Icon = "app",
+                Enabled = enabled,
+                ParentId = parent,
+                Groups = new List<PanelGroupDto> { Group(id + "g", "开始", Array.Empty<string>()) },
+            };
+
+            var sceneCfg = (PanelConfig)Get(panels, "Current")!;
+            sceneCfg.Global.Scenes.Clear();
+            sceneCfg.Context.Scenes.Clear();
+            sceneCfg.Global.Scenes.AddRange(new[]
+            {
+                MakeScene("g1", "全局一"),
+                MakeScene("g2", "全局二"),
+                MakeScene("gOff", "停用全局", enabled: false),
+                MakeScene("g3", "全局三"),
+            });
+            sceneCfg.Global.ActiveSceneId = "g1";
+            sceneCfg.Context.Scenes.AddRange(new[]
+            {
+                MakeScene("r1", "根一"),
+                MakeScene("c1", "子一", parent: "r1"),
+                MakeScene("c2", "子二", parent: "r1"),
+                MakeScene("r2", "根二"),
+                MakeScene("c3", "子三", parent: "r2"),
+            });
+            Call(panels, "Save");
+
+            var sceneView = new PanelManageView();
+            var sceneWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = sceneView,
+            };
+            sceneWin.Show();
+            sceneWin.Activate();
+            Pump(sceneWin, 100);
+            sceneView.SelectScene("g1");
+            sceneView.Reload();
+            sceneWin.UpdateLayout();
+            Pump(sceneWin, 260);
+
+            var sList = (StackPanel)sceneView.FindName("SceneList")!;
+            var sGhost = (Canvas)sceneView.FindName("GhostLayer")!;
+            var sStatus = (TextBlock)sceneView.FindName("StatusText")!;
+            Button? SRow(string key) => sList.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == key);
+            string SRowOrder() => string.Join(",", sList.Children.OfType<Button>()
+                .Select(b => b.CommandParameter as string ?? ""));
+            string SGlobalIds() => string.Join(",", ((PanelConfig)Get(panels, "Current")!)
+                .Global.Scenes.Select(s => s.Id));
+            string SContextIds() => string.Join(",", ((PanelConfig)Get(panels, "Current")!)
+                .Context.Scenes.Select(s => s.Id));
+            bool SIndicatorVisible() => sGhost.Children.OfType<Border>()
+                .Any(b => b.Visibility == Visibility.Visible && Math.Abs(b.Height - 2) < 0.2);
+
+            // 通用行固定：按住拖动不出幽灵、不改模型。
+            var sCommonRow = SRow("common");
+            Check("⑧ 设置页含停用全局行 / 上下文根与子行 / 通用行",
+                SRow("gOff") != null && SRow("r1") != null && SRow("c1") != null && sCommonRow != null,
+                SRowOrder());
+            if (sCommonRow != null && SRow("g1") is { } g1ForCommon)
+            {
+                Point cf = Center(Rect(sCommonRow));
+                Point ct = Center(Rect(g1ForCommon));
+                MoveTo(cf);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, cf, ct, steps: 10);
+                Pump(sceneWin, 90);
+                Check("⑧ 通用行不可拖（无幽灵 / 无指示线）",
+                    sGhost.Children.Count == 0 && !SIndicatorVisible(),
+                    $"ghost={sGhost.Children.Count}");
+                MouseUp(sceneWin);
+                Pump(sceneWin, 220);
+            }
+            Check("⑧ 拖动通用行不改场景顺序", SGlobalIds() == "g1,g2,gOff,g3" && SContextIds() == "r1,c1,c2,r2,c3");
+
+            // 全局行 g1 拖到 g2 后面：半透明源 + 2px 指示线 + 落盘 + 保持选中 / 详情 / 状态栏。
+            var g1Row = SRow("g1");
+            var g2Row = SRow("g2");
+            Check("⑧ 全局场景行在", g1Row != null && g2Row != null);
+            if (g1Row != null && g2Row != null)
+            {
+                Point from = Center(Rect(g1Row));
+                Rect tr = Rect(g2Row);
+                Point to = new(tr.Left + tr.Width / 2, tr.Top + tr.Height * 0.82);
+                MoveTo(from);
+                Pump(sceneWin, 100);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 14);
+                Pump(sceneWin, 120);
+                Check("⑧ 拖动全局场景行显示 2px 插入指示线", SIndicatorVisible(),
+                    string.Join(",", sGhost.Children.OfType<Border>().Select(b => $"{b.Height:F0}/{b.Visibility}")));
+                Check("⑧ 拖动中源场景行半透明", g1Row.Opacity < 0.9, g1Row.Opacity.ToString("F2"));
+                SaveShot(sceneWin, Path.Combine(_shotDir, "11-scene-row-drag-indicator.png"));
+                MouseUp(sceneWin);
+                Pump(sceneWin, 300);
+            }
+            Check("⑧ 全局场景行重排：g1 到 g2 后且停用行保留",
+                SGlobalIds() == "g2,g1,gOff,g3", SGlobalIds());
+            Check("⑧ 全局场景行重排后 SceneList 顺序一致",
+                SRowOrder().StartsWith("g2,g1,gOff,g3,", StringComparison.Ordinal), SRowOrder());
+            Check("⑧ 全局场景行重排后仍选中原场景且详情保持",
+                SelectedKey(sceneView) == "g1" && CardOrder(sceneView) == "g1g",
+                $"selected={SelectedKey(sceneView)} detail={CardOrder(sceneView)}");
+            Check("⑧ 全局场景行重排后状态栏提示", sStatus.Text == "场景顺序已保存", sStatus.Text);
+            Check("⑧ 场景行拖动结束幽灵与指示线清理",
+                sGhost.Children.Count == 0 && !SIndicatorVisible(), sGhost.Children.Count.ToString());
+
+            // 未过阈值仍是点击选中。
+            var g3Row = SRow("g3");
+            if (g3Row != null)
+            {
+                Point p = Center(Rect(g3Row));
+                MoveTo(p);
+                Pump(sceneWin, 80);
+                MouseDown(sceneWin);
+                MouseUp(sceneWin);
+                Pump(sceneWin, 200);
+            }
+            Check("⑧ 场景行未拖动仍点击选中", SelectedKey(sceneView) == "g3", SelectedKey(sceneView));
+            sceneView.SelectScene("g1");
+            sceneWin.UpdateLayout();
+            Pump(sceneWin, 180);
+
+            // 上下文根 r1 拖到 r2 后（子行不跟错父）。
+            var r1Row = SRow("r1");
+            var r2Row = SRow("r2");
+            Check("⑧ 上下文根场景行在", r1Row != null && r2Row != null);
+            if (r1Row != null && r2Row != null)
+            {
+                Point from = Center(Rect(r1Row));
+                Rect tr = Rect(r2Row);
+                Point to = new(tr.Left + tr.Width / 2, tr.Top + tr.Height * 0.82);
+                MoveTo(from);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 14);
+                Pump(sceneWin, 100);
+                Check("⑧ 根场景拖动出现指示线", SIndicatorVisible());
+                MouseUp(sceneWin);
+                Pump(sceneWin, 280);
+            }
+            Check("⑧ 上下文根重排：只换根槽位、子场景归属不变",
+                SContextIds() == "r2,c1,c2,r1,c3", SContextIds());
+            Check("⑧ 上下文根重排后界面顺序按层级重建",
+                SRowOrder() == "g2,g1,gOff,g3,common,r2,c3,r1,c1,c2", SRowOrder());
+
+            // 同父兄弟 c1 拖到 c2 后。
+            var c1Row = SRow("c1");
+            var c2Row = SRow("c2");
+            Check("⑧ 同父子场景行在", c1Row != null && c2Row != null);
+            if (c1Row != null && c2Row != null)
+            {
+                Point from = Center(Rect(c1Row));
+                Rect tr = Rect(c2Row);
+                Point to = new(tr.Left + tr.Width / 2, tr.Top + tr.Height * 0.82);
+                MoveTo(from);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 12);
+                Pump(sceneWin, 100);
+                MouseUp(sceneWin);
+                Pump(sceneWin, 280);
+            }
+            Check("⑧ 同父兄弟重排：c1 到 c2 后",
+                SContextIds() == "r2,c2,c1,r1,c3", SContextIds());
+            Check("⑧ 同父兄弟重排后界面顺序一致",
+                SRowOrder() == "g2,g1,gOff,g3,common,r2,c3,r1,c2,c1", SRowOrder());
+            var ctxSceneC1 = ((PanelConfig)Get(panels, "Current")!).Context.Scenes.First(s => s.Id == "c1");
+            var ctxSceneC2 = ((PanelConfig)Get(panels, "Current")!).Context.Scenes.First(s => s.Id == "c2");
+            Check("⑧ 同父兄弟重排不改 ParentId",
+                ctxSceneC1.ParentId == "r1" && ctxSceneC2.ParentId == "r1");
+
+            // 跨类别：全局行拖到上下文根行上，不显示指示线，松手 no-op。
+            var g2Again = SRow("g2");
+            var r2Again = SRow("r2");
+            if (g2Again != null && r2Again != null)
+            {
+                Point from = Center(Rect(g2Again));
+                Point to = Center(Rect(r2Again));
+                MoveTo(from);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 14);
+                Pump(sceneWin, 120);
+                Check("⑧ 跨类别拖动不显示可落指示线", !SIndicatorVisible() && sGhost.Children.Count > 0,
+                    $"indicator={SIndicatorVisible()} ghost={sGhost.Children.Count}");
+                MouseUp(sceneWin);
+                Pump(sceneWin, 260);
+            }
+            Check("⑧ 全局 → 上下文跨类别拖动 no-op",
+                SGlobalIds() == "g2,g1,gOff,g3" && SContextIds() == "r2,c2,c1,r1,c3",
+                $"{SGlobalIds()} | {SContextIds()}");
+
+            // 拖到通用行上：不作目标。
+            var r2Again2 = SRow("r2");
+            var commonAgain = SRow("common");
+            if (r2Again2 != null && commonAgain != null)
+            {
+                Point from = Center(Rect(r2Again2));
+                Point to = Center(Rect(commonAgain));
+                MoveTo(from);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 14);
+                Pump(sceneWin, 120);
+                Check("⑧ 拖到通用行不显示落点", !SIndicatorVisible());
+                MouseUp(sceneWin);
+                Pump(sceneWin, 240);
+            }
+            Check("⑧ 拖到通用行 no-op", SContextIds() == "r2,c2,c1,r1,c3", SContextIds());
+
+            // Esc 取消：不写模型、恢复视觉。
+            var g2Esc = SRow("g2");
+            var g1Esc = SRow("g1");
+            if (g2Esc != null && g1Esc != null)
+            {
+                Point from = Center(Rect(g2Esc));
+                Rect tr = Rect(g1Esc);
+                Point to = new(tr.Left + tr.Width / 2, tr.Top + tr.Height * 0.82);
+                MoveTo(from);
+                Pump(sceneWin, 90);
+                MouseDown(sceneWin);
+                MoveSteps(sceneWin, from, to, steps: 12);
+                Pump(sceneWin, 100);
+                RaiseEscape(sceneWin);
+                Pump(sceneWin, 200);
+                MouseUp(sceneWin);
+                Pump(sceneWin, 140);
+            }
+            Check("⑧ Esc 取消场景行拖动不写模型", SGlobalIds() == "g2,g1,gOff,g3", SGlobalIds());
+            Check("⑧ Esc 取消后幽灵清理且源行不透明",
+                sGhost.Children.Count == 0 && SRow("g2")?.Opacity == 1,
+                $"ghost={sGhost.Children.Count}");
+
+            sceneWin.Close();
+            Pump(null, 130);
+            Call(panels, "Reload");
+            var rereadScenes = (PanelConfig)Get(panels, "Current")!;
+            Check("⑧ 重读 panel.json 后场景顺序一致",
+                string.Join(",", rereadScenes.Global.Scenes.Select(s => s.Id)) == "g2,g1,gOff,g3"
+                && string.Join(",", rereadScenes.Context.Scenes.Select(s => s.Id)) == "r2,c2,c1,r1,c3",
+                string.Join(",", rereadScenes.Global.Scenes.Select(s => s.Id)) + " | " +
+                string.Join(",", rereadScenes.Context.Scenes.Select(s => s.Id)));
+
+            var reopenSceneView = new PanelManageView();
+            var reopenSceneWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = reopenSceneView,
+            };
+            reopenSceneWin.Show();
+            Pump(reopenSceneWin, 80);
+            reopenSceneView.SelectScene("g2");
+            reopenSceneView.Reload();
+            reopenSceneWin.UpdateLayout();
+            Pump(reopenSceneWin, 260);
+            var reopenList = (StackPanel)reopenSceneView.FindName("SceneList")!;
+            string reopenOrder = string.Join(",", reopenList.Children.OfType<Button>()
+                .Select(b => b.CommandParameter as string ?? ""));
+            Check("⑧ 重开设置页场景行顺序一致",
+                reopenOrder == "g2,g1,gOff,g3,common,r2,c3,r1,c2,c1", reopenOrder);
+            reopenSceneWin.Close();
+            Pump(null, 100);
         }
         catch (Exception ex)
         {

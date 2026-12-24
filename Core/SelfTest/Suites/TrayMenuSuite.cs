@@ -23,6 +23,25 @@ internal static class TrayMenuSuite
         cases.Add(new("tray", "ui.json 往返：TrayMenu 原样带走", ConfigRoundTrip));
         cases.Add(new("tray", "删除动作：托盘菜单里的动作条目一起清掉", RemoveActionReference));
         cases.Add(new("tray", "面板默认分组名是「开始」", PanelDefaultGroupName));
+        cases.Add(new("tray", "录制动态标题：纯文字无双点前缀", RecordDynamicTitles));
+    }
+
+    private static void RecordDynamicTitles()
+    {
+        string[] titles =
+        {
+            TrayMenu.DynamicFeatureTitle("ltools.record", false)!,
+            TrayMenu.DynamicFeatureTitle("ltools.record", true)!,
+            TrayMenu.DynamicFeatureTitle("ltools.guide", false)!,
+            TrayMenu.DynamicFeatureTitle("ltools.guide", true)!,
+        };
+        Check.Equal("开始录制键鼠回放", titles[0], "未录制键鼠回放标题");
+        Check.Equal("停止录制键鼠回放", titles[1], "录制中键鼠回放标题");
+        Check.Equal("开始录制操作指南", titles[2], "未录制操作指南标题");
+        Check.Equal("停止录制操作指南", titles[3], "录制中操作指南标题");
+        Check.True(titles.All(t => !t.Contains('●') && !t.Contains('■')),
+            "动态标题不带 ● / ■（图标槽已保留，避免双点）");
+        Check.True(TrayMenu.DynamicFeatureTitle("ltools.note", false) == null, "非录制功能没有动态标题");
     }
 
     private static void Defaults()

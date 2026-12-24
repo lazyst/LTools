@@ -32,6 +32,7 @@ public partial class SuperPanelWindow
 
     private void RebuildAll()
     {
+        FlushActiveGroupRename();
         _tiles.Clear();
         _runBadges.Clear();
         _selected = -1;
@@ -46,7 +47,7 @@ public partial class SuperPanelWindow
         GlobalSceneTabs.Children.Clear();
         var active = PanelLibrary.ActiveGlobalScene();
 
-        foreach (var scene in PanelLibrary.Current.Global.Scenes)
+        foreach (var scene in PanelLibrary.Current.Global.Scenes.Where(s => s.Enabled))
         {
             var s = scene;
             GlobalSceneTabs.Children.Add(BuildTab(
@@ -168,6 +169,7 @@ public partial class SuperPanelWindow
 
     private void BuildGlobal()
     {
+        FlushActiveGroupRename();
         GlobalGroups.Children.Clear();
         GlobalGroupRail.Children.Clear();
         _globalRailBars.Clear();
@@ -190,6 +192,7 @@ public partial class SuperPanelWindow
 
     private void BuildContext()
     {
+        FlushActiveGroupRename();
         ContextGroups.Children.Clear();
         ContextGroupRail.Children.Clear();
         _contextRailBars.Clear();
@@ -521,7 +524,7 @@ public partial class SuperPanelWindow
         foreach (var scene in scenes)
         {
             var s = scene;
-            string tip = PanelSceneResolver.DescribeMatch(s)
+            string tip = s.Name + "\n" + PanelSceneResolver.DescribeMatch(s)
                          + (string.IsNullOrEmpty(s.ParentId) ? "" : "（窗口子场景）");
             ContextSceneTabs.Children.Add(BuildTab(
                 s.Id,

@@ -130,7 +130,8 @@ public partial class SuperPanelWindow
 
     private void RefreshSceneAddAffordance()
     {
-        bool dragging = _globalDrag?.IsDragging == true || _contextDrag?.IsDragging == true;
+        bool dragging = _globalDrag?.IsDragging == true || _contextDrag?.IsDragging == true
+                        || _sceneTabDrag?.IsDragging == true;
         long now = Environment.TickCount64;
 
         bool globalShow = SceneAddState.ShouldShow(

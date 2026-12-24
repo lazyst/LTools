@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using LTools.Config;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Views;
 using LTools.Views.Controls;
 
 namespace LTools.Core.SelfTest;
@@ -42,6 +43,9 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "分组落点命中：网格 / 空分组标题 / 视口空白就近 / 视口外不命中", DropGroupPick));
         cases.Add(new("panelDrag", "跨区磁贴移动：全局↔上下文↔通用、去重、源空组保留、落盘重读", CrossAreaTileMove));
         cases.Add(new("panelDrag", "窗口空白右键菜单范围：两区空白弹菜单 / 标题栏左栏空白不弹空菜单", WindowMenuPolicy));
+        cases.Add(new("panelDrag", "场景排序落点几何：标签横向 / 场景行纵向 / 原位 no-op", SceneOrderGeometry));
+        cases.Add(new("panelDrag", "场景排序：全局 / 上下文根 / 同父兄弟 / 跨类 no-op / 禁用保留落盘", SceneOrderPersist));
+        cases.Add(new("panelDrag", "分组原地改名规则：trim 非空且变化才写回 / 空名同名不写", GroupRenameRuleTest));
     }
 
     private static void GroupDrop()
@@ -1266,6 +1270,199 @@ internal static class PanelDragSuite
                 ConfigStore.Changed -= handler;
             }
         });
+    }
+
+    private static void SceneOrderGeometry()
+    {
+        var tabs = new[]
+        {
+            new Rect(0, 0, 40, 24),
+            new Rect(42, 0, 40, 24),
+            new Rect(84, 0, 40, 24),
+        };
+        SceneOrderDrop insideSource = PanelDragLayout.SceneOrderDrop(tabs, 0, new Point(30, 10), horizontal: true);
+        Check.False(insideSource.Changed, "横向：留在源标签中线内 no-op");
+        Check.Equal(0, insideSource.FinalIndex, "横向：源下标不变");
+        SceneOrderDrop afterNext = PanelDragLayout.SceneOrderDrop(tabs, 0, new Point(70, 10), horizontal: true);
+        Check.True(afterNext.Changed && afterNext.FinalIndex == 1 && afterNext.Boundary == 2,
+            "横向：越过下一标签中线移到其后");
+        SceneOrderDrop toFirst = PanelDragLayout.SceneOrderDrop(tabs, 2, new Point(5, 10), horizontal: true);
+        Check.True(toFirst.Changed && toFirst.FinalIndex == 0 && toFirst.Boundary == 0,
+            "横向：拖到最左前插到 0");
+        SceneOrderDrop afterEnd = PanelDragLayout.SceneOrderDrop(tabs, 1, new Point(120, 10), horizontal: true);
+        Check.True(afterEnd.Changed && afterEnd.FinalIndex == 2 && afterEnd.Boundary == 3,
+            "横向：拖过最右后落到末尾");
+        SceneOrderDrop sameTail = PanelDragLayout.SceneOrderDrop(tabs, 2, new Point(110, 10), horizontal: true);
+        Check.False(sameTail.Changed, "横向：末项留在末尾 no-op");
+
+        var rows = new[]
+        {
+            new Rect(0, 0, 200, 28),
+            new Rect(0, 30, 200, 28),
+            new Rect(0, 60, 200, 28),
+        };
+        SceneOrderDrop downOne = PanelDragLayout.SceneOrderDrop(rows, 0, new Point(20, 50), horizontal: false);
+        Check.True(downOne.Changed && downOne.FinalIndex == 1 && downOne.Boundary == 2,
+            "纵向：行下半区落到下一行之后");
+        SceneOrderDrop upTop = PanelDragLayout.SceneOrderDrop(rows, 1, new Point(20, 5), horizontal: false);
+        Check.True(upTop.Changed && upTop.FinalIndex == 0 && upTop.Boundary == 0,
+            "纵向：拖到首行上半区插到 0");
+        SceneOrderDrop sameLast = PanelDragLayout.SceneOrderDrop(rows, 2, new Point(20, 80), horizontal: false);
+        Check.False(sameLast.Changed, "纵向：末行原位 no-op");
+        Check.False(PanelDragLayout.SceneOrderDrop(Array.Empty<Rect>(), 0, new Point(0, 0), true).Changed,
+            "空列表 no-op");
+        Check.False(PanelDragLayout.SceneOrderDrop(rows, 3, new Point(0, 0), false).Changed,
+            "越界源下标 no-op");
+    }
+
+    private static void SceneOrderPersist()
+    {
+        WithTempPanel((anchor, panel) =>
+        {
+            static PanelSceneDto MakeScene(string id, string name, string? parent = null, bool enabled = true) => new()
+            {
+                Id = id,
+                Name = name,
+                Icon = "app",
+                Enabled = enabled,
+                ParentId = parent,
+                Groups = new List<PanelGroupDto>
+                {
+                    new() { Id = id + "g", Name = "开始" },
+                },
+            };
+
+            panel.Global.Scenes.Clear();
+            panel.Context.Scenes.Clear();
+            panel.Context.Common.Clear();
+            panel.Context.Common.Add(new PanelGroupDto { Id = "u1", Name = "通用" });
+
+            var ga = MakeScene("ga", "全局甲");
+            var gh1 = MakeScene("gh1", "停用一", enabled: false);
+            var gb = MakeScene("gb", "全局乙");
+            var gh2 = MakeScene("gh2", "停用二", enabled: false);
+            var gc = MakeScene("gc", "全局丙");
+            panel.Global.Scenes.AddRange(new[] { ga, gh1, gb, gh2, gc });
+            panel.Global.ActiveSceneId = "gb";
+
+            var cr1 = MakeScene("cr1", "上下文一");
+            var cc1a = MakeScene("cc1a", "子一一", parent: "cr1");
+            var cr2 = MakeScene("cr2", "上下文二");
+            var crOff = MakeScene("crOff", "停用根", enabled: false);
+            var cc1b = MakeScene("cc1b", "子一二", parent: "cr1");
+            var cc2 = MakeScene("cc2", "子二一", parent: "cr2");
+            panel.Context.Scenes.AddRange(new[] { cr1, cc1a, cr2, crOff, cc1b, cc2 });
+            panel.Context.ActiveSceneId = "cr1";
+            PanelLibrary.Save();
+
+            string GlobalIds() => string.Join(",", panel.Global.Scenes.Select(s => s.Id));
+            string ContextIds() => string.Join(",", panel.Context.Scenes.Select(s => s.Id));
+
+            int notified = 0;
+            Action handler = () => notified++;
+            ConfigStore.Changed += handler;
+            try
+            {
+                // 全局：可见 [ga,gb,gc]，把 gc 拖到 ga 后（跳过中间两个停用场景，停用原样保留）。
+                int rev = PanelLibrary.Revision;
+                var visibleGlobal = panel.Global.Scenes.Where(s => s.Enabled).ToList();
+                Check.True(PanelLibrary.MoveSceneToBoundary(gc, visibleGlobal, 1), "全局：gc 移到 ga 后");
+                Check.Equal("ga,gc,gh1,gb,gh2", GlobalIds(), "全局顺序：可见顺序与模型一致，停用仍在原位");
+                Check.True(notified == 1 && PanelLibrary.Revision > rev, "全局排序触发 NotifyChanged 并推进 Revision");
+                Check.Equal("gb", panel.Global.ActiveSceneId, "排序不改 ActiveSceneId");
+                Check.True(ReferenceEquals(ga, panel.Global.Scenes[0]) && ReferenceEquals(gc, panel.Global.Scenes[1]),
+                    "排序搬动原场景对象");
+                Check.True(ga.Name == "全局甲" && gc.Name == "全局丙" && gc.Groups.Count == 1 && gc.Groups[0].Id == "gcg",
+                    "排序不改名称 / 分组");
+                Check.True(!gh1.Enabled && !gh2.Enabled && gh1.ParentId == null && gh2.ParentId == null,
+                    "停用全局场景原样保留");
+
+                // 原位 no-op：不写模型、不写盘、不通知。
+                int revNoop = PanelLibrary.Revision;
+                int notifyNoop = notified;
+                var visibleAfter = panel.Global.Scenes.Where(s => s.Enabled).ToList();
+                Check.False(PanelLibrary.MoveSceneToBoundary(gc, visibleAfter, 2), "原位边界 no-op");
+                Check.False(PanelLibrary.MoveScene(gc, gc, after: true), "目标是自己 no-op");
+                Check.False(PanelLibrary.MoveScene(gc, cr1, after: true), "全局 → 上下文跨区 no-op");
+                Check.False(PanelLibrary.MoveScene(cc1a, gc, after: true), "上下文 → 全局跨区 no-op");
+                Check.False(PanelLibrary.MoveSceneToBoundary(gc, visibleAfter, 99), "越界边界 no-op");
+                Check.Equal(revNoop, PanelLibrary.Revision, "no-op 不推进 Revision");
+                Check.Equal(notifyNoop, notified, "no-op 不触发 NotifyChanged");
+                Check.Equal("ga,gc,gh1,gb,gh2", GlobalIds(), "no-op 后全局顺序不变");
+
+                // 上下文根：可见启用根 [cr1,cr2]，把 cr1 拖到末尾（crOff 停用根随根槽位一起换序但保留归属）。
+                var visibleRoots = panel.Context.Scenes
+                    .Where(s => s.Enabled && string.IsNullOrEmpty(s.ParentId)).ToList();
+                Check.True(PanelLibrary.MoveSceneToBoundary(cr1, visibleRoots, 2), "根场景 cr1 移到 cr2 后");
+                Check.Equal("cr2,cc1a,cr1,crOff,cc1b,cc2", ContextIds(), "根排序只换根槽位，子场景位置与归属不动");
+                Check.True(cc1a.ParentId == "cr1" && cc1b.ParentId == "cr1"
+                           && cc2.ParentId == "cr2", "根排序不改子场景 ParentId");
+                Check.True(!crOff.Enabled && crOff.ParentId == null, "停用根场景保留且仍为根");
+
+                // 根 ↔ 子跨类型 no-op。
+                int revType = PanelLibrary.Revision;
+                int notifyType = notified;
+                Check.False(PanelLibrary.MoveScene(cr1, cc1a, after: true), "根拖到子场景 no-op");
+                Check.False(PanelLibrary.MoveScene(cc1a, cr2, after: true), "子场景拖到根 no-op");
+                Check.Equal(revType, PanelLibrary.Revision, "跨类型 no-op 不推进 Revision");
+                Check.Equal(notifyType, notified, "跨类型 no-op 不触发 NotifyChanged");
+
+                // 同一父场景的兄弟：cc1a 移到 cc1b 后；不同父的子场景 no-op。
+                Check.True(PanelLibrary.MoveScene(cc1a, cc1b, after: true), "同父兄弟 cc1a 移到 cc1b 后");
+                Check.Equal("cr2,cc1b,cr1,crOff,cc1a,cc2", ContextIds(), "兄弟换序只换同父子槽位");
+                Check.True(cc1a.ParentId == "cr1" && cc1b.ParentId == "cr1" && cc2.ParentId == "cr2",
+                    "兄弟换序不改 ParentId");
+                int revSibling = PanelLibrary.Revision;
+                int notifySibling = notified;
+                Check.False(PanelLibrary.MoveScene(cc1b, cc2, after: true), "不同父的子场景 no-op");
+                Check.Equal(revSibling, PanelLibrary.Revision, "不同父 no-op 不推进 Revision");
+                Check.Equal(notifySibling, notified, "不同父 no-op 不触发 NotifyChanged");
+                Check.Equal("cr2,cc1b,cr1,crOff,cc1a,cc2", ContextIds(), "不同父 no-op 后顺序不变");
+
+                // 落盘重读：顺序与全部字段一致。
+                PanelLibrary.Initialize(anchor);
+                var disk = PanelLibrary.Current;
+                Check.Equal("ga,gc,gh1,gb,gh2", string.Join(",", disk.Global.Scenes.Select(s => s.Id)),
+                    "重读后全局场景顺序一致");
+                Check.Equal("cr2,cc1b,cr1,crOff,cc1a,cc2", string.Join(",", disk.Context.Scenes.Select(s => s.Id)),
+                    "重读后上下文场景顺序一致");
+                Check.Equal("gb", disk.Global.ActiveSceneId, "重读后活动全局场景保持");
+                Check.Equal("cr1", disk.Context.ActiveSceneId, "重读后活动上下文记忆保持");
+                Check.Equal("u1", disk.Context.Common[0].Id, "排序不影响通用分组");
+                PanelSceneDto diskGc = PanelLibrary.FindScene("gc")!;
+                Check.True(diskGc.Name == "全局丙" && diskGc.Enabled && diskGc.Groups.Count == 1
+                           && diskGc.Groups[0].Id == "gcg", "重读后全局场景字段不变");
+                PanelSceneDto diskGh1 = PanelLibrary.FindScene("gh1")!;
+                PanelSceneDto diskGh2 = PanelLibrary.FindScene("gh2")!;
+                Check.True(!diskGh1.Enabled && !diskGh2.Enabled && diskGh1.Name == "停用一" && diskGh2.Name == "停用二",
+                    "重读后停用全局场景保留");
+                PanelSceneDto diskCrOff = PanelLibrary.FindScene("crOff")!;
+                Check.True(!diskCrOff.Enabled && diskCrOff.ParentId == null && diskCrOff.Name == "停用根",
+                    "重读后停用根场景保留");
+                PanelSceneDto diskCc1b = PanelLibrary.FindScene("cc1b")!;
+                PanelSceneDto diskCc1a = PanelLibrary.FindScene("cc1a")!;
+                PanelSceneDto diskCc2 = PanelLibrary.FindScene("cc2")!;
+                Check.True(diskCc1b.ParentId == "cr1" && diskCc1a.ParentId == "cr1" && diskCc2.ParentId == "cr2",
+                    "重读后父子归属不变");
+            }
+            finally
+            {
+                ConfigStore.Changed -= handler;
+            }
+        });
+    }
+
+    private static void GroupRenameRuleTest()
+    {
+        Check.True(GroupRenameRules.TryResolve("  新名字  ", "旧名字", out string trimmed) && trimmed == "新名字",
+            "trim 后非空且与原名不同才改");
+        Check.False(GroupRenameRules.TryResolve("   ", "旧名字", out string stay1) && stay1 == "旧名字",
+            "纯空白不改名且保留原名");
+        Check.False(GroupRenameRules.TryResolve("", "旧名字", out string stay2) && stay2 == "旧名字",
+            "空串不改名");
+        Check.False(GroupRenameRules.TryResolve("旧名字", "旧名字", out _), "同名不写");
+        Check.False(GroupRenameRules.TryResolve(" 旧名字 ", "旧名字", out _), "仅首尾空白视同同名不写");
+        Check.False(GroupRenameRules.TryResolve(null, "旧名字", out _), "null 不改名");
     }
 
     private static void WindowMenuPolicy()

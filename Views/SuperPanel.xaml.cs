@@ -81,6 +81,7 @@ public partial class SuperPanelWindow : Window
     // 拖动排序（两个区各一个：互不跨区移动）
     private readonly TileDragSort _globalDrag;
     private readonly TileDragSort _contextDrag;
+    private readonly SceneTabDragSort _sceneTabDrag;
     private readonly SearchDebounce _searchDebounce;
 
     // 上下两区高度比例（0.15~0.85），关闭时记忆
@@ -213,7 +214,7 @@ public partial class SuperPanelWindow : Window
 
         _globalDrag = new TileDragSort(this, GhostLayer, GlobalGroups, ContextGroups)
         {
-            AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
+            AllowDrag = CanStartTileDrag,
             GhostBody = TileGhostBody,
             DragBegan = OnGlobalTileDragBegan,
             Finished = OnGlobalTileDragFinished,
@@ -224,7 +225,7 @@ public partial class SuperPanelWindow : Window
         };
         _contextDrag = new TileDragSort(this, GhostLayer, ContextGroups, GlobalGroups)
         {
-            AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
+            AllowDrag = CanStartTileDrag,
             GhostBody = TileGhostBody,
             DragBegan = OnContextTileDragBegan,
             Finished = OnContextTileDragFinished,
@@ -233,17 +234,26 @@ public partial class SuperPanelWindow : Window
             SceneDropTarget = p => FindSceneDropTarget(sourceGlobal: false, p),
             PointerMoved = OnTileDragPointerMoved,
         };
+        _sceneTabDrag = new SceneTabDragSort(this, GhostLayer, GlobalSceneTabs, ContextSceneTabs,
+            GlobalSceneTabsScroll, ContextSceneTabsScroll)
+        {
+            AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim())
+                              && !_globalDrag.IsActive && !_contextDrag.IsActive
+                              && _openMenu == null,
+            DragBegan = OnSceneTabDragBegan,
+            Finished = OnSceneTabDragFinished,
+        };
 
         _globalRail = new GroupRailController(this, GhostLayer)
         {
-            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive,
+            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive || _sceneTabDrag.IsActive,
             ScrollToGroup = index => ScrollToGroup(GlobalScroll, GlobalGroups, _globalAnchors, index),
             CreateGroup = () => AddGroupToZone(global: true),
             MoveGroup = (from, to) => MoveRailGroup(global: true, from, to),
         };
         _contextRail = new GroupRailController(this, GhostLayer)
         {
-            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive,
+            IsBlocked = () => _globalDrag.IsActive || _contextDrag.IsActive || _sceneTabDrag.IsActive,
             ScrollToGroup = index => ScrollToGroup(ContextScroll, ContextGroups, _contextAnchors, index),
             CreateGroup = () => AddGroupToZone(global: false),
             MoveGroup = (from, to) => MoveRailGroup(global: false, from, to),
@@ -467,6 +477,7 @@ public partial class SuperPanelWindow : Window
     /// </remarks>
     internal void Adopt(ForegroundApp? foreground, int invokeX, int invokeY)
     {
+        FlushActiveGroupRename();
         PrewarmOnly = false;
         _foreground = foreground;
         _invokeX = invokeX;
@@ -613,8 +624,10 @@ public partial class SuperPanelWindow : Window
     /// <summary>收起 / 隐藏 / 关窗前停掉一切拖动、轨道悬停与滚动动画，别让计时器在后台继续跑。</summary>
     private void CancelTransientInteractions()
     {
+        FlushActiveGroupRename();
         if (_globalDrag.IsActive) _globalDrag.Cancel();
         if (_contextDrag.IsActive) _contextDrag.Cancel();
+        if (_sceneTabDrag.IsActive) _sceneTabDrag.Cancel();
         _globalSceneHover?.Reset();
         _contextSceneHover?.Reset();
         long now = Environment.TickCount64;

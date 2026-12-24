@@ -2105,6 +2105,612 @@ internal static class Program
                     Pump(null, 180);
                 }
             }
+            // ---- ㉔ 场景标签拖动排序 / 场景右键改名 / 分组双击原地改名（同一时刻仅一个框）----
+            {
+                PanelGroupDto RGroup(string id, string name, params string[] actions) => new()
+                {
+                    Id = id,
+                    Name = name,
+                    Actions = actions.ToList(),
+                };
+                PanelSceneDto RScene(string id, string name, string? parent, bool enabled,
+                    params PanelGroupDto[] groups) => new()
+                {
+                    Id = id,
+                    Name = name,
+                    Icon = "app",
+                    Enabled = enabled,
+                    ParentId = parent,
+                    Groups = groups.ToList(),
+                };
+
+                var rCfg = (PanelConfig)Get(panels, "Current")!;
+                rCfg.Global.Scenes.Clear();
+                rCfg.Context.Scenes.Clear();
+                rCfg.Context.Common.Clear();
+                rCfg.Preferences.Width = 820;
+                rCfg.Preferences.Height = 640;
+                rCfg.Preferences.ShowGroupTitles = true;
+                rCfg.Preferences.CompactTiles = false;
+                rCfg.Global.Scenes.AddRange(new[]
+                {
+                    RScene("sg1", "全局甲", null, true,
+                        RGroup("ggA", "分组A", ids[0]), RGroup("ggB", "分组B", ids[1])),
+                    RScene("sg2", "全局乙", null, true, RGroup("ggC", "分组C", ids[2])),
+                    RScene("sgOff", "停用全局", null, false, RGroup("ggD", "停用组")),
+                    RScene("sg3", "全局丙", null, true, RGroup("ggE", "分组E", ids[3])),
+                });
+                rCfg.Global.ActiveSceneId = "sg1";
+                rCfg.Context.Scenes.AddRange(new[]
+                {
+                    RScene("cr1", "上下文一", null, true,
+                        RGroup("cgA", "上下文组A", ids[4]), RGroup("cgB", "上下文组B", ids[5])),
+                    RScene("cc1", "窗口子场景", "cr1", true, RGroup("ccG", "子组")),
+                    RScene("cr2", "上下文二", null, true, RGroup("cgC", "上下文组C", ids[0])),
+                    RScene("crOff", "停用根", null, false, RGroup("cgOff", "停用根组")),
+                    RScene("cr3", "上下文三", null, true, RGroup("cgD", "上下文组D", ids[1])),
+                });
+                rCfg.Context.Common.Add(RGroup("cCommon", "常用", ids[2]));
+                Call(panels, "Save");
+
+                Window rp = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
+                rp.WindowStartupLocation = WindowStartupLocation.Manual;
+                rp.Show();
+                rp.Left = 90;
+                rp.Top = 50;
+                rp.Width = 820;
+                rp.Height = 640;
+                rp.Topmost = true;
+                rp.Activate();
+                Pump(rp, 320);
+
+                var rGhost = (Canvas)rp.FindName("GhostLayer")!;
+                var rGlobalTabs = (StackPanel)rp.FindName("GlobalSceneTabs")!;
+                var rContextTabs = (StackPanel)rp.FindName("ContextSceneTabs")!;
+                var rGlobalGroups = (StackPanel)rp.FindName("GlobalGroups")!;
+                var rContextGroups = (StackPanel)rp.FindName("ContextGroups")!;
+                var rGlobalRail = (StackPanel)rp.FindName("GlobalGroupRail")!;
+                var rContextTabsHost = (FrameworkElement)rp.FindName("ContextSceneTabsHost")!;
+                var rSearch = (TextBox)rp.FindName("SearchBox")!;
+
+                Button? RTab(StackPanel host, string key) =>
+                    host.Children.OfType<Button>().FirstOrDefault(b => b.CommandParameter as string == key);
+                string RTabsOrder(StackPanel host) =>
+                    string.Join(",", host.Children.OfType<Button>().Select(b => b.CommandParameter as string ?? ""));
+                string RGlobalIds() => string.Join(",", ((PanelConfig)Get(panels, "Current")!)
+                    .Global.Scenes.Select(s => s.Id));
+                string RContextIds() => string.Join(",", ((PanelConfig)Get(panels, "Current")!)
+                    .Context.Scenes.Select(s => s.Id));
+                PanelSceneDto RSceneNow(string id) => ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                    .Concat(((PanelConfig)Get(panels, "Current")!).Context.Scenes).First(s => s.Id == id);
+                void RClick(Button b)
+                {
+                    Point pt = Center(Rect(b));
+                    MoveTo(pt);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MouseUp(rp);
+                    Pump(rp, 190);
+                }
+                bool RWidthIndicator() => rGhost.Children.OfType<Border>()
+                    .Any(b => b.Visibility == Visibility.Visible && Math.Abs(b.Width - 2) < 0.2 && b.Height > 10);
+
+                Check("㉔ 全局 / 上下文标签隐藏停用场景且通用固定第一",
+                    RTabsOrder(rGlobalTabs) == "sg1,sg2,sg3"
+                    && RTabsOrder(rContextTabs) == "common,cr1,cr2,cr3",
+                    RTabsOrder(rGlobalTabs) + " | " + RTabsOrder(rContextTabs));
+
+                // 未拖动点击仍切场景。
+                if (RTab(rGlobalTabs, "sg2") is { } sg2Click) RClick(sg2Click);
+                Check("㉔ 未拖动点击全局标签照常切换场景",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sg2");
+                if (RTab(rGlobalTabs, "sg1") is { } sg1Click) RClick(sg1Click);
+                Check("㉔ 点击切回全局甲", ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sg1");
+
+                // 全局标签 sg1 拖到 sg3 后：幽灵 + 半透明 + 2px 竖线 + 互斥 + 不触发 650ms 悬停切换。
+                var rSg1Tab = RTab(rGlobalTabs, "sg1");
+                var rSg3Tab = RTab(rGlobalTabs, "sg3");
+                Check("㉔ 全局标签拖动前置", rSg1Tab != null && rSg3Tab != null);
+                if (rSg1Tab != null && rSg3Tab != null)
+                {
+                    Point rdFrom = Center(Rect(rSg1Tab));
+                    Rect rtr = Rect(rSg3Tab);
+                    Point rdTo = new(rtr.Right - 3, rtr.Top + rtr.Height / 2);
+                    MoveTo(rdFrom);
+                    Pump(rp, 100);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 16);
+                    Pump(rp, 120);
+                    Check("㉔ 拖动全局标签显示 2px 竖向插入线", RWidthIndicator(),
+                        string.Join(",", rGhost.Children.OfType<Border>().Select(b => $"{b.Width:F0}x{b.Height:F0}/{b.Visibility}")));
+                    Check("㉔ 拖动中源标签半透明且幽灵在场",
+                        rSg1Tab.Opacity < 0.9 && rGhost.Children.Count > 0,
+                        $"opacity={rSg1Tab.Opacity:F2} ghost={rGhost.Children.Count}");
+                    object tileDragObj = panelType.GetField("_globalDrag", Any)!.GetValue(rp)!;
+                    var tileAllow = (Func<bool>)tileDragObj.GetType().GetProperty("AllowDrag", Any)!.GetValue(tileDragObj)!;
+                    Check("㉔ 标签拖动期间磁贴禁止起拖（互斥）", !tileAllow());
+                    Pump(rp, 720);
+                    Check("㉔ 标签拖动期间不触发 650ms 悬停切场景",
+                        ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sg1");
+                    MouseUp(rp);
+                    Pump(rp, 300);
+                }
+                Check("㉔ 全局标签重排：sg1 到 sg3 后且停用项保留",
+                    RGlobalIds() == "sg2,sgOff,sg3,sg1", RGlobalIds());
+                Check("㉔ 全局标签重排后可见标签顺序一致",
+                    RTabsOrder(rGlobalTabs) == "sg2,sg3,sg1", RTabsOrder(rGlobalTabs));
+                Check("㉔ 全局标签重排后活动场景保持 sg1",
+                    ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sg1");
+                Check("㉔ 标签拖动结束幽灵清理", rGhost.Children.Count == 0, rGhost.Children.Count.ToString());
+
+                // Esc 取消全局标签拖动：不写盘、视觉恢复。
+                var rEscSource = RTab(rGlobalTabs, "sg2");
+                var rEscTarget = RTab(rGlobalTabs, "sg3");
+                if (rEscSource != null && rEscTarget != null)
+                {
+                    Point rdFrom = Center(Rect(rEscSource));
+                    Rect rtr = Rect(rEscTarget);
+                    Point rdTo = new(rtr.Right - 3, rtr.Top + rtr.Height / 2);
+                    MoveTo(rdFrom);
+                    Pump(rp, 90);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 12);
+                    Pump(rp, 100);
+                    Check("㉔ Esc 前已在拖动且有指示线", RWidthIndicator());
+                    RaiseEscape(rp);
+                    Pump(rp, 170);
+                    MouseUp(rp);
+                    Pump(rp, 160);
+                }
+                Check("㉔ Esc 取消标签拖动不写模型",
+                    RGlobalIds() == "sg2,sgOff,sg3,sg1" && RTabsOrder(rGlobalTabs) == "sg2,sg3,sg1",
+                    RGlobalIds());
+                Check("㉔ Esc 取消后幽灵清理", rGhost.Children.Count == 0);
+
+                // 上下文根标签 cr1 拖到 cr2 后：只换根槽位、通用仍第一、停用根保留。
+                var rCr1Tab = RTab(rContextTabs, "cr1");
+                var rCr2Tab = RTab(rContextTabs, "cr2");
+                Check("㉔ 上下文根标签拖动前置", rCr1Tab != null && rCr2Tab != null);
+                if (rCr1Tab != null && rCr2Tab != null)
+                {
+                    Point rdFrom = Center(Rect(rCr1Tab));
+                    Rect rtr = Rect(rCr2Tab);
+                    Point rdTo = new(rtr.Right - 3, rtr.Top + rtr.Height / 2);
+                    MoveTo(rdFrom);
+                    Pump(rp, 90);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 14);
+                    Pump(rp, 110);
+                    Check("㉔ 拖动上下文根标签显示竖向指示线", RWidthIndicator());
+                    MouseUp(rp);
+                    Pump(rp, 300);
+                }
+                Check("㉔ 上下文根标签重排：只换根槽位、子场景与停用根归属不变",
+                    RContextIds() == "cr2,cc1,cr1,crOff,cr3", RContextIds());
+                Check("㉔ 上下文标签顺序：通用固定第一",
+                    RTabsOrder(rContextTabs) == "common,cr2,cr1,cr3", RTabsOrder(rContextTabs));
+
+                // 通用标签不可拖 / 不作目标。
+                var rCommonTab = RTab(rContextTabs, "common");
+                var rCr3Tab = RTab(rContextTabs, "cr3");
+                if (rCommonTab != null && rCr3Tab != null)
+                {
+                    Point rdFrom = Center(Rect(rCommonTab));
+                    Point rdTo = Center(Rect(rCr3Tab));
+                    MoveTo(rdFrom);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 10);
+                    Pump(rp, 100);
+                    Check("㉔ 通用标签不可拖（无幽灵 / 无指示线）",
+                        rGhost.Children.Count == 0 && !RWidthIndicator(),
+                        $"ghost={rGhost.Children.Count}");
+                    MouseUp(rp);
+                    Pump(rp, 220);
+                }
+                Check("㉔ 拖动通用标签不改顺序",
+                    RTabsOrder(rContextTabs) == "common,cr2,cr1,cr3");
+
+                var rCr3Again = RTab(rContextTabs, "cr3");
+                var rCommonAgain = RTab(rContextTabs, "common");
+                if (rCr3Again != null && rCommonAgain != null)
+                {
+                    Point rdFrom = Center(Rect(rCr3Again));
+                    Point rdTo = Center(Rect(rCommonAgain));
+                    MoveTo(rdFrom);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 12);
+                    Pump(rp, 110);
+                    Check("㉔ 拖到通用标签上不显示落点",
+                        !RWidthIndicator() && rGhost.Children.Count > 0);
+                    MouseUp(rp);
+                    Pump(rp, 250);
+                }
+                Check("㉔ 根标签拖到通用上 no-op",
+                    RContextIds() == "cr2,cc1,cr1,crOff,cr3"
+                    && RTabsOrder(rContextTabs) == "common,cr2,cr1,cr3");
+
+                // 临时命中的窗口子场景标签：不参与重排、不作目标。
+                panelType.GetField("_contextSceneId", Any)!.SetValue(rp, "cc1");
+                panelType.GetMethod("RebuildAll", Any)!.Invoke(rp, null);
+                Pump(rp, 240);
+                string withChild = RTabsOrder(rContextTabs);
+                Check("㉔ 临时窗口子场景标签出现在通用之后",
+                    withChild.StartsWith("common,cc1,", StringComparison.Ordinal) && RTab(rContextTabs, "cc1") != null,
+                    withChild);
+                var rChildTab = RTab(rContextTabs, "cc1");
+                if (rChildTab != null)
+                {
+                    Point rdFrom = Center(Rect(rChildTab));
+                    Point rdTo = Center(Rect(RTab(rContextTabs, "cr2") ?? rCommonAgain!));
+                    MoveTo(rdFrom);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 10);
+                    Pump(rp, 100);
+                    Check("㉔ 临时子场景标签不可拖", rGhost.Children.Count == 0 && !RWidthIndicator());
+                    MouseUp(rp);
+                    Pump(rp, 220);
+                }
+                var rRootTab2 = RTab(rContextTabs, "cr2");
+                var rChildTab2 = RTab(rContextTabs, "cc1");
+                if (rRootTab2 != null && rChildTab2 != null)
+                {
+                    Point rdFrom = Center(Rect(rRootTab2));
+                    Point rdTo = Center(Rect(rChildTab2));
+                    MoveTo(rdFrom);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 12);
+                    Pump(rp, 110);
+                    Check("㉔ 拖到临时子场景标签上不显示落点且不抢占",
+                        !RWidthIndicator() && rGhost.Children.Count > 0);
+                    MouseUp(rp);
+                    Pump(rp, 240);
+                }
+                Check("㉔ 临时子场景 / 通用 / 根拖动 no-op",
+                    RContextIds() == "cr2,cc1,cr1,crOff,cr3" && RTabsOrder(rContextTabs) == withChild);
+                panelType.GetField("_contextSceneId", Any)!.SetValue(rp, null);
+                panelType.GetMethod("RebuildAll", Any)!.Invoke(rp, null);
+                Pump(rp, 240);
+                Check("㉔ 回到通用后上下文标签恢复", RTabsOrder(rContextTabs) == "common,cr2,cr1,cr3");
+
+                // 搜索态禁止标签拖动。
+                rSearch.Text = "zz";
+                panelType.GetMethod("ApplyPanelSearch", Any)!.Invoke(rp, null);
+                Pump(rp, 180);
+                var rSearchSource = RTab(rGlobalTabs, "sg2");
+                var rSearchTarget = RTab(rGlobalTabs, "sg3");
+                if (rSearchSource != null && rSearchTarget != null)
+                {
+                    Point rdFrom = Center(Rect(rSearchSource));
+                    Rect rtr = Rect(rSearchTarget);
+                    Point rdTo = new(rtr.Right - 3, rtr.Top + 10);
+                    MoveTo(rdFrom);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 12);
+                    Pump(rp, 100);
+                    Check("㉔ 搜索态不启动标签拖动", rGhost.Children.Count == 0 && !RWidthIndicator());
+                    MouseUp(rp);
+                    Pump(rp, 180);
+                }
+                rSearch.Text = "";
+                panelType.GetMethod("ApplyPanelSearch", Any)!.Invoke(rp, null);
+                Pump(rp, 220);
+                Check("㉔ 搜索态后标签顺序不变", RGlobalIds() == "sg2,sgOff,sg3,sg1");
+
+                // 磁贴拖动期间标签拖动也不可用（互斥反向）。
+                var rTile = TileButtonOf(rp, ids[0]);
+                Check("㉔ 磁贴互斥测试前置：当前全局场景有磁贴", rTile != null);
+                if (rTile != null)
+                {
+                    Point rdFrom = Center(Rect(rTile));
+                    Point rdTo = new(rdFrom.X + 36, rdFrom.Y + 30);
+                    MoveTo(rdFrom);
+                    Pump(rp, 90);
+                    MouseDown(rp);
+                    MoveSteps(rp, rdFrom, rdTo, steps: 10);
+                    Pump(rp, 80);
+                    object tileDragObj2 = panelType.GetField("_globalDrag", Any)!.GetValue(rp)!;
+                    bool tileDragging = (bool)tileDragObj2.GetType().GetProperty("IsDragging", Any)!.GetValue(tileDragObj2)!;
+                    object tabDragObj = panelType.GetField("_sceneTabDrag", Any)!.GetValue(rp)!;
+                    var tabAllow = (Func<bool>)tabDragObj.GetType().GetProperty("AllowDrag", Any)!.GetValue(tabDragObj)!;
+                    Check("㉔ 磁贴拖动期间标签拖动禁止起拖（互斥）",
+                        tileDragging && !tabAllow(), $"tileDragging={tileDragging} tabAllow={tabAllow()}");
+                    RaiseEscape(rp);
+                    Pump(rp, 150);
+                    MouseUp(rp);
+                    Pump(rp, 150);
+                }
+                Check("㉔ 磁贴拖动取消后无残留", rGhost.Children.Count == 0);
+
+                // 场景标签右键菜单：全局 / 上下文根有「修改场景名称」，通用没有。
+                var rSg2Tab = RTab(rGlobalTabs, "sg2");
+                var rCr2MenuTab = RTab(rContextTabs, "cr2");
+                var rCommonMenuTab = RTab(rContextTabs, "common");
+                ContextMenu? rSg2Menu = rSg2Tab == null ? null : EnsureMenuOf(rp, rSg2Tab);
+                ContextMenu? rCr2Menu = rCr2MenuTab == null ? null : EnsureMenuOf(rp, rCr2MenuTab);
+                ContextMenu? rCommonMenu = rCommonMenuTab == null ? null : EnsureMenuOf(rp, rCommonMenuTab);
+                MenuItem? RItem(ContextMenu? menu, string header) =>
+                    menu?.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == header);
+                Check("㉔ 全局场景标签菜单含「修改场景名称」+ edit 图标",
+                    RItem(rSg2Menu, "修改场景名称") is { Icon: not null });
+                Check("㉔ 上下文场景标签菜单含「修改场景名称」+ edit 图标",
+                    RItem(rCr2Menu, "修改场景名称") is { Icon: not null });
+                Check("㉔ 通用标签菜单不含「修改场景名称」",
+                    rCommonMenu != null && RItem(rCommonMenu, "修改场景名称") == null);
+
+                // 面板 Owner / 模态镜像 / 空名校验 / trim 确认后标签立即更新。
+                Type rInputType = Lt.GetType("LTools.Views.InputDialog", true)!;
+                Type rHookMirrorType = Lt.GetType("LTools.Features.HookMirror", true)!;
+                bool RMirrorFlag(string field)
+                {
+                    object snap = rHookMirrorType.GetProperty("Panel", Any)!.GetValue(null)!;
+                    return (bool)snap.GetType().GetField(field, Any)!.GetValue(snap)!;
+                }
+                object? rPrevWindow = controllerType.GetField("_window", Any)!.GetValue(null);
+                try
+                {
+                    controllerType.GetField("_window", Any)!.SetValue(rp, rp);
+                    Call(controllerType, "PublishMirror");
+                    Pump(rp, 100);
+
+                    bool rDriven = rSg2Menu != null && OpenAndDrive(rInputType,
+                        () => ClickMenuEntry(rSg2Menu, "修改场景名称"),
+                        dialog =>
+                        {
+                            Check("㉔ 修改场景名称对话框显示时面板仍可见未关",
+                                rp.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                            Check("㉔ 改名对话框 Owner = 面板并跟随置顶",
+                                ReferenceEquals(dialog.Owner, rp) && dialog.Topmost == rp.Topmost,
+                                $"owner={dialog.Owner?.GetType().Name ?? "null"} topmost={dialog.Topmost}/{rp.Topmost}");
+                            Check("㉔ 改名对话框显示期间镜像 Modal / Interacting",
+                                RMirrorFlag("Modal") && RMirrorFlag("Interacting"));
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            Check("㉔ 改名对话框预填当前名并全选聚焦",
+                                db.Text == "全局乙" && db.IsKeyboardFocused
+                                && db.SelectionLength == db.Text.Length && db.SelectionStart == 0,
+                                $"text={db.Text} focused={db.IsKeyboardFocused} sel={db.SelectionLength}/{db.Text.Length}");
+
+                            db.Text = "   ";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                            Pump(null, 90);
+                            var err = (TextBlock)dialog.FindName("ErrorText")!;
+                            Check("㉔ 空名校验：留在对话框提示且未改名",
+                                dialog.IsVisible && err.Visibility == Visibility.Visible && err.Text.Length > 0
+                                && RSceneNow("sg2").Name == "全局乙",
+                                $"visible={dialog.IsVisible} err={err.Text}");
+
+                            db.Text = "  新全局乙  ";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                        });
+                    Check("㉔ 修改场景名称对话框完成并关闭", rDriven);
+                    Pump(rp, 260);
+                    var sg2Now = RTab(rGlobalTabs, "sg2");
+                    Check("㉔ 确认后更新 scene.Name（trim）",
+                        RSceneNow("sg2").Name == "新全局乙", RSceneNow("sg2").Name);
+                    Check("㉔ 确认后全局标签名称 / tooltip 立即重建",
+                        sg2Now != null && TabTextOf(sg2Now) == "新全局乙"
+                        && (sg2Now.ToolTip as string) == "新全局乙",
+                        $"text={TabTextOf(sg2Now)} tip={sg2Now?.ToolTip}");
+                    SaveShot(rp, Path.Combine(Path.GetTempPath(), "opencode", "panel-drag-smoke", "rename-scene-panel.png"));
+
+                    // 取消不改名、不写盘（重建标签后重新取当前按钮）。
+                    var rSg3TabNow = RTab(rGlobalTabs, "sg3");
+                    ContextMenu? rSg3Menu = rSg3TabNow == null ? null : EnsureMenuOf(rp, rSg3TabNow);
+                    bool rCancelDriven = rSg3Menu != null && OpenAndDrive(rInputType,
+                        () => ClickMenuEntry(rSg3Menu, "修改场景名称"),
+                        dialog =>
+                        {
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            db.Text = "不应保存";
+                            dialog.Close();
+                        });
+                    Pump(rp, 220);
+                    Check("㉔ 取消改名不写盘不改名",
+                        rCancelDriven && RSceneNow("sg3").Name == "全局丙"
+                        && TabTextOf(RTab(rGlobalTabs, "sg3")) == "全局丙",
+                        RSceneNow("sg3").Name);
+
+                    // 上下文根标签也能改名，tooltip 同步（前面重建过标签，重新取当前按钮 / 菜单）。
+                    var rCr2TabNow = RTab(rContextTabs, "cr2");
+                    ContextMenu? rCr2MenuNow = rCr2TabNow == null ? null : EnsureMenuOf(rp, rCr2TabNow);
+                    bool rCtxDriven = rCr2MenuNow != null && OpenAndDrive(rInputType,
+                        () => ClickMenuEntry(rCr2MenuNow, "修改场景名称"),
+                        dialog =>
+                        {
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            db.Text = "新上下文二";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                        });
+                    Pump(rp, 240);
+                    var rCr2Now = RTab(rContextTabs, "cr2");
+                    Check("㉔ 上下文场景改名后标签名称 / tooltip 更新",
+                        rCtxDriven && RSceneNow("cr2").Name == "新上下文二"
+                        && rCr2Now != null && TabTextOf(rCr2Now) == "新上下文二"
+                        && (rCr2Now.ToolTip as string ?? "").Contains("新上下文二", StringComparison.Ordinal),
+                        $"{RSceneNow("cr2").Name} | {TabTextOf(rCr2Now)} | {rCr2Now?.ToolTip}");
+                }
+                finally
+                {
+                    controllerType.GetField("_window", Any)!.SetValue(rp, rPrevWindow);
+                    try { Call(controllerType, "PublishMirror"); } catch { /* 仅清镜像 */ }
+                }
+
+                // ---- 分组原地改名：双击 / 另一分组自动提交 / 失焦提交 / Esc 取消 / 右键菜单入口 ----
+                PanelGroupDto RGroupOf(string id) =>
+                    ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                        .Concat(((PanelConfig)Get(panels, "Current")!).Context.Scenes)
+                        .SelectMany(s => s.Groups)
+                        .Concat(((PanelConfig)Get(panels, "Current")!).Context.Common)
+                        .First(g => g.Id == id);
+                StackPanel? RBlock(StackPanel host, string groupId) =>
+                    host.Children.OfType<StackPanel>().FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
+                TextBlock? RTitle(StackPanel? block) =>
+                    block?.Children.OfType<TextBlock>().FirstOrDefault();
+                List<TextBox> RBoxes() => new[] { rGlobalGroups, rContextGroups }
+                    .SelectMany(h => h.Children.OfType<StackPanel>())
+                    .SelectMany(b => b.Children.OfType<TextBox>())
+                    .Where(t => t.Tag as string == "GroupRename")
+                    .ToList();
+                void RDoubleClickAt(Point p)
+                {
+                    MoveTo(p);
+                    Pump(rp, 80);
+                    mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+                    Thread.Sleep(35);
+                    mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+                    Thread.Sleep(55);
+                    mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+                    Thread.Sleep(35);
+                    mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+                    Pump(rp, 200);
+                }
+                void RRaiseKey(UIElement target, Key key)
+                {
+                    var source = PresentationSource.FromVisual(target)
+                        ?? throw new InvalidOperationException("没有 PresentationSource");
+                    target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key)
+                    {
+                        RoutedEvent = Keyboard.KeyDownEvent,
+                    });
+                    Pump(rp, 160);
+                }
+
+                // 1) 双击全局分组标题 → 只有一个框、聚焦且全选 → Enter 提交。
+                rp.Activate();
+                Pump(rp, 120);
+                var rTitleA = RTitle(RBlock(rGlobalGroups, "ggA"));
+                Check("㉔ 双击改名前置：全局分组标题可见", rTitleA != null && rTitleA.IsVisible);
+                if (rTitleA != null) RDoubleClickAt(Center(Rect(rTitleA)));
+                var rBoxes1 = RBoxes();
+                var rBoxA = rBoxes1.FirstOrDefault();
+                Check("㉔ 双击分组标题只出现一个 GroupRename 框",
+                    rBoxes1.Count == 1 && rBoxA != null && rBoxA.Tag as string == "GroupRename",
+                    string.Join(",", rBoxes1.Select(b => b.Text)));
+                Check("㉔ 改名框立即获得键盘焦点并全选",
+                    rBoxA != null && rBoxA.IsKeyboardFocused && rBoxA.Text == "分组A"
+                    && rBoxA.SelectionLength == rBoxA.Text.Length && rBoxA.SelectionStart == 0,
+                    rBoxA == null ? "no box"
+                        : $"focused={rBoxA.IsKeyboardFocused} text={rBoxA.Text} sel={rBoxA.SelectionLength}/{rBoxA.Text.Length}");
+                if (rBoxA != null)
+                {
+                    rBoxA.Text = "分组甲改名";
+                    RRaiseKey(rBoxA, Key.Enter);
+                }
+                Check("㉔ Enter 提交分组改名并重建清理",
+                    RGroupOf("ggA").Name == "分组甲改名" && RBoxes().Count == 0,
+                    $"{RGroupOf("ggA").Name} boxes={RBoxes().Count}");
+
+                // 2) 双击 A 改名后不提交，直接双击 B：A 自动提交、只剩 B 一个框并聚焦全选。
+                rp.Activate();
+                Pump(rp, 80);
+                var rTitleA2 = RTitle(RBlock(rGlobalGroups, "ggA"));
+                if (rTitleA2 != null) RDoubleClickAt(Center(Rect(rTitleA2)));
+                var rBoxA2 = RBoxes().FirstOrDefault();
+                Check("㉔ 第二次双击 A 只有一个框", RBoxes().Count == 1 && rBoxA2 != null);
+                if (rBoxA2 != null)
+                {
+                    rBoxA2.Text = "分组A自动提交";
+                    rp.UpdateLayout();
+                    Pump(rp, 70);
+                    var rTitleB = RTitle(RBlock(rGlobalGroups, "ggB"));
+                    Check("㉔ 双击 B 前置：B 标题可见", rTitleB != null && rTitleB.IsVisible);
+                    if (rTitleB != null) RDoubleClickAt(Center(Rect(rTitleB)));
+                    Pump(rp, 120);
+                    var rBoxes2 = RBoxes();
+                    Check("㉔ 双击另一分组：上一个自动提交且只保留一个改名框",
+                        rBoxes2.Count == 1 && RGroupOf("ggA").Name == "分组A自动提交"
+                        && rBoxes2[0].Text == "分组B",
+                        $"boxes={rBoxes2.Count} ({string.Join("/", rBoxes2.Select(b => b.Text))}) A={RGroupOf("ggA").Name}");
+                    Check("㉔ 新改名框聚焦并全选",
+                        rBoxes2.Count == 1 && rBoxes2[0].IsKeyboardFocused
+                        && rBoxes2[0].SelectionLength == rBoxes2[0].Text.Length,
+                        rBoxes2.Count == 0 ? "no box"
+                            : $"focused={rBoxes2[0].IsKeyboardFocused} sel={rBoxes2[0].SelectionLength}/{rBoxes2[0].Text.Length}");
+                    if (rBoxes2.Count == 1)
+                    {
+                        var rBoxB = rBoxes2[0];
+                        rBoxB.Text = "不应保存B";
+                        RRaiseKey(rBoxB, Key.Escape);
+                    }
+                }
+                Check("㉔ Esc 取消恢复原名不写盘且无残留框",
+                    RGroupOf("ggB").Name == "分组B" && RBoxes().Count == 0,
+                    $"{RGroupOf("ggB").Name} boxes={RBoxes().Count}");
+                var rTitleBAfter = RTitle(RBlock(rGlobalGroups, "ggB"));
+                Check("㉔ Esc 取消后标题恢复可见",
+                    rTitleBAfter != null && rTitleBAfter.IsVisible && rTitleBAfter.Text == "分组B");
+
+                // 3) 失焦 / 点空白自动提交。
+                var rTitleB2 = RTitle(RBlock(rGlobalGroups, "ggB"));
+                if (rTitleB2 != null) RDoubleClickAt(Center(Rect(rTitleB2)));
+                var rBoxB2 = RBoxes().FirstOrDefault();
+                if (rBoxB2 != null)
+                {
+                    rBoxB2.Text = "失焦提交B";
+                    Rect rpr = Rect(rContextTabsHost);
+                    Point rblank = new(rpr.Right - 120, rpr.Top + rpr.Height / 2);
+                    MoveTo(rblank);
+                    Pump(rp, 80);
+                    MouseDown(rp);
+                    MouseUp(rp);
+                    Pump(rp, 220);
+                }
+                Check("㉔ 点空白失焦自动提交并落盘",
+                    RGroupOf("ggB").Name == "失焦提交B" && RBoxes().Count == 0,
+                    $"{RGroupOf("ggB").Name} boxes={RBoxes().Count}");
+
+                // 4) 通用区（global=false）双击同入口。
+                rp.Activate();
+                Pump(rp, 80);
+                var rCommonTitle = RTitle(RBlock(rContextGroups, "cCommon"));
+                Check("㉔ 通用分组标题可见", rCommonTitle != null);
+                if (rCommonTitle != null) RDoubleClickAt(Center(Rect(rCommonTitle)));
+                var rBoxCommon = RBoxes().FirstOrDefault();
+                Check("㉔ 通用分组双击同样只有一个框并聚焦全选",
+                    RBoxes().Count == 1 && rBoxCommon != null && rCommonTitle != null
+                    && rBoxCommon.Text == rCommonTitle.Text && rBoxCommon.IsKeyboardFocused
+                    && rBoxCommon.SelectionLength == rBoxCommon.Text.Length,
+                    rBoxCommon == null ? "no box" : $"text={rBoxCommon.Text} focused={rBoxCommon.IsKeyboardFocused}");
+                if (rBoxCommon != null) RRaiseKey(rBoxCommon, Key.Escape);
+                Check("㉔ 通用分组 Esc 后无残留", RBoxes().Count == 0);
+
+                // 5) 右键菜单「重命名分组」共用同一入口（走分组轨道菜单）。
+                var rRailBtn = rGlobalRail.Children.OfType<Button>().FirstOrDefault();
+                ContextMenu? rGroupMenu = rRailBtn == null ? null : EnsureMenuOf(rp, rRailBtn);
+                MenuItem? rRenameGroupItem = RItem(rGroupMenu, "重命名分组");
+                Check("㉔ 分组菜单含重命名分组", rRenameGroupItem != null);
+                if (rGroupMenu != null)
+                {
+                    ClickMenuEntry(rGroupMenu, "重命名分组");
+                    Pump(rp, 260);
+                }
+                var rBoxMenu = RBoxes().FirstOrDefault();
+                Check("㉔ 右键「重命名分组」打开唯一改名框并聚焦全选",
+                    RBoxes().Count == 1 && rBoxMenu != null && rBoxMenu.IsKeyboardFocused
+                    && rBoxMenu.SelectionLength == rBoxMenu.Text.Length && rBoxMenu.Text.Length > 0,
+                    rBoxMenu == null ? "no box"
+                        : $"text={rBoxMenu.Text} focused={rBoxMenu.IsKeyboardFocused} sel={rBoxMenu.SelectionLength}/{rBoxMenu.Text.Length}");
+                if (rBoxMenu != null) RRaiseKey(rBoxMenu, Key.Escape);
+                Check("㉔ 右键改名 Esc 后无残留", RBoxes().Count == 0);
+
+                rp.Close();
+                Pump(null, 160);
+                Call(panels, "Initialize", configPath);
+                var rDisk = (PanelConfig)Get(panels, "Current")!;
+                Check("㉔ 重读 panel.json：场景标签排序 / 场景改名 / 分组改名全部落盘",
+                    string.Join(",", rDisk.Global.Scenes.Select(s => s.Id)) == "sg2,sgOff,sg3,sg1"
+                    && string.Join(",", rDisk.Context.Scenes.Select(s => s.Id)) == "cr2,cc1,cr1,crOff,cr3"
+                    && rDisk.Global.Scenes.First(s => s.Id == "sg2").Name == "新全局乙"
+                    && rDisk.Context.Scenes.First(s => s.Id == "cr2").Name == "新上下文二"
+                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggA").Name == "分组A自动提交"
+                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggB").Name == "失焦提交B",
+                    string.Join(",", rDisk.Global.Scenes.Select(s => s.Id)) + " | " +
+                    string.Join(",", rDisk.Context.Scenes.Select(s => s.Id)));
+            }
         }
         catch (Exception ex)
         {
@@ -2422,6 +3028,12 @@ internal static class Program
             .Select(item => item.Header?.ToString() ?? "")
             .ToList() ?? new List<string>();
     }
+
+    /// <summary>场景标签按钮里的可见名称（内容 = 竖条 + TextBlock 的 StackPanel）。</summary>
+    private static string TabTextOf(Button? tab) =>
+        tab?.Content is Grid grid && grid.Children.OfType<StackPanel>().FirstOrDefault() is { } row
+            ? row.Children.OfType<TextBlock>().FirstOrDefault()?.Text ?? ""
+            : "";
 
     /// <summary>面板右键菜单惰性构建：测试直接问窗口要菜单（必要时建一次）。</summary>
     private static ContextMenu? EnsureMenuOf(Window panel, FrameworkElement? target)

@@ -160,6 +160,9 @@
   `NewGlobalSceneFromPanel` / `NewContextSceneFromPanel`），拖动磁贴时隐藏；纯逻辑见 `SceneAddState`。
   拖动磁贴可悬停任意一条标签条的场景标签（含另一区与「通用」）约 650ms 后切换该区场景；标签底色高亮 + 底部 2px
   主色进度，两条标签条行为一致，并都作为拖拽自动滚动禁区；直接落到任一标签按目标场景第一组末尾（同区源场景标签 no-op）。
+  场景标签自身也可横向拖动排序（`SceneTabDragSort`）：源半透明 + 幽灵 + 2px 主色竖向插入线（设置页场景行同理，
+  纵向）；全局 / 上下文根分别只在同类槽位内换序，「通用」固定不可拖不可作目标，隐藏的停用场景按原数据保留；
+  搜索态禁止，Esc / 拖出取消，与磁贴拖动互斥。
   拖拽边缘自动滚动参数单一来源 `DragScrollMath`：边缘区 32 DIP / 停留确认 220ms / 滞回 10 DIP / 渐加速 120ms /
   二次缓起最高约 600px/s（详见 `docs/panel.md` §4）。
 - **分组轨道**（超级面板左缘）：列宽 22，整列在区块高度内垂直居中；分组过多溢出时由 `MaxHeight` 约束贴顶并用
@@ -171,6 +174,9 @@
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
   `ComboBox` 的编辑框两个都关。
+- `InputDialog` 支持可选 `validate`：点确定前返回非空错误文案时留在对话框、显示错误提示并重新聚焦全选；
+  所有模态对话框统一经 `ConfirmDialog.ShowDialogTracked` 走面板的 `BeginModal` 模态镜像（供面板 Owner 的
+  `InputDialog` / 确认框复用）。
 - 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
   不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
 - **行号与语言无关**：`SyntaxEditor.ShowLineNumbers` 默认开，纯文本多行、文本编辑器的纯文本模式

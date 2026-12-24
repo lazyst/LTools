@@ -157,12 +157,8 @@ internal sealed class TrayMenu : IDisposable
         Func<bool>? isOn = id == "ltools.capslock" ? () => AppState.CapsLockModifier : null;
         Func<string>? dynamicTitle = id switch
         {
-            "ltools.record" => () => MacroRecorder.IsRecording
-                ? "■ 停止录制键鼠回放"
-                : "● 开始录制键鼠回放",
-            "ltools.guide" => () => GuideRecorder.IsRecording
-                ? "■ 停止录制操作指南"
-                : "● 开始录制操作指南",
+            "ltools.record" => () => DynamicFeatureTitle(id, MacroRecorder.IsRecording)!,
+            "ltools.guide" => () => DynamicFeatureTitle(id, GuideRecorder.IsRecording)!,
             _ => null,
         };
 
@@ -270,6 +266,17 @@ internal sealed class TrayMenu : IDisposable
 
     private static string TriggerTitle() =>
         TriggerService.EmergencyDisabled ? "恢复自动触发" : "暂停自动触发（紧急禁用）";
+
+    /// <summary>
+    /// 录制类功能的动态标题：纯文字，不把 ■ / ● 写进 Header（图标槽已由 <see cref="NewItem"/> 放 feature 图标，
+    /// 再塞字符会变成双点）。未知功能返回 null。
+    /// </summary>
+    internal static string? DynamicFeatureTitle(string id, bool recording) => id switch
+    {
+        "ltools.record" => recording ? "停止录制键鼠回放" : "开始录制键鼠回放",
+        "ltools.guide" => recording ? "停止录制操作指南" : "开始录制操作指南",
+        _ => null,
+    };
 
     /// <summary>
     /// 托盘菜单项：状态点 / 图标进模板第一列（22px 固定图标槽），Header 保持纯文字。

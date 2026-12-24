@@ -36,7 +36,7 @@ public partial class PanelManageView : UserControl
             {
                 GhostBody = tref => TileContent(tref.ActionId),
                 AutoScrollHostAt = _ => DetailScroll,
-                AllowDrag = () => _groupDrag?.IsActive != true,
+                AllowDrag = () => _groupDrag?.IsActive != true && _sceneRowDrag?.IsActive != true,
                 DragBegan = () => _tileDragSourceSceneKey = _selectedKey,
                 PointerMoved = p => _sceneHover?.Update(p),
                 SceneDropTarget = TileSceneDropAt,
@@ -53,6 +53,17 @@ public partial class PanelManageView : UserControl
                 SceneDropTarget = GroupSceneDropAt,
                 CrossSceneMoved = OnGroupCrossSceneMoved,
                 Finished = OnGroupDragFinished,
+            };
+        }
+
+        if (_sceneRowDrag == null)
+        {
+            _sceneRowDrag = new SceneRowDragSort(win, GhostLayer, SceneList)
+            {
+                AllowDrag = () => _tileDrag?.IsActive != true && _groupDrag?.IsActive != true,
+                DragBegan = () => _sceneHover?.Reset(),
+                Moved = OnSceneRowDragMoved,
+                Finished = OnSceneRowDragFinished,
             };
         }
 
@@ -81,7 +92,7 @@ public partial class PanelManageView : UserControl
         MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
-        if (_tileDrag?.IsActive == true) return;
+        if (_tileDrag?.IsActive == true || _sceneRowDrag?.IsActive == true) return;
         EnsureTileDrag();
         var win = Window.GetWindow(this);
         if (win == null || _groupDrag == null) return;
@@ -97,6 +108,18 @@ public partial class PanelManageView : UserControl
     }
 
     private void OnGroupDragFinished()
+    {
+        _sceneHover?.Reset();
+        RefreshAll();
+    }
+
+    private void OnSceneRowDragMoved()
+    {
+        Features.SuperPanel.Refresh();
+        SetStatus("场景顺序已保存", ok: true);
+    }
+
+    private void OnSceneRowDragFinished()
     {
         _sceneHover?.Reset();
         RefreshAll();

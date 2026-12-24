@@ -462,7 +462,7 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(group), icon: "script");
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group), icon: "list");
         AddMenuItem(menu, "导入动作", () => ImportActionFor(group), icon: "import");
-        AddMenuItem(menu, "● 录制键鼠回放", RecordMacro, icon: "record");
+        AddMenuItem(menu, "录制键鼠回放", RecordMacro, icon: "record");
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
@@ -572,6 +572,7 @@ public partial class SuperPanelWindow
     private ContextMenu BuildGlobalSceneMenu(PanelSceneDto scene)
     {
         var menu = new ContextMenu();
+        AddMenuItem(menu, "修改场景名称", () => RenameSceneFromPanel(scene), icon: "edit");
         AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id), icon: "edit");
         AddMenuItem(menu, "新建全局场景", NewGlobalSceneFromPanel, icon: "add");
         menu.Items.Add(new Separator());
@@ -589,6 +590,7 @@ public partial class SuperPanelWindow
             return menu;
         }
 
+        AddMenuItem(menu, "修改场景名称", () => RenameSceneFromPanel(scene), icon: "edit");
         AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id), icon: "edit");
         AddMenuItem(menu, "新建上下文场景", NewContextSceneFromPanel, icon: "add");
         menu.Items.Add(new Separator());
@@ -600,6 +602,24 @@ public partial class SuperPanelWindow
         }, icon: "refresh");
         AddMenuItem(menu, "删除场景", () => DeleteSceneFromPanel(scene), danger: true, icon: "delete");
         return menu;
+    }
+
+    /// <summary>
+    /// 面板场景标签右键「修改场景名称」：以面板为 Owner 模态居中（面板不关不隐藏，钩子镜像 Modal / Interacting），
+    /// trim 后非空才能确定、同名不写盘；确认后立即重建标签并通知设置页同步。
+    /// </summary>
+    private void RenameSceneFromPanel(PanelSceneDto scene)
+    {
+        var (ok, value) = InputDialog.Show(this, "修改场景名称", "输入新的场景名称：", scene.Name,
+            validate: text => string.IsNullOrWhiteSpace(text) ? "场景名称不能为空。" : null);
+        if (!ok) return;
+
+        string name = value.Trim();
+        if (name.Length == 0 || string.Equals(name, scene.Name, StringComparison.Ordinal)) return;
+        scene.Name = name;
+        PanelLibrary.Save();
+        RefreshSceneTabsPreservingScroll();
+        ConfigStore.NotifyChanged();   // 设置页开着时跟着刷新场景列表 / 详情标题
     }
 
     private void NewGlobalSceneFromPanel()
@@ -669,56 +689,6 @@ public partial class SuperPanelWindow
     {
         Features.SuperPanel.CloseForFeature();
         ConfigHelper.OpenPanelScene(sceneId);
-    }
-
-    /// <summary>分组名原地改名：临时插一个输入框，Enter 保存、Esc 取消、失焦也保存。</summary>
-    private void BeginRenameGroup(PanelGroupDto group, bool global)
-    {
-        var host = global ? GlobalGroups : ContextGroups;
-        var block = host.Children.OfType<StackPanel>()
-            .FirstOrDefault(p => ReferenceEquals(p.Tag, group));
-        if (block == null) return;
-
-        var title = block.Children.OfType<TextBlock>().FirstOrDefault();
-        if (title != null) title.Visibility = Visibility.Collapsed;
-
-        var box = new TextBox
-        {
-            Text = group.Name,
-            MinHeight = 26,
-            FontSize = (double)FindResource("FontSizeSecondary"),
-            Margin = new Thickness(0, 2, 0, 2),
-            Tag = "GroupRename",
-        };
-        block.Children.Insert(0, box);
-
-        bool done = false;
-        void Commit()
-        {
-            if (done) return;
-            done = true;
-            string v = box.Text.Trim();
-            if (v.Length > 0 && v != group.Name)
-            {
-                group.Name = v;
-                PanelLibrary.Save();
-            }
-            RebuildAll();
-        }
-        void Cancel()
-        {
-            if (done) return;
-            done = true;
-            RebuildAll();
-        }
-
-        box.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) { Commit(); e.Handled = true; }
-            else if (e.Key == Key.Escape) { Cancel(); e.Handled = true; }
-        };
-        box.LostFocus += (_, _) => Commit();
-        box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
     }
 
     /// <summary>
@@ -854,6 +824,13 @@ public partial class SuperPanelWindow
     /// <summary>菜单在场时点击面板其它位置：只关菜单，**这一下点击照常交给面板内容**（不再吞）。</summary>
     private void OnWindowMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // 正在原地改分组名时点到别处：先自动提交（不重建，避免正在双击另一个分组标题时把目标树换掉）。
+        if (_groupRename is { Finished: false } rename
+            && !VisualTree.IsInside(e.OriginalSource as DependencyObject, rename.Box))
+        {
+            CommitActiveGroupRename(rebuild: false);
+        }
+
         bool hadMenu = _openMenu != null;
         if (hadMenu)
         {

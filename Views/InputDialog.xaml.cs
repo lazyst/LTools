@@ -26,12 +26,17 @@ public partial class InputDialog : Window
     /// <summary>非模态显示（流程用）：调用方等 <c>Closed</c> 再读 <see cref="Ok"/> / <see cref="Value"/>。</summary>
     private bool _nonModal;
 
+    /// <summary>点确定前的校验：返回非空错误文案时留在对话框并显示在按钮上方。</summary>
+    private readonly Func<string, string?>? _validate;
+
     public InputDialog(string title, string prompt, string defaultValue = "",
-        IReadOnlyList<string>? variables = null, bool multiline = false)
+        IReadOnlyList<string>? variables = null, bool multiline = false,
+        Func<string, string?>? validate = null)
     {
         InitializeComponent();
         Title = title;
         PromptText.Text = prompt;
+        _validate = validate;
         // 传入变量时输入框右侧出现「$」按钮（流程里的文本片段可能需要 ${变量}）。
         VariableSource.SetNames(this, variables);
         ValueBox.Text = defaultValue;
@@ -57,6 +62,10 @@ public partial class InputDialog : Window
             };
         }
 
+        ValueBox.TextChanged += (_, _) =>
+        {
+            if (ErrorText.Visibility == Visibility.Visible) ErrorText.Visibility = Visibility.Collapsed;
+        };
         Loaded += (_, _) => { ValueBox.Focus(); ValueBox.SelectAll(); };
     }
 
@@ -67,10 +76,12 @@ public partial class InputDialog : Window
     /// 强制置顶：宿主是没有 Owner 的置顶小窗（贴图是 <c>Topmost</c> 且不抢焦点）时，
     /// 不置顶的输入框会被它自己盖住。
     /// </param>
+    /// <param name="validate">点确定前校验：返回非空错误文案时留在对话框并显示提示。</param>
     public static (bool ok, string value) Show(Window? owner, string title, string prompt, string defaultValue = "",
-        IReadOnlyList<string>? variables = null, bool multiline = false, bool topmost = false)
+        IReadOnlyList<string>? variables = null, bool multiline = false, bool topmost = false,
+        Func<string, string?>? validate = null)
     {
-        var dlg = new InputDialog(title, prompt, defaultValue, variables, multiline);
+        var dlg = new InputDialog(title, prompt, defaultValue, variables, multiline, validate);
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
         if (topmost) dlg.Topmost = true;
 
@@ -81,7 +92,7 @@ public partial class InputDialog : Window
 
         // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后再提到最前」。
         WindowFront.Attach(dlg);
-        dlg.ShowDialog();
+        ConfirmDialog.ShowDialogTracked(dlg, owner);
         return (dlg._ok, dlg.Value);
     }
 
@@ -108,7 +119,21 @@ public partial class InputDialog : Window
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
-        Value = ValueBox.Text;
+        string text = ValueBox.Text;
+        if (_validate != null)
+        {
+            string? error = _validate(text);
+            if (!string.IsNullOrEmpty(error))
+            {
+                ErrorText.Text = error;
+                ErrorText.Visibility = Visibility.Visible;
+                ValueBox.Focus();
+                ValueBox.SelectAll();
+                return;
+            }
+        }
+        ErrorText.Visibility = Visibility.Collapsed;
+        Value = text;
         _ok = true;
         // 非模态（宿主替动作弹的那个）：Show() 显示的窗口不能设 DialogResult，只能自己关。
         if (_nonModal) Close();
