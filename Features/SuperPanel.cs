@@ -453,7 +453,7 @@ internal static class SuperPanel
         _parked?.RefreshFromConfig();
     }
 
-    /// <summary>关闭面板（若已打开）。这是**真的收起来**：✕、右键菜单「关闭面板」、CapsLock+T 走它。</summary>
+    /// <summary>关闭面板（若已打开）。这是**真的收起来**：✕、CapsLock+T 走它。</summary>
     /// <remarks>
     /// 只 <c>Hide</c> 不销毁：窗口连同已渲染好的视觉树停回待命位，下次唤起直接 <c>Show</c>，
     /// 打开延迟从「新建窗口 + 首帧」降到一两毫秒。真的销毁只发生在进程退出（WPF 关窗）。
@@ -609,7 +609,7 @@ internal static class SuperPanel
 
         public void Dispose()
         {
-            if (!ReferenceEquals(_window, _win)) return;   // 让开期间被关掉了（✕ / 菜单）
+            if (!ReferenceEquals(_window, _win)) return;   // 让开期间被关掉了（✕ / CapsLock+T）
             // 让开期间对话框可能改了面板结构（新建动作 / 删分组）：这里补一次，别把旧磁贴接回来
             try { _win.RebuildIfStale(); } catch { /* 内容没变 / 已关，按原样显示 */ }
             try { _win.Show(); }

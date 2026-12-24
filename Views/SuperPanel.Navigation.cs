@@ -134,8 +134,8 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// Esc：拖动中先取消；否则关面板。**钉住时不关**——钉住的面板只有主动关闭（✕ / 菜单 /
-    /// CapsLock+T）才收，Esc 属于「顺手按一下」，交给前台窗口用。
+    /// Esc：拖动中先取消；否则关面板。**钉住时不关**——钉住的面板只有主动关闭（✕ / CapsLock+T）才收，
+    /// Esc 属于「顺手按一下」，交给前台窗口用。
     /// </summary>
     internal void RequestEscape()
     {
@@ -376,8 +376,8 @@ public partial class SuperPanelWindow
         PinIcon.Text = pinned ? "\uE842" : "\uE840";
         PinBtn.Foreground = Res(pinned ? "PrimaryBrush" : "SecondaryTextBrush");
         PinBtn.ToolTip = pinned ? "取消钉住（当前：只有 ✕ / 这里 / CapsLock+T 才收）" : "钉住：点动作、右键编辑都不再收起面板";
-        // 阶段 2：钉住态是钩子判 Esc / 点外关闭的依据，工具栏 Pin_Click 与右键菜单「钉住面板」
-        // 都汇到这里，一处推送覆盖两个入口（构造期 _window 还没赋值会推 Empty，Show 后再推有效快照）。
+        // 阶段 2：钉住态是钩子判 Esc / 点外关闭的依据，工具栏 Pin_Click 汇到这里，
+        // 一处推送覆盖入口（构造期 _window 还没赋值会推 Empty，Show 后再推有效快照）。
         Features.SuperPanel.PublishMirror();
     }
 
@@ -385,8 +385,7 @@ public partial class SuperPanelWindow
     {
         Features.SuperPanel.CloseForFeature();
 
-        // 和 CapsLock+\ / 托盘「设置」一致：打开设置，停在上次记住的导航页
-        // （面板里的「面板设置…」才是显式跳到面板管理 → 场景）。
+        // 和 CapsLock+\ / 托盘「设置」一致：打开设置，停在上次记住的导航页；
         // 钉住时面板保留；ConfigHelper 打开设置窗时把它挂成面板的 Owner（置顶跟随面板）。
         ConfigHelper.Open();
     }

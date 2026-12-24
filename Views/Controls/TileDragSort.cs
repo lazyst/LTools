@@ -22,7 +22,7 @@ internal sealed class PanelTileRef
 /// <summary>
 /// 磁贴拖动排序（照 Quicker 面板）：位移超过 4px 才进入拖动；源磁贴变成虚线占位，
 /// 快照幽灵居中跟随光标；光标移到哪个槽位就实时把占位插到那里，其余磁贴做 220ms 让位动画；
-/// 松手提交（同组重排 / 跨组 / 跨场景移动），Esc 取消并还原。
+/// 松手提交（同组重排 / 跨组 / 跨场景 / 跨区域移动），Esc 取消并还原。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,15 +32,16 @@ internal sealed class PanelTileRef
 /// </para>
 /// <para>
 /// 输入会话（4px 阈值 / 捕获 / 滚轮 / 自动滚动 / Esc）来自 <see cref="DragSortBase"/>；
-/// 面板管理页把右侧滚动容器交给 <see cref="DragSortBase.AutoScrollHost"/>，
+/// 面板管理页把右侧滚动容器交给 <see cref="DragSortBase.AutoScrollHostAt"/>，
 /// 跨场景悬停切换由调用方订阅 <see cref="PointerMoved"/> 驱动。
+/// 多个落点根容器（超级面板的全局区 + 上下文区）可同时传入：占位可插到任一区的磁贴网格。
 /// </para>
 /// </remarks>
 internal sealed class TileDragSort : DragSortBase
 {
     private const double DeadZone = 10;
 
-    private readonly FrameworkElement _root;
+    private readonly FrameworkElement[] _roots;
 
     private Button? _source;
     private PanelTileRef? _sourceRef;
@@ -63,14 +64,19 @@ internal sealed class TileDragSort : DragSortBase
     public Action<Point>? PointerMoved { get; set; }
 
     /// <summary>
-    /// 指针不在任何磁贴网格上时（例如直接松手在同区场景标签上）的兜底落点：
-    /// 返回目标分组则落到其末尾；返回 null 按取消处理。面板管理页不设，行为不变。
+    /// 指针落在场景标签 / 场景行上时的直接落点：返回 OnTarget=true 则直接按 Group 落到其末尾
+    /// （Group 为 null / 源场景时 no-op 取消，不再使用旧占位）；返回 None 时按网格占位正常提交。
+    /// 面板管理页与超级面板共用这一份判定。
     /// </summary>
-    public Func<Point, PanelGroupDto?>? SceneDropTarget { get; set; }
+    public Func<Point, SceneDropTargetResult>? SceneDropTarget { get; set; }
 
-    public TileDragSort(Window window, Canvas layer, FrameworkElement root) : base(window, layer)
+    public TileDragSort(Window window, Canvas layer, params FrameworkElement[] roots) : base(window, layer)
     {
-        _root = root;
+        if (roots == null || roots.Length == 0)
+            throw new ArgumentException("磁贴拖动至少需要一个落点根容器。", nameof(roots));
+        _roots = roots.Where(r => r != null).ToArray();
+        if (_roots.Length == 0)
+            throw new ArgumentException("磁贴拖动至少需要一个落点根容器。", nameof(roots));
     }
 
     /// <summary>给一个可拖动磁贴挂上按下处理（不吞事件，未拖动时按钮照常触发 Click）。</summary>
@@ -141,17 +147,21 @@ internal sealed class TileDragSort : DragSortBase
     {
         if (_sourceGroup == null) return;
 
-        bool hasHole = !_overNothing && _hole != null
-            && _holePanel?.Tag is PanelGroupDto
-            && _root.IsAncestorOf(_holePanel)
-            && _holePanel.Children.Contains(_hole);
-        if (!hasHole)
+        // 直接落在场景标签 / 场景行上：不论是否还有旧占位，都以标签 / 场景行为准
+        // （另一区标签 / 同区非源标签落第一组末尾；源场景或无效场景 no-op）。
+        SceneDropTargetResult direct = SceneDropTarget?.Invoke(LastPoint) ?? SceneDropTargetResult.None;
+        if (direct.OnTarget)
         {
-            PanelGroupDto? fallback = SceneDropTarget?.Invoke(LastPoint);
-            if (fallback == null || ReferenceEquals(fallback, _sourceGroup)) return;
-            PanelLibrary.MoveAction(_sourceGroup, _sourceIndex, fallback, fallback.Actions.Count);
+            if (direct.Group == null || ReferenceEquals(direct.Group, _sourceGroup)) return;
+            PanelLibrary.MoveAction(_sourceGroup, _sourceIndex, direct.Group, direct.Group.Actions.Count);
             return;
         }
+
+        bool hasHole = !_overNothing && _hole != null
+            && _holePanel?.Tag is PanelGroupDto
+            && IsUnderRoots(_holePanel)
+            && _holePanel.Children.Contains(_hole);
+        if (!hasHole) return;
 
         var targetGroup = (PanelGroupDto)_holePanel!.Tag;
         int k = _holePanel.Children.IndexOf(_hole!);   // 源磁贴已被摘掉，k = 去掉源后的插入位置
@@ -196,7 +206,7 @@ internal sealed class TileDragSort : DragSortBase
     private void UpdateHole(Point p)
     {
         if (_hole == null || _holePanel == null
-            || !_root.IsAncestorOf(_holePanel)
+            || !IsUnderRoots(_holePanel)
             || !_holePanel.Children.Contains(_hole))
             RemoveHole();
         else if (IsInDeadZone(p))
@@ -205,7 +215,7 @@ internal sealed class TileDragSort : DragSortBase
         var target = FindPanel(p);
         if (target == null)
         {
-            _overNothing = IsOutsideRoot(p);
+            _overNothing = IsOutsideRoots(p);
             return;
         }
 
@@ -302,16 +312,29 @@ internal sealed class TileDragSort : DragSortBase
         return null;
     }
 
-    private bool IsOutsideRoot(Point p)
+    private bool IsUnderRoots(DependencyObject node)
     {
-        try
+        foreach (var root in _roots)
+            if (ReferenceEquals(root, node) || root.IsAncestorOf(node)) return true;
+        return false;
+    }
+
+    private bool IsOutsideRoots(Point p)
+    {
+        foreach (var root in _roots)
         {
-            var topLeft = _root.TransformToAncestor(Window).Transform(new Point(0, 0));
-            var r = new Rect(topLeft, _root.RenderSize);
-            r.Inflate(12, 12);
-            return !r.Contains(p);
+            if (!root.IsVisible) continue;
+            try
+            {
+                var topLeft = root.TransformToAncestor(Window).Transform(new Point(0, 0));
+                var r = new Rect(topLeft, root.RenderSize);
+                r.Inflate(12, 12);
+                if (r.Contains(p)) return false;
+            }
+            catch (InvalidOperationException) { /* 根容器已离开可视树：继续看其它根 */ }
+            catch (ArgumentException) { }
         }
-        catch (InvalidOperationException) { return true; }
+        return true;
     }
 
     private Rect? PanelRect(TileGridPanel panel)
@@ -320,14 +343,32 @@ internal sealed class TileDragSort : DragSortBase
         try
         {
             var topLeft = panel.TransformToAncestor(Window).Transform(new Point(0, 0));
-            return new Rect(topLeft, panel.RenderSize);
+            var rect = new Rect(topLeft, panel.RenderSize);
+
+            // 裁到所在 ScrollViewer 的视口：被滚出视口的隐藏网格仍会排在别的区域坐标上，
+            // 不裁剪的话跨区域拖动会把落点误判给源区里滚出可视范围的分组。
+            for (DependencyObject? parent = VisualTreeHelper.GetParent(panel); parent != null;
+                 parent = VisualTreeHelper.GetParent(parent))
+            {
+                if (parent is not ScrollViewer scroll) continue;
+                if (DragFx.BoundsInWindow(scroll, Window) is not { } viewport) return null;
+                rect.Intersect(viewport);
+                break;
+            }
+
+            return rect.IsEmpty || rect.Width <= 1 || rect.Height <= 1 ? null : rect;
         }
         catch (InvalidOperationException) { return null; }
+        catch (ArgumentException) { return null; }
     }
 
     private IEnumerable<TileGridPanel> Panels()
     {
-        foreach (var p in Descendants<TileGridPanel>(_root)) yield return p;
+        foreach (var root in _roots)
+        {
+            if (!root.IsVisible) continue;
+            foreach (var p in Descendants<TileGridPanel>(root)) yield return p;
+        }
     }
 
     private static IEnumerable<Button> ActionTiles(TileGridPanel panel)

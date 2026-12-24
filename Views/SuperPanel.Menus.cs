@@ -532,7 +532,7 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 面板空白处菜单（照 Quicker）：新建动作 / 新建分组 / 管理场景，外加钉住、设置、关闭。
+    /// 面板空白处菜单（照 Quicker）：新建动作 / 新建分组 / 管理场景（分组内空白处另有分组管理项）。
     /// 光标在某个分组里时，新建动作直接落到那个分组。
     /// </summary>
     private void ShowZoneMenu(bool global, PanelGroupDto? group)
@@ -564,31 +564,9 @@ public partial class SuperPanelWindow
 
         AddMenuItem(menu, "新建分组", () => AddGroupToZone(global), icon: "add");
         AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global), icon: "settings");
-        menu.Items.Add(new Separator());
-        AddPanelCommands(menu);
 
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
-    }
-
-    /// <summary>标题栏 / 左栏空白：只放面板级操作。</summary>
-    private void ShowPanelMenu()
-    {
-        var menu = NewTrackedMenu();
-        AddPanelCommands(menu);
-        menu.Placement = PlacementMode.MousePoint;
-        menu.IsOpen = true;
-    }
-
-    private void AddPanelCommands(ContextMenu menu)
-    {
-        var pin = MenuBuild.CheckItem("钉住面板", _pinned,
-            tooltip: "钉住后只有主动关闭（✕ / 这里 / CapsLock+T）才收：点动作、右键编辑都留在屏幕上",
-            icon: "pin");
-        pin.Click += (_, _) => Defer(() => SetPinned(!_pinned));
-        menu.Items.Add(pin);
-        AddMenuItem(menu, "面板设置", () => OpenScenePage(PanelLibrary.ActiveGlobalScene()?.Id), icon: "settings");
-        AddMenuItem(menu, "关闭面板", () => Features.SuperPanel.Close(), icon: "close");
     }
 
     private ContextMenu BuildGlobalSceneMenu(PanelSceneDto scene)

@@ -66,11 +66,12 @@
 
 - 空白拖动 = `DragMove`（>4px，且不在磁贴 / 按钮 / 输入框 / 滚动条上）；中键点空白关闭。
 - 右键统一由窗口 `ContextMenuOpening` 兜底；有自己菜单的控件（磁贴 / 场景标签 / 分组导航条）继续挂 `ContextMenu`，
-  `FindContextMenuOwner` 保证不抢。
-- 关闭：Esc、✕、右键菜单「关闭面板」、`CapsLock+T`；**钉住 = 工具盘**：执行动作、右键编辑 / 删除 / 导出、暂存区操作、
+  `FindContextMenuOwner` 保证不抢。只有上下两区空白弹区菜单；标题栏 / 左栏空白右键直接不弹空菜单。
+  分组菜单与区空白菜单不再含钉住面板 / 面板设置 / 关闭面板（保留动作、分组、场景管理与跨区域移动 / 合并项）。
+- 关闭：Esc、✕、`CapsLock+T`；**钉住 = 工具盘**：执行动作、右键编辑 / 删除 / 导出、暂存区操作、
   内置功能、录制回放、截图、Esc、中键空白都不收。打开编辑器 / 对话框分两种：模态 / 交互类用 `StepAside` 隐藏让开、
   关掉后回来；非模态编辑器保留面板并拿面板当 Owner（`TakeFeatureOwner`）或按置顶标记浮在面板上方（见 §9）。
-- 统一关闭出口在 `Features/SuperPanel.cs`：只有主动关闭走真关 `Close()`（✕ / 右键「关闭面板」/ `CapsLock+T` /
+- 统一关闭出口在 `Features/SuperPanel.cs`：只有主动关闭走真关 `Close()`（✕ / `CapsLock+T` /
   `ltools.panelClose`）；功能路径走 `CloseAfterUse()`（跑完即收）/ `CloseForFeature()`（打开前先收）/
   `TakeFeatureOwner()`（取 Owner，未钉住先收）。钉住时这三条都不关面板。钉住时打开的设置 / 编辑器由
   `AdoptWindow` 挂成面板 Owner 并跟随置顶，`Close()` 里 `ReleaseAdoptedWindows` 摘掉 Owner、恢复非置顶（连同它自己开的子窗口）。
@@ -119,27 +120,34 @@
 - 幽灵不要用 `RenderTargetBitmap` 快照（个别环境空白），磁贴由 `TileGhostBody` 现建同款内容；分组卡用快照。
 - 落点按容器矩形算（`ContainsPoint`），别用 `InputHitTest` / `IsMouseOver`（占位是 `IsHitTestVisible=false`，
   会穿过去导致占位闪）。
-- 拖拽中滚轮与自动滚动封装在 `DragAutoScroll`（纯计算 `DragScrollMath` / `EdgeScrollState`）：窗口
-  `PreviewMouseWheel` 仅在拖动中、指针位于 `AutoScrollHost` 内时接管并滚动该容器，滚完立刻重算落点；
+- 拖拽中滚轮与自动滚动封装在 `DragAutoScroll`（纯计算 `DragScrollMath` / `EdgeScrollState`）：`DragSortBase.AutoScrollHostAt`
+  按指针位置解析当前容器；窗口 `PreviewMouseWheel` 仅在拖动中、指针位于解析出的容器内时接管并滚动该容器，滚完立刻重算落点。
   指针进入容器上 / 下 `EdgeZone` 后按距离渐进滚动，带 `Hysteresis` 滞回，到顶 / 到底 / 离开容器 / 横向移出
-  （如左侧场景栏）即停。面板管理把 `DetailScroll` 设为 `AutoScrollHost`；超级面板全局 / 上下文拖动分别绑
-  `GlobalScroll` / `ContextScroll`（拖拽中滚轮由 `DragSortBase` 接管，非拖拽仍走原生平滑滚轮），并通过
-  `AutoScrollGuard` 在场景标签条上方压住顶部误触发。
+  （如左侧场景栏）即停。面板管理把它固定解析为 `DetailScroll`；超级面板按指针在 `GlobalScroll` / `ContextScroll`
+  之间选目标（指针在哪个容器或在它的 56px 边缘区内就滚哪个，不误滚源区），并通过 `AutoScrollGuard` 在两条场景标签条上方
+  压住顶部误触发。切换目标场景后容器仍按指针重新解析，自动滚动对正确容器继续生效。
 - 分组卡片左侧手柄起拖（不抢名称 TextBox）；`PanelLibrary.MoveGroup` 原地改场景分组列表并立即 `Save` +
   `ConfigStore.NotifyChanged`，`Revision` 让超级面板显示顺序同步。超级面板分组轨道拖拽复用同一 `MoveGroup` 口径。
 - 面板管理拖动磁贴悬停左侧场景栏：`SceneHoverState.SwitchDelayMs`（650ms，0.5–0.8s 区间唯一常量）到点后
   `SceneHoverDragSwitch` 请求切场景；切换重建详情后 `TileDragSort.ResetTargetAfterRebuild` 丢掉旧占位，
   下一次鼠标移动按新场景网格重新找槽位，幽灵不中断。指针在左侧栏不算右侧容器范围，不触发自动滚动。
-- 超级面板拖动磁贴跨场景（**同区**）：全局区只切全局场景，上下文区只切上下文场景（含「通用」）；标签
-  `CommandParameter` 存场景键，`SceneHoverDragSwitch` 悬停 650ms 切场景，标签底色高亮 + 2px 主色进度；
-  切换重建后 `ResetTargetAfterRebuild` 保持幽灵与鼠标捕获，可继续拖动 / 松手落到新场景分组。直接在同区标签上松手
-  经 `TileDragSort.SceneDropTarget` 落到该场景第一组末尾；在源场景 / 原位置松手 no-op，Esc 取消不切（未到阈值）/ 不移动，
-  搜索态禁止拖动；全局 ↔ 上下文不跨区移动。切换后该区自动滚动仍绑定原 `ScrollViewer` 实例。
-- 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景移动引用；目标分组已有同一个动作引用时
-  只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）。
-- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 轨道防误触 / 悬停阈值 / 移动落盘）；
-  真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`
-  （`PanelDragSmoke` 含超级面板边缘自动滚动、同区跨场景切标签与标签落点回归）。
+  直接落在左侧任一行（全局场景 / 上下文场景含子场景 / 通用）松手不经 650ms，落到该场景第一组末尾；
+  落到源场景行 no-op；取消 / 空白 / 无效行不写模型。
+- 超级面板拖动磁贴跨区域（全局 ↔ 上下文 / 通用）：`TileDragSort` 同时接收 `GlobalGroups` 与 `ContextGroups`
+  两个落点根容器，占位可插到任一区的磁贴网格（只认裁到所在 `ScrollViewer` 视口内的网格，滚出视口的隐藏网格不抢落点）；
+  松手经 `PanelLibrary.MoveAction` 提交（同动作去重、源空组保留）。
+  - 两区场景标签（含上下文「通用」、非激活标签）都接受 650ms 悬停切换与底色高亮 + 2px 主色进度；切换重建后
+    `ResetTargetAfterRebuild` 丢掉旧落点并保持幽灵与鼠标捕获，可继续拖入新场景分组。
+  - 直接在任一区标签上松手走 `TileDragSort.SceneDropTarget`（`SceneDropTargetResult` 优先于旧占位）：
+    同区源场景标签 no-op；同区其它标签 / 另一区任意标签（含另一区激活标签、通用）落到目标场景第一组末尾；
+    空白 / 面板外取消。切换目标场景后自动滚动仍按指针所在容器选择。
+  - 搜索态禁止拖动；Esc 取消不切（未到 650ms）/ 不移动 / 清幽灵与占位；分组轨道悬停与按压在全部磁贴拖动期间阻塞。
+- 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景 / 跨区域移动引用；目标分组已有同一个动作引用时
+  只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）；源分组移空仍保留空分组。
+- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 轨道防误触 / 悬停阈值 / 跨区标签落点 /
+  跨区自动滚动容器选择 / 跨区磁贴移动去重与落盘 / 窗口空白右键范围）；真鼠标轨迹与落盘同步靠
+  `tests/PanelManageDragSmoke` 与 `tests/PanelDragSmoke`（`PanelDragSmoke` 含两区标签悬停切换、直落、自动滚动目标容器、
+  源标签 no-op 与三类菜单已移除断言）。
 
 ## 5. 复制 / 粘贴
 
@@ -204,8 +212,10 @@
 - **分组跨区域移动（拖动）**：拖分组手柄到左侧场景行（含「通用」与上下文子场景）停留约 0.65s 自动切换场景 / 区域，
   幽灵与鼠标捕获保持，切换后重建详情、`GroupDragSort.ResetTargetAfterRebuild` 丢掉旧指示线；松手仍在该行
   落到目标场景 / 通用末尾。只做移动，不做拖拽合并；同场景行松手忽略；回到右侧仍按原分组顺序重排。
-- **磁贴跨场景**：拖动磁贴到左侧场景行停留约 0.65s 自动切换（行先浅灰高亮 + 底部提示），右侧详情切到
-  该场景后继续拖动、松手按目标分组落位；切场景不写模型，Esc / 落在无效区域不写。
+- **磁贴跨区域**：拖动磁贴到左侧场景行（全局场景 / 上下文场景含子场景 / 通用）停留约 0.65s 自动切换（行先浅灰高亮 + 底部提示），
+  右侧详情切到该场景（行切换不写模型）后继续拖动、松手按目标分组落位。也可直接在该行松手，不经 650ms 落到该行场景第一组末尾
+  （`TileDragSort.SceneDropTarget` 优先于旧占位）；源场景行松手 no-op；Esc / 空白 / 无效行不写模型。源分组移空仍保留空分组，
+  落位立即落盘并与超级面板同步。
 - **滚动**：拖动磁贴 / 分组时右侧 `DetailScroll` 支持滚轮滚动与上下边缘自动滚动（详见 §4）。
 - **分组跨区域移动 / 合并（菜单）**：超级面板的分组菜单（分组标题、左缘轨道锚点、分组内空白处）与设置页面板管理的分组卡片右键
   都有「移动到场景 ▸ / 合并到分组 ▸ / 合并到场景 ▸」。目标按「全局场景 / 上下文场景 / 通用」分组标题展示，

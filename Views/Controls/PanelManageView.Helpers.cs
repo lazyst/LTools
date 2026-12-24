@@ -35,9 +35,11 @@ public partial class PanelManageView : UserControl
             _tileDrag = new TileDragSort(win, GhostLayer, DetailHost)
             {
                 GhostBody = tref => TileContent(tref.ActionId),
-                AutoScrollHost = DetailScroll,
+                AutoScrollHostAt = _ => DetailScroll,
                 AllowDrag = () => _groupDrag?.IsActive != true,
+                DragBegan = () => _tileDragSourceSceneKey = _selectedKey,
                 PointerMoved = p => _sceneHover?.Update(p),
+                SceneDropTarget = TileSceneDropAt,
                 Finished = OnTileDragFinished,
             };
         }
@@ -46,7 +48,7 @@ public partial class PanelManageView : UserControl
         {
             _groupDrag = new GroupDragSort(win, GhostLayer, DetailHost)
             {
-                AutoScrollHost = DetailScroll,
+                AutoScrollHostAt = _ => DetailScroll,
                 PointerMoved = p => _sceneHover?.Update(p),
                 SceneDropTarget = GroupSceneDropAt,
                 CrossSceneMoved = OnGroupCrossSceneMoved,
@@ -90,6 +92,7 @@ public partial class PanelManageView : UserControl
     private void OnTileDragFinished()
     {
         _sceneHover?.Reset();
+        _tileDragSourceSceneKey = null;
         RefreshAll();
     }
 
@@ -103,6 +106,27 @@ public partial class PanelManageView : UserControl
     {
         Features.SuperPanel.Refresh();
         SetStatus($"已移动分组「{groupName}」到「{sceneName}」", ok: true);
+    }
+
+    /// <summary>磁贴拖动时指针落在左侧场景行：返回该行第一组（落到末尾）；源场景行 / 不在行上返回 no-op / None。</summary>
+    private SceneDropTargetResult TileSceneDropAt(Point windowPoint)
+    {
+        var win = Window.GetWindow(this);
+        if (win == null) return SceneDropTargetResult.None;
+        foreach (UIElement child in SceneList.Children)
+        {
+            if (child is not Button { IsVisible: true, CommandParameter: string key } button || key.Length == 0)
+                continue;
+            if (DragFx.BoundsInWindow(button, win) is not { } rect || !rect.Contains(windowPoint)) continue;
+
+            if (string.Equals(key, _tileDragSourceSceneKey, StringComparison.Ordinal))
+                return SceneDropTargetResult.To(null);
+            List<PanelGroupDto>? groups = key == CommonKey
+                ? PanelLibrary.Current.Context.Common
+                : PanelLibrary.FindScene(key)?.Groups;
+            return SceneDropTargetResult.To(groups?.FirstOrDefault());
+        }
+        return SceneDropTargetResult.None;
     }
 
     /// <summary>拖动分组时指针落在左侧场景行：返回该行对应的场景 / 通用分组列表；不在行上返回 null。</summary>

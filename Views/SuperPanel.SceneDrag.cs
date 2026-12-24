@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,9 +13,10 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 超级面板拖动磁贴跨场景（同区）：悬停标签 650ms 切换、标签高亮 + 进度、切换后重置落点保持幽灵与捕获，
-/// 直接在标签上松手经 <see cref="TileDragSort.SceneDropTarget"/> 落到目标场景第一组末尾。
-/// 全局区只认全局标签，上下文区只认上下文标签（含「通用」）。
+/// 超级面板拖动磁贴跨区域（全局 ↔ 上下文 / 通用）：两区标签都可悬停 650ms 切换、标签高亮 + 2px 进度，
+/// 切换重建后重置落点并保持幽灵与鼠标捕获；直接在任一区标签上松手经
+/// <see cref="TileDragSort.SceneDropTarget"/> 落到目标场景第一组末尾（同区源场景标签 no-op）。
+/// 自动滚动按指针所在滚动容器选择（GlobalScroll / ContextScroll），两区标签条都压住误触发。
 /// </summary>
 public partial class SuperPanelWindow
 {
@@ -42,6 +44,7 @@ public partial class SuperPanelWindow
         _globalSceneHover?.Reset();
         _contextSceneHover?.Reset();
         _globalDragSourceSceneKey = null;
+        _contextDragSourceSceneKey = null;
         RebuildAll();
         RefreshSceneAddAffordance();
     }
@@ -51,6 +54,7 @@ public partial class SuperPanelWindow
         _globalSceneHover?.Reset();
         _contextSceneHover?.Reset();
         _contextDragSourceSceneKey = null;
+        _globalDragSourceSceneKey = null;
         RebuildAll();
         RefreshSceneAddAffordance();
     }
@@ -62,13 +66,63 @@ public partial class SuperPanelWindow
         _contextRail?.CancelAll(now);
     }
 
+    private TileDragSort? ActiveTileDrag() =>
+        _globalDrag.IsDragging ? _globalDrag : _contextDrag.IsDragging ? _contextDrag : null;
+
+    private void OnTileDragPointerMoved(Point p)
+    {
+        _globalSceneHover?.Update(p);
+        _contextSceneHover?.Update(p);
+    }
+
+    /// <summary>两区场景标签条都算自动滚动禁区（悬停切换标签时别误滚内容）。</summary>
+    private bool IsOverSceneTabs(Point p) =>
+        ContainsPoint(GlobalSceneTabsHost, p) || ContainsPoint(ContextSceneTabsHost, p);
+
+    /// <summary>按指针位置在 GlobalScroll / ContextScroll 中选当前目标容器；横向不在任何容器内返回 null。</summary>
+    private ScrollViewer? ResolveDragAutoScrollHost(Point p)
+    {
+        var views = new List<ScrollViewer>(2);
+        var rects = new List<Rect>(2);
+
+        void Add(ScrollViewer scroll)
+        {
+            if (!scroll.IsVisible || scroll.ActualWidth <= 0 || scroll.ActualHeight <= 0) return;
+            if (DragFx.BoundsInWindow(scroll, this) is not { } rect) return;
+            views.Add(scroll);
+            rects.Add(rect);
+        }
+
+        Add(GlobalScroll);
+        Add(ContextScroll);
+        int index = PanelDragTargets.PickAutoScrollHost(p, rects);
+        return index >= 0 ? views[index] : null;
+    }
+
+    /// <summary>切换场景重建后：丢掉旧落点 / 占位，保持幽灵与鼠标捕获，可继续拖入新场景分组。</summary>
+    private void ResetActiveDragAfterRebuild()
+    {
+        TileDragSort? active = ActiveTileDrag();
+        if (active == null) return;
+        active.ResetTargetAfterRebuild();
+        if (!ReferenceEquals(Mouse.Captured, this)) CaptureMouse();
+    }
+
+    /// <summary>切场景后清掉两区悬停态并重刷切换区的标签视觉（进度条 / 高亮收起）。</summary>
+    private void ClearSceneHoverVisuals(bool global)
+    {
+        _globalSceneHover?.Reset();
+        _contextSceneHover?.Reset();
+        ApplySceneHoverVisuals(global, null);
+    }
+
     private void OnGlobalSceneHoverTargetChanged(string? key) => ApplySceneHoverVisuals(global: true, key);
 
     private void OnContextSceneHoverTargetChanged(string? key) => ApplySceneHoverVisuals(global: false, key);
 
     private void OnGlobalSceneHoverSwitch(string key)
     {
-        if (!_globalDrag.IsDragging)
+        if (ActiveTileDrag() == null)
         {
             _globalSceneHover?.Reset();
             return;
@@ -85,16 +139,14 @@ public partial class SuperPanelWindow
         BuildSceneTabs();
         BuildGlobal();
         GlobalScroll.ScrollToTop();
-        _globalDrag.ResetTargetAfterRebuild();
-        if (_globalDrag.IsDragging && !ReferenceEquals(Mouse.Captured, this)) CaptureMouse();
-        _globalSceneHover?.Reset();
-        ApplySceneHoverVisuals(global: true, null);
+        ResetActiveDragAfterRebuild();
+        ClearSceneHoverVisuals(global: true);
         RefreshSceneAddAffordance();
     }
 
     private void OnContextSceneHoverSwitch(string key)
     {
-        if (!_contextDrag.IsDragging)
+        if (ActiveTileDrag() == null)
         {
             _contextSceneHover?.Reset();
             return;
@@ -117,39 +169,36 @@ public partial class SuperPanelWindow
 
         BuildContext();
         ContextScroll.ScrollToTop();
-        _contextDrag.ResetTargetAfterRebuild();
-        if (_contextDrag.IsDragging && !ReferenceEquals(Mouse.Captured, this)) CaptureMouse();
-        _contextSceneHover?.Reset();
-        ApplySceneHoverVisuals(global: false, null);
+        ResetActiveDragAfterRebuild();
+        ClearSceneHoverVisuals(global: false);
         RefreshSceneAddAffordance();
     }
 
-    private PanelGroupDto? FindSceneDropTarget(bool global, Point windowPoint)
+    /// <summary>
+    /// 指针落在一个场景标签上时解析直接落点：同区源场景标签 no-op；同区其它标签 / 另一区任意标签
+    /// （含另一区激活标签、上下文「通用」）落到该场景第一组末尾。没有命中标签返回 None。
+    /// </summary>
+    private SceneDropTargetResult FindSceneDropTarget(bool sourceGlobal, Point windowPoint)
     {
-        StackPanel tabs = global ? GlobalSceneTabs : ContextSceneTabs;
-        foreach (Button button in tabs.Children.OfType<Button>())
+        foreach (StackPanel tabs in new[] { GlobalSceneTabs, ContextSceneTabs })
         {
-            if (button.CommandParameter is not string key || key.Length == 0) continue;
-            if (!ContainsPoint(button, windowPoint)) continue;
-
-            if (global)
+            bool tabGlobal = ReferenceEquals(tabs, GlobalSceneTabs);
+            foreach (Button button in tabs.Children.OfType<Button>())
             {
-                string source = _globalDragSourceSceneKey ?? PanelLibrary.ActiveGlobalScene()?.Id ?? "";
-                if (string.Equals(key, source, StringComparison.Ordinal)) return null;
-                PanelSceneDto? scene = PanelLibrary.Current.Global.Scenes
-                    .FirstOrDefault(s => string.Equals(s.Id, key, StringComparison.Ordinal));
-                return scene?.Groups.FirstOrDefault();
-            }
+                if (button.CommandParameter is not string key || key.Length == 0) continue;
+                if (!ContainsPoint(button, windowPoint)) continue;
 
-            string contextSource = _contextDragSourceSceneKey ?? _contextSceneId ?? PanelManageView.CommonKey;
-            if (string.Equals(key, contextSource, StringComparison.Ordinal)) return null;
-            if (string.Equals(key, PanelManageView.CommonKey, StringComparison.Ordinal))
-                return PanelLibrary.Current.Context.Common.FirstOrDefault();
-            PanelSceneDto? contextScene = PanelLibrary.Current.Context.Scenes
-                .FirstOrDefault(s => s.Enabled && string.Equals(s.Id, key, StringComparison.Ordinal));
-            return contextScene?.Groups.FirstOrDefault();
+                string sourceKey = sourceGlobal
+                    ? _globalDragSourceSceneKey ?? PanelLibrary.ActiveGlobalScene()?.Id ?? ""
+                    : _contextDragSourceSceneKey ?? _contextSceneId ?? PanelManageView.CommonKey;
+                PanelConfig panel = PanelLibrary.Current;
+                SceneLabelDropResult result = PanelDragTargets.ResolveSceneLabelDrop(
+                    sourceGlobal, sourceKey, tabGlobal, key,
+                    panel.Global.Scenes, panel.Context.Scenes, panel.Context.Common);
+                return SceneDropTargetResult.To(result.TargetGroup);
+            }
         }
-        return null;
+        return SceneDropTargetResult.None;
     }
 
     /// <summary>拖拽悬停目标标签：底色高亮 + 底部 2px 主色进度（650ms 填满）；离开 / 切完撤掉。</summary>

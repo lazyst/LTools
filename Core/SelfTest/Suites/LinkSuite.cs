@@ -280,7 +280,7 @@ internal static class LinkSuite
             "镜像：句柄与菜单矩形");
 
         // 钉住 = 工具盘（2026-11-26）：点外面不算「外面的那一下」，Esc 也不吞 / 不关。
-        // 钩子那边只认这份镜像；真正关闭只有 ✕ / 菜单「关闭面板」/ CapsLock+T。
+        // 钩子那边只认这份镜像；真正关闭只有 ✕ / CapsLock+T。
         Check.False(MouseHook.IsOutsidePanel(mirror, 0, 0), "钉住：点外面不关闭");
         Check.False(Features.SuperPanel.HandleKey(Win32.VkEscape, true), "钉住：Esc 不吞、不关");
         Check.False(Features.SuperPanel.ShouldDismissAfterUse(true), "钉住：用完即收不收");

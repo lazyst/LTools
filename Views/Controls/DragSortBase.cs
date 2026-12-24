@@ -34,8 +34,8 @@ internal abstract class DragSortBase
     /// <summary>刚跨过阈值进入拖动（此时幽灵/占位已建好）；调用方用来隐藏不适合当落点的控件。</summary>
     public Action? DragBegan { get; set; }
 
-    /// <summary>右侧滚动容器：拖到它上下边缘自动滚动，拖拽中滚轮也滚它；为空则不启用。</summary>
-    public ScrollViewer? AutoScrollHost { get; set; }
+    /// <summary>按指针位置解析当前要自动滚动 / 滚轮滚动的容器；返回 null 表示不启用。</summary>
+    public Func<Point, ScrollViewer?>? AutoScrollHostAt { get; set; }
 
     /// <summary>自动滚动额外禁区（例如超级面板的场景标签条位于滚动容器上方但在边缘区内）：返回 false 时停止。</summary>
     public Func<Point, bool>? AutoScrollGuard { get; set; }
@@ -112,7 +112,7 @@ internal abstract class DragSortBase
             DragBegan?.Invoke();
             Window.CaptureMouse();
             Window.UpdateLayout();
-            _autoScroll.Begin(AutoScrollHost, p, AutoScrollGuard);
+            _autoScroll.Begin(AutoScrollHostAt, p, AutoScrollGuard);
         }
         else
         {

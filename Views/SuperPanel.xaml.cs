@@ -183,27 +183,27 @@ public partial class SuperPanelWindow : Window
         // 只读预览（宿主）：暂存区页照样能看，但卡片背后的写操作要经 panel.op 转给主程序。
         StashView.PreviewMode = _preview;
 
-        _globalDrag = new TileDragSort(this, GhostLayer, GlobalGroups)
+        _globalDrag = new TileDragSort(this, GhostLayer, GlobalGroups, ContextGroups)
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
             DragBegan = OnGlobalTileDragBegan,
             Finished = OnGlobalTileDragFinished,
-            AutoScrollHost = GlobalScroll,
-            AutoScrollGuard = p => !ContainsPoint(GlobalSceneTabsHost, p),
-            SceneDropTarget = p => FindSceneDropTarget(global: true, p),
-            PointerMoved = p => _globalSceneHover?.Update(p),
+            AutoScrollHostAt = ResolveDragAutoScrollHost,
+            AutoScrollGuard = p => !IsOverSceneTabs(p),
+            SceneDropTarget = p => FindSceneDropTarget(sourceGlobal: true, p),
+            PointerMoved = OnTileDragPointerMoved,
         };
-        _contextDrag = new TileDragSort(this, GhostLayer, ContextGroups)
+        _contextDrag = new TileDragSort(this, GhostLayer, ContextGroups, GlobalGroups)
         {
             AllowDrag = () => string.IsNullOrEmpty(SearchBox.Text?.Trim()),
             GhostBody = TileGhostBody,
             DragBegan = OnContextTileDragBegan,
             Finished = OnContextTileDragFinished,
-            AutoScrollHost = ContextScroll,
-            AutoScrollGuard = p => !ContainsPoint(ContextSceneTabsHost, p),
-            SceneDropTarget = p => FindSceneDropTarget(global: false, p),
-            PointerMoved = p => _contextSceneHover?.Update(p),
+            AutoScrollHostAt = ResolveDragAutoScrollHost,
+            AutoScrollGuard = p => !IsOverSceneTabs(p),
+            SceneDropTarget = p => FindSceneDropTarget(sourceGlobal: false, p),
+            PointerMoved = OnTileDragPointerMoved,
         };
 
         _globalRail = new GroupRailController(this, GhostLayer)
@@ -224,14 +224,14 @@ public partial class SuperPanelWindow : Window
         _globalSceneHover = new SceneHoverDragSwitch(this, GlobalSceneTabs)
         {
             CurrentKey = () => PanelLibrary.ActiveGlobalScene()?.Id ?? "",
-            IsDragging = () => _globalDrag.IsDragging,
+            IsDragging = () => _globalDrag.IsDragging || _contextDrag.IsDragging,
             TargetChanged = OnGlobalSceneHoverTargetChanged,
             SwitchRequested = OnGlobalSceneHoverSwitch,
         };
         _contextSceneHover = new SceneHoverDragSwitch(this, ContextSceneTabs)
         {
             CurrentKey = () => _contextSceneId ?? PanelManageView.CommonKey,
-            IsDragging = () => _contextDrag.IsDragging,
+            IsDragging = () => _globalDrag.IsDragging || _contextDrag.IsDragging,
             TargetChanged = OnContextSceneHoverTargetChanged,
             SwitchRequested = OnContextSceneHoverSwitch,
         };
@@ -333,30 +333,35 @@ public partial class SuperPanelWindow : Window
         catch (InvalidOperationException) { /* 鼠标已抬起 */ }
     }
 
-    /// <summary>右键：没有自带菜单的地方（空白 / 分组标题 / 标题栏）弹出面板菜单。</summary>
+    /// <summary>右键：有自己菜单的控件交给控件；只有上下两区的空白弹区菜单，标题栏 / 左栏空白不弹空菜单。</summary>
     private void OnWindowContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         // 菜单要键盘（方向键 / 子菜单），先把这次唤起的面板激活；只是点磁贴跑动作时不会走到这。
         ActivateForInput();
 
         var src = e.OriginalSource as DependencyObject;
-        if (FindContextMenuOwner(src) != null) return;   // 磁贴 / 场景标签 / 分组导航条自己的菜单
-        if (IsInteractive(src)) return;                  // 输入框 / 滚动条 / 分割条等，别抢原生行为
+        bool hasOwnMenu = FindContextMenuOwner(src) != null;
+        bool interactive = IsInteractive(src);
+        bool inGlobal = GlobalScroll.IsMouseOver || GlobalGroups.IsMouseOver || GlobalSceneTabsHost.IsMouseOver;
+        bool inContext = ContextScroll.IsMouseOver || ContextGroups.IsMouseOver || ContextSceneTabsHost.IsMouseOver;
 
-        var pos = Mouse.GetPosition(this);
-        if (GlobalScroll.IsMouseOver || GlobalGroups.IsMouseOver || GlobalSceneTabsHost.IsMouseOver)
+        PanelWindowMenuKind kind = PanelWindowMenuPolicy.Resolve(hasOwnMenu, interactive, inGlobal, inContext);
+        if (hasOwnMenu) return;   // 磁贴 / 场景标签 / 分组导航条自己的菜单
+        if (interactive) return;  // 输入框 / 滚动条 / 分割条等，别抢原生行为
+
+        if (kind == PanelWindowMenuKind.GlobalZone)
         {
-            ShowZoneMenu(global: true, GroupAt(pos));
+            ShowZoneMenu(global: true, GroupAt(Mouse.GetPosition(this)));
             e.Handled = true;
         }
-        else if (ContextScroll.IsMouseOver || ContextGroups.IsMouseOver || ContextSceneTabsHost.IsMouseOver)
+        else if (kind == PanelWindowMenuKind.ContextZone)
         {
-            ShowZoneMenu(global: false, GroupAt(pos));
+            ShowZoneMenu(global: false, GroupAt(Mouse.GetPosition(this)));
             e.Handled = true;
         }
         else
         {
-            ShowPanelMenu();   // 标题栏 / 左栏空白 / 腰栏
+            // 标题栏 / 左栏空白：没有面板命令项，直接不弹空菜单，也别让 WPF 补原生菜单。
             e.Handled = true;
         }
     }

@@ -366,6 +366,14 @@ internal static class Program
                         !menu.Items.OfType<MenuItem>().Any(m => (m.Header as string)?.StartsWith("从文件") == true));
                     Check("⑧ 菜单里没有「从文件夹创建动作…」",
                         !menu.Items.OfType<MenuItem>().Any(m => (m.Header as string)?.StartsWith("从文件夹") == true));
+                    Check("⑧ 分组菜单不再有钉住 / 面板设置 / 关闭面板",
+                        !menu.Items.OfType<MenuItem>().Any(m => m.Header as string is "钉住面板" or "面板设置" or "关闭面板"),
+                        string.Join(" / ", menu.Items.OfType<MenuItem>().Select(m => m.Header)));
+                    Check("⑧ 分组菜单末项不是多余分隔线",
+                        menu.Items.Count > 0 && menu.Items[^1] is not Separator);
+                    Check("⑧ 分组菜单保留跨区域移动 / 合并三项",
+                        new[] { "移动到场景", "合并到分组", "合并到场景" }
+                            .All(h => menu.Items.OfType<MenuItem>().Any(m => m.Header as string == h)));
                     Check("⑧ 右键菜单不再用省略号",
                         menu.Items.OfType<MenuItem>().All(m => !(m.Header as string ?? "").EndsWith("…", StringComparison.Ordinal)));
                     var deleteGroup = menu.Items.OfType<MenuItem>()
@@ -504,6 +512,32 @@ internal static class Program
                     menu.IsOpen = false;
                     Pump(panel, 150);
                 }
+
+                // 空白处菜单与标题栏空白：三项面板命令已移除；标题栏 / 左栏空白右键直接不弹空菜单。
+                panelType.GetMethod("ShowZoneMenu", Any)!.Invoke(panel, new object?[] { true, null });
+                Pump(panel, 220);
+                var blankZoneMenu = (ContextMenu?)panelType.GetField("_openMenu", Any)!.GetValue(panel);
+                Check("⑧ 空白处右键弹出区菜单", blankZoneMenu is { IsOpen: true });
+                if (blankZoneMenu != null)
+                {
+                    Check("⑧ 空白处菜单不再有钉住 / 面板设置 / 关闭面板",
+                        !blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string is "钉住面板" or "面板设置" or "关闭面板"),
+                        string.Join(" / ", blankZoneMenu.Items.OfType<MenuItem>().Select(m => m.Header)));
+                    Check("⑧ 空白处菜单末项不是多余分隔线",
+                        blankZoneMenu.Items.Count > 0 && blankZoneMenu.Items[^1] is not Separator);
+                    Check("⑧ 空白处菜单保留新建分组 / 在设置中管理",
+                        blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "新建分组")
+                        && blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "在设置中管理"));
+                    blankZoneMenu.IsOpen = false;
+                    Pump(panel, 180);
+                }
+
+                Point blankTitle = panel.PointToScreen(new Point(44 + 150, 18));
+                RClick(blankTitle);
+                Pump(panel, 260);
+                var titleMenu = (ContextMenu?)panelType.GetField("_openMenu", Any)!.GetValue(panel);
+                Check("⑧ 标题栏空白右键不弹空菜单", titleMenu == null,
+                    titleMenu == null ? "" : "仍开着菜单");
 
                 // ⑨ 点「编辑」：菜单必须真的收起来之后才让面板让开 / 开编辑器。
                 //    真实鼠标点击时 WPF 先在 PreviewClick 里把 IsOpen 置 false，再抛 Click；
@@ -1090,7 +1124,7 @@ internal static class Program
 
             // ---- ⑳ P2：拖磁贴边缘自动滚动 + 同区跨场景悬停切换 / 标签落点（真窗口 + 真鼠标）----
             var dragIds = new List<string>();
-            for (int i = 0; i < 32; i++)
+            for (int i = 0; i < 72; i++)
             {
                 var action = new ActionDto { Name = $"P2 拖拽动作 {i:00}", Icon = "app" };
                 Call(store, "AddAction", action);
@@ -1137,7 +1171,29 @@ internal static class Program
             run.Global.Scenes.Add(sceneA);
             run.Global.Scenes.Add(sceneB);
             run.Global.ActiveSceneId = "sA";
-            run.Context.Common.Add(MakeGroup("cm", "常用", Array.Empty<string>()));
+            run.Context.Common.Add(MakeGroup("cm", "常用", new[] { dragIds[67] }));
+            run.Context.Scenes.Add(new PanelSceneDto
+            {
+                Id = "cA",
+                Name = "上下文甲",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    MakeGroup("gc1", "上下文一", dragIds.Skip(32).Take(8)),
+                    MakeGroup("gc2", "上下文二", dragIds.Skip(40).Take(16)),
+                    MakeGroup("gc3", "上下文三", dragIds.Skip(56).Take(8)),
+                },
+            });
+            run.Context.Scenes.Add(new PanelSceneDto
+            {
+                Id = "cB",
+                Name = "上下文乙",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    MakeGroup("gcB1", "上下文乙一", dragIds.Skip(64).Take(3)),
+                },
+            });
             Call(panels, "Save");
 
             Window p2 = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
@@ -1151,17 +1207,20 @@ internal static class Program
             Pump(p2, 260);
 
             var scroll = (ScrollViewer)p2.FindName("GlobalScroll")!;
+            var contextScroll = (ScrollViewer)p2.FindName("ContextScroll")!;
             var ghost = (Canvas)p2.FindName("GhostLayer")!;
             var tabs = (StackPanel)p2.FindName("GlobalSceneTabs")!;
+            var contextTabs = (StackPanel)p2.FindName("ContextSceneTabs")!;
+            var globalHost = (StackPanel)p2.FindName("GlobalGroups")!;
+            var contextHost = (StackPanel)p2.FindName("ContextGroups")!;
             scroll.ScrollToTop();
             p2.UpdateLayout();
             Pump(p2, 160);
             Check("⑳ 前置：全局区内容可滚动", scroll.ScrollableHeight > 80,
                 $"scrollable={scroll.ScrollableHeight:F0}");
 
-            Button? P2TileOf(string groupId, string actionId)
+            Button? P2ZoneTileOf(StackPanel host, string groupId, string actionId)
             {
-                var host = (StackPanel)p2.FindName("GlobalGroups")!;
                 StackPanel? block = host.Children.OfType<StackPanel>()
                     .FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
                 TileGridPanel? tg = block?.Children.OfType<TileGridPanel>().FirstOrDefault();
@@ -1169,9 +1228,30 @@ internal static class Program
                     b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) as string == actionId);
             }
 
+            TileGridPanel? P2GridOf(StackPanel host, string groupId)
+            {
+                StackPanel? block = host.Children.OfType<StackPanel>()
+                    .FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
+                return block?.Children.OfType<TileGridPanel>().FirstOrDefault();
+            }
+
+            Button? P2TileOf(string groupId, string actionId) => P2ZoneTileOf(globalHost, groupId, actionId);
+
             PanelGroupDto? P2Group(string sceneId, string groupId) =>
                 ((PanelConfig)Get(panels, "Current")!).Global.Scenes
                     .FirstOrDefault(s => s.Id == sceneId)?.Groups.FirstOrDefault(g => g.Id == groupId);
+
+            PanelGroupDto? P2AnyGroup(string groupId) =>
+                ((PanelConfig)Get(panels, "Current")!).Global.Scenes
+                    .Concat(((PanelConfig)Get(panels, "Current")!).Context.Scenes)
+                    .SelectMany(s => s.Groups)
+                    .Concat(((PanelConfig)Get(panels, "Current")!).Context.Common)
+                    .FirstOrDefault(g => g.Id == groupId);
+
+            Button? TabOf(StackPanel host, string key) =>
+                host.Children.OfType<Button>().FirstOrDefault(b => b.CommandParameter as string == key);
+
+            object? P2Field(string name) => panelType.GetField(name, Any)?.GetValue(p2);
 
             // 拖到滚动区下边缘 → 自动滚动；横向移出停；到底停；再落到下方分组，落点正确。
             Button? autoSource = P2TileOf("gA1", dragIds[0]);
@@ -1309,6 +1389,320 @@ internal static class Program
                 Check("⑳ Esc 取消后幽灵清理", ghost.Children.Count == 0, ghost.Children.Count.ToString());
             }
 
+            // ---- ㉑ P4：跨区域拖磁贴（全局 ↔ 上下文 / 通用）+ 交叉区标签悬停切换 / 直落 / 自动滚动目标容器 ----
+            {
+                var p4Config = (PanelConfig)Get(panels, "Current")!;
+                p4Config.Global.ActiveSceneId = "sA";
+                Call(panels, "Save");
+                scroll.ScrollToTop();
+                panelType.GetMethod("RebuildAll", Any)!.Invoke(p2, null);
+                Pump(p2, 220);
+                contextScroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 160);
+
+                Check("㉑ 前置：上下文通用网格在", P2GridOf(contextHost, "cm") != null);
+
+                // a) 全局磁贴拖到上下文当前分组（通用）网格：占位 / 让位 / 落位，源分组移除。
+                Button? globalToContext = P2ZoneTileOf(globalHost, "gA1", dragIds[2]);
+                TileGridPanel? commonGrid = P2GridOf(contextHost, "cm");
+                Check("㉑ 前置：全局源磁贴 / 上下文通用网格在",
+                    globalToContext != null && commonGrid != null);
+                if (globalToContext != null && commonGrid != null)
+                {
+                    Point from = Center(Rect(globalToContext));
+                    Rect gr = Rect(commonGrid);
+                    Point drop = new(gr.Right - 8, gr.Top + gr.Height / 2);
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, drop, steps: 16);
+                    Check("㉑ 拖到另一区网格时幽灵仍在", ghost.Children.Count > 0, ghost.Children.Count.ToString());
+                    MouseUp(p2);
+                    Pump(p2, 320);
+                }
+                Check("㉑ 全局 → 上下文当前分组末尾落位",
+                    string.Join(",", P2AnyGroup("cm")?.Actions ?? new List<string>()) == $"{dragIds[67]},{dragIds[2]}"
+                    && P2AnyGroup("gA1")?.Actions.Contains(dragIds[2]) == false,
+                    $"cm=[{string.Join(",", P2AnyGroup("cm")?.Actions ?? new List<string>())}] " +
+                    $"gA1=[{string.Join(",", P2AnyGroup("gA1")?.Actions ?? new List<string>())}]");
+
+                // b) 上下文磁贴直接落到另一区激活标签：落到该全局场景第一组末尾。
+                Button? contextBack = P2ZoneTileOf(contextHost, "cm", dragIds[2]);
+                Button? activeGlobalTab = TabOf(tabs, "sA");
+                Check("㉑ 前置：上下文回拖源磁贴 / 全局激活标签在",
+                    contextBack != null && activeGlobalTab != null);
+                if (contextBack != null && activeGlobalTab != null)
+                {
+                    Point from = Center(Rect(contextBack));
+                    Point tab = Center(Rect(activeGlobalTab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, tab, steps: 14);
+                    MouseUp(p2);
+                    Pump(p2, 320);
+                }
+                Check("㉑ 上下文 → 另一区激活标签落到全局第一组末尾",
+                    P2AnyGroup("cm")?.Actions.SequenceEqual(new[] { dragIds[67] }) == true
+                    && P2AnyGroup("gA1")?.Actions.LastOrDefault() == dragIds[2],
+                    $"cm=[{string.Join(",", P2AnyGroup("cm")?.Actions ?? new List<string>())}] " +
+                    $"gA1=[{string.Join(",", P2AnyGroup("gA1")?.Actions ?? new List<string>())}]");
+
+                // c) 全局磁贴悬停上下文非激活场景标签 650ms：高亮 + 进度条、切换后幽灵与捕获保持，继续拖入新场景分组。
+                scroll.ScrollToTop();
+                contextScroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 120);
+                Button? hoverCrossSource = P2ZoneTileOf(globalHost, "gA1", dragIds[3]);
+                Button? cATab = TabOf(contextTabs, "cA");
+                Check("㉑ 前置：全局源磁贴 / 上下文甲标签在", hoverCrossSource != null && cATab != null);
+                if (hoverCrossSource != null && cATab != null)
+                {
+                    Point from = Center(Rect(hoverCrossSource));
+                    Point row = Center(Rect(cATab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, row, steps: 18);
+                    Pump(p2, 180);
+                    Button? hoveredTab = TabOf(contextTabs, "cA");
+                    Border? progress = (hoveredTab?.Content as Grid)?.Children.OfType<Border>()
+                        .FirstOrDefault(b => b.Tag as string == "SceneHoverProgress");
+                    Check("㉑ 悬停交叉区场景标签未到 650ms 不切换",
+                        P2Field("_contextSceneId") == null,
+                        P2Field("_contextSceneId")?.ToString() ?? "common");
+                    Check("㉑ 悬停交叉区场景标签底色高亮",
+                        ReferenceEquals(hoveredTab?.Background, p2.TryFindResource("HoverBgBrush")),
+                        hoveredTab?.Background?.ToString() ?? "null");
+                    Check("㉑ 悬停交叉区场景标签显示 2px 进度条",
+                        progress is { Visibility: Visibility.Visible });
+                    Check("㉑ 悬停交叉区标签时幽灵与鼠标捕获不断",
+                        ghost.Children.Count > 0 && ReferenceEquals(Mouse.Captured, p2),
+                        $"ghost={ghost.Children.Count} captured={(ReferenceEquals(Mouse.Captured, p2) ? "panel" : Mouse.Captured?.GetType().Name ?? "null")}");
+
+                    Pump(p2, 540);
+                    Check("㉑ 悬停约 650ms 切换到上下文场景甲",
+                        P2Field("_contextSceneId") as string == "cA",
+                        P2Field("_contextSceneId")?.ToString() ?? "common");
+                    Check("㉑ 切换重建后幽灵与鼠标捕获保持",
+                        ghost.Children.Count > 0 && ReferenceEquals(Mouse.Captured, p2),
+                        $"ghost={ghost.Children.Count} captured={(ReferenceEquals(Mouse.Captured, p2) ? "panel" : Mouse.Captured?.GetType().Name ?? "null")}");
+                    Check("㉑ 切换后上下文标签重建且激活新场景",
+                        TabOf(contextTabs, "cA") != null && TabOf(contextTabs, "common") != null);
+
+                    TileGridPanel? gc1Grid = P2GridOf(contextHost, "gc1");
+                    Check("㉑ 切换后目标分组网格可见", gc1Grid != null);
+                    if (gc1Grid != null)
+                    {
+                        Rect gr = Rect(gc1Grid);
+                        Point drop = new(gr.Right - 8, gr.Top + gr.Height / 2);
+                        MoveSteps(p2, row, drop, steps: 16);
+                        Pump(p2, 140);
+                        MouseUp(p2);
+                        Pump(p2, 320);
+                    }
+                }
+                Check("㉑ 悬停切区后继续拖入新场景分组落位",
+                    P2AnyGroup("gc1")?.Actions.Contains(dragIds[3]) == true
+                    && P2AnyGroup("gA1")?.Actions.Contains(dragIds[3]) == false,
+                    $"gc1=[{string.Join(",", P2AnyGroup("gc1")?.Actions ?? new List<string>())}]");
+
+                // d) 全局磁贴直接落到另一区非激活场景标签：不等待切换，直接落该场景第一组末尾。
+                scroll.ScrollToTop();
+                contextScroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 120);
+                Button? directSource = P2ZoneTileOf(globalHost, "gA1", dragIds[4]);
+                Button? cBTab = TabOf(contextTabs, "cB");
+                Check("㉑ 前置：直落源磁贴 / 上下文乙标签在", directSource != null && cBTab != null);
+                if (directSource != null && cBTab != null)
+                {
+                    Point from = Center(Rect(directSource));
+                    Point row = Center(Rect(cBTab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, row, steps: 14);
+                    Pump(p2, 80);
+                    MouseUp(p2);
+                    Pump(p2, 320);
+                }
+                Check("㉑ 直接落到另一区非激活标签：目标第一组末尾且不切当前场景",
+                    P2Field("_contextSceneId") as string == "cA"
+                    && P2AnyGroup("gcB1")?.Actions.LastOrDefault() == dragIds[4]
+                    && P2AnyGroup("gA1")?.Actions.Contains(dragIds[4]) == false,
+                    $"active={P2Field("_contextSceneId")} gcB1=[{string.Join(",", P2AnyGroup("gcB1")?.Actions ?? new List<string>())}]");
+
+                // e) 上下文磁贴悬停全局非激活标签 650ms：切换全局场景并继续拖入该场景分组（对称路径）。
+                scroll.ScrollToTop();
+                contextScroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 120);
+                Button? contextHoverSource = P2ZoneTileOf(contextHost, "gc1", dragIds[32]);
+                Button? sBTab = TabOf(tabs, "sB");
+                Check("㉑ 前置：上下文源磁贴 / 全局场景乙标签在",
+                    contextHoverSource != null && sBTab != null);
+                if (contextHoverSource != null && sBTab != null)
+                {
+                    Point from = Center(Rect(contextHoverSource));
+                    Point row = Center(Rect(sBTab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, row, steps: 18);
+                    Pump(p2, 180);
+                    Check("㉑ 上下文拖悬停全局标签未到 650ms 不切换",
+                        ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sA",
+                        ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId);
+                    Pump(p2, 540);
+                    Check("㉑ 上下文拖悬停约 650ms 切到全局场景乙",
+                        ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId == "sB",
+                        ((PanelConfig)Get(panels, "Current")!).Global.ActiveSceneId);
+                    Check("㉑ 全局场景切换重建后幽灵与捕获保持",
+                        ghost.Children.Count > 0 && ReferenceEquals(Mouse.Captured, p2),
+                        $"ghost={ghost.Children.Count} captured={(ReferenceEquals(Mouse.Captured, p2) ? "panel" : Mouse.Captured?.GetType().Name ?? "null")}");
+
+                    TileGridPanel? gB1Grid = P2GridOf(globalHost, "gB1");
+                    Check("㉑ 切换全局场景后目标分组网格可见", gB1Grid != null);
+                    if (gB1Grid != null)
+                    {
+                        Rect gr = Rect(gB1Grid);
+                        Point drop = new(gr.Right - 8, gr.Top + gr.Height / 2);
+                        MoveSteps(p2, row, drop, steps: 16);
+                        Pump(p2, 140);
+                        MouseUp(p2);
+                        Pump(p2, 320);
+                    }
+                }
+                Check("㉑ 上下文悬停切全局后拖入目标分组落位",
+                    P2AnyGroup("gB1")?.Actions.Contains(dragIds[32]) == true
+                    && P2AnyGroup("gc1")?.Actions.Contains(dragIds[32]) == false,
+                    $"gB1=[{string.Join(",", P2AnyGroup("gB1")?.Actions ?? new List<string>())}]");
+
+                // f) 全局源拖到上下文滚动区下边缘：自动滚动目标容器是 ContextScroll（不误滚 GlobalScroll）；Esc 即停。
+                contextScroll.ScrollToTop();
+                scroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 140);
+                Check("㉑ 前置：上下文场景甲内容可滚动",
+                    contextScroll.IsVisible && contextScroll.ScrollableHeight > 80,
+                    $"scrollable={contextScroll.ScrollableHeight:F0}");
+                Button? crossScrollSource = P2ZoneTileOf(globalHost, "gB1", dragIds[25]);
+                Check("㉑ 跨区自动滚动源磁贴在", crossScrollSource != null);
+                if (crossScrollSource != null)
+                {
+                    Point from = Center(Rect(crossScrollSource));
+                    Rect ctxRect = Rect(contextScroll);
+                    Point edge = new(ctxRect.Left + ctxRect.Width * 0.55, ctxRect.Bottom - 16);
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, edge, steps: 18);
+                    double globalBefore = scroll.VerticalOffset;
+                    double contextBefore = contextScroll.VerticalOffset;
+                    Pump(p2, 520);
+                    Check("㉑ 全局拖到上下文边缘自动滚动 ContextScroll",
+                        contextScroll.VerticalOffset > contextBefore + 10,
+                        $"{contextBefore:F1} → {contextScroll.VerticalOffset:F1}");
+                    Check("㉑ 跨区自动滚动不误滚 GlobalScroll",
+                        Math.Abs(scroll.VerticalOffset - globalBefore) < 0.5,
+                        $"{globalBefore:F1} → {scroll.VerticalOffset:F1}");
+                    RaiseEscape(p2);
+                    Pump(p2, 180);
+                    Check("㉑ 跨区拖动 Esc 取消不移动且清幽灵",
+                        ghost.Children.Count == 0
+                        && P2AnyGroup("gB1")?.Actions.Contains(dragIds[25]) == true);
+                    double stopped = contextScroll.VerticalOffset;
+                    Pump(p2, 320);
+                    Check("㉑ 跨区 Esc 取消后自动滚动停止",
+                        Math.Abs(contextScroll.VerticalOffset - stopped) < 1.0,
+                        $"{stopped:F1} → {contextScroll.VerticalOffset:F1}");
+                }
+
+                // g) 上下文源拖到全局滚动区下边缘：切回长列表全局场景甲后，自动滚 GlobalScroll 且不误滚 ContextScroll。
+                p4Config = (PanelConfig)Get(panels, "Current")!;
+                p4Config.Global.ActiveSceneId = "sA";
+                Call(panels, "Save");
+                panelType.GetMethod("RebuildAll", Any)!.Invoke(p2, null);
+                Pump(p2, 220);
+                contextScroll.ScrollToTop();
+                scroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 160);
+                Button? reverseScrollSource = P2ZoneTileOf(contextHost, "gc1", dragIds[33]);
+                Check("㉑ 反向跨区自动滚动源磁贴在", reverseScrollSource != null);
+                if (reverseScrollSource != null)
+                {
+                    Point from = Center(Rect(reverseScrollSource));
+                    Rect globalRect = Rect(scroll);
+                    Point edge = new(globalRect.Left + globalRect.Width * 0.55, globalRect.Bottom - 16);
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, edge, steps: 18);
+                    double contextBefore = contextScroll.VerticalOffset;
+                    double globalBefore = scroll.VerticalOffset;
+                    Pump(p2, 520);
+                    Check("㉑ 上下文拖到全局边缘自动滚动 GlobalScroll",
+                        scroll.VerticalOffset > globalBefore + 10,
+                        $"{globalBefore:F1} → {scroll.VerticalOffset:F1}");
+                    Check("㉑ 反向跨区自动滚动不误滚 ContextScroll",
+                        Math.Abs(contextScroll.VerticalOffset - contextBefore) < 0.5,
+                        $"{contextBefore:F1} → {contextScroll.VerticalOffset:F1}");
+                    RaiseEscape(p2);
+                    Pump(p2, 200);
+                    Check("㉑ 反向跨区 Esc 取消不移动且清幽灵",
+                        ghost.Children.Count == 0
+                        && P2AnyGroup("gc1")?.Actions.Contains(dragIds[33]) == true);
+                }
+
+                // h) 源场景标签松手 no-op：上下文在自身场景标签、全局在自身场景标签松手都不移动。
+                contextScroll.ScrollToTop();
+                scroll.ScrollToTop();
+                p2.UpdateLayout();
+                Pump(p2, 140);
+                Button? sameContextTile = P2ZoneTileOf(contextHost, "gc1", dragIds[34]);
+                Button? sameContextTab = TabOf(contextTabs, "cA");
+                Check("㉑ 前置：上下文源场景标签 no-op 前置",
+                    sameContextTile != null && sameContextTab != null);
+                if (sameContextTile != null && sameContextTab != null)
+                {
+                    Point from = Center(Rect(sameContextTile));
+                    Point row = Center(Rect(sameContextTab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, row, steps: 14);
+                    Pump(p2, 80);
+                    MouseUp(p2);
+                    Pump(p2, 280);
+                }
+                Check("㉑ 上下文拖到本区源场景标签松手 no-op",
+                    P2AnyGroup("gc1")?.Actions.Contains(dragIds[34]) == true
+                    && ghost.Children.Count == 0);
+
+                Button? sameGlobalTile = P2ZoneTileOf(globalHost, "gA1", dragIds[2]);
+                Button? sameGlobalTab = TabOf(tabs, "sA");
+                Check("㉑ 前置：全局源场景标签 no-op 前置",
+                    sameGlobalTile != null && sameGlobalTab != null);
+                if (sameGlobalTile != null && sameGlobalTab != null)
+                {
+                    Point from = Center(Rect(sameGlobalTile));
+                    Point row = Center(Rect(sameGlobalTab));
+                    MoveTo(from);
+                    Pump(p2, 100);
+                    MouseDown(p2);
+                    MoveSteps(p2, from, row, steps: 14);
+                    Pump(p2, 80);
+                    MouseUp(p2);
+                    Pump(p2, 280);
+                }
+                Check("㉑ 全局拖到本区源场景标签松手 no-op",
+                    P2AnyGroup("gA1")?.Actions.Contains(dragIds[2]) == true
+                    && ghost.Children.Count == 0);
+            }
+
             p2.Close();
             Pump(null, 140);
 
@@ -1316,12 +1710,33 @@ internal static class Program
             var reread = (PanelConfig)Get(panels, "Current")!;
             var rereadA5 = reread.Global.Scenes.First(s => s.Id == "sA").Groups.First(g => g.Id == "gA5");
             var rereadB1 = reread.Global.Scenes.First(s => s.Id == "sB").Groups.First(g => g.Id == "gB1");
+            var rereadA1 = reread.Global.Scenes.First(s => s.Id == "sA").Groups.First(g => g.Id == "gA1");
+            var rereadCommon = reread.Context.Common.First(g => g.Id == "cm");
+            var rereadGc1 = reread.Context.Scenes.First(s => s.Id == "cA").Groups.First(g => g.Id == "gc1");
+            var rereadGcb1 = reread.Context.Scenes.First(s => s.Id == "cB").Groups.First(g => g.Id == "gcB1");
             Check("⑳ 重读 panel.json 后自动滚动落点仍在",
                 rereadA5.Actions.Contains(dragIds[0]));
             Check("⑳ 重读 panel.json 后跨场景落点仍在",
-                rereadB1.Actions.Count > 0 && rereadB1.Actions[^1] == dragIds[1]);
-            Check("⑳ 重读 panel.json 后活动全局场景仍是场景乙",
-                reread.Global.ActiveSceneId == "sB", reread.Global.ActiveSceneId);
+                rereadB1.Actions.Contains(dragIds[1]));
+            Check("⑳ 重读 panel.json 后活动全局场景切换（P4 最终停在场景甲）",
+                reread.Global.ActiveSceneId == "sA", reread.Global.ActiveSceneId);
+            Check("㉑ 重读后全局→上下文跨区落点一致",
+                rereadCommon.Actions.SequenceEqual(new[] { dragIds[67] }),
+                string.Join(",", rereadCommon.Actions));
+            Check("㉑ 重读后跨区悬停切换+落点一致",
+                rereadGc1.Actions.Contains(dragIds[3])
+                && !rereadGc1.Actions.Contains(dragIds[32])
+                && rereadGc1.Actions.Contains(dragIds[34]),
+                string.Join(",", rereadGc1.Actions));
+            Check("㉑ 重读后另一区标签直落落点一致",
+                rereadGcb1.Actions.Contains(dragIds[4]),
+                string.Join(",", rereadGcb1.Actions));
+            Check("㉑ 重读后上下文→全局落点一致（激活标签回程与悬停切换落点）",
+                rereadA1.Actions.Contains(dragIds[2])
+                && !rereadA1.Actions.Contains(dragIds[3])
+                && !rereadA1.Actions.Contains(dragIds[4])
+                && rereadB1.Actions.Contains(dragIds[32]),
+                $"gA1=[{string.Join(",", rereadA1.Actions)}] gB1=[{string.Join(",", rereadB1.Actions)}]");
         }
         catch (Exception ex)
         {

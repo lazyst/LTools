@@ -42,6 +42,7 @@ public partial class PanelManageView : UserControl
     private readonly Dictionary<PanelGroupDto, TextBox> _groupNameBoxes = new();
     private string _reloadSignature = "";
     private string _shownPage = "";
+    private string? _tileDragSourceSceneKey;
 
     public PanelManageView()
     {

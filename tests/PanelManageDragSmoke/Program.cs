@@ -537,6 +537,114 @@ internal static class Program
                 $"{CurrentGroupOrder(panels, "s1")} | {CommonGroupIds(panels)}");
             _ = reloaded;
             _ = app;
+
+            // ============ ⑦ 设置页磁贴跨区域拖动：直落左栏场景行 + 悬停跨区切换后落位 ============
+            var tileView = new PanelManageView();
+            var tileWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = tileView,
+            };
+            tileWin.Show();
+            Pump(tileWin, 100);
+            tileView.SelectScene("s1");
+            tileView.Reload();
+            tileWin.UpdateLayout();
+            Pump(tileWin, 280);
+
+            var tileSceneList = (StackPanel)tileView.FindName("SceneList")!;
+            var tileGhost = (Canvas)tileView.FindName("GhostLayer")!;
+
+            // 全局 s1 的磁贴直接拖到「通用」场景行松手：目标通用第一组末尾，源空组保留。
+            var s1TileCard = Card(tileView, "g4");
+            var globalTile = s1TileCard == null ? null : Tile(s1TileCard, ids[32]);
+            var tileCommonRow = tileSceneList.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "common");
+            Check("设置磁贴跨区直拖前置（g4 磁贴 / 通用行）", globalTile != null && tileCommonRow != null);
+            if (globalTile != null && tileCommonRow != null)
+            {
+                Point from = Center(Rect(globalTile));
+                Point row = Center(Rect(tileCommonRow));
+                MoveTo(from);
+                Pump(tileWin, 100);
+                MouseDown(tileWin);
+                MoveSteps(tileWin, from, row, steps: 10);
+                MouseUp(tileWin);
+                Pump(tileWin, 320);
+            }
+            Check("设置磁贴直落通用行：通用第一组末尾追加",
+                CurrentGroupActionsInAny(panels, "common1") == $"{ids[35]},{ids[1]},{ids[2]},{ids[0]},{ids[3]},{ids[32]}",
+                CurrentGroupActionsInAny(panels, "common1"));
+            Check("设置磁贴直落通用行：源分组保留且为空、未强行切换左栏",
+                CurrentGroupActions(panels, "s1", "g4") == "" && SelectedKey(tileView) == "s1",
+                $"g4=[{CurrentGroupActions(panels, "s1", "g4")}] selected={SelectedKey(tileView)}");
+            SaveShot(tileWin, Path.Combine(_shotDir, "09-tile-direct-cross-area.png"));
+
+            // 通用区磁贴拖到全局场景二行停留 0.65s：切换右侧到场景二，幽灵不断，继续拖入目标分组。
+            tileView.SelectScene("common");
+            tileView.Reload();
+            tileWin.UpdateLayout();
+            Pump(tileWin, 260);
+            var commonCard = Card(tileView, "common1");
+            var commonTile = commonCard == null ? null : Tile(commonCard, ids[35]);
+            var tileS2Row = tileSceneList.Children.OfType<Button>()
+                .FirstOrDefault(b => b.CommandParameter as string == "s2");
+            Check("设置磁贴跨区悬停前置（通用磁贴 / 场景二行）", commonTile != null && tileS2Row != null);
+            if (commonTile != null && tileS2Row != null)
+            {
+                Point from = Center(Rect(commonTile));
+                Point row = Center(Rect(tileS2Row));
+                MoveTo(from);
+                Pump(tileWin, 100);
+                MouseDown(tileWin);
+                MoveSteps(tileWin, from, row, steps: 16);
+                Pump(tileWin, 220);
+                Check("设置磁贴拖到另一区场景行未到 0.65s 不切换",
+                    SelectedKey(tileView) == "common", SelectedKey(tileView));
+                Pump(tileWin, 520);
+                Check("设置磁贴悬停约 0.65s 切到全局场景二",
+                    SelectedKey(tileView) == "s2", SelectedKey(tileView));
+                Check("设置磁贴切换场景后幽灵仍在",
+                    tileGhost.Children.Count > 0, tileGhost.Children.Count.ToString());
+
+                var targetCard = Card(tileView, "g20");
+                var targetGrid = targetCard == null ? null : Descendants<TileGridPanel>(targetCard).FirstOrDefault();
+                Check("设置磁贴切换后目标场景网格可见", targetGrid != null);
+                if (targetGrid != null)
+                {
+                    Rect gr = Rect(targetGrid);
+                    Point drop = new(gr.Left + Math.Min(34, gr.Width * 0.12), gr.Top + Math.Min(34, gr.Height * 0.5));
+                    MoveSteps(tileWin, row, drop, steps: 16);
+                    Pump(tileWin, 140);
+                    MouseUp(tileWin);
+                    Pump(tileWin, 320);
+                }
+            }
+            string[] g20After = CurrentGroupActions(panels, "s2", "g20").Split(',');
+            Check("设置磁贴悬停跨区落位：场景二目标组含动作",
+                g20After.Contains(ids[35]) && g20After.Length == 28,
+                $"count={g20After.Length} actions=[{string.Join(",", g20After)}]");
+            Check("设置磁贴悬停跨区落位：通用源分组移除该动作",
+                CurrentGroupActionsInAny(panels, "common1") == $"{ids[1]},{ids[2]},{ids[0]},{ids[3]},{ids[32]}",
+                CurrentGroupActionsInAny(panels, "common1"));
+            SaveShot(tileWin, Path.Combine(_shotDir, "10-tile-hover-cross-area.png"));
+
+            tileWin.Close();
+            Pump(null, 120);
+            Call(panels, "Reload");
+            Check("重读配置后设置磁贴跨区域落盘一致",
+                CurrentGroupActions(panels, "s1", "g4") == ""
+                && CurrentGroupActionsInAny(panels, "common1") == $"{ids[1]},{ids[2]},{ids[0]},{ids[3]},{ids[32]}"
+                && CurrentGroupActions(panels, "s2", "g20").Split(',').Contains(ids[35]),
+                $"g4=[{CurrentGroupActions(panels, "s1", "g4")}] common1=[{CurrentGroupActionsInAny(panels, "common1")}] g20tail=[{CurrentGroupActions(panels, "s2", "g20").Split(',').LastOrDefault()}]");
         }
         catch (Exception ex)
         {

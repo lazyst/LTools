@@ -35,6 +35,12 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "跨区域隔离与落盘重读：全局 / 上下文 / 通用移动与合并一致", CrossAreaPersist));
         cases.Add(new("panelDrag", "目标枚举：区域标题与顺序、源排除、窗口子场景层级", TargetEnumeration));
         cases.Add(new("panelDrag", "合并确认文案：源与动作数、目标、并入跳过、移除与补默认组", ConfirmText));
+        cases.Add(new("panelDrag", "跨区标签落点：源场景 no-op / 同区其它标签 / 另一区激活标签与通用", CrossAreaLabelDropSource));
+        cases.Add(new("panelDrag", "跨区标签落点：全局↔上下文↔通用第一组 / 停用或空场景无目标", CrossAreaLabelDropTargets));
+        cases.Add(new("panelDrag", "跨区自动滚动容器：指针所在容器优先 / 上下 56px 边缘 / 横向范围外", CrossAreaScrollPick));
+        cases.Add(new("panelDrag", "跨区自动滚动边界：两容器之间与滞回距离 / 不可见容器跳过", CrossAreaScrollEdges));
+        cases.Add(new("panelDrag", "跨区磁贴移动：全局↔上下文↔通用、去重、源空组保留、落盘重读", CrossAreaTileMove));
+        cases.Add(new("panelDrag", "窗口空白右键菜单范围：两区空白弹菜单 / 标题栏左栏空白不弹空菜单", WindowMenuPolicy));
     }
 
     private static void GroupDrop()
@@ -845,6 +851,278 @@ internal static class PanelDragSuite
         Check.True(mergeText.Contains("并入 2 个") && mergeText.Contains("跳过重复 1 个"), "合并结果文案含计数");
         Check.True(mergeText.Contains("目标场景新建同名分组"), "合并结果文案含新建同名组");
         Check.True(mergeText.Contains("自动补默认分组「开始」"), "合并结果文案含源处默认组");
+    }
+
+    private static void CrossAreaLabelDropSource()
+    {
+        PanelConfig panel = GroupFixturePanel();
+        var global = panel.Global.Scenes;
+        var context = panel.Context.Scenes;
+        var common = panel.Context.Common;
+
+        var source = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: true, tabKey: "gs1",
+            global, context, common);
+        Check.True(source.IsSourceScene, "同区源场景标签判为源场景 no-op");
+        Check.True(source.TargetGroup == null, "源场景标签不落到任何分组");
+
+        var sameZoneOther = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: true, tabKey: "gs2",
+            global, context, common);
+        Check.False(sameZoneOther.IsSourceScene, "同区非源场景标签不是源场景");
+        Check.True(ReferenceEquals(sameZoneOther.TargetGroup, global[1].Groups[0]), "同区非源标签落到该场景第一组");
+
+        var otherActive = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: true, tabKey: "gs1",
+            global, context, common);
+        Check.False(otherActive.IsSourceScene, "另一区激活标签不是源场景");
+        Check.True(ReferenceEquals(otherActive.TargetGroup, global[0].Groups[0]), "上下文拖到另一区激活全局标签落到第一组");
+
+        var globalToCommon = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: false, tabKey: PanelDragTargets.CommonKey,
+            global, context, common);
+        Check.False(globalToCommon.IsSourceScene, "全局拖到通用标签不是源场景");
+        Check.True(ReferenceEquals(globalToCommon.TargetGroup, common[0]), "全局拖到通用标签落到通用第一组");
+
+        var contextSourceCommon = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: PanelDragTargets.CommonKey, tabGlobal: false,
+            tabKey: PanelDragTargets.CommonKey, global, context, common);
+        Check.True(contextSourceCommon.IsSourceScene, "上下文源为通用时拖回通用标签 no-op");
+        Check.True(contextSourceCommon.TargetGroup == null, "通用源标签 no-op 无落点");
+
+        var contextToGlobal = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: true, tabKey: "gs2",
+            global, context, common);
+        Check.True(ReferenceEquals(contextToGlobal.TargetGroup, global[1].Groups[0]),
+            "上下文拖到另一区非激活全局标签落到第一组");
+    }
+
+    private static void CrossAreaLabelDropTargets()
+    {
+        PanelConfig panel = GroupFixturePanel();
+        var global = panel.Global.Scenes;
+        var context = panel.Context.Scenes;
+        var common = panel.Context.Common;
+
+        var globalToContext = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: false, tabKey: "cs1",
+            global, context, common);
+        Check.True(ReferenceEquals(globalToContext.TargetGroup, context[0].Groups[0]),
+            "全局拖到另一区上下文标签落到该场景第一组");
+
+        var toChild = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: false, tabKey: "cs2",
+            global, context, common);
+        Check.True(ReferenceEquals(toChild.TargetGroup, context[1].Groups[0]),
+            "全局拖到上下文窗口子场景标签落到子场景第一组");
+
+        var contextToCommon = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: false, tabKey: PanelDragTargets.CommonKey,
+            global, context, common);
+        Check.True(ReferenceEquals(contextToCommon.TargetGroup, common[0]),
+            "上下文拖到同区通用标签落到通用第一组");
+
+        var contextToOther = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: false, tabKey: "cs3",
+            global, context, common);
+        Check.True(ReferenceEquals(contextToOther.TargetGroup, context[2].Groups[0]),
+            "上下文拖到同区另一场景标签落到第一组");
+
+        context[0].Enabled = false;
+        var disabled = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: false, tabKey: "cs1",
+            global, context, common);
+        Check.False(disabled.HasTarget, "已停用的上下文场景标签不给落点");
+        context[0].Enabled = true;
+
+        var emptyScene = new PanelSceneDto { Id = "gsEmpty", Name = "空场景", Groups = new List<PanelGroupDto>() };
+        global.Add(emptyScene);
+        var empty = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: true, tabKey: "gsEmpty",
+            global, context, common);
+        Check.False(empty.IsSourceScene && empty.HasTarget, "空场景标签无目标、不算源场景 no-op");
+        Check.True(empty.TargetGroup == null, "空场景第一组不存在时返回 null");
+        global.Remove(emptyScene);
+
+        var unknown = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: true, sourceSceneKey: "gs1", tabGlobal: false, tabKey: "not-exist",
+            global, context, common);
+        Check.False(unknown.HasTarget, "未知标签键无落点");
+
+        var unknownGlobal = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: true, tabKey: "not-exist",
+            global, context, common);
+        Check.False(unknownGlobal.HasTarget, "未知全局标签键无落点");
+
+        var emptyKey = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: "cs1", tabGlobal: false, tabKey: "",
+            global, context, common);
+        Check.False(emptyKey.IsSourceScene || emptyKey.HasTarget, "空标签键忽略");
+
+        var failedSource = PanelDragTargets.ResolveSceneLabelDrop(
+            sourceGlobal: false, sourceSceneKey: null, tabGlobal: false, tabKey: PanelDragTargets.CommonKey,
+            global, context, common);
+        Check.True(failedSource.IsSourceScene, "上下文源键缺省按通用处理，拖回通用 no-op");
+    }
+
+    private static void CrossAreaScrollPick()
+    {
+        var global = new Rect(10, 80, 400, 180);
+        var context = new Rect(10, 320, 400, 180);
+        var hosts = new[] { global, context };
+
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 150), hosts), "指针在全局滚动区选全局容器");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 400), hosts),
+            "全局拖到上下文滚动区选上下文容器（避免滚错源区）");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 490), hosts),
+            "靠近上下文下边缘选上下文容器");
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 90), hosts),
+            "靠近全局上边缘选全局容器");
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(10, 150), hosts),
+            "容器左边界内仍命中");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(410, 400), hosts),
+            "容器右边界内仍命中");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(5, 150), hosts),
+            "横向在容器范围外不选（左侧栏不触发）");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 560), hosts),
+            "距上下文下边缘超过 56px 不选");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 20), hosts),
+            "距全局上边缘超过 56px 不选");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 300), Array.Empty<Rect>()),
+            "没有容器返回 -1");
+
+        // 容器内部优先于另一容器的边缘区。
+        var overlapping = new[] { new Rect(10, 80, 400, 180), new Rect(10, 280, 400, 180) };
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 250), overlapping),
+            "指针在全局容器内部时优先全局而不是更近的上下文边缘区");
+    }
+
+    private static void CrossAreaScrollEdges()
+    {
+        var global = new Rect(10, 80, 400, 180);
+        var context = new Rect(10, 320, 400, 180);
+        var hosts = new[] { global, context };
+
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 250), hosts),
+            "两容器间靠全局下缘（距 10）选全局");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 300), hosts),
+            "两容器间靠上下文上缘（距 20）选上下文");
+        Check.Equal(0, PanelDragTargets.PickAutoScrollHost(new Point(200, 260), hosts),
+            "恰好贴全局底边仍算容器内部");
+
+        var tiny = new[] { new Rect(10, 80, 0, 0), new Rect(10, 320, 400, 180) };
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 400), tiny),
+            "零尺寸容器跳过，返回实际容器下标");
+
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(200, 512), hosts, edgeZone: 10),
+            "自定义边缘区 10px 时 12px 外不触发");
+        Check.Equal(1, PanelDragTargets.PickAutoScrollHost(new Point(200, 508), hosts, edgeZone: 10),
+            "自定义边缘区 10px 时 8px 内触发");
+
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(-20, 150), hosts),
+            "横向负坐标在容器外不触发");
+        Check.Equal(-1, PanelDragTargets.PickAutoScrollHost(new Point(500, 150), hosts),
+            "横向超出右侧不触发");
+    }
+
+    private static void CrossAreaTileMove()
+    {
+        WithTempPanel((anchor, panel) =>
+        {
+            int notified = 0;
+            Action handler = () => notified++;
+            ConfigStore.Changed += handler;
+            try
+            {
+                var gs1 = PanelLibrary.FindScene("gs1")!;
+                var gs2 = PanelLibrary.FindScene("gs2")!;
+                var cs1 = PanelLibrary.FindScene("cs1")!;
+                var cs2 = PanelLibrary.FindScene("cs2")!;
+                var common = panel.Context.Common;
+                var gA = gs1.Groups.First(g => g.Id == "gA");
+                var gB = gs1.Groups.First(g => g.Id == "gB");
+                var gSolo = gs2.Groups.First(g => g.Id == "gSolo");
+                var cP = cs1.Groups.First(g => g.Id == "cP");
+                var u1 = common.First(g => g.Id == "u1");
+                var u2 = common.First(g => g.Id == "u2");
+                int revision = PanelLibrary.Revision;
+
+                Check.True(PanelLibrary.MoveAction(gA, 0, u1, u1.Actions.Count),
+                    "全局 gA 的 a1 移到通用 u1 末尾（目标已有 a1 仍移除源）");
+                Check.True(notified >= 1, "跨区移动触发 NotifyChanged");
+                Check.Equal("a2,a3", string.Join(",", gA.Actions), "源分组移除 a1");
+                Check.Equal("u1,a1", string.Join(",", u1.Actions), "目标已有引用不重复追加");
+
+                Check.True(PanelLibrary.MoveAction(gA, 0, u2, u2.Actions.Count), "全局 a2 移到通用 u2 末尾");
+                Check.Equal("a3", string.Join(",", gA.Actions), "源分组剩 a3");
+                Check.Equal("u2,a2", string.Join(",", u2.Actions), "通用 u2 末尾追加 a2");
+
+                Check.True(PanelLibrary.MoveAction(cP, 0, gSolo, gSolo.Actions.Count), "上下文 p1 移到全局场景二末尾");
+                Check.Equal("p2", string.Join(",", cP.Actions), "上下文源分组剩 p2");
+                Check.Equal("s1,s2,p1", string.Join(",", gSolo.Actions), "全局目标末尾追加 p1");
+
+                Check.True(PanelLibrary.MoveAction(cP, 0, u2, u2.Actions.Count), "上下文 p2 再移到通用 u2 末尾");
+                Check.Equal(0, cP.Actions.Count, "上下文源分组移空后仍保留空分组");
+                Check.Equal("cP,cSibling", string.Join(",", cs1.Groups.Select(g => g.Id)), "源分组空组保留、顺序不变");
+                Check.Equal("u2,a2,p2", string.Join(",", u2.Actions), "通用 u2 顺序追加 p2");
+
+                Check.True(PanelLibrary.MoveAction(u1, 0, gB, gB.Actions.Count), "通用 u1 的 u1 移到全局 gB 末尾");
+                Check.Equal("a1", string.Join(",", u1.Actions), "通用 u1 移到全局后剩 a1");
+                Check.Equal("a2,b1,u1", string.Join(",", gB.Actions), "全局 gB 末尾追加 u1");
+
+                Check.Equal("a3", string.Join(",", gA.Actions), "再次移动后全局 gA 仅剩 a3");
+                Check.Equal("cC", string.Join(",", cs2.Groups[0].Id), "未涉及子场景分组不变");
+                Check.Equal("c1", string.Join(",", cs2.Groups[0].Actions), "未涉及子场景动作隔离");
+                Check.True(PanelLibrary.Revision > revision, "多轮跨区移动推进 Revision");
+
+                PanelLibrary.Initialize(anchor);
+                var diskS1 = PanelLibrary.FindScene("gs1")!;
+                var diskS2 = PanelLibrary.FindScene("gs2")!;
+                var diskC1 = PanelLibrary.FindScene("cs1")!;
+                var diskCommon = PanelLibrary.Current.Context.Common;
+                Check.Equal("gs1", PanelLibrary.Current.Global.ActiveSceneId, "重读后活动全局场景保持");
+                Check.Equal("a3", string.Join(",", diskS1.Groups.First(g => g.Id == "gA").Actions),
+                    "重读后全局源分组动作一致");
+                Check.Equal("a2,b1,u1", string.Join(",", diskS1.Groups.First(g => g.Id == "gB").Actions),
+                    "重读后通用→全局落盘一致");
+                Check.Equal("s1,s2,p1", string.Join(",", diskS2.Groups.First(g => g.Id == "gSolo").Actions),
+                    "重读后上下文→全局落盘一致");
+                Check.Equal(0, diskC1.Groups.First(g => g.Id == "cP").Actions.Count,
+                    "重读后上下文源分组移空仍保留空分组");
+                Check.Equal("a1", string.Join(",", diskCommon.First(g => g.Id == "u1").Actions),
+                    "重读后通用 u1 被移走 u1 后剩 a1");
+                Check.Equal("u2,a2,p2", string.Join(",", diskCommon.First(g => g.Id == "u2").Actions),
+                    "重读后全局/上下文→通用落盘一致");
+                Check.Equal("c1", string.Join(",", PanelLibrary.FindScene("cs2")!.Groups[0].Actions),
+                    "重读后其它子场景不受影响");
+            }
+            finally
+            {
+                ConfigStore.Changed -= handler;
+            }
+        });
+    }
+
+    private static void WindowMenuPolicy()
+    {
+        Check.Equal(PanelWindowMenuKind.None,
+            PanelWindowMenuPolicy.Resolve(hasOwnMenu: false, interactive: false, inGlobalZone: false, inContextZone: false),
+            "标题栏 / 左栏空白不弹空菜单");
+        Check.Equal(PanelWindowMenuKind.GlobalZone,
+            PanelWindowMenuPolicy.Resolve(false, false, inGlobalZone: true, inContextZone: false),
+            "全局区空白弹区菜单");
+        Check.Equal(PanelWindowMenuKind.ContextZone,
+            PanelWindowMenuPolicy.Resolve(false, false, inGlobalZone: false, inContextZone: true),
+            "上下文区空白弹区菜单");
+        Check.Equal(PanelWindowMenuKind.GlobalZone,
+            PanelWindowMenuPolicy.Resolve(false, false, true, true),
+            "两区条件同时成立按全局区优先");
+        Check.Equal(PanelWindowMenuKind.None,
+            PanelWindowMenuPolicy.Resolve(hasOwnMenu: true, interactive: false, inGlobalZone: true, inContextZone: false),
+            "控件自带菜单不抢");
+        Check.Equal(PanelWindowMenuKind.None,
+            PanelWindowMenuPolicy.Resolve(hasOwnMenu: false, interactive: true, inGlobalZone: false, inContextZone: true),
+            "交互控件不抢原生右键");
     }
 
     private static void WithTempPanel(Action<string, PanelConfig> test)
