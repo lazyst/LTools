@@ -43,6 +43,7 @@ internal static partial class Program
 
         int before = live.Steps.Count;
         ContextMenu menu = BuildAndOpenBlankMenu(editor, stepList);
+        CheckInsertMenuGlyphs(menu, "在末尾插入动作单元");
         MenuItem delayLeaf = FindInsertUnitLeaf(editor, menu, "在末尾插入动作单元", "流程", "等待");
 
         bool closed = false;
@@ -182,6 +183,29 @@ internal static partial class Program
         PumpFor(editor, 80);
         return menu;
     }
+
+    /// <summary>插入动作单元子菜单：父项、每个分类、每个单元都必须有非空字形，字体走统一图标字体。</summary>
+    private static void CheckInsertMenuGlyphs(ContextMenu menu, string insertHeader)
+    {
+        MenuItem root = menu.Items.OfType<MenuItem>().First(i => (i.Header as string) == insertHeader);
+        Check(IsGlyphIcon(root.Icon), "插入菜单父项有图标");
+        int categories = 0, units = 0, missing = 0;
+        foreach (MenuItem category in root.Items.OfType<MenuItem>())
+        {
+            categories++;
+            if (!IsGlyphIcon(category.Icon)) missing++;
+            foreach (MenuItem unit in category.Items.OfType<MenuItem>())
+            {
+                units++;
+                if (!IsGlyphIcon(unit.Icon)) missing++;
+            }
+        }
+        Check(categories > 0 && units > 0, "插入菜单含分类与动作单元");
+        Check(missing == 0, $"插入菜单分类与单元图标全部就位（分类 {categories}、单元 {units}、缺图标 {missing}）");
+    }
+
+    private static bool IsGlyphIcon(object? icon) =>
+        icon is TextBlock { Text.Length: > 0 } tb && tb.FontFamily.Source == IconCatalog.GlyphFont.Source;
 
     /// <summary>
     /// 从已建好的菜单对象树里找「插入动作单元 › 分类 › 单元」叶子项。

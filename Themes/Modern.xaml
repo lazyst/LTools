@@ -1299,10 +1299,12 @@
          右键菜单
          ============================================================ -->
 
-    <!-- 菜单项图标字形：12px MDL2；不设 Foreground，随 MenuItem 字色（危险项红 / 禁用灰）。
+    <!-- 菜单项图标字形：12px；Win11 优先 Segoe Fluent Icons，缺失回退 Segoe MDL2 Assets
+         （MDL2 在 Win11 26H2 上 E8B7 不是文件夹，分类菜单会显示成空方框）。
+         不设 Foreground，随 MenuItem 字色（危险项红 / 禁用灰）。
          XAML 内联菜单写 Icon 时用它；代码菜单经 MenuIcons.Apply 建同样的 TextBlock。 -->
     <Style x:Key="MenuGlyph" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
         <Setter Property="FontSize" Value="12"/>
         <Setter Property="HorizontalAlignment" Value="Center"/>
         <Setter Property="VerticalAlignment" Value="Center"/>

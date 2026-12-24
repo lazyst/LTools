@@ -342,7 +342,7 @@ public partial class ActionEditorWindow
         content.Children.Add(new TextBlock
         {
             Text = collapsed ? "\uE76C" : "\uE70D",     // ChevronRight / ChevronDown
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontFamily = IconCatalog.GlyphFont,
             FontSize = 9,
             Width = 12,
             VerticalAlignment = VerticalAlignment.Center,
@@ -407,8 +407,8 @@ public partial class ActionEditorWindow
 
         var icon = new TextBlock
         {
-            Text = IconCatalog.GetGlyph(spec.Icon),
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            Text = MenuIcons.GetGlyph(spec.Icon),
+            FontFamily = IconCatalog.GlyphFont,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = (Brush)FindResource("SecondaryTextBrush"),

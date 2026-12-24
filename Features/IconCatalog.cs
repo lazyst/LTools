@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Windows.Media;
 
 namespace LTools.Features;
 
@@ -8,15 +9,22 @@ namespace LTools.Features;
 /// 动作 / 组合动作 / 简单动作的内置图标由 Phosphor Bold / Regular 矢量渲染（<c>Themes/ActionIcons.xaml</c> Bold、
 /// <c>Themes/ActionIconsRegular.xaml</c> Regular，按 <c>ActionIconView.Weight</c> 选择，<see cref="ActionIconResolver"/> +
 /// <c>ActionIconView</c>）；自定义图标 <c>custom:&lt;sha16&gt;</c> 与
-/// 目标类简单动作的 <c>target</c> 由解析器另行处理。本类只维护内置键名、标签与默认键。
+/// 目标类简单动作的 <c>target</c> 由解析器另行处理。本类管动作图标键、旧字形映射（含动作单元专用键）与字形字体。
 /// </summary>
 /// <remarks>
-/// <see cref="GetGlyph"/> / <see cref="TryGet"/> 保留给本轮未替换的渲染点：动作单元工具箱与 12px
-/// 菜单字形仍用 Segoe MDL2 Assets（<c>MenuIcons</c> / <c>ActionEditorWindow.Toolbox</c>）。
+/// <see cref="GetGlyph"/> / <see cref="TryGet"/> 保留给未替换的渲染点：动作单元工具箱与 12px
+/// 菜单字形用 <see cref="GlyphFont"/>（Win11 优先 Segoe Fluent Icons，缺失回退 Segoe MDL2 Assets）。
+/// 动作单元图标键另走 <see cref="_unitGlyphs"/>，不进 60 个动作图标键与选择器。
 /// 画动作图标不要再用 <see cref="GetGlyph"/>。
 /// </remarks>
 internal static class IconCatalog
 {
+    /// <summary>
+    /// 旧字形字体：Win11 优先 Segoe Fluent Icons，Win10 / 缺字体时回退 Segoe MDL2 Assets。
+    /// 不能只写 MDL2：Win11 26H2 的 MDL2 中 E8B7 是空白页而非文件夹，分类菜单会显示成空方框。
+    /// </summary>
+    public static FontFamily GlyphFont { get; } = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
     private sealed record Entry(string Key, string Label, string Glyph);
 
     private static readonly Entry[] _entries =
@@ -94,6 +102,42 @@ internal static class IconCatalog
         new("backup",     "备份",          "\uE78C"),
     };
 
+    /// <summary>
+    /// 动作单元自己的图标键（<see cref="Core.Actions.UnitSpec.Icon"/>）→ 旧字形；不进 <see cref="Names"/> 与动作图标选择器。
+    /// 已收录在 60 个动作图标键里的单元图标不重复列在这里。
+    /// </summary>
+    private static readonly Dictionary<string, string> _unitGlyphs = new(StringComparer.Ordinal)
+    {
+        ["break"] = "\uE777",
+        ["calc"] = "\uE1D0",
+        ["clipboard"] = "\uE77F",
+        ["color"] = "\uE790",
+        ["continue"] = "\uE72A",
+        ["crop"] = "\uE7A8",
+        ["cursor"] = "\uE7C9",
+        ["files"] = "\uE838",
+        ["findText"] = "\uE721",
+        ["foreach"] = "\uE8FD",
+        ["foreground"] = "\uE8A7",
+        ["hourglass"] = "\uE916",
+        ["if"] = "\uE8AB",
+        ["imageClick"] = "\uE8B9",
+        ["input"] = "\uE961",
+        ["macro"] = "\uE7C8",
+        ["network"] = "\uE774",
+        ["ocr"] = "\uE8FE",
+        ["pickPoint"] = "\uE8B0",
+        ["process"] = "\uE9F3",
+        ["read"] = "\uE7C3",
+        ["repeat"] = "\uE72C",
+        ["selection"] = "\uE8B3",
+        ["set"] = "\uE713",
+        ["toast"] = "\uE8BD",
+        ["warning"] = "\uE7BA",
+        ["while"] = "\uE895",
+        ["windowAction"] = "\uE8A7",
+    };
+
     private static readonly Dictionary<string, Entry> _byKey;
     private static readonly Dictionary<string, string> _glyphs;
     private static readonly string[] _names;
@@ -129,14 +173,20 @@ internal static class IconCatalog
     public static string LabelOf(string? name) =>
         !string.IsNullOrEmpty(name) && _byKey.TryGetValue(name, out Entry? entry) ? entry.Label : "";
 
-    /// <summary>按名称取旧 Segoe MDL2 字形（仅未迁移的动作单元 / 12px 菜单）；找不到返回默认键字形。</summary>
+    /// <summary>按名称取旧字形（动作单元工具箱 / 12px 菜单）；找不到返回默认键字形。</summary>
     public static string GetGlyph(string? name) =>
         TryGet(name ?? "", out string? glyph) ? glyph! : _glyphs[Default];
 
-    /// <summary>尝试取旧 Segoe MDL2 字形（<c>MenuIcons</c> 用）；名称不存在返回 false（glyph 为 null）。</summary>
+    /// <summary>尝试取旧字形（动作图标键与动作单元图标键；<c>MenuIcons</c> 与工具箱共用）；未知键返回 false。</summary>
     public static bool TryGet(string name, out string? glyph)
     {
-        if (!string.IsNullOrEmpty(name) && _glyphs.TryGetValue(name, out string? g))
+        if (string.IsNullOrEmpty(name))
+        {
+            glyph = null;
+            return false;
+        }
+
+        if (_glyphs.TryGetValue(name, out string? g) || _unitGlyphs.TryGetValue(name, out g))
         {
             glyph = g;
             return true;

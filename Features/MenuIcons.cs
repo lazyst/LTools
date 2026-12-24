@@ -1,18 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace LTools.Features;
 
 /// <summary>
-/// 给右键菜单项套上内置图标（<see cref="IconCatalog"/> 的 Segoe MDL2 字形，12px）。
+/// 给右键菜单项套上内置图标（<see cref="IconCatalog.GlyphFont"/> 的 12px 字形）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 两类键共用一份入口：先是菜单命令词表（新建 / 编辑 / 复制 / 删除 / 设置 / 移动…），
-/// 查不到再回退 <see cref="IconCatalog"/> 的动作图标键（脚本动作的 <c>[ActionMenu(Icon = "delete")]</c>
-/// 与内置功能项走这一条）。都不认识就保持纯文字（槽位仍留空，文字不跳动）。
+/// 查不到再回退 <see cref="IconCatalog"/> 的动作图标键与动作单元图标键（脚本动作的
+/// <c>[ActionMenu(Icon = "delete")]</c>、内置功能项、插入动作单元子菜单走这一条）。
+/// 都不认识就保持纯文字（槽位仍留空，文字不跳动）。
 /// </para>
 /// <para>
 /// 只设 <see cref="MenuItem.Icon"/>；渲染由主题里的 <c>MenuItem</c> 模板负责
@@ -21,9 +21,7 @@ namespace LTools.Features;
 /// </remarks>
 internal static class MenuIcons
 {
-    private static readonly FontFamily GlyphFont = new("Segoe MDL2 Assets");
-
-    /// <summary>菜单命令语义键 → Segoe MDL2 字形。只收确定的字形，避免出现方框。</summary>
+    /// <summary>菜单命令语义键 → 12px 字形。只收确定的字形，避免出现方框。</summary>
     private static readonly Dictionary<string, string> CommandGlyphs = new(StringComparer.Ordinal)
     {
         ["new"] = "\uE710",
@@ -70,6 +68,8 @@ internal static class MenuIcons
         ["selectAll"] = "\uE8B3",
         ["info"] = "\uE946",
         ["move"] = "\uE8DE",
+        ["up"] = "\uE74A",
+        ["down"] = "\uE74B",
         ["keyboard"] = "\uE765",
         ["trigger"] = "\uE823",
         ["clock"] = "\uE823",
@@ -98,6 +98,10 @@ internal static class MenuIcons
         return IconCatalog.TryGet(key, out glyph);
     }
 
+    /// <summary>按动作单元图标键取字形；认不出回退默认动作图标字形（动作单元工具箱共用）。</summary>
+    public static string GetGlyph(string? icon) =>
+        TryGetGlyph(icon, out string? glyph) ? glyph! : IconCatalog.GetGlyph(IconCatalog.Default);
+
     /// <summary>图标名认识就加字形；空 / 不认识保持纯文字。</summary>
     public static void Apply(MenuItem item, string? icon)
     {
@@ -106,7 +110,7 @@ internal static class MenuIcons
         item.Icon = new TextBlock
         {
             Text = glyph ?? "",
-            FontFamily = GlyphFont,
+            FontFamily = IconCatalog.GlyphFont,
             FontSize = 12,
             VerticalAlignment = System.Windows.VerticalAlignment.Center,
         };

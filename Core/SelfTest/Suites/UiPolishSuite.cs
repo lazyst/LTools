@@ -104,11 +104,25 @@ internal static class UiPolishSuite
         Check.True(MenuIcons.TryGetGlyph("undo", out string? undo) && undo == "\uE7A7", "undo glyph");
         Check.True(MenuIcons.TryGetGlyph("redo", out string? redo) && redo == "\uE7A6", "redo glyph");
         Check.True(MenuIcons.TryGetGlyph("move", out string? move) && move == "\uE8DE", "move glyph");
+        Check.True(MenuIcons.TryGetGlyph("up", out string? up) && up == "\uE74A", "up glyph");
+        Check.True(MenuIcons.TryGetGlyph("down", out string? down) && down == "\uE74B", "down glyph");
         Check.True(MenuIcons.TryGetGlyph("stash", out _), "stash glyph");
         Check.False(MenuIcons.TryGetGlyph("no_such_menu_glyph", out _), "unknown stays null");
         Check.False(MenuIcons.TryGetGlyph("", out _), "empty stays null");
         foreach (string key in new[] { "add", "pin", "play", "settings", "folder", "script" })
             Check.True(MenuIcons.TryGetGlyph(key, out _), "catalog fallback " + key);
+        foreach (string key in new[] { "ocr", "color", "findText", "pickPoint", "calc", "hourglass" })
+            Check.True(MenuIcons.TryGetGlyph(key, out _), "unit glyph " + key);
+        Check.True(IconCatalog.GlyphFont.Source.StartsWith("Segoe Fluent Icons", System.StringComparison.Ordinal),
+            "glyph font prefers Segoe Fluent Icons (MDL2 E8B7 is not a folder on Win11 26H2)");
+
+        // 插入动作单元子菜单直接读 UnitSpec.Icon：每个动作单元的图标键都必须能解析出字形，不能留空槽。
+        var missing = LTools.Core.Actions.StepRegistry.Default.StepUnits
+            .Where(u => !MenuIcons.TryGetGlyph(u.Spec.Icon, out string? glyph) || string.IsNullOrEmpty(glyph))
+            .Select(u => $"{u.Spec.Key}={u.Spec.Icon}")
+            .Take(5)
+            .ToArray();
+        Check.True(missing.Length == 0, "every unit icon resolves: " + string.Join(", ", missing));
     }
 
     private static void IconSlotLogic()
@@ -131,7 +145,8 @@ internal static class UiPolishSuite
     {
         MenuItem normal = MenuBuild.Item("Edit", icon: "edit", gesture: "Ctrl+E", tooltip: "tip");
         Check.Equal("Edit", normal.Header, "header");
-        Check.True(normal.Icon is TextBlock, "icon set");
+        Check.True(normal.Icon is TextBlock { FontFamily: { Source: "Segoe Fluent Icons, Segoe MDL2 Assets" } },
+            "icon set with glyph font");
         Check.Equal("Ctrl+E", normal.InputGestureText, "gesture");
         Check.True(normal.IsEnabled, "enabled");
 

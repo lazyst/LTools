@@ -209,7 +209,7 @@ public partial class ActionEditorWindow
     private MenuItem UnitItem(ContextMenu menu, UnitSpec spec, List<Step> list, int index)
     {
         var item = MenuBuild.Item(spec.Name, () => InvokeAfterMenuClosed(menu,
-            () => AddStepAt(spec.Key, list, index, openDrawer: true)), tooltip: spec.Key);
+            () => AddStepAt(spec.Key, list, index, openDrawer: true)), icon: spec.Icon, tooltip: spec.Key);
         return item;
     }
 
