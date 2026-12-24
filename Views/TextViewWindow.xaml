@@ -146,13 +146,13 @@
                 <!-- 右：Markdown 预览开关（仅 markdown）、换行、重置（仅读写）与底部按钮 -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right"
                             VerticalAlignment="Center">
+                    <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
+                              VerticalAlignment="Center" Margin="0,0,14,0"
+                              Checked="WrapCheck_Changed" Unchecked="WrapCheck_Changed"/>
                     <CheckBox x:Name="PreviewCheck" Content="预览" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="0,0,14,0"
                               ToolTip="Ctrl+P 切换只读预览 / 源码编辑（也可直接勾选）"
                               Checked="PreviewCheck_Changed" Unchecked="PreviewCheck_Changed"/>
-                    <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
-                              VerticalAlignment="Center" Margin="0,0,14,0"
-                              Checked="WrapCheck_Changed" Unchecked="WrapCheck_Changed"/>
                     <CheckBox x:Name="AutoPairCheck" Content="配对" IsChecked="True" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="0,0,14,0"
                               ToolTip="自动补齐括号 / 引号的另一半（可关）"/>
