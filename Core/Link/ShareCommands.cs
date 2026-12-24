@@ -28,7 +28,7 @@ internal sealed record ShareStatusReply(
     int Port,
     string InboxDir,
     string Inbound,
-    int MaxUploadMb,
+    long MaxUploadBytes,
     bool RequireToken,
     string? Token,
     IReadOnlyList<string>? Urls,
@@ -44,7 +44,8 @@ internal sealed record ShareItemInfo(
     bool Copied,
     bool Exists);
 
-internal sealed record ShareInboxInfo(string Name, long Size, string Time);
+internal sealed record ShareInboxInfo(string Name, long Size, string Time,
+    string FromName = "", string FromClientId = "");
 
 internal sealed record ShareListReply(
     bool Ok,
@@ -74,7 +75,7 @@ internal sealed record ShareRemoveRequest(string? Side, string? Id, string? Name
 internal sealed record ShareConfigureRequest(
     string? Inbound,
     int? Port,
-    int? MaxUploadMb,
+    long? MaxUploadBytes,
     string? RequireToken,
     string? InboxDir,
     bool ResetToken);

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace LTools.Core.Share;
 
 /// <summary>
-/// 便携清单里的一条：本机发出去的内容。**不复制文件**，只记路径。
+/// 便携清单里的一条：本机发送的内容。**不复制文件**，只记路径。
 /// </summary>
 /// <remarks>
 /// 原文件被移动 / 删除 / 改名后 <see cref="Exists"/> 为假，界面标「已失效」，
@@ -36,6 +36,13 @@ internal sealed class ShareItem
 }
 
 /// <summary>
-/// <c>share/inbox/</c> 里的一个文件（对方发来的）。目录即真相，不写清单。
+/// 「接收目录」里的一个文件，必须同时在 <c>share/received.json</c> 清单里（只认通过共享接收的文件）。
 /// </summary>
-internal sealed record ShareInboxFile(string Name, long Size, DateTime Modified, string Mime);
+internal sealed record ShareInboxFile(
+    string Name,
+    long Size,
+    DateTime Modified,
+    string Mime,
+    string FromName = ShareOptions.FallbackPeerName,
+    string FromClientId = "",
+    DateTime? ReceivedAt = null);

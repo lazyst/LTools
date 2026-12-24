@@ -868,6 +868,8 @@ internal static class ConfigPatchSuite
                   {"op":"replace","path":"/record/outputFormat","value":"GIF"},
                   {"op":"replace","path":"/captureHistory/retentionDays","value":30},
                   {"op":"replace","path":"/share/inboxDir","value":{{JsonSerializer.Serialize(abs)}}},
+                  {"op":"replace","path":"/share/maxUploadBytes","value":0},
+                  {"op":"replace","path":"/share/deviceName","value":" 我的电脑 "},
                   {"op":"replace","path":"/translation/apiKey","value":"sk-new-secret"},
                   {"op":"replace","path":"/share/token","value":"ABCDEF0123456789"},
                   {"op":"replace","path":"/translation/endpoint","value":"https://api.example.com/v1/"},
@@ -885,6 +887,8 @@ internal static class ConfigPatchSuite
             Check.Equal("gif", disk.Record!.OutputFormat, "录屏输出格式归一为小写");
             Check.Equal(30, disk.CaptureHistory!.RetentionDays, "采集历史保留天数写入");
             Check.Equal(abs, disk.Share.InboxDir, "绝对路径保留");
+            Check.Equal(0L, disk.Share.MaxUploadBytes, "单文件上限可写 0 = 不限");
+            Check.Equal("我的电脑", disk.Share.DeviceName, "本机临时昵称归一保留");
             Check.Equal("medium", disk.TextRecognition!.ModelType, "OCR 模型档归一");
             Check.Equal(@"C:\py\python.exe", disk.PythonInterpreter, "解释器路径去空白");
             Check.Equal(80, disk.FloatingToolbar!.Opacity, "悬浮工具条不透明度写入");
@@ -923,6 +927,8 @@ internal static class ConfigPatchSuite
                 Check.Equal(rev, (string)AiToolHandlers.ConfigGet("settings", null)["revision"]!, "设置失败 revision 不变");
             }
             Fails("""[{"op":"replace","path":"/share/port","value":80}]""");
+            Fails("""[{"op":"replace","path":"/share/maxUploadBytes","value":-1}]""");
+            Fails("""[{"op":"replace","path":"/share/deviceName","value":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]""");
             Fails("""[{"op":"replace","path":"/quickSearch/urlTemplate","value":"https://example.com/no-q"}]""");
             Fails("""[{"op":"replace","path":"/record/cameraSize","value":10}]""");
             Fails("""[{"op":"replace","path":"/captureHistory/retentionDays","value":0}]""");
@@ -938,13 +944,15 @@ internal static class ConfigPatchSuite
                 [
                   {"op":"replace","path":"/translation","value":{
                     "endpoint":"https://api.example.com/v1","model":"gpt-2"}},
-                  {"op":"replace","path":"/share","value":{"port":18766,"requireToken":true}}
+                  {"op":"replace","path":"/share","value":{"port":18766,"requireToken":true,"maxUploadBytes":68719476736,"deviceName":"客厅电脑"}}
                 ]
                 """), rev, null);
             rev = (string)omitted["revision"]!;
             SettingsFile kept = ConfigBundle.ReadSettingsStrict(anchor);
             Check.Equal("sk-new-secret", kept.Translation!.ApiKey, "整段替换 translation 省略 apiKey 保留原值");
             Check.Equal("abcdef0123456789", kept.Share!.Token, "整段替换 share 省略 token 保留原值");
+            Check.Equal(68719476736L, kept.Share.MaxUploadBytes, "整段替换 share 写 64 GiB");
+            Check.Equal("客厅电脑", kept.Share.DeviceName, "整段替换 share 写主机临时昵称");
             Check.Contains(AiToolHandlers.RenderReceipt(AiToolHandlers.ConfigGet("settings", null)),
                 "\"apiKey\":\"***\"", "保留后的 apiKey 仍以掩码读出");
 

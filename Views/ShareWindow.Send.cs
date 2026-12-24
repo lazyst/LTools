@@ -79,14 +79,14 @@ public partial class ShareWindow : Window
 
         ComposeBox.Clear();
         ComposeBox.Focus();
+        ToastService.Show($"已加入发送列表：文本 {text.Length} 字", "共享", 2200, ToastKind.success);
     }
 
     private void PasteClipboard_Click(object sender, RoutedEventArgs e)
     {
         if (TryAddFromClipboard(richOnly: false)) return;
 
-        ConfirmDialog.Info(this, "剪贴板是空的",
-            "先复制一段文字、一张图片或一个文件，再点这个按钮（也可以直接在这里粘贴）。");
+        ToastService.Show("剪贴板中没有可添加的文本、图片或文件", "剪贴板", 2800, ToastKind.warning);
     }
 
     /// <summary>把剪贴板里的文件 / 图片 / 文字收进共享区（文件优先，其次图片，最后文字）。</summary>
@@ -102,44 +102,91 @@ public partial class ShareWindow : Window
             }
 
             if (Native.NativeClipboard.TryGetImage(out BitmapSource? image) && image != null)
-                return TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png"));
+            {
+                if (TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png")))
+                    ToastService.Show("已加入发送列表：剪贴板图片", "共享", 2200, ToastKind.success);
+                return true;
+            }
 
             if (richOnly) return false;
 
             if (Native.NativeClipboard.TryGetText(out string text) && text.Trim().Length > 0)
-                return TryAdd(() => _store.AddText(text, $"文字 {ShareStore.Stamp()}.txt"));
+            {
+                if (TryAdd(() => _store.AddText(text, $"文字 {ShareStore.Stamp()}.txt")))
+                    ToastService.Show($"已加入发送列表：剪贴板文本 {text.Trim().Length} 字", "共享", 2200, ToastKind.success);
+                return true;
+            }
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(this, "读剪贴板失败", ex.Message);
+            ToastService.Show("读取剪贴板失败：" + ex.Message, "剪贴板", ToastService.LongMs, ToastKind.error);
         }
 
         return false;
     }
 
-    /// <summary>把一批路径收进共享区：不存在、以及已经在清单里的都跳过（拖两次不会出现两条）。</summary>
+    /// <summary>
+    /// 把一批路径收进共享区：不存在、以及已经在清单里的都跳过（拖两次不会出现两条）。
+    /// 结果提示新增数量与跳过数量 / 原因。
+    /// </summary>
     private void AddFilesCore(IEnumerable<string> paths)
     {
-        TryAdd(() =>
+        try
         {
+            List<string> list = paths.ToList();
+            if (list.Count == 0)
+            {
+                ToastService.Show("没有可添加的文件", "发送", 2400, ToastKind.warning);
+                return;
+            }
+
             HashSet<string> known = _store.Items()
                 .Where(i => i.Exists)
                 .Select(i => i.Path)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            int before = known.Count;
-            int added = 0;
-            foreach (string raw in paths)
+            int added = 0, duplicate = 0, missing = 0, invalid = 0;
+            foreach (string raw in list)
             {
                 string path;
-                try { path = Path.GetFullPath(raw); } catch { continue; }
-                if (!File.Exists(path) || !known.Add(path)) continue;
+                try { path = Path.GetFullPath(raw); }
+                catch { invalid++; continue; }
+
+                if (!File.Exists(path)) { missing++; continue; }
+                if (!known.Add(path)) { duplicate++; continue; }
+
                 _store.AddPath(path);
                 added++;
             }
 
-            AppLog.Info("Share", $"拖放：收到 {paths.Count()} 个路径，已有 {before} 条，新增 {added} 条");
-        });
+            int skipped = duplicate + missing + invalid;
+            AppLog.Info("Share", $"拖放：收到 {list.Count} 个路径，已有 {known.Count} 条，新增 {added} 条，跳过 {skipped} 条");
+
+            _listSignature = "";
+            Refresh();
+
+            var reasons = new List<string>();
+            if (duplicate > 0) reasons.Add($"已在列表中 {duplicate}");
+            if (missing > 0) reasons.Add($"不存在 {missing}");
+            if (invalid > 0) reasons.Add($"路径无效 {invalid}");
+
+            if (added > 0)
+            {
+                string message = $"已加入 {added} 个文件";
+                if (skipped > 0) message += $"；跳过 {skipped} 个（{string.Join("、", reasons)}）";
+                ToastService.Show(message, "发送", skipped > 0 ? 3400 : 2200,
+                    skipped > 0 ? ToastKind.info : ToastKind.success);
+            }
+            else
+            {
+                ToastService.Show($"未新增文件：跳过 {skipped} 个（{string.Join("、", reasons)}）",
+                    "发送", 3600, ToastKind.warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show("添加文件失败：" + ex.Message, "发送", ToastService.LongMs, ToastKind.error);
+        }
     }
 
     private void ChooseFiles_Click(object sender, RoutedEventArgs e)
@@ -179,9 +226,8 @@ public partial class ShareWindow : Window
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(this, "添加失败", ex.Message);
+            ToastService.Show("添加失败：" + ex.Message, "共享", ToastService.LongMs, ToastKind.error);
             return false;
         }
     }
-
 }

@@ -312,9 +312,10 @@
     "Running": false,
     "Inbound": "allow",
     "InboxDir": "",
-    "MaxUploadMb": 200,
+    "MaxUploadBytes": 4294967296,
     "RequireToken": false,
-    "Token": ""
+    "Token": "",
+    "DeviceName": ""
   },
   "Translation": {
     "Provider": "openai",

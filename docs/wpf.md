@@ -119,6 +119,7 @@
   左右方向键在 `ModeTabs_PreviewKeyDown` 里显式切）。
   `PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
   **最底边**（盖住条底那条 1px 分隔线），不是文字下沿；悬停底色也撑满整条（下边直角）。
+  `PanelTabItem` 的 `Cursor` 固定为 `Arrow`，`Hand` 只在页签头模板根 `Root` 上（选中内容不能继承 `Hand`）。
   条左右内边距统一 8，右侧工具区与页签文字同一条基线（34 高里垂直居中）。
   都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
   （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
@@ -314,6 +315,19 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   （`ApplicationIdle`，配置读完后）先把窗口建好、跑完首帧再 `Hide()`；待命窗口不算「已打开」，
   `CapsLock+\` 的开关语义不变。设置窗冷开 300ms → 预热后 20ms 上下。
 - 加了延迟填充的页：共享、热键、托盘菜单、指南库、公共子动作、截图快捷键。新增「一进去就铺几十行」的页照这个来。
+- 局域网共享窗口（`Views/ShareWindow`）用顶部状态条 + `PanelTabControl` / `PanelTabItem` 两页签（收发 / 设置）与 `ShareCard` 白卡片；
+  顶部点亮前有连接卡片；右栏「传输」卡片为真实任务列表（`ItemsControl` 于 `ScrollViewer`，空状态一行），
+  行绑定 `ShareTransferRow`（`Percent` 单向绑定，取消按钮走 `CommandParameter`）；
+  「发送 / 接收」切换用 `CaptureTab`，默认选「接收」；侧栏卡片主按钮用 `ShareSoftPrimaryBtn`
+  （浅主色底 + 主色字，308px 侧栏不抢眼），次要操作仍 `BtnGhost`。图标字体走 `IconCatalog.GlyphFont`（禁止再写死 `Segoe MDL2 Assets` / `Segoe UI Symbol`）；
+  状态与操作结果统一 ToastService，非法输入就地红字（≥12px）。
+- **页签光标**：`PanelTabItem` 本身 `Cursor=Arrow`，只在页签头模板根 `Root` 上设 `Hand`；不要把 `Hand` 设在 `TabItem` 上，
+  否则选中页内容会整页继承手指光标。输入框走全局 TextBox 样式 `Cursor=IBeam`，按钮 / 可点链接各自 `Hand`。
+- 局域网共享右栏卡片紧凑化（1040×700 含 3 条地址 + 1 个进行中任务无纵向滚动）：连接卡（108px 二维码 + 下方「放大」按钮 + 主地址单行 +「打开」「复制」按钮 + 折叠备用地址）、
+  接收目录卡（单行路径 + 打开 / 更改 / 非默认时默认）、接收方式三档分段、传输卡紧凑行（图标 + 名称 / 状态与速度 / 细进度条 / 字节比与取消）；
+  点地址行 / 地址文字只切二维码，点「打开」按钮才经 `TryOpenShareUrl` 打开完整 http / https 地址（测试注入 `UrlLauncher`，拒绝 `file:` 等）。
+- 二维码放大弹层放在窗口根 `Grid`（`Grid.RowSpan=3`、`Panel.ZIndex` 覆盖内容），不要塞进右栏 `ScrollViewer`；约 360×360 大二维码复用 `QrCodeAlgorithms` 位图并用 `NearestNeighbor`，Esc / 遮罩 / 关闭按钮退出，打开聚焦关闭、退出恢复「放大」；弹层内 Tab 循环并带 `AutomationProperties.Name`。
+- 发送 / 接收列表两种行模板都有「打开文件位置」按钮（`ShareActionBtn`、Hand）；发送项用 `item.Path`，接收项用 `InboxDir\name`；`TryRevealInExplorer` 校验存在后拼 `/select,"path"`，缺失只 Toast 不打开目录，批量勾选不改状态（测试注入 `RevealLauncher`）。
 - 列表本身仍按第 5 节：`ListBox` 走全局回收 + 像素滚动；`ItemsControl` 放在 `ScrollViewer` 里不虚拟化，
   行多了要么换 `ListBox`，要么分页（截图历史 / 贴图管理已经是分页）。
 - **列表里的图按显示宽度解码**（`DecodePixelWidth`）：指南步骤 1024、速记正文 `MaxImageWidth × 2`、

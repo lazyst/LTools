@@ -151,9 +151,10 @@ internal static class ConfigFieldRules
             Running = share.Running,
             Inbound = Enum.IsDefined(share.Inbound) ? share.Inbound : ShareInbound.allow,
             InboxDir = ShareOptions.NormalizeDir(share.InboxDir),
-            MaxUploadMb = share.MaxUploadMb,
+            MaxUploadBytes = share.MaxUploadBytes < 0 ? ShareOptions.DefaultMaxUploadBytes : share.MaxUploadBytes,
             RequireToken = share.RequireToken,
             Token = (share.Token ?? "").Trim().ToLowerInvariant(),
+            DeviceName = ShareOptions.CleanDeviceName(share.DeviceName, ""),
         };
 
         TranslationFile tr = file.Translation ?? new TranslationFile();
@@ -302,10 +303,16 @@ internal static class ConfigFieldRules
         string inbox = (share.InboxDir ?? "").Trim();
         if (inbox.Length > 0 && !Path.IsPathFullyQualified(inbox))
             Add(issues, "/share/inboxDir", "share.inboxDir 只能是空或绝对路径。");
-        if (!Range(share.MaxUploadMb, 1, 4096)) Add(issues, "/share/maxUploadMb", "share.maxUploadMb 必须在 1–4096 之间。");
+        if (share.MaxUploadBytes < 0)
+            Add(issues, "/share/maxUploadBytes", "share.maxUploadBytes 不能为负数（0 = 不限，默认 4 GiB）。");
         string token = (share.Token ?? "").Trim();
         if (token.Length > 0 && (token.Length != ShareOptions.TokenHexLength || !token.All(Uri.IsHexDigit)))
             Add(issues, "/share/token", $"share.token 必须是空或 {ShareOptions.TokenHexLength} 位十六进制。");
+        string deviceName = (share.DeviceName ?? "").Trim();
+        if (deviceName.Length > ShareOptions.DeviceNameMaxLength)
+            Add(issues, "/share/deviceName", $"share.deviceName 不能超过 {ShareOptions.DeviceNameMaxLength} 个字符。");
+        else if (deviceName.Any(char.IsControl))
+            Add(issues, "/share/deviceName", "share.deviceName 不能包含控制字符。");
     }
 
     private static void ValidateTranslation(TranslationFile? tr, List<ConfigIssue> issues)

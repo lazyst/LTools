@@ -31,7 +31,7 @@ public partial class ShareWindow : Window
 
         if (!File.Exists(path))
         {
-            ToastService.Show("原文件不在了，重新添加一次即可", null, 2600, ToastKind.warning);
+            ToastService.Show("原文件不存在，请重新添加", "共享", 2600, ToastKind.warning);
             return;
         }
 
@@ -39,7 +39,7 @@ public partial class ShareWindow : Window
         else OpenPath(path);
     }
 
-    /// <summary>行内第二个按钮：文字「查看」全文，发出去的文件「复制路径」。</summary>
+    /// <summary>行内第二个按钮：文字「查看」全文，发送的文件「复制路径」。</summary>
     private void RowAction2_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { CommandParameter: string key }) return;
@@ -55,14 +55,14 @@ public partial class ShareWindow : Window
                 return;
             }
 
-            Copy(item.Path);
+            Copy(item.Path, "路径");
             return;
         }
 
         ViewKey(key);
     }
 
-    /// <summary>行内「另存为」（只有收到的内容有）。</summary>
+    /// <summary>行内「另存为」（只有接收内容有）。</summary>
     private void RowAction3_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { CommandParameter: string key }) return;
@@ -71,6 +71,7 @@ public partial class ShareWindow : Window
         string name = key[6..];
         string path = Path.Combine(_store.InboxDir, name);
         if (File.Exists(path)) SaveInboxAs(path, name);
+        else ToastService.Show("文件不存在，可能已被移动", "另存为", 2800, ToastKind.warning);
     }
 
     private void RowRemove_Click(object sender, RoutedEventArgs e)
@@ -100,15 +101,15 @@ public partial class ShareWindow : Window
         {
             if (new FileInfo(path).Length > 4 * 1024 * 1024)
             {
-                ToastService.Show("文字太大（超过 4 MB），用「查看」打开后再复制", null, 3000, ToastKind.warning);
+                ToastService.Show("文本超过 4 MB，请使用「查看」打开后复制", "共享", 3000, ToastKind.warning);
                 return;
             }
 
-            Copy(File.ReadAllText(path));
+            Copy(File.ReadAllText(path), "文本");
         }
         catch (Exception ex)
         {
-            ToastService.Show("复制失败：" + ex.Message, null, 3000, ToastKind.error);
+            ToastService.Show("复制失败：" + ex.Message, "共享", 3000, ToastKind.error);
         }
     }
 
@@ -121,7 +122,7 @@ public partial class ShareWindow : Window
         }
         catch (Exception ex)
         {
-            ToastService.Show("打不开这个文件：" + ex.Message, null, 3000, ToastKind.error);
+            ToastService.Show("无法打开此文件：" + ex.Message, "共享", 3000, ToastKind.error);
         }
     }
 
@@ -155,7 +156,7 @@ public partial class ShareWindow : Window
 
             if (!item.Exists)
             {
-                ConfirmDialog.Info(this, "文件已失效", "原文件被移动或删除了，重新添加一次即可。");
+                ConfirmDialog.Info(this, "文件已失效", "原文件已被移动或删除，请重新添加。");
                 return;
             }
 
@@ -195,7 +196,7 @@ public partial class ShareWindow : Window
         {
             if (new FileInfo(path).Length > 4 * 1024 * 1024)
             {
-                ConfirmDialog.Info(this, "文字太大", "超过 4 MB，用「打开位置」直接看文件。");
+                ConfirmDialog.Info(this, "文本过大", "超过 4 MB，请使用「打开位置」直接查看文件。");
                 return;
             }
 
@@ -204,7 +205,7 @@ public partial class ShareWindow : Window
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(this, "读不到文字", ex.Message);
+            ToastService.Show("无法读取文本：" + ex.Message, "共享", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -213,23 +214,38 @@ public partial class ShareWindow : Window
         ShareItem? item = _store.Find(id);
         if (item == null) return;
 
-        if (!item.Copied)
-        {
-            string message = $"只从共享列表移除「{item.Name}」，原文件不会被删除。";
-            if (!ConfirmDialog.Confirm(this, "移除这一项？", message, okText: "移除")) return;
-        }
+        string message = item.Copied
+            ? $"仅从共享列表移除「{item.Name}」；副本将连同文件一并删除（原文件保持不变）。"
+            : $"仅从共享列表移除「{item.Name}」，原文件保持不变。";
+        if (!ConfirmDialog.Confirm(this, "移除此项？", message, okText: "移除", danger: item.Copied)) return;
 
-        _store.Remove(id);
+        bool removed = _store.Remove(id);
+        if (removed)
+        {
+            ToastService.Show($"已将「{item.Name}」移出发送列表", "发送", 2200, ToastKind.success);
+        }
+        else
+        {
+            ToastService.Show("移除失败：条目已不存在", "发送", 2800, ToastKind.warning);
+        }
         _listSignature = "";
         Refresh();
     }
 
     private void RemoveInbox(string name)
     {
-        if (!ConfirmDialog.Confirm(this, "删除收到的文件？", $"「{name}」会从本机删掉，不能恢复。",
+        if (!ConfirmDialog.Confirm(this, "删除接收文件？", $"「{name}」将从主机删除，且无法恢复。",
                 danger: true, okText: "删除")) return;
 
-        _store.RemoveInbox(name);
+        bool removed = _store.RemoveInbox(name);
+        if (removed)
+        {
+            ToastService.Show($"已删除接收的「{name}」", "接收", 2400, ToastKind.success);
+        }
+        else
+        {
+            ToastService.Show("删除失败：文件可能被占用或已不存在", "接收", 3200, ToastKind.error);
+        }
         _listSignature = "";
         Refresh();
     }
@@ -238,31 +254,99 @@ public partial class ShareWindow : Window
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "另存收到的文件",
+            Title = "另存接收文件",
             FileName = name,
         };
 
         if (dialog.ShowDialog(this) != true) return;
-        try { File.Copy(path, dialog.FileName, overwrite: true); }
-        catch (Exception ex) { ConfirmDialog.Info(this, "保存失败", ex.Message); }
+        if (!ShareSaveAs.TryStart(path, dialog.FileName, out string error))
+        {
+            ToastService.Show($"无法开始另存为：{error}", "另存为", 3200, ToastKind.error);
+            return;
+        }
+
+        ToastService.Show($"已开始另存为：{Path.GetFileName(dialog.FileName)}", "另存为", 2200, ToastKind.info);
     }
 
-    private void Reveal(string path)
+    /// <summary>测试可注入的「打开文件位置」启动器（参数为 explorer.exe 的 /select,"path"）。</summary>
+    internal static Action<string>? RevealLauncher { get; set; }
+
+    /// <summary>
+    /// 在资源管理器中打开所在目录并选中该文件；仅接受存在的本地文件，
+    /// 缺失时不打开任何目录，给出明确失败原因。
+    /// </summary>
+    internal static bool TryRevealInExplorer(string? path, Action<string>? launcher, out string? error)
     {
+        error = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            error = "路径为空";
+            return false;
+        }
+
+        string full;
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            full = Path.GetFullPath(path.Trim());
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(this, "打不开位置", ex.Message);
+            error = "路径无效：" + ex.Message;
+            return false;
+        }
+
+        if (!File.Exists(full))
+        {
+            error = "文件不存在";
+            return false;
+        }
+
+        string args = $"/select,\"{full}\"";
+        try
+        {
+            Action<string> open = launcher ?? RevealLauncher ?? (a =>
+                Process.Start(new ProcessStartInfo("explorer.exe", a) { UseShellExecute = true }));
+            open(args);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
         }
     }
 
-    private void Copy(string text)
+    private void RevealRowLocation_Click(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(text); }
-        catch { /* 剪贴板被占用时忽略 */ }
+        if (sender is not Button { CommandParameter: string path }) return;
+        RevealPathFromUi(path);
     }
 
+    private void RevealPathFromUi(string? path)
+    {
+        if (TryRevealInExplorer(path, null, out string? error)) return;
+        string message = error switch
+        {
+            "路径为空" => "路径为空，无法打开文件位置",
+            "文件不存在" => "文件不存在，无法打开文件位置",
+            _ => "无法打开文件位置：" + error,
+        };
+        ToastService.Show(message, "打开文件位置", 3200, ToastKind.warning);
+    }
+
+    private void Reveal(string path) => RevealPathFromUi(path);
+
+    /// <summary>复制到剪贴板：成功 / 失败均给出轻提示。</summary>
+    private void Copy(string text, string label)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            ToastService.Show($"已复制{label}", "共享", 1800, ToastKind.success);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show($"复制{label}失败：剪贴板可能被占用（{ex.Message}）", "共享", 3200, ToastKind.error);
+        }
+    }
 }

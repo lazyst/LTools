@@ -26,7 +26,9 @@ internal static class UiHostSmoke
         string exe = Path.Combine(repo, "bin", "Debug", "net10.0-windows10.0.19041.0", "UiHost.exe");
         string intentPath = Path.Combine(repo, "ui-host", "intent.txt");
         string itemsPath = Path.Combine(repo, "share", "items.json");
+        string receivedPath = Path.Combine(repo, "share", "received.json");
         byte[]? backup = File.Exists(itemsPath) ? File.ReadAllBytes(itemsPath) : null;
+        byte[]? receivedBackup = File.Exists(receivedPath) ? File.ReadAllBytes(receivedPath) : null;
         string temp = Path.Combine(Path.GetTempPath(), "ltools-helper-smoke");
 
         Directory.CreateDirectory(Path.GetDirectoryName(intentPath)!);
@@ -71,12 +73,24 @@ internal static class UiHostSmoke
 
             check(ItemsContain(itemsPath, "宿主拖我.txt"), "真资源管理器拖进宿主窗口：文件进了共享区");
 
+            // 新窗口：两个页签、视角文案、本机昵称与打开接收目录入口都还在（跨进程 UiHost）。
             // 关掉共享窗不该把宿主带走：面板 / 截图 / 速记 / 设置都住在它里面
             // （用户报过：从面板打开局域网共享，关掉之后所有窗口都打不开）。
             IntPtr share = WaitWindow("局域网共享", 6000);
             check(share != IntPtr.Zero, "共享窗口找得到");
             if (share != IntPtr.Zero)
             {
+                check(FindNode(share, "收发") && FindNode(share, "设置"),
+                    "宿主共享窗有「收发」「设置」两个页签");
+                check(FindNode(share, "发送") && FindNode(share, "接收"),
+                    "宿主共享窗是主机端视角：发送 / 接收");
+                check(FindNode(share, "主机：") || FindNode(share, "主机"),
+                    "宿主共享窗显示主机临时昵称");
+                check(FindNode(share, "打开接收目录"),
+                    "宿主共享窗有「打开接收目录」入口");
+                check(FindNode(share, "传输"),
+                    "宿主共享窗有「传输」卡片");
+
                 PostMessage(share, WmClose, IntPtr.Zero, IntPtr.Zero);
                 for (int i = 0; i < 30 && IsWindowVisible(share); i++) Thread.Sleep(100);
 
@@ -100,9 +114,33 @@ internal static class UiHostSmoke
             {
                 if (backup != null) File.WriteAllBytes(itemsPath, backup);
                 else if (File.Exists(itemsPath)) File.Delete(itemsPath);
+                if (receivedBackup != null) File.WriteAllBytes(receivedPath, receivedBackup);
+                else if (File.Exists(receivedPath)) File.Delete(receivedPath);
             }
             catch { /* 还原失败不该让整段变红 */ }
         }
+    }
+
+    /// <summary>UIA 快照里有没有名字含 <paramref name="part"/> 的节点（产品的 ControlTargets，反射调）。</summary>
+    private static bool FindNode(IntPtr hwnd, string part)
+    {
+        try
+        {
+            Type targets = typeof(LTools.Core.Share.ShareOptions).Assembly
+                .GetType("LTools.Features.ControlTargets", true)!;
+            object tree = targets.GetMethod("Snapshot")!.Invoke(null, new object[] { hwnd, 14, 1200 })!;
+            var nodes = (System.Collections.IEnumerable)tree.GetType().GetProperty("Nodes")!.GetValue(tree)!;
+            foreach (object node in nodes)
+            {
+                if (node.GetType().GetProperty("Name")?.GetValue(node) is string name
+                    && name.Contains(part, StringComparison.Ordinal)) return true;
+            }
+        }
+        catch
+        {
+            // UIA 偶发失败不让冒烟抛异常
+        }
+        return false;
     }
 
     /// <summary>等一个标题包含 <paramref name="titlePart"/> 的可见顶层窗口。</summary>

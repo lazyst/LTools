@@ -4,10 +4,12 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Core.Share;
 using LTools.Features;
+using LTools.Features.Units.Tools;
 
 namespace LTools.Core.SelfTest;
 
@@ -26,10 +28,15 @@ internal static class ShareSuite
         cases.Add(new("share", "清单：原地添加 / 持久化 / 移除不动原文件", Items));
         cases.Add(new("share", "文字落盘进 files/ 并加清单", Texts));
         cases.Add(new("share", "对方发来的文字只进 inbox/，不进清单", InboxTexts));
-        cases.Add(new("share", "配置归一：端口 / 上限 / 令牌形状", Options));
+        cases.Add(new("share", "配置归一：端口 / 单文件字节上限 / 令牌形状 / 昵称", Options));
+        cases.Add(new("share", "单文件上限解析与显示（0 = 不限，默认 4 GiB）", UploadLimits));
+        cases.Add(new("share", "接收清单：只认通过共享接收的文件，记来源与重名 (2)", ReceivedManifest));
+        cases.Add(new("share", "连接端临时昵称注册表：内存保存、重启清空、不是认证", PeerRegistry));
         cases.Add(new("share", "「接收」三档：选项文案 / 落盘用英文键", InboundModes));
-        cases.Add(new("share", "收到的目录：默认 / 自定义 / 归一", InboxDirs));
+        cases.Add(new("share", "接收目录：默认 / 自定义 / 归一", InboxDirs));
         cases.Add(new("share", "子网判断与地址优先级", Subnets));
+        cases.Add(new("share", "配置规则：上限非负 / 主机昵称长度", ConfigRules));
+        cases.Add(new("share", "传输任务：百分比 / 速度 / 剩余时间 / 状态流转与取消", Transfers));
         cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
     }
 
@@ -149,8 +156,8 @@ internal static class ShareSuite
             Check.True(path.StartsWith(store.InboxDir, StringComparison.OrdinalIgnoreCase), "落在 inbox/");
             Check.True(File.Exists(path), "文件写出来了");
             Check.Equal("手机发来的", File.ReadAllText(path), "内容一致");
-            Check.Equal(0, store.Items().Count, "不进本机发出去的清单");
-            Check.Equal(1, store.Inbox().Count, "「收到的」里能看到");
+            Check.Equal(0, store.Items().Count, "不进本机发送清单");
+            Check.Equal(1, store.Inbox().Count, "「接收」里能看到");
         }
         finally
         {
@@ -162,8 +169,13 @@ internal static class ShareSuite
     {
         Check.Equal(ShareOptions.DefaultPort,
             new ShareOptions { Port = 80 }.Normalized().Port, "端口越界回落默认");
-        Check.Equal(4096, new ShareOptions { MaxUploadMb = 99999 }.Normalized().MaxUploadMb, "上限钳制");
-        Check.Equal(1, new ShareOptions { MaxUploadMb = 0 }.Normalized().MaxUploadMb, "下限钳制");
+        Check.Equal(4L * 1024 * 1024 * 1024, new ShareOptions().MaxUploadBytes, "默认单文件上限 4 GiB");
+        Check.Equal(0, new ShareOptions { MaxUploadBytes = 0 }.Normalized().MaxUploadBytes, "0 = 不限保留");
+        long sixtyFour = 64L * 1024 * 1024 * 1024;
+        Check.Equal(sixtyFour, new ShareOptions { MaxUploadBytes = sixtyFour }.Normalized().MaxUploadBytes,
+            "64 GiB 原样保留（没有 4096 MB 硬顶）");
+        Check.Equal(ShareOptions.DefaultMaxUploadBytes,
+            new ShareOptions { MaxUploadBytes = -1 }.Normalized().MaxUploadBytes, "负值归一回落默认");
 
         Check.Equal("abcdef0123456789",
             new ShareOptions { Token = "ABCDEF0123456789" }.Normalized().Token, "令牌转小写");
@@ -177,6 +189,336 @@ internal static class ShareSuite
         string fresh = ShareOptions.NewToken();
         Check.Equal(16, fresh.Length, "新令牌 16 位");
         Check.True(fresh.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'), "小写十六进制");
+
+        Check.Equal("小李 的主机", ShareOptions.CleanDeviceName("  小李\t 的主机  "), "临时昵称折叠空白");
+        Check.Equal(40, ShareOptions.CleanDeviceName(new string('名', 80)).Length, "临时昵称限 40 字符");
+        Check.Equal("未知连接端", ShareOptions.CleanDeviceName("   "), "空昵称回落未知连接端");
+        Check.Equal(ShareOptions.CleanDeviceName(Environment.MachineName, "主机"),
+            ShareOptions.ResolveDeviceName(""), "主机昵称留空用机器名");
+        Check.Equal("我的主机", ShareOptions.ResolveDeviceName(" 我的主机 "), "主机昵称可改");
+    }
+
+    private static void UploadLimits()
+    {
+        Check.Equal("不限", ShareOptions.DescribeUploadLimit(0), "0 显示不限");
+        Check.Equal("200 MB", ShareOptions.DescribeUploadLimit(200L * 1024 * 1024), "200 MB");
+        Check.Equal("4 GB", ShareOptions.DescribeUploadLimit(4L * 1024 * 1024 * 1024), "4 GB");
+        Check.Equal("16 GB", ShareOptions.DescribeUploadLimit(16L * 1024 * 1024 * 1024), "16 GB");
+        Check.Equal("64 GB", ShareOptions.DescribeUploadLimit(64L * 1024 * 1024 * 1024), "64 GB");
+        Check.Equal("1 KB", ShareOptions.DescribeUploadLimit(1024L), "1 KB 小值");
+        Check.Equal("512 KB", ShareOptions.DescribeUploadLimit(512L * 1024), "整数 KB 不折算成 0.5 MB");
+        Check.Equal("1.5 GB", ShareOptions.DescribeUploadLimit(1610612736L), "小数 GB 保留实际值");
+        Check.Equal("3 B", ShareOptions.DescribeUploadLimit(3L), "3 B 按字节显示");
+        Check.Equal(("0", "MB"), ShareOptions.FormatUploadEditor(0), "0 回填为 0 + 默认 MB");
+        Check.Equal(("512", "KB"), ShareOptions.FormatUploadEditor(512L * 1024), "512 KB 回填整数 KB");
+        Check.Equal(("4", "MB"), ShareOptions.FormatUploadEditor(4L * 1024 * 1024), "4 MB 回填整数 MB");
+        Check.Equal(("1.5", "GB"), ShareOptions.FormatUploadEditor(1610612736L), "1.5 GB 回填小数 GB");
+        Check.Equal(("3", "B"), ShareOptions.FormatUploadEditor(3L), "3 B 回填字节");
+        Check.True(ShareOptions.UploadUnits.SequenceEqual(new[] { "B", "KB", "MB", "GB", "TB" }),
+            "自定义单位五档：B / KB / MB / GB / TB");
+
+        // 纯数字按旁侧单位（默认 MB），显式单位优先且大小写不敏感。
+        Check.True(ShareOptions.TryParseUploadLimit("4", "GB", out long b1, out _) && b1 == 4L * 1024 * 1024 * 1024,
+            "自定义 4 GB");
+        Check.True(ShareOptions.TryParseUploadLimit("200", "MB", out long b2, out _) && b2 == 200L * 1024 * 1024,
+            "自定义 200 MB");
+        Check.True(ShareOptions.TryParseUploadLimit("1024", "KB", out long b1024kb, out _) && b1024kb == 1024L * 1024,
+            "纯数字 1024 + KB");
+        Check.True(ShareOptions.TryParseUploadLimit("1024", null, out long bDefault, out _) && bDefault == 1024L * 1024 * 1024,
+            "纯数字默认按 MB");
+        Check.True(ShareOptions.TryParseUploadLimit("0", "GB", out long b0, out _) && b0 == 0, "0 = 不限");
+        Check.True(ShareOptions.TryParseUploadLimit("0", "TB", out long b0tb, out _) && b0tb == 0, "0 带任意合法单位 = 不限");
+        Check.True(ShareOptions.TryParseUploadLimit("1024", "gb", out long b3, out _)
+                   && b3 == 1024L * 1024 * 1024 * 1024,
+            "GB 大小写不敏感，1024 GB 合法无隐藏上限");
+        Check.True(ShareOptions.TryParseUploadLimit("1.5", "GB", out long b4, out _) && b4 == 1610612736L,
+            "支持小数 GB");
+        Check.True(ShareOptions.TryParseUploadLimit("1.5", "MB", out long b4m, out _) && b4m == 1572864L,
+            "支持小数 MB");
+        Check.True(ShareOptions.TryParseUploadLimit("4mb", "GB", out long b4mb, out _) && b4mb == 4L * 1024 * 1024,
+            "带单位写法 4mb（显式单位优先于旁侧单位）");
+        Check.True(ShareOptions.TryParseUploadLimit("4MB", null, out long b4MB, out _) && b4MB == 4L * 1024 * 1024,
+            "带单位写法 4MB");
+        Check.True(ShareOptions.TryParseUploadLimit("4 MB", null, out long b4Space, out _) && b4Space == 4L * 1024 * 1024,
+            "数字与单位间可有空格 4 MB");
+        Check.True(ShareOptions.TryParseUploadLimit("1.5GB", null, out long b15, out _) && b15 == 1610612736L,
+            "带单位小数 1.5GB");
+        Check.True(ShareOptions.TryParseUploadLimit("512KB", null, out long b512, out _) && b512 == 512L * 1024,
+            "带单位写法 512KB");
+        Check.True(ShareOptions.TryParseUploadLimit("2tb", null, out long b2t, out _) && b2t == 2L * 1024 * 1024 * 1024 * 1024,
+            "带单位写法 2tb");
+        Check.True(ShareOptions.TryParseUploadLimit("3B", null, out long b3b, out _) && b3b == 3L,
+            "带单位写法 3B");
+        Check.True(ShareOptions.TryParseUploadLimit("0.5B", null, out long bHalf, out _) && bHalf == 1L,
+            "小数按字节四舍五入（0.5 B → 1 B）");
+        Check.True(ShareOptions.TryParseUploadLimit(long.MaxValue.ToString(), "B", out long bMax, out _)
+                   && bMax == long.MaxValue,
+            "上界 long.MaxValue 字节可保存");
+        Check.True(ShareOptions.TryParseUploadLimit("7", "TB", out long b7t, out _) && b7t == 7L * 1024 * 1024 * 1024 * 1024,
+            "7 TB 合法（高于旧 4 GB 硬顶）");
+
+        Check.False(ShareOptions.TryParseUploadLimit("-1", "GB", out _, out string? e1), "负数拒绝");
+        Check.True(e1 != null && e1.Contains("负", StringComparison.Ordinal), "负数有原因");
+        Check.False(ShareOptions.TryParseUploadLimit("abc", "MB", out _, out _), "非数字拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("4XB", null, out _, out _), "未知单位拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("10", "XB", out _, out _), "旁侧未知单位拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("1.2.3MB", null, out _, out _), "多个小数点拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("0.4B", null, out _, out string? e2), "不足 1 字节拒绝");
+        Check.True(e2 != null && e2.Contains("过小", StringComparison.Ordinal), "过小有原因");
+        Check.False(ShareOptions.TryParseUploadLimit("", "MB", out _, out _), "空值拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("999999999999999", "GB", out _, out _), "溢出拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("8388608", "TB", out _, out _), "超过 long.MaxValue 拒绝");
+        Check.False(ShareOptions.TryParseUploadLimit("9223372036854775808", "B", out _, out _),
+            "long.MaxValue + 1 字节拒绝");
+
+        Check.Equal(6, ShareOptions.UploadPresets.Count, "预设六档");
+        Check.Equal("不限", ShareOptions.UploadPresets[^1].Value, "最后一档是不限");
+        Check.Equal(0L, ShareOptions.UploadPresets[^1].Key, "不限 = 0 字节");
+
+        var unit = new ShareConfigureUnit();
+        Check.True(unit.Spec.Description.Contains("maxUploadBytes：-1 = 不改、0 = 不限", StringComparison.Ordinal),
+            "shareConfigure 说明准确写清 -1 = 不改、0 = 不限");
+        Check.False(unit.Spec.Description.Contains("0 = 不改", StringComparison.Ordinal),
+            "shareConfigure 说明不再残留 0 = 不改 的旧口径");
+        InputSpec? input = unit.Spec.Inputs.FirstOrDefault(i => i.Key == "maxUploadBytes");
+        Check.True(input != null, "shareConfigure 输入声明 maxUploadBytes");
+        Check.Equal(-1d, input!.Default!.AsNumber(), "shareConfigure 默认 -1 = 不改");
+        Check.True(input.Description?.Contains("0 = 不限", StringComparison.Ordinal) == true, "说明写清 0 = 不限");
+        Check.True(unit.Spec.Outputs.Any(o => o.Key == "maxUploadBytes"), "shareConfigure 输出 maxUploadBytes");
+        Check.True(unit.Spec.Inputs.All(i => i.Key != "maxUploadMb"), "不再有 maxUploadMb 旧输入");
+    }
+
+    private static void ReceivedManifest()
+    {
+        string root = TempDir();
+        try
+        {
+            // 第一次建清单：默认 inbox 里已有的文件收成「未知连接端」，不丢升级前的接收文件。
+            string defaultInbox = Path.Combine(root, "inbox");
+            Directory.CreateDirectory(defaultInbox);
+            File.WriteAllText(Path.Combine(defaultInbox, "旧文件.txt"), "old");
+
+            var store = new ShareStore(root);
+            IReadOnlyList<ShareInboxFile> seeded = store.Inbox();
+            Check.Equal(1, seeded.Count, "升级首次建清单纳入默认 inbox 既有文件");
+            Check.Equal("旧文件.txt", seeded[0].Name, "既有文件名保留");
+            Check.Equal("未知连接端", seeded[0].FromName, "旧文件来源标未知连接端");
+            Check.True(File.Exists(store.ReceivedPath), "清单落在共享区 received.json");
+            Check.False(File.Exists(Path.Combine(defaultInbox, "received.json")), "清单不放进接收目录");
+
+            // 目录里后来手工放进去的文件不在清单里 → 不列出、也不在下载边界里。
+            File.WriteAllText(Path.Combine(defaultInbox, "不该暴露.txt"), "secret");
+            Check.False(store.Inbox().Any(f => f.Name == "不该暴露.txt"), "目录里非共享接收的文件不列出");
+            Check.False(store.HasInboxFile("不该暴露.txt"), "目录里非共享接收的文件不能下载");
+            Check.True(store.HasInboxFile("旧文件.txt"), "清单里的旧文件可下载");
+            Check.False(store.RemoveInbox("不该暴露.txt"), "非清单文件不能通过 RemoveInbox 删除");
+            Check.True(File.Exists(Path.Combine(defaultInbox, "不该暴露.txt")), "非清单文件原样保留");
+
+            // 通过共享接收文字：记来源 client + 临时昵称；重名自动加 (2)。
+            string p1 = store.AddInboxText("你好", "你好.txt", "client-a", "小王");
+            Check.Equal("你好.txt", Path.GetFileName(p1), "首个名字");
+            Check.Equal("你好 (2).txt", Path.GetFileName(store.AddInboxText("再来", "你好.txt", "client-b", " 小李 ")),
+                "重名加 (2)");
+            IReadOnlyList<ShareInboxFile> listed = store.Inbox();
+            ShareInboxFile? a = listed.FirstOrDefault(f => f.Name == "你好.txt");
+            ShareInboxFile? b = listed.FirstOrDefault(f => f.Name == "你好 (2).txt");
+            Check.True(a is { FromName: "小王", FromClientId: "client-a" }, "记录来源昵称与 clientId");
+            Check.True(b is { FromName: "小李" }, "来源昵称会去空白");
+
+            // 重启（新 store 实例）后清单与来源都还在。
+            var reopened = new ShareStore(root);
+            ShareInboxFile? again = reopened.Inbox().FirstOrDefault(f => f.Name == "你好.txt");
+            Check.True(again is { FromName: "小王", FromClientId: "client-a" }, "重启后来源还在");
+            Check.True(reopened.RemoveInbox("你好.txt"), "删除清单内文件成功");
+            Check.False(File.Exists(p1), "文件真的删掉");
+            Check.False(reopened.Inbox().Any(f => f.Name == "你好.txt"), "删后不再列出");
+            Check.False(reopened.HasInboxFile("你好.txt"), "删后不能再下载");
+
+            // 自定义目录：原有文件不暴露；仅清单里通过共享接收的文件可见。
+            string custom = Path.Combine(root, "custom-inbox");
+            Directory.CreateDirectory(custom);
+            File.WriteAllText(Path.Combine(custom, "私人.txt"), "private");
+            reopened.UseInbox(custom);
+            Check.Equal(0, reopened.Inbox().Count, "自定义目录原有文件不列出");
+            Check.False(reopened.HasInboxFile("私人.txt"), "自定义目录原有文件不能下载");
+
+            string partDir = reopened.PartialDir;
+            Directory.CreateDirectory(partDir);
+            string partial = Path.Combine(partDir, "u1.part");
+            File.WriteAllBytes(partial, new byte[] { 1, 2, 3 });
+            string committed = reopened.CommitInboxFile(partial, "报告.pdf", "cid-9", "平板");
+            Check.Equal("报告.pdf", Path.GetFileName(committed), "分片落进自定义目录");
+            ShareInboxFile? got = reopened.Inbox().SingleOrDefault(f => f.Name == "报告.pdf");
+            Check.True(got is { FromName: "平板", FromClientId: "cid-9", Size: 3 }, "Commit 记录来源大小");
+            Check.False(reopened.Inbox().Any(f => f.Name == "私人.txt"), "仍不暴露目录原有文件");
+            Check.False(reopened.HasInboxFile("私人.txt"), "原有文件仍不能下载");
+            Check.True(reopened.HasInboxFile("报告.pdf"), "清单内文件可下载");
+            Check.True(File.Exists(Path.Combine(root, "received.json")), "清单留在共享区数据根");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    private static void PeerRegistry()
+    {
+        Check.Equal("abc-123_x.y", SharePeerRegistry.CleanClientId(" abc-123_x.y "), "clientId 保留安全字符");
+        Check.Equal("ab", SharePeerRegistry.CleanClientId("a b"), "clientId 去掉空白");
+        Check.Equal("", SharePeerRegistry.CleanClientId(""), "空 clientId 为空");
+        Check.Equal(64, SharePeerRegistry.CleanClientId(new string('a', 100)).Length, "clientId 限 64");
+        Check.Equal("未知连接端", SharePeerRegistry.CleanName(""), "空昵称兜底");
+
+        var registry = new SharePeerRegistry();
+        SharePeer first = registry.Register("c1", "  手机  ");
+        Check.Equal("c1", first.ClientId, "clientId");
+        Check.Equal("手机", first.Name, "昵称归一");
+        SharePeer updated = registry.Register("c1", "新手机");
+        Check.Equal("新手机", updated.Name, "同 clientId 可改名");
+        Check.Equal(1, registry.Snapshot().Count, "同 clientId 只占一条");
+        registry.Register("c2", "");
+        Check.Equal("未知连接端", registry.Find("c2")?.Name, "没带昵称回落未知连接端");
+        Check.Equal(2, registry.Snapshot().Count, "两个连接端");
+
+        registry.Clear();
+        Check.Equal(0, registry.Snapshot().Count, "重启/停止清空临时昵称");
+        Check.Equal("未知连接端", registry.Register("c1", "").Name, "清空后重新登记是新的临时昵称");
+    }
+
+    private static void Transfers()
+    {
+        Check.Equal(0, ShareTransferMath.Percent(0, 100), "0%");
+        Check.Equal(50, ShareTransferMath.Percent(50, 100), "50%");
+        Check.Equal(100, ShareTransferMath.Percent(150, 100), "超过总量封顶 100%");
+        Check.Equal("64%", ShareTransferMath.FormatPercent(64, 100), "百分比格式化");
+        Check.Equal("—", ShareTransferMath.FormatPercent(0, 0), "无总长不显示百分比");
+        Check.Equal("512 B/s", ShareTransferMath.FormatSpeed(512), "速度 B/s");
+        Check.Equal("1.5 KB/s", ShareTransferMath.FormatSpeed(1536), "速度 KB/s");
+        Check.Equal("2.0 MB/s", ShareTransferMath.FormatSpeed(2 * 1024 * 1024), "速度 MB/s");
+        Check.Equal("0 B/s", ShareTransferMath.FormatSpeed(0), "零速度");
+        Check.Equal("计算中", ShareTransferMath.FormatEta(null), "未知 ETA 显示计算中");
+        Check.Equal("即将完成", ShareTransferMath.FormatEta(0), "剩余 0 秒");
+        Check.Equal("8 秒", ShareTransferMath.FormatEta(8), "秒");
+        Check.Equal("1 分 5 秒", ShareTransferMath.FormatEta(65), "分秒");
+        Check.Equal("1 小时 2 分", ShareTransferMath.FormatEta(3720), "小时分");
+        Check.True(ShareTransferMath.EstimateRemainingSeconds(0, 100, 100) == null, "刚开始不估 ETA");
+        Check.True(ShareTransferMath.EstimateRemainingSeconds(50, 0, 100) == null, "无总长不估 ETA");
+        Check.True(ShareTransferMath.EstimateRemainingSeconds(50, 100, 0) == null, "无速度不估 ETA");
+        Check.Equal(5L, ShareTransferMath.EstimateRemainingSeconds(50, 100, 10), "剩余时间 = 剩余字节 / 速度");
+        Check.Equal(0L, ShareTransferMath.EstimateRemainingSeconds(100, 100, 10), "已完成剩余 0");
+
+        var meter = new ShareSpeedMeter();
+        meter.Reset(0, 0);
+        Check.Equal(0d, meter.SpeedAt(0.1), "单样本速度为 0");
+        meter.Record(100, 0.1);
+        Check.Equal(0d, meter.SpeedAt(0.2), "跨度不足 0.25 秒不给速度");
+        meter.Record(500, 0.5);
+        Check.Equal(1000d, meter.SpeedAt(0.5), "0.5 秒 500 字节 = 1000 B/s");
+        meter.Record(3500, 3.5);
+        Check.Equal(1000d, meter.SpeedAt(3.5), "滑动窗口按最近 3 秒算（3000 / 3）");
+        meter.Reset(500, 10);
+        meter.Record(500, 10.5);
+        Check.Equal(0d, meter.SpeedAt(10.5), "无进度不给速度");
+
+        var board = new ShareTransferBoard();
+        int finished = 0;
+        board.Finished += _ => finished++;
+        ShareTransferHandle rx = board.StartReceive("up-1", "a.bin", "手机", 1000, 0);
+        Check.Equal(1, board.Snapshot().Count, "接收任务建立");
+        Check.Equal(ShareTransferKind.Receive, board.Snapshot()[0].Kind, "类型 Receive");
+        Check.True(board.IsReceiveActive("up-1"), "活跃接收任务 IsReceiveActive 为真");
+        Check.False(board.IsReceiveActive("not-started"), "不存在的 uploadId IsReceiveActive 为假");
+        rx.Report(250);
+        Check.Equal(250L, board.Snapshot()[0].DoneBytes, "进度更新");
+        Check.Equal(25, board.Snapshot()[0].Percent, "百分比 25%");
+        Check.True(board.Cancel(rx.Id), "取消返回成功");
+        Check.Equal(ShareTransferState.Cancelling, board.Snapshot()[0].State, "取消中状态");
+        Check.True(board.IsReceiveActive("up-1"), "取消中仍视为活跃接收（不允许清除）");
+        Check.True(rx.Token.IsCancellationRequested, "取消令牌触发");
+        Check.True(board.IsReceiveCancelled("up-1"), "取消后标记 uploadId");
+        Check.True(rx.Cancelled("已取消"), "操作侧收尾为已取消");
+        Check.Equal(0, board.Snapshot().Count, "终态后从进行中移除");
+        Check.False(board.IsReceiveActive("up-1"), "终态移除后不再活跃");
+        Check.Equal(1, finished, "触发终态通知");
+
+        ShareTransferHandle tx = board.StartSend("发送.bin", "平板", 200);
+        tx.Report(100);
+        Check.Equal(50, board.Snapshot().Single().Percent, "下载任务 50%");
+        Check.True(tx.Complete("发送.bin"), "下载完成");
+        Check.Equal(0, board.Snapshot().Count, "完成后移除");
+
+        ShareTransferHandle? save1 = board.TryStartSaveAs("报告.pdf", @"C:\temp\a.pdf", 100);
+        Check.True(save1 != null, "另存为任务建立");
+        Check.True(board.TryStartSaveAs("报告.pdf", @"c:\TEMP\a.pdf", 100) == null, "同一目标拒绝重复另存为");
+        ShareTransferHandle? save2 = board.TryStartSaveAs("报告.pdf", @"C:\temp\b.pdf", 100);
+        Check.True(save2 != null, "不同目标允许同时另存为");
+        Check.True(save1!.Fail("磁盘空间不足"), "另存为失败登记");
+        Check.Equal(ShareTransferKind.SaveAs, board.Snapshot().Single().Kind, "另一保存任务仍在");
+        Check.True(board.Snapshot().Single().Error == "", "失败任务不污染其他任务");
+        Check.True(save2!.CompleteWith(() => { }, "报告.pdf"), "另存为完成提交在任务表锁内执行");
+        Check.Equal(0, board.Snapshot().Count, "提交后移除");
+        Check.Equal(4, finished, "终态通知：取消 / 完成 / 失败 / 提交完成各一次");
+
+        // 同一 uploadId 重入：旧代句柄的任何调用都不能影响新任务，也不能触发终态提示。
+        var genBoard = new ShareTransferBoard();
+        int genFinished = 0;
+        genBoard.Finished += _ => genFinished++;
+        ShareTransferHandle oldRx = genBoard.StartReceive("up-dup", "a.bin", "旧手机", 1000, 0);
+        ShareTransferHandle newRx = genBoard.StartReceive("up-dup", "a.bin", "新手机", 1000, 0);
+        oldRx.Report(900);
+        Check.Equal(0L, genBoard.Snapshot().Single().DoneBytes, "旧代句柄进度上报不影响新任务");
+        Check.False(oldRx.Fail("旧失败"), "旧代失败不影响新任务");
+        Check.False(oldRx.Cancelled("旧取消"), "旧代取消不影响新任务");
+        oldRx.AbortByPeer();
+        ShareTransferSnapshot currentRx = genBoard.Snapshot().Single();
+        Check.Equal(ShareTransferState.Active, currentRx.State, "旧代句柄调用后新任务仍 Active");
+        Check.Equal("新手机", currentRx.PeerName, "新任务保留自己的对端昵称");
+        Check.Equal(0, genFinished, "旧代调用不触发终态通知");
+        newRx.Report(400);
+        Check.Equal(400L, genBoard.Snapshot().Single().DoneBytes, "新任务仍可继续上报进度");
+        Check.True(newRx.Complete(), "新任务可正常完成");
+        Check.Equal(0, genBoard.Snapshot().Count, "新任务完成后移除");
+        Check.Equal(1, genFinished, "只有新任务触发一次终态通知");
+
+        // 旧代取消的 1.2 秒兜底定时器也只能收尾旧代，不得移除同 uploadId 的新任务。
+        ShareTransferHandle timedOld = genBoard.StartReceive("up-timer", "t.bin", "旧手机", 100, 0);
+        Check.True(genBoard.Cancel(timedOld.Id), "旧代接收任务进入取消中");
+        ShareTransferHandle timedNew = genBoard.StartReceive("up-timer", "t.bin", "新手机", 100, 0);
+        Check.False(timedOld.Cancelled("已取消"), "被替换后旧代取消收尾为空操作");
+        System.Threading.Thread.Sleep(1400);
+        ShareTransferSnapshot afterGrace = genBoard.Snapshot().Single();
+        Check.Equal(ShareTransferState.Active, afterGrace.State, "旧代取消的兜底定时器不移除新一代任务");
+        Check.Equal(1, genFinished, "旧代兜底定时器不触发终态通知");
+        Check.True(timedNew.Complete(), "新一代任务可正常完成");
+        Check.Equal(2, genFinished, "新一代完成只通知一次");
+    }
+
+    private static void ConfigRules()
+    {
+        SettingsFile Ok(long bytes, string device = "") => new()
+        {
+            Share = new ShareOptions { MaxUploadBytes = bytes, DeviceName = device },
+        };
+
+        List<ConfigIssue> negative = ConfigFieldRules.ValidateSettings(Ok(-1));
+        Check.True(negative.Any(i => i.Path == "/share/maxUploadBytes"), "负数上限报 /share/maxUploadBytes");
+        Check.False(ConfigFieldRules.ValidateSettings(Ok(0)).Any(i => i.Path == "/share/maxUploadBytes"),
+            "0 = 不限通过校验");
+        Check.False(ConfigFieldRules.ValidateSettings(Ok(64L * 1024 * 1024 * 1024))
+            .Any(i => i.Path == "/share/maxUploadBytes"), "64 GiB 通过校验（没有 4096 硬顶）");
+        Check.True(ConfigFieldRules.ValidateSettings(Ok(1, new string('名', 41)))
+            .Any(i => i.Path == "/share/deviceName"), "主机昵称超 40 报错");
+        Check.True(ConfigFieldRules.ValidateSettings(Ok(1, "a\nb"))
+            .Any(i => i.Path == "/share/deviceName"), "主机昵称控制字符报错");
+
+        SettingsFile file = Ok(0, " 我的主机 ");
+        ConfigFieldRules.NormalizeSettings(file);
+        Check.Equal(0L, file.Share.MaxUploadBytes, "归一保留 0 = 不限");
+        Check.Equal("我的主机", file.Share.DeviceName, "昵称归一去掉两头空白");
+
+        SettingsFile neg = Ok(-5);
+        ConfigFieldRules.NormalizeSettings(neg);
+        Check.Equal(ShareOptions.DefaultMaxUploadBytes, neg.Share.MaxUploadBytes, "归一负值回落默认 4 GiB");
     }
 
     private static void InboundModes()
@@ -236,9 +578,9 @@ internal static class ShareSuite
                 "分片目录也跟着挪");
 
             store.EnsureLayout();
-            string path = store.AddInboxText("收到的文字");
-            Check.True(path.StartsWith(custom, StringComparison.OrdinalIgnoreCase), "收到的文字落自定义目录");
-            Check.Equal(1, store.Inbox().Count, "「收到的」列的是自定义目录");
+            string path = store.AddInboxText("接收的文字");
+            Check.True(path.StartsWith(custom, StringComparison.OrdinalIgnoreCase), "接收的文字落自定义目录");
+            Check.Equal(1, store.Inbox().Count, "「接收」列的是自定义目录");
             Check.False(File.Exists(Path.Combine(defaultInbox, Path.GetFileName(path))), "默认目录里没有它");
 
             store.UseInbox("");
@@ -301,16 +643,16 @@ internal static class ShareSuite
         Check.Throws<ActionException>(() => ShareActions.Configure(
             new ShareConfigureRequest("bogus", null, null, null, null, false)), "接收方式不认识要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Configure(
-            new ShareConfigureRequest("keep", null, 99999, null, null, false)), "单文件上限越界要拒绝");
+            new ShareConfigureRequest("keep", null, -2L, null, null, false)), "单文件上限小于 -1 要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Configure(
             new ShareConfigureRequest("keep", null, null, "maybe", null, false)), "令牌开关不认识要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Configure(
             new ShareConfigureRequest("keep", null, null, null, "not\\absolute", false)),
-            "收件目录不是绝对路径要拒绝");
+            "接收目录不是绝对路径要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Configure(
             new ShareConfigureRequest("keep", -1, null, null, null, false)), "端口负数要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Configure(
-            new ShareConfigureRequest("keep", null, -1, null, null, false)), "单文件上限负数要拒绝");
+            new ShareConfigureRequest("keep", -1, null, null, null, false)), "端口负数要拒绝");
         Check.Throws<ActionException>(() => ShareActions.List("bogus"), "「哪一组」不认识要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Remove("bogus", "x", null), "删除时「哪一组」不认识要拒绝");
     }

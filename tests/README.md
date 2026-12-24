@@ -179,7 +179,7 @@ dotnet run --no-build                     # 67 条，约 2 秒
 
 ```powershell
 cd tests\ShareSmoke
-dotnet run                                # 90 条，约 10 秒（中间有几次真的拖鼠标）
+dotnet run                                # 约 400 条（含窗口 / Kestrel），约 25 秒
 dotnet run -- --explorer                  # 再加一段：真开资源管理器，把文件拖进窗口（提权时收不到，断言的是这一点）
 dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，真拖一个文件进去，再验关窗不退宿主
 ```
@@ -193,19 +193,25 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 临时数据根（`%TEMP%`），反射启动 `ShareServer`（随机端口），断言：页面与 `/api/state`、
 清单外路径 404、原件下载字节一致并声明 `Accept-Ranges`、分片上传中断后带 `offset` 续传、
 `sha256` 不匹配 422、重复 finish 404、不接受（block）403 + 需要确认的代答拒绝 / 允许、令牌关闭 / 打开两种形态（根路径提示页、
-无令牌 401、带令牌 200）；手机发来的文字只落 `inbox/`、**不进**「发出去的」。用
+无令牌 401、带令牌 200）；手机发来的文字只落 `inbox/`、**不进**发送清单；限流三套独立预算（205 次 append 穿插
+`/api/state` 全部 200、`upload/init` 第 31 次 429、append 独立预算 429 + 真实 `Retry-After`、可控时钟跨分钟恢复）；页面源码断言覆盖
+浏览器超限 `alertdialog` 弹窗（选文件 / 发送预检 / 413 `too_large`、前 5 项 + 其余数量、知道了 / Esc / 遮罩、焦点恢复、无限上限）。用
 `FrameworkReference Microsoft.AspNetCore.App`，因为 Kestrel 的共享框架不在默认输出里。
 
 后半段在**一条 STA 线程**上开真 `ShareWindow`（top-level 语句是 MTA，产品窗口要 STA +
 `Application` + `Themes/Modern.xaml`），断言输入框（只占左栏）/ 两个图标按钮（字形是 MDL2）/
-回车发送 / 右键菜单 / 拖放 / 剪贴板按钮 / 单实例 / 右栏平铺的设置项，以及：
+回车发送 / 右键菜单 / 拖放 / 剪贴板按钮 / 单实例 / 右栏平铺的设置项、光标继承（页签头 Hand、内容 Arrow、
+TextBox IBeam）、单文件上限自由输入（4mb / 1KB / 2TB、轮询不覆盖未应用编辑、非法值保留错误与输入）、
+地址「打开」按钮（可注入 launcher、含令牌 `/s/<token>`、仅 http/https、点地址行不打开）、二维码放大弹层（焦点 / 换址 / 打开 / 复制 / Esc 遮罩关闭）、
+行「打开文件位置」按钮（注入 `RevealLauncher`：发送 / 接收四类行传 `/select,"<路径>"`、缺失 Toast、失效行、批量勾选不改状态）、
+1040×700 紧凑右栏（3 地址 + 1 任务）`ScrollableHeight == 0`，以及：
 - **真鼠标拖放**：先拿一个普通 `Window` 当对照组（证明自动化可用），再拖共享窗口。
   断言用 `AddHandler(..., handledEventsToo: true)`——产品自己的处理器会 `e.Handled = true`，
   普通 `+=` 永远数到 0（踩过）。`DragEventArgs` 只有 internal 构造函数，反射建。
 - **拖放通道**：`AllowDrop`（共享窗口只活在 asInvoker 宿主里，OLE 直通）+ 文件 / 文字 / 图片三种
   载重，同一文件再拖一次不重复。以前那条「手工造 `HDROP` 发 `WM_DROPFILES`」的断言随
   `Views/FileDropBridge` 一起删掉了（那条路实测永远收不到）。
-- 窗口渲染成 `%TEMP%\opencode\share-smoke\window.png`。
+- 窗口渲染到 `%TEMP%\opencode\share-ux-p4\`（`window-main-compact.png`、`window-urls-expanded.png` 等）。
 
 `--explorer` 段：开资源管理器（临时目录）、用产品的 `ControlTargets.Snapshot` 找文件行、
 真鼠标拖进共享窗口。**两条结论都靠它验过**：非提权（用 `explorer.exe <exe> --log --explorer`

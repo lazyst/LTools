@@ -468,6 +468,7 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
         <Setter Property="CaretBrush" Value="{StaticResource TextBrush}"/>
+        <Setter Property="Cursor" Value="IBeam"/>
         <Setter Property="SelectionBrush" Value="{StaticResource EditorSelectionBrush}"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -1595,7 +1596,7 @@
                             </Grid>
                         </Grid>
                         <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1"
-                                          ContentSource="SelectedContent"
+                                          ContentSource="SelectedContent" Cursor="Arrow"
                                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                           KeyboardNavigation.TabIndex="2"
                                           KeyboardNavigation.TabNavigation="Local"
@@ -1613,12 +1614,14 @@
         <Setter Property="Padding" Value="12,0"/>
         <Setter Property="MinHeight" Value="34"/>
         <Setter Property="VerticalAlignment" Value="Stretch"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <!-- 页签项本身是 Arrow：内容继承 Arrow；只把 Hand 设在页签头的模板根上，
+             选中内容区不会整页变成手指光标。 -->
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Grid Background="Transparent">
+                    <Grid x:Name="Root" Background="Transparent" Cursor="Hand">
                         <!-- 悬停块撑满条高：上圆角 = CornerSm，下边直角（不压住 / 不露在 2px 线外）。 -->
                         <Border x:Name="Hover" Background="Transparent" CornerRadius="4,4,0,0"
                                 IsHitTestVisible="False"/>
@@ -1647,6 +1650,7 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5"/>
+                            <Setter TargetName="Root" Property="Cursor" Value="Arrow"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

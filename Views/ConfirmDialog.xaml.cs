@@ -88,10 +88,10 @@ public partial class ConfirmDialog : Window
     /// 超时或对端放弃时要把这扇模态框收掉，否则它会一直压着界面。
     /// **关窗一律从对话框自己的 Dispatcher 投递**，别的线程直接 <c>Close()</c> 会抛。
     /// </remarks>
-    internal static bool Confirm(Window? owner, string title, string message, string okText, CancellationToken cancel)
+    internal static bool Confirm(Window? owner, string title, string message, string okText, CancellationToken cancel, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message, false, false, false, okText, null);
-        ApplyOwner(dlg, owner);
+        ApplyOwner(dlg, owner, topmost);
 
         // 取消可能正好发生在「框还没显示出来」的那一下（注册时 IsVisible 还是 false），
         // 所以显示出来后再补一次——否则这一扇会一直挂着。

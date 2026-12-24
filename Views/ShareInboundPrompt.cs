@@ -49,7 +49,7 @@ internal static class ShareInboundPrompt
 
     /// <summary>
     /// 问一次。<paramref name="what"/> 是「发来的是什么」（如 <c>文件「报告.pdf」（1.2 MB）</c>），
-    /// <paramref name="device"/> 是浏览器报上来的设备名（可能为空）。
+    /// <paramref name="device"/> 是浏览器上报的临时昵称（可能为空）。
     /// </summary>
     public static InboundAnswer Ask(string? device, string what, CancellationToken cancel)
     {
@@ -95,11 +95,14 @@ internal static class ShareInboundPrompt
 
     private static bool Show(string? device, string what, CancellationToken cancel)
     {
-        string who = string.IsNullOrWhiteSpace(device) ? "有设备" : $"「{device.Trim()}」";
+        string who = string.IsNullOrWhiteSpace(device)
+            ? "来自未知连接端的请求"
+            : $"来自连接端「{device.Trim()}」的请求";
         string message =
-            $"{who} 想发来{what}。\n\n" +
-            "允许接收才会存到本机（文字还会放进剪贴板）。";
+            $"{who}：{what}。\n\n" +
+            "仅在允许后保存到主机（文本同时写入剪贴板）。\n" +
+            "临时昵称仅用于显示，不作为身份认证依据。";
 
-        return ConfirmDialog.Confirm(owner: null, "接收确认", message, "允许接收", cancel);
+        return ConfirmDialog.Confirm(owner: null, "接收确认", message, "允许接收", cancel, topmost: true);
     }
 }

@@ -2,10 +2,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using LTools.Core;
 
 namespace LTools.Views;
 
-/// <summary>ShareWindow 的「批量管理」部分：发出去的 / 收到的两组各自多选、全选、删除。</summary>
+/// <summary>ShareWindow 的「批量管理」部分：发送 / 接收两组各自多选、全选、删除。</summary>
 /// <remarks>
 /// 勾选状态存在 <c>_pickedOut</c> / <c>_pickedIn</c>（按行键），列表重建时按它回填，
 /// 所以 1 秒轮询刷新不会把勾选冲掉。<c>BatchBtn</c> 是「批量管理 / 完成」同一个按钮，
@@ -69,7 +70,7 @@ public partial class ShareWindow : Window
         SyncBatchButtons();
     }
 
-    /// <summary>整行点一下（批量模式下）：勾上 / 取消。</summary>
+    /// <summary>点击整行（批量模式）：勾选 / 取消。</summary>
     private void ToggleRowPick(ShareItemRow row)
     {
         row.Selected = !row.Selected;
@@ -96,15 +97,31 @@ public partial class ShareWindow : Window
 
         int copies = rows.Count(r => _store.Find(r.Key[5..])?.Copied == true);
         string message = copies > 0
-            ? $"其中 {copies} 项是副本，会连文件一起删；其余只从共享列表移除，原文件不动。"
-            : "只从共享列表移除，原文件不会被删除。";
+            ? $"其中 {copies} 项为副本，将连同文件一并删除；其余仅从共享列表移除，原文件保持不变。"
+            : "仅从共享列表移除，原文件保持不变。";
 
         if (!ConfirmDialog.Confirm(this, $"移除选中的 {rows.Count} 项？", message, okText: "移除")) return;
 
-        foreach (ShareItemRow row in rows) _store.Remove(row.Key[5..]);
+        int removed = 0;
+        foreach (ShareItemRow row in rows)
+            if (_store.Remove(row.Key[5..])) removed++;
         _pickedOut.Clear();
         _batchOut = false;
+        _listSignature = "";
         ReloadLists();
+
+        int failed = rows.Count - removed;
+        if (removed > 0)
+        {
+            string summary = $"已从共享列表移除 {removed} 项";
+            if (failed > 0) summary += $"，{failed} 项未能移除";
+            ToastService.Show(summary, "发送", failed > 0 ? 3600 : 2400,
+                failed > 0 ? ToastKind.warning : ToastKind.success);
+        }
+        else
+        {
+            ToastService.Show("未能移除任何条目（可能已不存在）", "发送", 3200, ToastKind.error);
+        }
     }
 
     private void InDelete_Click(object sender, RoutedEventArgs e)
@@ -112,13 +129,29 @@ public partial class ShareWindow : Window
         List<ShareItemRow> rows = Rows(incoming: true).Where(r => r.Selected).ToList();
         if (rows.Count == 0) return;
 
-        if (!ConfirmDialog.Confirm(this, $"删除收到的 {rows.Count} 个文件？",
-                "这些文件会从本机删掉，不能恢复。", danger: true, okText: "删除")) return;
+        if (!ConfirmDialog.Confirm(this, $"删除接收的 {rows.Count} 个文件？",
+                "这些文件将从主机删除，且无法恢复。", danger: true, okText: "删除")) return;
 
-        foreach (ShareItemRow row in rows) _store.RemoveInbox(row.Key[6..]);
+        int removed = 0;
+        foreach (ShareItemRow row in rows)
+            if (_store.RemoveInbox(row.Key[6..])) removed++;
         _pickedIn.Clear();
         _batchIn = false;
+        _listSignature = "";
         ReloadLists();
+
+        int failed = rows.Count - removed;
+        if (removed > 0)
+        {
+            string summary = $"已删除 {removed} 个接收文件";
+            if (failed > 0) summary += $"，{failed} 个未能删除（可能被占用或已不存在）";
+            ToastService.Show(summary, "接收", failed > 0 ? 3800 : 2400,
+                failed > 0 ? ToastKind.warning : ToastKind.success);
+        }
+        else
+        {
+            ToastService.Show("未删除任何文件（可能已被占用或已不存在）", "接收", 3600, ToastKind.error);
+        }
     }
 
     // ============ 状态同步 ============

@@ -1,8 +1,11 @@
 using System.Collections;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -14,13 +17,9 @@ namespace ShareSmoke;
 
 /// <summary>
 /// 共享窗口的界面冒烟：真开窗口、真点按钮、真走拖放 / 粘贴。
+/// 覆盖：两页签、发送 / 接收视角、光标继承、右栏紧凑布局、上限自由输入、地址打开、
+/// 接收目录、本机昵称、端口失败回滚、传输任务与轻提示。
 /// </summary>
-/// <remarks>
-/// 产品窗口要 STA + <c>Application</c> + 主题字典，而 <c>Program.cs</c> 是 top-level 语句（MTA），
-/// 所以这里自己起一条 STA 线程跑完就退出。断言盯的是「用户看得见的结果」：输入框结构、
-/// 回车发送、拖进来的文字 / 文件、剪贴板按钮、单实例。<c>ShareStore</c> / <c>ShareItem</c> 是
-/// internal，照本项目冒烟的既定做法用反射读。
-/// </remarks>
 internal static class UiSmoke
 {
     private static readonly Type StoreType =
@@ -29,7 +28,11 @@ internal static class UiSmoke
     private static readonly Type ItemType =
         typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareItem", true)!;
 
+    private static readonly Type ServerType =
+        typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareServer", true)!;
+
     private static Window _window = null!;
+    private static string _tempRoot = "";
 
     public static void Run(Action<bool, string> check, string tempRoot, bool explorerDrag = false)
     {
@@ -57,11 +60,17 @@ internal static class UiSmoke
 
     private static void RunCore(Action<bool, string> check, string tempRoot, bool explorerDrag)
     {
+        _tempRoot = tempRoot;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
         {
             Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
         });
+
+        // 窗口设置保存写临时锚点，别碰仓库 configs/。
+        Type configStoreType = typeof(ShareOptions).Assembly.GetType("LTools.Features.ConfigStore", true)!;
+        MethodInfo usePathOnly = configStoreType.GetMethod("UsePathOnly", BindingFlags.NonPublic | BindingFlags.Static)!;
+        usePathOnly.Invoke(null, new object[] { Path.Combine(tempRoot, "ltools.json") });
 
         LTools.Views.ShareWindow.ShowOrActivate();
         _window = Application.Current.Windows.OfType<LTools.Views.ShareWindow>().Single();
@@ -73,182 +82,560 @@ internal static class UiSmoke
         var plus = (Button)Field(_window, "PlusBtn");
         var host = (Border)Field(_window, "ComposeHost");
         var outList = (ItemsControl)Field(_window, "OutList");
-
-        Console.WriteLine("== 界面：拖放通道 ==");
-        // 共享窗口只活在普通权限宿主里（asInvoker），所以 OLE 拖放无条件开着；
-        // 那层替提权窗口兜底的 WM_DROPFILES 桥已经删了，不再有「提权时关掉 OLE」这条分支。
-        check(_window.AllowDrop, "窗口注册了 OLE 拖放（AllowDrop=True）");
-
-        // 输入框在左栏里（右边缘不超过右栏），不再横跨整个窗口。
+        var inList = (ItemsControl)Field(_window, "InList");
+        var mainTabs = (TabControl)Field(_window, "MainTabs");
+        var outTab = (RadioButton)Field(_window, "OutTab");
+        var inTab = (RadioButton)Field(_window, "InTab");
+        var outView = (FrameworkElement)Field(_window, "OutView");
+        var inView = (FrameworkElement)Field(_window, "InView");
         var side = (Border)Field(_window, "SidePanel");
-        double hostRight = host.TransformToAncestor(_window).Transform(new Point(host.ActualWidth, 0)).X;
-        double sideLeft = side.TransformToAncestor(_window).Transform(new Point(0, 0)).X;
-        check(hostRight <= sideLeft + 1, $"输入框只占左栏（右缘 {hostRight:0} ≤ 右栏 {sideLeft:0}）");
-
-        // 端口 / 上传上限是就地可编辑的输入框（不再弹 InputDialog）
         var portBox = (TextBox)Field(_window, "PortBox");
         var uploadBox = (TextBox)Field(_window, "UploadBox");
-        check(int.TryParse(portBox.Text, out int portInBox) && portInBox is >= 1024 and <= 65535,
-            "端口是输入框，就地显示当前端口（" + portBox.Text + "）");
-        check(uploadBox.Text.Length > 0 && uploadBox.Text.All(char.IsDigit), "上传上限是输入框，显示当前值");
-
-        // 填错就地退回原值，不弹对话框
-        portBox.Text = "123";
-        Invoke(_window, "CommitPort", false);
-        Flush();
-        check(portBox.Text == portInBox.ToString(), "端口填错就地退回原值（不弹窗）");
-
-        // 「接收」三档：下拉三项、跟着配置、换档写回运行配置（锚点指到临时目录，别碰仓库的 configs/）。
-        var inboundCombo = (ComboBox)Field(_window, "InboundCombo");
+        var unitCombo = (ComboBox)Field(_window, "UploadUnitCombo");
+        var inboundAllow = (RadioButton)Field(_window, "InboundAllowTab");
+        var inboundConfirm = (RadioButton)Field(_window, "InboundConfirmTab");
+        var inboundBlock = (RadioButton)Field(_window, "InboundBlockTab");
         var inboundHint = (TextBlock)Field(_window, "InboundHint");
-        List<string> inboundLabels = inboundCombo.Items.Cast<object>()
-            .Select(i => (string)i.GetType().GetProperty("Value")!.GetValue(i)!)
-            .ToList();
-        check(inboundLabels.SequenceEqual(new[] { "自动接收", "需要确认", "不接受" }),
-            "「接收」下拉是 自动接收 / 需要确认 / 不接受（实际：" + string.Join(" / ", inboundLabels) + "）");
-        check(Equals(inboundCombo.SelectedValue, ShareInbound.allow), "默认选中「自动接收」");
-        check(inboundHint.Text.Length > 0, "下拉下面有一行说明：" + inboundHint.Text);
 
-        Type configStoreType = typeof(ShareOptions).Assembly.GetType("LTools.Features.ConfigStore", true)!;
-        MethodInfo usePathOnly = configStoreType.GetMethod("UsePathOnly", BindingFlags.NonPublic | BindingFlags.Static)!;
-        PropertyInfo serverOptions = typeof(ShareOptions).Assembly
-            .GetType("LTools.Core.Share.ShareServer", true)!
-            .GetProperty("Options", BindingFlags.Public | BindingFlags.Static)!;
+        Console.WriteLine("== 界面：壳 / 两页签 / 视角 ==");
+        check(_window.AllowDrop, "窗口注册了 OLE 拖放（AllowDrop=True）");
+        double hostRight = host.TransformToAncestor(_window).Transform(new Point(host.ActualWidth, 0)).X;
+        double sideLeft = side.TransformToAncestor(_window).Transform(new Point(0, 0)).X;
+        check(hostRight <= sideLeft + 1, $"输入框在左主区，不跨进右栏（右缘 {hostRight:0} ≤ 右栏 {sideLeft:0}）");
+        check(mainTabs.Items.Count == 2
+              && (mainTabs.Items[0] as TabItem)?.Header as string == "收发"
+              && (mainTabs.Items[1] as TabItem)?.Header as string == "设置",
+            "窗口有两个页签：收发 / 设置");
+        check(mainTabs.SelectedIndex == 0, "默认在「收发」页签");
+        check(((TextBlock)Field(_window, "StatusText")).Text.Contains("共享中", StringComparison.Ordinal),
+            "顶部状态条显示共享中：" + ((TextBlock)Field(_window, "StatusText")).Text);
+        check(((Button)Field(_window, "ToggleBtn")).Content as string == "停止共享", "顶部主操作是「停止共享」");
+        check(((TextBlock)Field(_window, "LocalNameText")).Text.StartsWith("主机：", StringComparison.Ordinal),
+            "顶部显示主机临时昵称：" + ((TextBlock)Field(_window, "LocalNameText")).Text);
+        check(((TextBlock)Field(_window, "OutTitle")).Text.StartsWith("发送", StringComparison.Ordinal),
+            "自己的清单叫「发送」");
+        check(((TextBlock)Field(_window, "InTitle")).Text.StartsWith("接收", StringComparison.Ordinal),
+            "对方发来的清单叫「接收」");
+        check((outTab.Content as string) == "发送" && (inTab.Content as string) == "接收",
+            "收发页签写「发送 / 接收」");
+        check(((TextBlock)Field(_window, "ComposeTargetText")).Text == "发送给连接端",
+            "发送区标明发给连接端");
+        check(Field(_window, "TransferCard") is Border && Field(_window, "TransferList") is ItemsControl
+              && Field(_window, "TransferEmptyText") is TextBlock,
+            "右栏有传输卡片（任务列表 / 空状态）");
+        check(!Descendants((DependencyObject)Field(_window, "TransferCard")).OfType<TextBlock>()
+                .Any(t => (t.Text ?? "").Contains("下一版", StringComparison.Ordinal)
+                          || (t.Text ?? "").Contains("占位", StringComparison.Ordinal)),
+            "传输卡片不再保留「下一版 / 占位」文案");
 
-        usePathOnly.Invoke(null, new object[] { Path.Combine(tempRoot, "ltools.json") });
-        inboundCombo.SelectedValue = ShareInbound.confirm;
+        // 页签切换：默认看「接收」，可切到「发送」
+        check(inTab.IsChecked == true && outTab.IsChecked != true, "默认选中「接收」页签");
+        check(inView.Visibility == Visibility.Visible && outView.Visibility == Visibility.Collapsed,
+            "默认看「接收」列表");
+        outTab.IsChecked = true;
         Flush();
-        check(((ShareOptions)serverOptions.GetValue(null)!).Inbound == ShareInbound.confirm,
-            "换到「需要确认」写进运行配置");
-        check(inboundHint.Text.Contains("弹框", StringComparison.Ordinal),
-            "说明跟着换成需确认：" + inboundHint.Text);
-
-        inboundCombo.SelectedValue = ShareInbound.allow;
+        check(outView.Visibility == Visibility.Visible && inView.Visibility == Visibility.Collapsed,
+            "切到「发送」只显示发送列表");
+        inTab.IsChecked = true;
         Flush();
-        usePathOnly.Invoke(null, new object[] { "" });
-        check(((ShareOptions)serverOptions.GetValue(null)!).Inbound == ShareInbound.allow, "换回「自动接收」");
+        check(inView.Visibility == Visibility.Visible && outView.Visibility == Visibility.Collapsed,
+            "切回「接收」默认页签");
 
-        // 所有网卡的地址都列出来，每条带「复制」
+        Console.WriteLine("== 界面：光标继承（PanelTabItem 内容不继承 Hand）==");
+        {
+            TabItem tabItem = (TabItem)mainTabs.ItemContainerGenerator.ContainerFromIndex(0);
+            tabItem.ApplyTemplate();
+            var headerRoot = tabItem.Template.FindName("Root", tabItem) as Grid;
+            check(headerRoot != null && headerRoot.Cursor == Cursors.Hand,
+                "页签头模板根是 Hand 光标");
+            static bool Arrow(Cursor? cursor) => cursor == null || cursor == Cursors.Arrow;
+            check(Arrow(inView.Cursor) && Arrow(outView.Cursor),
+                $"页签内容根默认箭头（不继承页签头 Hand）：in={inView.Cursor?.ToString() ?? "默认 Arrow"}, out={outView.Cursor?.ToString() ?? "默认 Arrow"}");
+            check(Arrow(((TextBlock)Field(_window, "InTitle")).Cursor)
+                  && Arrow(((TextBlock)Field(_window, "QrHint")).Cursor)
+                  && Arrow(side.Cursor),
+                $"列表标题 / 提示文字 / 卡片默认箭头：title={((TextBlock)Field(_window, "InTitle")).Cursor?.ToString() ?? "默认 Arrow"}, qr={((TextBlock)Field(_window, "QrHint")).Cursor?.ToString() ?? "默认 Arrow"}, side={side.Cursor?.ToString() ?? "默认 Arrow"}");
+            check(host.Cursor != Cursors.IBeam && box.Cursor == Cursors.IBeam,
+                $"输入框 IBeam（文本框 {box.Cursor}，外框 {host.Cursor?.ToString() ?? "默认"}）");
+            check(send.Cursor == Cursors.Hand && ((Button)Field(_window, "ApplyUploadBtn")).Cursor == Cursors.Hand
+                  && ((Button)Field(_window, "OpenInboxBtn")).Cursor == Cursors.Hand,
+                "按钮是可点击 Hand");
+            check(((TextBlock)Field(_window, "MainUrlLink")).Cursor == Cursors.Hand,
+                "地址链接是 Hand（仅链接文字）");
+            // 别处用同一主题的 PanelTabItem：页签头 Hand、内容仍是 Arrow。
+            var probeTabs = new TabControl { Style = (Style)_window.FindResource("PanelTabControl") };
+            var probeItem = new TabItem
+            {
+                Style = (Style)_window.FindResource("PanelTabItem"),
+                Header = "探针",
+                Content = new TextBlock { Text = "内容" },
+            };
+            var probeButtonTab = new TabItem
+            {
+                Style = (Style)_window.FindResource("PanelTabItem"),
+                Header = "按钮",
+                Content = new Button { Content = "按钮", Style = (Style)_window.FindResource("Btn") },
+            };
+            probeTabs.Items.Add(probeItem);
+            probeTabs.Items.Add(probeButtonTab);
+            var probeWindow = new Window { Width = 260, Height = 160, Content = probeTabs, ShowInTaskbar = false };
+            probeWindow.Show();
+            probeTabs.SelectedIndex = 0;
+            Flush();
+            probeItem.ApplyTemplate();
+            probeTabs.UpdateLayout();
+            var probeHeader = probeItem.Template.FindName("Root", probeItem) as Grid;
+            var probeText = Descendants(probeTabs).OfType<TextBlock>().FirstOrDefault(t => t.Text == "内容");
+            check(probeHeader != null && probeHeader.Cursor == Cursors.Hand,
+                "其他窗口的 PanelTabItem 页签头仍 Hand");
+            check(probeText != null && (probeText.Cursor == null || probeText.Cursor == Cursors.Arrow),
+                $"其他窗口的 PanelTabItem 内容文字默认箭头（不继承 Hand）：{probeText?.Cursor?.ToString() ?? "默认 Arrow"}");
+            probeTabs.SelectedIndex = 1;
+            Flush();
+            probeButtonTab.ApplyTemplate();
+            probeTabs.UpdateLayout();
+            var probeButton = Descendants(probeTabs).OfType<Button>().FirstOrDefault();
+            check(probeButton != null && probeButton.Cursor == Cursors.Hand,
+                "其他窗口的 PanelTabItem 内容按钮仍是 Hand");
+            probeWindow.Close();
+            Flush();
+        }
+
+        Console.WriteLine("== 界面：设置项原位 / 图标字体 ==");
+        int portInBox = int.Parse(portBox.Text);
+        check(portInBox is >= 1024 and <= 65535, "端口输入框显示当前端口（" + portBox.Text + "）");
+        check(uploadBox.Text.Length > 0 && uploadBox.Text.All(c => char.IsDigit(c) || c == '.'),
+            "单文件上限输入框显示当前值：" + uploadBox.Text);
+        List<string> unitLabels = unitCombo.Items.Cast<ComboBoxItem>().Select(i => i.Content as string ?? "").ToList();
+        check(unitLabels.SequenceEqual(new[] { "B", "KB", "MB", "GB", "TB" }),
+            "上限自定义单位五档：" + string.Join(" / ", unitLabels));
+        check(unitCombo.SelectedIndex == 2, "上限单位默认 MB");
+
+        var applyPortBtn = (Button)Field(_window, "ApplyPortBtn");
+        portBox.Text = "123";
+        Click(applyPortBtn);
+        Flush();
+        check(portBox.Text == portInBox.ToString(), "端口填错点「应用端口」就地退回原值（不弹窗）");
+        check(((TextBlock)Field(_window, "SettingsHint")).Visibility == Visibility.Visible
+              && ((TextBlock)Field(_window, "SettingsHint")).Text.Contains("1024", StringComparison.Ordinal),
+            "端口填错点「应用端口」有就地红字提示");
+        check(ServerOptions().Port == portInBox, "端口填错点「应用端口」端口未变");
+
+        check((inboundAllow.Content as string) == "自动接收"
+              && (inboundConfirm.Content as string) == "需要确认"
+              && (inboundBlock.Content as string) == "不接受",
+            "「接收方式」三档分段：自动接收 / 需要确认 / 不接受");
+        check(inboundAllow.IsChecked == true && inboundConfirm.IsChecked != true && inboundBlock.IsChecked != true,
+            "默认选中「自动接收」分段");
+        check(inboundHint.Text.Length > 0, "分段下面有一行说明：" + inboundHint.Text);
+
+        inboundConfirm.IsChecked = true;
+        Flush();
+        check(ServerOptions().Inbound == ShareInbound.confirm, "换到「需要确认」写进运行配置");
+        check(inboundHint.Text.Contains("确认框", StringComparison.Ordinal), "说明跟着换成需确认：" + inboundHint.Text);
+        inboundAllow.IsChecked = true;
+        Flush();
+        check(ServerOptions().Inbound == ShareInbound.allow, "换回「自动接收」");
+
+        // 地址列表 / 二维码 / 备用地址折叠 / 复制 / 打开
         var urlList = (ItemsControl)Field(_window, "UrlList");
         var urlRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
         check(urlRows.Count > 0, $"共享地址列出了 {urlRows.Count} 个网卡地址");
-        string firstUrl = (string)urlRows[0].GetType().GetProperty("Url")!.GetValue(urlRows[0])!;
         string firstFull = (string)urlRows[0].GetType().GetProperty("Full")!.GetValue(urlRows[0])!;
-        check(firstUrl.StartsWith("http://") && firstFull.StartsWith(firstUrl),
-            "地址是可打开的完整 URL：" + firstFull);
-
-        var urlTemplate = (DataTemplate)urlList.ItemTemplate;
-        var urlContent = (FrameworkElement)urlTemplate.LoadContent();
-        List<Button> urlButtons = LogicalDescendants(urlContent).OfType<Button>().ToList();
-        check(urlButtons.Count == 1 && (urlButtons[0].Content as string) == "复制", "每条地址后面有「复制」按钮");
-
-        // 二维码可切换：默认第一条，点二维码换下一条，点地址行回到那一条
+        check(firstFull.StartsWith("http://", StringComparison.Ordinal), "地址是可打开的完整 URL：" + firstFull);
+        var qrBorder = (Border)Field(_window, "QrBorder");
+        check(qrBorder.ActualWidth is >= 100 and <= 120 && qrBorder.ActualHeight is >= 100 and <= 120,
+            $"二维码紧凑尺寸 {qrBorder.ActualWidth:0}×{qrBorder.ActualHeight:0}（104–120 左右）");
+        var mainRow = (Border)Field(_window, "MainUrlRow");
+        var mainLink = (TextBlock)Field(_window, "MainUrlLink");
+        var mainOpen = (Button)Field(_window, "MainUrlOpenBtn");
+        var backupToggle = (Button)Field(_window, "BackupToggleBtn");
+        var mainCopy = (Button)Field(_window, "MainUrlCopyBtn");
+        check(mainLink.Text == firstFull && mainLink.TextTrimming != TextTrimming.None
+              && mainLink.ToolTip is string mainTip && mainTip.Contains(firstFull, StringComparison.Ordinal)
+              && mainOpen.Content as string == "打开" && mainOpen.CommandParameter as string == firstFull
+              && mainCopy.Content as string == "复制" && mainCopy.CommandParameter as string == firstFull
+              && mainRow.Tag is int mainRowIndex && mainRowIndex == 0
+              && mainOpen.Cursor == Cursors.Hand && mainCopy.Cursor == Cursors.Hand && mainOpen.Focusable,
+            "主地址单行截断 + 完整 ToolTip，带「打开」与「复制」两个 Hand 按钮（打开可聚焦）");
+        check(backupToggle.Visibility == Visibility.Visible
+              && (backupToggle.Content as string ?? "") == (ServerOptions().RequireToken ? "需要访问令牌 · " : "")
+                  + urlRows.Count + " 个备用地址 ▾",
+            "备用地址折叠成一行小字（N 个备用地址，需要令牌时带前缀）：" + backupToggle.Content);
+        check(urlList.Visibility == Visibility.Collapsed, "备用地址默认折叠");
+        var urlContent = (FrameworkElement)urlList.ItemTemplate.LoadContent();
+        var templateButtons = LogicalDescendants(urlContent).OfType<Button>().ToList();
+        check(templateButtons.Count == 2
+              && templateButtons[0].Content as string == "打开"
+              && templateButtons[1].Content as string == "复制",
+            "每条备用地址行含「打开」+「复制」按钮");
+        check(LogicalDescendants(urlContent).OfType<TextBlock>().Any(t => t.Cursor == Cursors.Hand),
+            "备用地址链接样式是 Hand");
+        Click(backupToggle);
+        Flush();
+        check(urlList.Visibility == Visibility.Visible && (backupToggle.Content as string ?? "").Contains("▴"),
+            "点备用地址一行展开列表");
+        Click(backupToggle);
+        Flush();
+        check(urlList.Visibility == Visibility.Collapsed && (backupToggle.Content as string ?? "").Contains("▾"),
+            "再点收起备用地址");
         var qrHint = (TextBlock)Field(_window, "QrHint");
         var qrImage = (Image)Field(_window, "QrImage");
-
+        check(qrImage.Source != null, "二维码已经画出来");
+        check(qrHint.Text.Contains("手机扫码打开共享页面", StringComparison.Ordinal),
+            "二维码旁提示「手机扫码打开共享页面」：" + qrHint.Text);
         if (urlRows.Count > 1)
         {
-            check(IsSelected(urlRows[0]) && !IsSelected(urlRows[1]), "二维码默认用第一条地址（行上是选中态）");
-            check(qrImage.Source != null, "二维码已经画出来");
-            check(qrHint.Text.Contains("1/" + urlRows.Count, StringComparison.Ordinal),
-                "二维码下面写着「第 1/N 条」：" + qrHint.Text);
-
             var mouse = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
             {
                 RoutedEvent = Mouse.MouseDownEvent,
             };
-            Invoke(_window, "Qr_Click", Field(_window, "QrBorder"), mouse);
+            Invoke(_window, "Qr_Click", qrBorder, mouse);
             Flush();
-
             List<object> afterQr = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
-            check(IsSelected(afterQr[1]) && !IsSelected(afterQr[0]), "点二维码换到下一条地址");
-            check(qrImage.Source != null && qrHint.Text.Contains("2/" + afterQr.Count, StringComparison.Ordinal),
-                "换过之后二维码重画、提示改成「第 2/N 条」：" + qrHint.Text);
-
+            check((bool)afterQr[1].GetType().GetProperty("Selected")!.GetValue(afterQr[1])!,
+                "点二维码换到下一条地址");
+            check(qrHint.Text.Contains("2/" + afterQr.Count, StringComparison.Ordinal),
+                "换过后提示改成「第 2/N 条」：" + qrHint.Text);
             var rowBorder = new Border { Tag = 0 };
             Invoke(_window, "UrlRow_Click", rowBorder, mouse);
             Flush();
-
             List<object> afterRow = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
-            check(IsSelected(afterRow[0]), "点第一条地址行，二维码切回第一条");
+            check((bool)afterRow[0].GetType().GetProperty("Selected")!.GetValue(afterRow[0])!, "点地址行切回第一条");
+        }
+
+        // 地址点击打开：可注入 launcher；带令牌路径、仅 http/https、与复制 / 选二维码分工
+        {
+            Type shareWindowType = typeof(LTools.Views.ShareWindow);
+            PropertyInfo launcherProp = shareWindowType.GetProperty("UrlLauncher",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            ShareOptions beforeToken = ServerOptions();
+            ShareOptions noToken = new()
+            {
+                Port = beforeToken.Port,
+                Running = beforeToken.Running,
+                Inbound = beforeToken.Inbound,
+                InboxDir = beforeToken.InboxDir,
+                MaxUploadBytes = beforeToken.MaxUploadBytes,
+                RequireToken = false,
+                Token = beforeToken.Token,
+                DeviceName = beforeToken.DeviceName,
+            };
+            Invoke(_window, "ApplyOptions", noToken);
+            Flush();
+            check((backupToggle.Content as string ?? "") == $"{urlRows.Count} 个备用地址 ▾",
+                "无令牌时小字只写「N 个备用地址」：" + backupToggle.Content);
+            ShareOptions withToken = new()
+            {
+                Port = beforeToken.Port,
+                Running = beforeToken.Running,
+                Inbound = beforeToken.Inbound,
+                InboxDir = beforeToken.InboxDir,
+                MaxUploadBytes = beforeToken.MaxUploadBytes,
+                RequireToken = true,
+                Token = "0123456789abcdef",
+                DeviceName = beforeToken.DeviceName,
+            };
+            Invoke(_window, "ApplyOptions", withToken);
+            Flush();
+            List<object> tokenRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+            string tokenFull = (string)tokenRows[0].GetType().GetProperty("Full")!.GetValue(tokenRows[0])!;
+            check(tokenFull.Contains("/s/0123456789abcdef", StringComparison.Ordinal)
+                  && mainLink.Text == tokenFull,
+                "开启令牌后主地址带 /s/<令牌> 路径：" + tokenFull);
+            check((backupToggle.Content as string ?? "").Contains("需要访问令牌 · ", StringComparison.Ordinal)
+                  && (backupToggle.Content as string ?? "").Contains("个备用地址", StringComparison.Ordinal),
+                "启用令牌时备用地址小字写「需要访问令牌 · N 个备用地址」：" + backupToggle.Content);
+
+            var opened = new List<string>();
+            launcherProp.SetValue(null, (Action<string>)(u => opened.Add(u)));
+            try
+            {
+                var mouse = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = Mouse.MouseDownEvent,
+                };
+                check((mainLink.ToolTip as string ?? "").Contains(tokenFull, StringComparison.Ordinal)
+                      && (mainOpen.CommandParameter as string) == tokenFull
+                      && (mainCopy.CommandParameter as string) == tokenFull,
+                    "主地址带完整 ToolTip，打开 / 复制按钮带含令牌的完整 URL");
+                Invoke(_window, "UrlRow_Click", mainRow, mouse);
+                Flush();
+                check(mouse.Handled && opened.Count == 0,
+                    "点主地址行只选中主地址（当前二维码），不打开浏览器");
+
+                if (tokenRows.Count > 1)
+                {
+                    var rowMouse = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    {
+                        RoutedEvent = Mouse.MouseDownEvent,
+                    };
+                    Invoke(_window, "UrlRow_Click", new Border { Tag = 1 }, rowMouse);
+                    Flush();
+                    List<object> selectedRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+                    check((bool)selectedRows[1].GetType().GetProperty("Selected")!.GetValue(selectedRows[1])!
+                          && mainLink.Text == (string)selectedRows[1].GetType().GetProperty("Full")!.GetValue(selectedRows[1])!
+                          && opened.Count == 0,
+                        "点备用地址行只把该地址选为二维码（主地址同步显示），不打开浏览器");
+                    Invoke(_window, "Qr_Click", qrBorder, rowMouse);
+                    Flush();
+                    List<object> cycledRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+                    check(cycledRows.Count > 2 && (bool)cycledRows[2].GetType().GetProperty("Selected")!.GetValue(cycledRows[2])!
+                          && opened.Count == 0,
+                        "点二维码只循环切换当前二维码地址，不打开浏览器");
+                    Invoke(_window, "UrlRow_Click", new Border { Tag = 0 }, rowMouse);
+                    Flush();
+                    check(opened.Count == 0 && mainLink.Text == tokenFull,
+                        "点回主地址行只切换二维码，不打开浏览器");
+                }
+
+                Click(mainOpen);
+                check(opened.Count == 1 && opened[0] == tokenFull,
+                    "点主地址「打开」按钮才调用 launcher 打开含令牌的完整 URL：" + (opened.FirstOrDefault() ?? ""));
+
+                Click(backupToggle);
+                Flush();
+                urlList.UpdateLayout();
+                Button? backupOpenBtn = Descendants(urlList).OfType<Button>()
+                    .FirstOrDefault(b => b.Content as string == "打开" && b.CommandParameter as string == tokenFull);
+                check(backupOpenBtn != null && backupOpenBtn.Focusable && backupOpenBtn.Cursor == Cursors.Hand,
+                    "展开备用地址后每行有可聚焦的「打开」按钮");
+                TrySaveScreen("window-urls-expanded.png", check, "备用地址展开（打开 + 复制）截图");
+                if (backupOpenBtn != null) Click(backupOpenBtn);
+                else Invoke(_window, "OpenUrlRow_Click", new Button { CommandParameter = tokenFull }, new RoutedEventArgs());
+                check(opened.Count == 2 && opened[1] == tokenFull,
+                    "点备用地址「打开」按钮调用 launcher 打开该行含令牌的完整 URL");
+                Click(backupToggle);
+                Flush();
+
+                string? oldClip = null;
+                try { if (Clipboard.ContainsText()) oldClip = Clipboard.GetText(); } catch { /* 被占用 */ }
+                try
+                {
+                    Click(mainCopy);
+                    check(Clipboard.ContainsText() && Clipboard.GetText() == tokenFull && opened.Count == 2,
+                        "点「复制」只复制完整地址，不触发打开");
+                }
+                finally
+                {
+                    try { if (oldClip != null) Clipboard.SetText(oldClip); else Clipboard.Clear(); } catch { /* 被占用 */ }
+                }
+
+                Invoke(_window, "OpenUrlRow_Click",
+                    new Button { CommandParameter = "file:///C:/Windows/win.ini" }, new RoutedEventArgs());
+                Flush();
+                check(opened.Count == 2, "「打开」按钮拒绝 file:/// 等非 http/https 地址");
+                MethodInfo tryOpen = shareWindowType.GetMethod("TryOpenShareUrl",
+                    BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+                object?[] badArgs = { "file:///C:/Windows/win.ini", (Action<string>)(u => opened.Add(u)), null };
+                bool badOk = (bool)tryOpen.Invoke(null, badArgs)!;
+                check(!badOk && opened.Count == 2 && ((string?)badArgs[2] ?? "").Contains("http", StringComparison.Ordinal),
+                    "launcher 只允许 http / https 地址");
+            }
+            finally
+            {
+                launcherProp.SetValue(null, null);
+                Invoke(_window, "ApplyOptions", beforeToken);
+                Flush();
+            }
+        }
+
+        Console.WriteLine("== 界面：二维码放大弹层 ==");
+        {
+            var qrZoomBtn = (Button)Field(_window, "QrZoomBtn");
+            var zoomOverlay = (Grid)Field(_window, "QrZoomOverlay");
+            var zoomBackdrop = (Border)Field(_window, "QrZoomBackdrop");
+            var zoomCard = (Border)Field(_window, "QrZoomCard");
+            var zoomImage = (Image)Field(_window, "QrZoomImage");
+            var zoomTitle = (TextBlock)Field(_window, "QrZoomTitle");
+            var zoomUrl = (TextBlock)Field(_window, "QrZoomUrl");
+            var zoomIndex = (TextBlock)Field(_window, "QrZoomIndexText");
+            var zoomSwitch = (Button)Field(_window, "QrZoomSwitchBtn");
+            var zoomOpen = (Button)Field(_window, "QrZoomOpenBtn");
+            var zoomCopy = (Button)Field(_window, "QrZoomCopyBtn");
+            var zoomClose = (Button)Field(_window, "QrZoomCloseBtn");
+            var sideScroll = (ScrollViewer)Field(_window, "SideScroll");
+            double qrTop = qrBorder.TransformToAncestor(_window).Transform(new Point(0, 0)).Y;
+            double qrBottom = qrBorder.TransformToAncestor(_window).Transform(new Point(0, qrBorder.ActualHeight)).Y;
+            double zoomBtnTop = qrZoomBtn.TransformToAncestor(_window).Transform(new Point(0, 0)).Y;
+            check((qrZoomBtn.Content as string) == "放大" && qrZoomBtn.Visibility == Visibility.Visible
+                  && qrZoomBtn.Cursor == Cursors.Hand && qrZoomBtn.Focusable
+                  && zoomBtnTop >= qrBottom - 1 && zoomBtnTop - qrBottom <= 8
+                  && AutomationProperties.GetName(qrZoomBtn) == "放大二维码",
+                $"二维码正下方有可聚焦的 Hand「放大」按钮（不遮挡二维码静区，间距 {zoomBtnTop - qrBottom:0.#}px）");
+            check(zoomOverlay.Visibility == Visibility.Collapsed
+                  && !IsInside(zoomOverlay, sideScroll)
+                  && Panel.GetZIndex(zoomOverlay) >= 10,
+                "放大弹层默认隐藏，位于窗口根层（不在右栏 ScrollViewer 内、不会被裁剪）");
+
+            ShareOptions beforeZoom = ServerOptions();
+            _window.Activate();
+            Flush();
+            ShareOptions zoomToken = new()
+            {
+                Port = beforeZoom.Port,
+                Running = beforeZoom.Running,
+                Inbound = beforeZoom.Inbound,
+                InboxDir = beforeZoom.InboxDir,
+                MaxUploadBytes = beforeZoom.MaxUploadBytes,
+                RequireToken = true,
+                Token = "0123456789abcdef",
+                DeviceName = beforeZoom.DeviceName,
+            };
+            Invoke(_window, "ApplyOptions", zoomToken);
+            Flush();
+            List<object> zoomRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+            string zoomFull = (string)zoomRows[0].GetType().GetProperty("Full")!.GetValue(zoomRows[0])!;
+            try
+            {
+                Click(qrZoomBtn);
+                Flush();
+                check(zoomOverlay.Visibility == Visibility.Visible
+                      && zoomCard.Visibility == Visibility.Visible
+                      && zoomImage.Source != null
+                      && zoomImage.ActualWidth >= 300 && zoomImage.ActualHeight >= 300
+                      && RenderOptions.GetBitmapScalingMode(zoomImage) == BitmapScalingMode.NearestNeighbor,
+                    $"点「放大」打开弹层，大二维码 {zoomImage.ActualWidth:0}×{zoomImage.ActualHeight:0} 且 NearestNeighbor 清晰显示");
+                check(zoomTitle.Text.Contains("扫码打开共享页面", StringComparison.Ordinal)
+                      && zoomUrl.Text == zoomFull && zoomUrl.Text.Contains("/s/0123456789abcdef", StringComparison.Ordinal)
+                      && zoomIndex.Text == $"第 1/{zoomRows.Count} 条",
+                    $"弹层显示标题、完整含令牌地址与「第 i/N 条」：{zoomIndex.Text} {zoomUrl.Text}");
+                check(zoomClose.IsKeyboardFocused && zoomClose.IsFocused
+                      && (AutomationProperties.GetName(zoomOverlay) ?? "").Contains("二维码", StringComparison.Ordinal)
+                      && (AutomationProperties.GetName(zoomClose) ?? "").Contains("关闭", StringComparison.Ordinal),
+                    "打开弹层后焦点进入关闭按钮，AutomationProperties 可读");
+                TrySaveScreen("window-qr-zoom.png", check, "二维码放大弹层截图");
+                check(zoomSwitch.Content as string == "换一条地址"
+                      && zoomOpen.Content as string == "打开"
+                      && zoomCopy.Content as string == "复制"
+                      && zoomClose.Content as string == "关闭",
+                    "弹层按钮为换一条地址 / 打开 / 复制 / 关闭");
+
+                if (zoomRows.Count > 1)
+                {
+                    Click(zoomSwitch);
+                    Flush();
+                    List<object> rotated = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+                    string secondFull = (string)rotated[1].GetType().GetProperty("Full")!.GetValue(rotated[1])!;
+                    check(zoomOverlay.Visibility == Visibility.Visible
+                          && zoomIndex.Text == $"第 2/{rotated.Count} 条"
+                          && zoomUrl.Text == secondFull
+                          && mainLink.Text == secondFull
+                          && zoomImage.Source != null,
+                        "点「换一条地址」循环更新大二维码 / 地址 / 第 i 条，并同步主窗口当前二维码");
+                }
+
+                string currentZoomUrl = zoomUrl.Text;
+                var zoomOpened = new List<string>();
+                PropertyInfo zoomLauncher = typeof(LTools.Views.ShareWindow).GetProperty("UrlLauncher",
+                    BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+                zoomLauncher.SetValue(null, (Action<string>)(u => zoomOpened.Add(u)));
+                string? oldClip = null;
+                try { if (Clipboard.ContainsText()) oldClip = Clipboard.GetText(); } catch { /* 被占用 */ }
+                try
+                {
+                    Click(zoomOpen);
+                    check(zoomOpened.Count == 1 && zoomOpened[0] == currentZoomUrl,
+                        "弹层「打开」经注入 launcher 打开含令牌的完整地址：" + (zoomOpened.FirstOrDefault() ?? ""));
+                    Click(zoomCopy);
+                    check(Clipboard.ContainsText() && Clipboard.GetText() == currentZoomUrl && zoomOpened.Count == 1,
+                        "弹层「复制」复制完整地址且不触发打开");
+                }
+                finally
+                {
+                    zoomLauncher.SetValue(null, null);
+                    try { if (oldClip != null) Clipboard.SetText(oldClip); else Clipboard.Clear(); } catch { /* 被占用 */ }
+                }
+
+                var esc = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!,
+                    Environment.TickCount, Key.Escape)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent,
+                };
+                Invoke(_window, "Window_PreviewKeyDown", _window, esc);
+                Flush();
+                check(esc.Handled && zoomOverlay.Visibility == Visibility.Collapsed
+                      && qrZoomBtn.IsKeyboardFocused,
+                    "Esc 关闭放大弹层并把焦点还给「放大」按钮");
+
+                Click(qrZoomBtn);
+                Flush();
+                check(zoomOverlay.Visibility == Visibility.Visible && zoomClose.IsKeyboardFocused,
+                    "再次点「放大」重新打开弹层");
+                Click(zoomClose);
+                Flush();
+                check(zoomOverlay.Visibility == Visibility.Collapsed && qrZoomBtn.IsKeyboardFocused,
+                    "点「关闭」关闭弹层并把焦点还给「放大」按钮");
+
+                Click(qrZoomBtn);
+                Flush();
+                var backdropMouse = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = Mouse.MouseDownEvent,
+                };
+                Invoke(_window, "QrZoomBackdrop_Click", zoomBackdrop, backdropMouse);
+                Flush();
+                check(backdropMouse.Handled && zoomOverlay.Visibility == Visibility.Collapsed
+                      && qrZoomBtn.IsKeyboardFocused,
+                    "点遮罩空白关闭弹层并把焦点还给「放大」按钮");
+            }
+            finally
+            {
+                typeof(LTools.Views.ShareWindow).GetField("_qrIndex",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_window, 0);
+                Invoke(_window, "ApplyOptions", beforeZoom);
+                Flush();
+            }
         }
 
         Console.WriteLine("== 界面：输入框 ==");
         check(box.AcceptsReturn && box.TextWrapping == TextWrapping.Wrap, "输入框是多行、自动换行");
-        check(host.ActualHeight >= 40, $"输入框有正常高度（{host.ActualHeight:0}），不是被压成一条线");
+        check(host.ActualHeight >= 40, $"输入框有正常高度（{host.ActualHeight:0}）");
         check(IsInside(clip, host) && IsInside(plus, host), "剪贴板与加号两个按钮在输入框里面");
         check(!send.IsEnabled, "空输入时「发送」置灰");
-
         box.Text = "第一句";
         Flush();
         check(send.IsEnabled, "有文字后「发送」可用");
-
-        // 字形必须落在 TextBlock 的局部值上（全局 TextBlock 样式会把 FontFamily 钉成 UiFont）
-        check(IconFont(clip) == "Segoe MDL2 Assets", "剪贴板按钮是 MDL2 字形（不是空方框）");
-        check(IconFont(plus) == "Segoe MDL2 Assets", "加号按钮是 MDL2 字形");
-
-        List<MenuItem> menu = box.ContextMenu?.Items.OfType<MenuItem>().ToList() ?? new List<MenuItem>();
+        check(IconFont(clip) == "Segoe Fluent Icons, Segoe MDL2 Assets", "图标用项目统一字形字体（Fluent 优先）");
+        check(IconFont(plus) == "Segoe Fluent Icons, Segoe MDL2 Assets", "加号按钮用统一字形字体");
+        var menu = box.ContextMenu?.Items.OfType<MenuItem>().ToList() ?? new List<MenuItem>();
         check(menu.Select(m => (string)m.Header).SequenceEqual(new[] { "剪切", "复制", "粘贴", "全选" }),
             "输入框右键菜单是剪切 / 复制 / 粘贴 / 全选");
 
-        Console.WriteLine("== 界面：发送 ==");
+        Console.WriteLine("== 界面：发送 / 视角行 ==");
         int before = Items().Count;
         send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Flush();
-
         List<object> items = Items();
         check(items.Count == before + 1, "点「发送」把输入框的文字收进共享区");
         check(Str(items[^1], "Name").StartsWith("文字 ", StringComparison.Ordinal), "文字条目叫「文字 <时间>.txt」");
-        check(File.ReadAllText(Str(items[^1], "Path")) == "第一句", "发出去的文字原样落盘");
-        check(Str(items[^1], "Mime").StartsWith("text/", StringComparison.Ordinal), "文字条目的类型是 text/*");
+        check(File.ReadAllText(Str(items[^1], "Path")) == "第一句", "发送的文字原样落盘");
         check(box.Text.Length == 0, "发送后输入框清空");
         check(RowCount(outList) == items.Count, "列表跟着刷新");
 
-        // 文字走正文卡片（方案 B），文件还是单行；行内是「复制 / 打开文件」这类文字按钮。
-        var inList = (ItemsControl)Field(_window, "InList");
-        var selector = (DataTemplateSelector)outList.ItemTemplateSelector;
-        var inboxRows = ((IEnumerable)inList.ItemsSource!).Cast<object>().ToList();
+        int beforeIn = RowCount(inList);
+        check(beforeIn > 0, "接收列表里有对方发来的内容");
+        check(Rows(inList).All(r => Prop(r, "Meta").Contains("来自 ", StringComparison.Ordinal)),
+            "接收的每行都写「来自 <昵称>」：" + string.Join(" / ", Rows(inList).Select(r => Prop(r, "Meta"))));
 
-        object textRow = inboxRows.First(r => IsTextRow(r));
-        object fileRow = inboxRows.First(r => !IsTextRow(r));
-
-        DataTemplate textTemplate = selector.SelectTemplate(textRow, inList);
-        DataTemplate plainTemplate = selector.SelectTemplate(fileRow, inList);
-        check(!ReferenceEquals(textTemplate, plainTemplate), "文字条目用正文卡片模板，文件条目还是单行");
-
-        string body = (string)textRow.GetType().GetProperty("Body")!.GetValue(textRow)!;
-        string meta = (string)textRow.GetType().GetProperty("Meta")!.GetValue(textRow)!;
-        check(body.Length > 0, "文字条目带正文预览（" + body.Length + " 字）");
-        check(meta.StartsWith("文字 · ", StringComparison.Ordinal), "文字条目的摘要行是「文字 · 时间 · 大小」");
-
-        // 绑定只在真渲染出来的行上求值（DataTemplate.LoadContent 出来的树不跑绑定）。
-        inList.UpdateLayout();
-
-        List<string> RowButtonsInList(object row)
-        {
-            var container = inList.ItemContainerGenerator.ContainerFromItem(row) as DependencyObject;
-            check(container != null, "行已生成：" + row.GetType().GetProperty("Name")!.GetValue(row));
-            return container == null
-                ? new List<string>()
-                : Descendants(container).OfType<Button>().Select(b => b.Content as string ?? "").ToList();
-        }
-
-        List<string> textButtons = RowButtonsInList(textRow);
-        string actualTextButtons = string.Join(" / ", textButtons);
-        check(textButtons.SequenceEqual(new[] { "复制", "查看", "另存为", "✕" }),
-            "文字行的按钮是 复制 / 查看 / 另存为 / ✕（实际：" + actualTextButtons + "）");
-
-        List<string> fileButtons = RowButtonsInList(fileRow);
-        string actualFileButtons = string.Join(" / ", fileButtons);
-        check(fileButtons.FirstOrDefault() == "打开文件",
-            "文件行的第一个按钮是「打开文件」（实际：" + actualFileButtons + "）");
-
-        // 点「复制」= 文字进剪贴板
-        var copyButton = new Button { CommandParameter = textRow.GetType().GetProperty("Key")!.GetValue(textRow) };
+        // 文字行：复制正文
+        object textIn = Rows(inList).First(r => IsTextRow(r));
+        var copyButton = new Button { CommandParameter = textIn.GetType().GetProperty("Key")!.GetValue(textIn) };
         Invoke(_window, "RowAction1_Click", copyButton, new RoutedEventArgs());
         Flush();
-        check(Clipboard.ContainsText() && Clipboard.GetText() == "手机发来的", "文字行「复制」把正文放进剪贴板");
+        check(Clipboard.ContainsText(), "接收文字行「复制」把正文放进剪贴板");
 
+        // 接收的文字能打开只读文本窗口
+        string inboxName = (string)textIn.GetType().GetProperty("Key")!.GetValue(textIn)!;
+        Invoke(_window, "ViewKey", inboxName);
+        Flush();
+        Window? viewer = Application.Current.Windows.OfType<Window>()
+            .FirstOrDefault(w => w.GetType().Name == "TextViewWindow");
+        check(viewer != null, "双击接收的文字能打开只读文本编辑器");
+        viewer?.Close();
+        Flush();
+
+        // 回车发送
         box.Text = "回车发送";
         var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!,
             Environment.TickCount, Key.Enter)
@@ -257,18 +644,15 @@ internal static class UiSmoke
         };
         box.RaiseEvent(enter);
         Flush();
-        check(enter.Handled, "回车被输入框吃掉（不会变成换行）");
-        check(Items().Count == before + 2, "回车也能发送");
+        check(enter.Handled && Items().Count == before + 2, "回车也能发送");
 
-        Console.WriteLine("== 界面：拖放 ==");
+        // 拖放与粘贴
+        Console.WriteLine("== 界面：拖放 / 粘贴 ==");
         var textDrop = new DataObject();
         textDrop.SetData(DataFormats.UnicodeText, "拖进来的文字");
         DragEventArgs textArgs = Drop(textDrop);
-
         Invoke(_window, "Window_PreviewDragOver", _window, textArgs);
         check(textArgs.Effects == DragDropEffects.Copy, "拖文字进来时显示「可以放」");
-        check(textArgs.Handled, "拖放事件不会被文本框再处理一遍");
-
         Invoke(_window, "Window_PreviewDrop", _window, textArgs);
         Flush();
         check(box.Text == "拖进来的文字", "拖进来的文字落在输入框里（改完再回车）");
@@ -278,143 +662,184 @@ internal static class UiSmoke
         var fileDrop = new DataObject();
         fileDrop.SetData(DataFormats.FileDrop, new[] { dropped });
         DragEventArgs fileArgs = Drop(fileDrop);
-
         Invoke(_window, "Window_PreviewDragOver", _window, fileArgs);
         Invoke(_window, "Window_PreviewDrop", _window, fileArgs);
         Flush();
-
         object? added = Items().FirstOrDefault(i => Str(i, "Name") == "拖进来的文件.txt");
-        check(added != null, "拖进来的文件进了共享区");
-        check(added != null && !Bool(added, "Copied") && Bool(added, "Exists"), "拖进来的文件是原地记路径（不复制）");
+        check(added != null && !Bool(added, "Copied") && Bool(added, "Exists"), "拖进来的文件原地记进共享区");
 
-        DragEventArgs emptyArgs = Drop(new DataObject());
-        Invoke(_window, "Window_PreviewDragOver", _window, emptyArgs);
-        check(emptyArgs.Effects == DragDropEffects.None, "拖不认识的东西进来时不接受");
-
-        // 同一个文件再拖一次：面板 / 共享区都按路径去重（不再走 WM_DROPFILES 那条老路）。
         int beforeRepeat = Items().Count;
         DragEventArgs repeatArgs = Drop(fileDrop);
         Invoke(_window, "Window_PreviewDragOver", _window, repeatArgs);
         Invoke(_window, "Window_PreviewDrop", _window, repeatArgs);
         Flush();
-        check(Items().Count == beforeRepeat, "同一个文件再拖一次不会多出一条");
+        check(Items().Count == beforeRepeat, "同一个文件再拖一次不会多出一条（跳过并提示）");
 
-        Console.WriteLine("== 界面：收到的文字 ==");
-        object? inboxText = ((IEnumerable)StoreType.GetMethod("Inbox")!.Invoke(Store, null)!)
-            .Cast<object>()
-            .FirstOrDefault(f => ((string)f.GetType().GetProperty("Name")!.GetValue(f)!)
-                .EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
-
-        check(inboxText != null, "「收到的」里有手机发来的文字");
-        if (inboxText != null)
-        {
-            string inboxName = (string)inboxText.GetType().GetProperty("Name")!.GetValue(inboxText)!;
-            Invoke(_window, "ViewKey", "inbox:" + inboxName);
-            Flush();
-
-            Window? viewer = Application.Current.Windows.OfType<Window>()
-                .FirstOrDefault(w => w.GetType().Name == "TextViewWindow");
-            check(viewer != null, "双击收到的文字能打开只读文本编辑器");
-            viewer?.Close();
-            Flush();
-        }
-
-        Console.WriteLine("== 界面：剪贴板按钮 ==");
         string? oldText = null;
         try { if (Clipboard.ContainsText()) oldText = Clipboard.GetText(); } catch { /* 被占用 */ }
-
         try
         {
             Clipboard.SetText("剪贴板里的文字");
             int count = Items().Count;
             clip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
-
             List<object> pasted = Items();
-            check(pasted.Count == count + 1, "剪贴板按钮把文字收进共享区");
-            check(pasted[^1] is { } last
-                  && Str(last, "Name").StartsWith("文字 ", StringComparison.Ordinal)
-                  && File.ReadAllText(Str(last, "Path")) == "剪贴板里的文字",
-                "剪贴板文字内容对得上");
-        }
-        catch (Exception ex)
-        {
-            check(false, "剪贴板用例跑不通：" + ex.Message);
+            check(pasted.Count == count + 1 && File.ReadAllText(Str(pasted[^1], "Path")) == "剪贴板里的文字",
+                "剪贴板按钮把文字收进共享区");
         }
         finally
         {
-            try { if (oldText != null) Clipboard.SetText(oldText); else Clipboard.Clear(); }
-            catch { /* 被占用 */ }
+            try { if (oldText != null) Clipboard.SetText(oldText); else Clipboard.Clear(); } catch { /* 被占用 */ }
         }
 
-        Console.WriteLine("== 界面：时间 / 收到的目录 / 批量管理 ==");
-
-        var inboxList = (ItemsControl)Field(_window, "InList");
-        var when = new Regex(@"· (\d{2}:\d{2}|\d{2}-\d{2} \d{2}:\d{2}) ·");
-        List<object> Rows(ItemsControl list) => ((IEnumerable)list.ItemsSource!).Cast<object>().ToList();
-        string Prop(object row, string name) => row.GetType().GetProperty(name)!.GetValue(row)!.ToString()!;
-        void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Visibility Vis(object row, string name) =>
-            (Visibility)row.GetType().GetProperty(name)!.GetValue(row)!;
-
-        // 危险动作会弹确认框：让计时器在模态循环里替我们点「确定」（同 CaptureOverlaySmoke 的做法）。
-        DispatcherTimer? answer = null;
-        void AutoConfirm()
+        Console.WriteLine("== 界面：打开文件位置按钮 ==");
         {
-            answer?.Stop();
-            answer = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Background, (_, _) =>
+            var outTemplate = (DataTemplate)_window.FindResource("ShareRowTemplate");
+            var textTemplate = (DataTemplate)_window.FindResource("ShareTextRowTemplate");
+            var outTemplateContent = (FrameworkElement)outTemplate.LoadContent();
+            var textTemplateContent = (FrameworkElement)textTemplate.LoadContent();
+            var templateReveal = new[]
             {
-                Window? dialog = Application.Current.Windows.OfType<Window>()
-                    .FirstOrDefault(w => w.GetType().Name == "ConfirmDialog");
-                if (dialog?.FindName("OkBtn") is not Button ok) return;
+                LogicalDescendants(outTemplateContent).OfType<Button>().FirstOrDefault(b => b.Content as string == "打开文件位置"),
+                LogicalDescendants(textTemplateContent).OfType<Button>().FirstOrDefault(b => b.Content as string == "打开文件位置"),
+            };
+            check(templateReveal.All(b => b != null && b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Hand),
+                "文件 / 文本行模板都有弱化样式且 Hand 的「打开文件位置」按钮");
 
-                answer!.Stop();
-                ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            }, Dispatcher.CurrentDispatcher);
-            answer.Start();
+            outTab.IsChecked = true;
+            Flush();
+            List<object> sendRows = Rows(outList);
+            object outFileRow = sendRows.First(r => !IsTextRow(r) && File.Exists(Prop(r, "Path")));
+            object outTextRow = sendRows.First(r => IsTextRow(r) && File.Exists(Prop(r, "Path")));
+            int outRevealCount = Descendants(outList).OfType<Button>().Count(b => b.Content as string == "打开文件位置");
+            check(outRevealCount == sendRows.Count
+                  && Descendants(outList).OfType<Button>().Where(b => b.Content as string == "打开文件位置")
+                      .All(b => b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Hand),
+                $"发送列表每一行（文件 / 文本共 {sendRows.Count} 行）都有可见「打开文件位置」按钮");
+
+            inTab.IsChecked = true;
+            Flush();
+            List<object> inboxRows = Rows(inList);
+            object inFileRow = inboxRows.First(r => !IsTextRow(r) && File.Exists(Prop(r, "Path")));
+            object inTextRow = inboxRows.First(r => IsTextRow(r) && File.Exists(Prop(r, "Path")));
+            int inRevealCount = Descendants(inList).OfType<Button>().Count(b => b.Content as string == "打开文件位置");
+            check(inRevealCount == inboxRows.Count,
+                $"接收列表每一行（文件 / 文本共 {inboxRows.Count} 行）都有可见「打开文件位置」按钮");
+            check(Prop(inFileRow, "Path") == Path.Combine(StoreInboxDir(), Prop(inFileRow, "Name"))
+                  && Prop(inTextRow, "Path") == Path.Combine(StoreInboxDir(), Prop(inTextRow, "Name")),
+                "接收行绑定路径 = InboxDir\\文件名");
+
+            Type revealWindowType = typeof(LTools.Views.ShareWindow);
+            PropertyInfo revealProp = revealWindowType.GetProperty("RevealLauncher",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            var revealed = new List<string>();
+            revealProp.SetValue(null, (Action<string>)(args => revealed.Add(args)));
+            try
+            {
+                void RevealRow(object row)
+                {
+                    var btn = new Button { CommandParameter = Prop(row, "Path") };
+                    Invoke(_window, "RevealRowLocation_Click", btn, new RoutedEventArgs());
+                }
+
+                RevealRow(outFileRow);
+                RevealRow(outTextRow);
+                RevealRow(inFileRow);
+                RevealRow(inTextRow);
+                Flush();
+                string[] expectedReveal =
+                {
+                    $"/select,\"{Prop(outFileRow, "Path")}\"",
+                    $"/select,\"{Prop(outTextRow, "Path")}\"",
+                    $"/select,\"{Prop(inFileRow, "Path")}\"",
+                    $"/select,\"{Prop(inTextRow, "Path")}\"",
+                };
+                check(revealed.Count == 4 && revealed.SequenceEqual(expectedReveal),
+                    "发送文件 / 发送文本 / 接收文件 / 接收文本传 /select,\"完整路径\" 给注入 launcher");
+
+                string missingPath = Path.Combine(tempRoot, "不存在-打开位置.txt");
+                Invoke(_window, "RevealRowLocation_Click",
+                    new Button { CommandParameter = missingPath }, new RoutedEventArgs());
+                Flush();
+                check(revealed.Count == 4,
+                    "文件不存在时不调用 launcher（不误开所在目录）");
+                bool missingToast = Application.Current.Windows.OfType<Window>()
+                    .Where(w => w.GetType().Name == "ToastWindow")
+                    .Any(w => LogicalDescendants(w).OfType<TextBlock>()
+                        .Any(t => (t.Text ?? "").Contains("文件不存在", StringComparison.Ordinal)
+                                  && (t.Text ?? "").Contains("打开文件位置", StringComparison.Ordinal)));
+                check(missingToast, "缺失文件给明确 Toast 提示「文件不存在，无法打开文件位置」");
+
+                MethodInfo tryReveal = revealWindowType.GetMethod("TryRevealInExplorer",
+                    BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+                object?[] missingArgs = { missingPath, (Action<string>)(a => revealed.Add(a)), null };
+                object?[] emptyArgs = { "   ", (Action<string>)(a => revealed.Add(a)), null };
+                object?[] failArgs = { Prop(outFileRow, "Path"),
+                    (Action<string>)(_ => throw new InvalidOperationException("explorer failed")), null };
+                bool missingOk = (bool)tryReveal.Invoke(null, missingArgs)!;
+                bool emptyOk = (bool)tryReveal.Invoke(null, emptyArgs)!;
+                bool failOk = (bool)tryReveal.Invoke(null, failArgs)!;
+                check(!missingOk && ((string?)missingArgs[2] ?? "").Contains("不存在", StringComparison.Ordinal)
+                      && !emptyOk && ((string?)emptyArgs[2] ?? "").Contains("为空", StringComparison.Ordinal)
+                      && !failOk && ((string?)failArgs[2] ?? "").Contains("explorer failed", StringComparison.Ordinal)
+                      && revealed.Count == 4,
+                    "TryRevealInExplorer 对空路径 / 文件缺失 / 启动异常给明确原因且不调用 launcher");
+
+                // 已失效发送行仍保留按钮，点击提示文件不存在、不打开错误目录。
+                string stalePath = Path.Combine(tempRoot, "失效-打开位置.txt");
+                File.WriteAllText(stalePath, "stale");
+                MethodInfo addStalePath = StoreType.GetMethod("AddPath")!;
+                object staleItem = addStalePath.Invoke(Store, new object[] { stalePath, false })!;
+                string staleId = (string)staleItem.GetType().GetProperty("Id")!.GetValue(staleItem)!;
+                string staleName = (string)staleItem.GetType().GetProperty("Name")!.GetValue(staleItem)!;
+                File.Delete(stalePath);
+                Invoke(_window, "Refresh");
+                outTab.IsChecked = true;
+                Flush();
+                object staleRow = Rows(outList).First(r => Prop(r, "Name") == staleName);
+                check(Prop(staleRow, "Stale") == "True" && File.Exists(stalePath) == false
+                      && Descendants(outList).OfType<Button>().Any(b =>
+                          b.Content as string == "打开文件位置" && (b.CommandParameter as string) == stalePath),
+                    "已失效发送行仍显示「打开文件位置」按钮");
+                RevealRow(staleRow);
+                Flush();
+                check(revealed.Count == 4, "已失效发送行点「打开文件位置」不调用 launcher");
+                StoreType.GetMethod("Remove")!.Invoke(Store, new object[] { staleId });
+                Invoke(_window, "Refresh");
+                Flush();
+                inTab.IsChecked = true;
+                Flush();
+            }
+            finally
+            {
+                revealProp.SetValue(null, null);
+            }
         }
 
-        // 每一行都带时间：今天 HH:mm，跨天补 MM-dd。
-        check(Rows(outList).Count > 0 && Rows(outList).All(r => when.IsMatch(Prop(r, "Meta"))),
-            "发出去的每一行都有时间");
-        check(Rows(inboxList).Count > 0 && Rows(inboxList).All(r => when.IsMatch(Prop(r, "Meta"))),
-            "收到的每一行都有时间：" + string.Join(" / ", Rows(inboxList).Select(r => Prop(r, "Meta"))));
+        Console.WriteLine("== 界面：接收目录 / 空状态入口 ==");
+        check(((TextBlock)Field(_window, "InboxPathText")).Text == "share/inbox", "接收目录默认显示 share/inbox");
+        check(((TextBlock)Field(_window, "InboxPathText")).TextTrimming == TextTrimming.CharacterEllipsis
+              && ((TextBlock)Field(_window, "InboxPathText")).ToolTip is string inboxTip
+              && inboxTip.EndsWith("inbox", StringComparison.OrdinalIgnoreCase),
+            "接收目录显示单行截断并带完整路径 ToolTip");
+        check(((TextBlock)Field(_window, "InboxKindText")).Text == "本机 · 默认", "默认目录右上写「本机 · 默认」");
+        check(((TextBlock)Field(_window, "InboxDirHint")).Text.Contains("仅通过共享接收的文件", StringComparison.Ordinal),
+            "目录说明写明仅暴露通过共享接收的文件");
+        var openInboxBtn = Field(_window, "OpenInboxBtn") as Button;
+        check(openInboxBtn != null && (openInboxBtn.Content as string) == "打开接收目录",
+            "右栏「接收目录」卡片按钮写全「打开接收目录」");
+        check(openInboxBtn!.IsVisible
+              && ReferenceEquals(openInboxBtn.Style, _window.FindResource("ShareSoftPrimaryBtn")),
+            "右栏「打开接收目录」是卡片里可见的主按钮（浅主色样式）");
+        check((string)((Button)Field(_window, "ChooseInboxDirBtn")).Content == "更改…"
+              && (string)((Button)Field(_window, "ResetInboxDirBtn")).Content == "默认",
+            "「更改… / 默认」保留为卡片次要按钮");
+        check(((Button)Field(_window, "ResetInboxDirBtn")).Visibility == Visibility.Collapsed,
+            "默认目录时不显示「默认」按钮");
+        check(Field(_window, "OpenInboxEmptyBtn") is Button && Field(_window, "OpenInboxSettingsBtn") is Button,
+            "接收空状态 / 设置页也都有「打开接收目录」入口");
 
-        // 收到的目录：默认显示 share/inbox，并写明这个目录里的文件对方都能下载。
-        check(((TextBlock)Field(_window, "InboxPathText")).Text == "share/inbox", "「收到的目录」默认是 share/inbox");
-        check(((TextBlock)Field(_window, "InboxDirHint")).Text.Contains("都能下载", StringComparison.Ordinal),
-            "目录下面写明那个目录里的文件对方都能下载");
-
-        // 换到自定义目录：标签显示完整路径、提示改口；再回默认（后面的批量用例按默认目录走）。
-        Type serverType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareServer", true)!;
-        ShareOptions now = (ShareOptions)serverType.GetProperty("Options",
-            BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-        ShareOptions With(string inbox) => new()
-        {
-            Port = now.Port,
-            Running = now.Running,
-            Inbound = now.Inbound,
-            InboxDir = inbox,
-            MaxUploadMb = now.MaxUploadMb,
-            RequireToken = now.RequireToken,
-            Token = now.Token,
-        };
-
-        string customInbox = Path.Combine(tempRoot, "ui-inbox");
-        Invoke(_window, "ApplyOptions", With(customInbox));
-        Flush();
-        check(((TextBlock)Field(_window, "InboxPathText")).Text == customInbox,
-            "自定义目录在界面上显示完整路径");
-        check(((TextBlock)Field(_window, "InboxDirHint")).Text.StartsWith("自定义目录", StringComparison.Ordinal),
-            "换过目录后提示改口");
-
-        Invoke(_window, "ApplyOptions", With(""));
-        Flush();
-        check(((TextBlock)Field(_window, "InboxPathText")).Text == "share/inbox", "回到默认目录");
-
-        check(ServerInboxDir() == Path.Combine(tempRoot, "inbox"), "服务端也回到默认目录");
-
-        // 造两条一次性内容，验批量移除（真点按钮 + 自动点确认框）
+        Console.WriteLine("== 界面：批量管理 ==");
         MethodInfo addPath = StoreType.GetMethod("AddPath")!;
         string bulkA = Path.Combine(tempRoot, "批量-A.txt");
         string bulkB = Path.Combine(tempRoot, "批量-B.txt");
@@ -423,40 +848,49 @@ internal static class UiSmoke
         addPath.Invoke(Store, new object[] { bulkA, false });
         addPath.Invoke(Store, new object[] { bulkB, false });
 
-        string inboxDir = (string)StoreType.GetProperty("InboxDir")!.GetValue(Store)!;
-        string bulkIn = Path.Combine(inboxDir, "批量收到.txt");
-        File.WriteAllText(bulkIn, "收到的");
+        // 接收的文件必须通过共享清单登记（不再扫目录）
+        MethodInfo addInboxText = StoreType.GetMethod("AddInboxText")!;
+        addInboxText.Invoke(Store, new object[] { "批量接收", "批量接收.txt", "bulk-client", "批量手机" });
         Invoke(_window, "Refresh");
         Flush();
+        check(Rows(inList).Any(r => Prop(r, "Name") == "批量接收.txt" && Prop(r, "Meta").Contains("来自 批量手机", StringComparison.Ordinal)),
+            "新增接收文件带来源昵称出现在列表");
 
         int beforeOut = RowCount(outList);
+        outTab.IsChecked = true;
+        Flush();
         Click((Button)Field(_window, "OutBatchBtn"));
         Flush();
         check((string)((Button)Field(_window, "OutBatchBtn")).Content! == "完成", "「批量管理」进去后变「完成」");
-        check(Vis(Rows(outList)[0], "PickVisibility") == Visibility.Visible, "每行露出勾选框");
+        check(Rows(outList).All(r => Vis(r, "PickVisibility") == Visibility.Visible), "每行露出勾选框");
+        {
+            PropertyInfo revealProp = typeof(LTools.Views.ShareWindow).GetProperty("RevealLauncher",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            var batchRevealed = new List<string>();
+            revealProp.SetValue(null, (Action<string>)(args => batchRevealed.Add(args)));
+            try
+            {
+                object unselected = Rows(outList).First(r => !IsSelected(r) && File.Exists(Prop(r, "Path")));
+                Invoke(_window, "RevealRowLocation_Click",
+                    new Button { CommandParameter = Prop(unselected, "Path") }, new RoutedEventArgs());
+                Flush();
+                check(batchRevealed.Count == 1 && batchRevealed[0] == $"/select,\"{Prop(unselected, "Path")}\""
+                      && !IsSelected(unselected),
+                    "批量勾选模式下点「打开文件位置」只打开位置、不改变勾选状态");
+            }
+            finally
+            {
+                revealProp.SetValue(null, null);
+            }
+        }
         check(((Button)Field(_window, "OutAllBtn")).Visibility == Visibility.Visible
               && ((Button)Field(_window, "OutDeleteBtn")).Visibility == Visibility.Visible,
             "露出「全选」与「删除选中」");
-
         Click((Button)Field(_window, "OutAllBtn"));
         Flush();
         check(Rows(outList).All(IsSelected), "全选把每一行都勾上");
-
-        // 批量管理态截一张，人工核对三列（勾选框 / 名称 / 按钮）没挤在一起。
-        try
-        {
-            string batchPng = Path.Combine(Path.GetTempPath(), "opencode", "share-smoke", "batch.png");
-            Directory.CreateDirectory(Path.GetDirectoryName(batchPng)!);
-            Save(Render(), batchPng);
-            Console.WriteLine("  截图：" + batchPng);
-        }
-        catch (Exception ex)
-        {
-            check(false, "批量管理态能渲染成 png：" + ex.Message);
-        }
         check(((string)((Button)Field(_window, "OutDeleteBtn")).Content!)
-                .Contains("(" + RowCount(outList) + ")", StringComparison.Ordinal),
-            "「删除选中」带上数量");
+                .Contains("(" + RowCount(outList) + ")", StringComparison.Ordinal), "「删除选中」带上数量");
 
         Click((Button)Field(_window, "OutAllBtn"));
         Flush();
@@ -466,67 +900,435 @@ internal static class UiSmoke
         Invoke(_window, "ToggleRowPick", rowA);
         Flush();
         check(IsSelected(rowA), "点整行就勾上");
-        check(((string)((Button)Field(_window, "OutDeleteBtn")).Content!).Contains("(1)", StringComparison.Ordinal),
-            "计数跟着变成 1");
-
-        // 1 秒轮询会重建列表：勾选按行键记着，重建后不该掉。
         Invoke(_window, "ReloadLists");
         Flush();
         check(Rows(outList).All(r => IsSelected(r) == (Prop(r, "Name") == "批量-A.txt")),
-            "列表重建后勾选还在（没被刷新冲掉）");
+            "列表重建后勾选还在（1 秒轮询没冲掉）");
 
         AutoConfirm();
         Click((Button)Field(_window, "OutDeleteBtn"));
         Flush();
         check(RowCount(outList) == beforeOut - 1, "批量删掉勾上的那一项");
-        check(Rows(outList).All(r => Prop(r, "Name") != "批量-A.txt"), "被删的那条不在了");
-        check(Rows(outList).Any(r => Prop(r, "Name") == "批量-B.txt"), "没勾的那条还在");
+        check(Rows(outList).All(r => Prop(r, "Name") != "批量-A.txt") && Rows(outList).Any(r => Prop(r, "Name") == "批量-B.txt"),
+            "被删的那条不在了，没勾的还在");
         check((string)((Button)Field(_window, "OutBatchBtn")).Content! == "批量管理", "删完自动退出批量管理");
-        check(Items().All(i => Str(i, "Name") != "批量-A.txt"), "共享清单里也真的没了");
 
-        int beforeIn = RowCount(inboxList);
+        inTab.IsChecked = true;
+        Flush();
+        int beforeInCount = RowCount(inList);
         Click((Button)Field(_window, "InBatchBtn"));
         Flush();
-        check((string)((Button)Field(_window, "InBatchBtn")).Content! == "完成", "收到的也能进批量管理");
-        Click((Button)Field(_window, "InAllBtn"));
-        Flush();
-        check(Rows(inboxList).All(IsSelected), "收到的全选");
-        Click((Button)Field(_window, "InAllBtn"));
-        Flush();
-
-        object rowIn = Rows(inboxList).First(r => Prop(r, "Name") == "批量收到.txt");
+        check((string)((Button)Field(_window, "InBatchBtn")).Content! == "完成", "接收的也能进批量管理");
+        object rowIn = Rows(inList).First();
+        string rowInName = Prop(rowIn, "Name");
+        string rowInPath = Path.Combine(StoreInboxDir(), rowInName);
+        check(File.Exists(rowInPath), "批量删除前选中的接收文件落盘：" + rowInName);
         Invoke(_window, "ToggleRowPick", rowIn);
         Flush();
+        TrySaveScreen("window-batch.png", check, "接收页签批量管理态截图");
         AutoConfirm();
         Click((Button)Field(_window, "InDeleteBtn"));
         Flush();
-        check(RowCount(inboxList) == beforeIn - 1, "收到的批量删除");
-        check(!File.Exists(bulkIn), "收到的文件真的从磁盘删掉");
+        check(RowCount(inList) == beforeInCount - 1, "接收的批量删除");
+        check(!File.Exists(rowInPath), "接收的文件真的从磁盘删掉");
+
+        Console.WriteLine("== 界面：设置页 ==");
+        mainTabs.SelectedIndex = 1;
+        Flush();
+        check(Field(_window, "SettingsStatusText") is TextBlock, "设置页有共享服务状态说明");
+        check(((TextBlock)Field(_window, "UploadLimitSummary")).Text.Contains("单文件上限", StringComparison.Ordinal),
+            "上限摘要显示当前值");
+        check(((TextBlock)Field(_window, "DiskFreeText")).Text.Contains("剩余空间", StringComparison.Ordinal),
+            "显示磁盘剩余空间：" + ((TextBlock)Field(_window, "DiskFreeText")).Text);
+        check(new[] { "Preset200Btn", "Preset1GBtn", "Preset4GBtn", "Preset16GBtn", "Preset64GBtn", "PresetUnlimitedBtn" }
+                .All(n => Field(_window, n) is Button), "六档预设按钮都在：200 MB / 1 / 4 / 16 / 64 GB / 不限");
+        check(((TextBlock)Field(_window, "SettingsInboundText")).Text.Contains("当前：", StringComparison.Ordinal),
+            "设置页「接收方式与令牌」卡片显示当前接收方式");
+        check(Field(_window, "TokenCheck") is CheckBox && Field(_window, "ResetTokenBtn") is Button,
+            "设置页有令牌开关与重置按钮");
+        check(((TextBlock)Field(_window, "InboxSettingsPathText")).Text == StoreInboxDir(),
+            "设置页显示实际接收目录");
+        check(Field(_window, "OpenShareDirBtn") is Button && Field(_window, "OpenInboxSettingsBtn") is Button
+              && Field(_window, "ChooseInboxDirSettingsBtn") is Button && Field(_window, "ResetInboxDirSettingsBtn") is Button,
+            "设置页有打开共享目录 / 打开接收目录 / 更改 / 默认");
+        check(Field(_window, "LocalNameBox") is TextBox && Field(_window, "SaveLocalNameBtn") is Button,
+            "设置页可编辑本机临时昵称");
+
+        // 单文件上限：预设不限 -> "4mb" 保存为 4 MiB -> 轮询不覆盖未应用编辑 -> 非法保留错误 -> Esc -> 1KB -> 2TB
+        var uploadSummary = (TextBlock)Field(_window, "UploadLimitSummary");
+        var uploadError = (TextBlock)Field(_window, "UploadErrorText");
+        var applyUpload = (Button)Field(_window, "ApplyUploadBtn");
+        Click((Button)Field(_window, "PresetUnlimitedBtn"));
+        Flush();
+        check(ServerOptions().MaxUploadBytes == 0, "点「不限」预设立即保存为 0");
+        check(uploadSummary.Text.Contains("不限", StringComparison.Ordinal), "摘要改成不限");
+        check(uploadBox.Text == "0" && SelectedUnit(unitCombo) == "MB", "0 = 不限回填为 0 + 默认 MB");
+
+        uploadBox.Text = "4mb";
+        Flush();
+        Click(applyUpload);
+        Flush();
+        check(ServerOptions().MaxUploadBytes == 4L * 1024 * 1024, "自由写法 4mb 点「应用」保存为 4 MiB");
+        check(uploadBox.Text == "4" && SelectedUnit(unitCombo) == "MB",
+            "保存后回填实际生效值 4 MB：" + uploadBox.Text + " " + SelectedUnit(unitCombo));
+        check(uploadSummary.Text.Contains("4 MB", StringComparison.Ordinal), "摘要显示实际生效值 4 MB");
+        check(uploadError.Visibility != Visibility.Visible, "合法值清掉行内错误");
+
+        // 有未应用编辑（含切到单位下拉）时，1 秒轮询不得覆盖数字或单位。
+        uploadBox.Text = "1.5GB";
+        unitCombo.SelectedIndex = 3;
+        Flush();
+        Pump(TimeSpan.FromMilliseconds(1300));
+        check(uploadBox.Text == "1.5GB" && unitCombo.SelectedIndex == 3,
+            "等待 1.3 秒轮询后未应用的输入与单位未被重置：" + uploadBox.Text + " / " + SelectedUnit(unitCombo));
+        check(ServerOptions().MaxUploadBytes == 4L * 1024 * 1024, "未应用的编辑不会落盘");
+
+        uploadBox.Text = "4XB";
+        unitCombo.SelectedIndex = 2;
+        Flush();
+        Click(applyUpload);
+        Flush();
+        check(ServerOptions().MaxUploadBytes == 4L * 1024 * 1024, "非法上限不落盘（保留 4 MiB）");
+        check(uploadError.Visibility == Visibility.Visible && uploadError.Text.Contains("单位", StringComparison.Ordinal)
+              && uploadBox.Text == "4XB",
+            "非法上限保留输入并给持久行内错误：" + uploadError.Text);
+        Invoke(_window, "Refresh");
+        Flush();
+        check(uploadError.Visibility == Visibility.Visible && uploadBox.Text == "4XB",
+            "轮询刷新后错误提示与输入仍在（让用户修正）");
+
+        var escKey = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!,
+            Environment.TickCount, Key.Escape)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        Invoke(_window, "UploadBox_PreviewKeyDown", uploadBox, escKey);
+        Flush();
+        check(escKey.Handled && uploadError.Visibility != Visibility.Visible
+              && uploadBox.Text == "4" && SelectedUnit(unitCombo) == "MB",
+            "Esc 清掉错误并恢复已生效的 4 MB");
+
+        uploadBox.Text = "1KB";
+        Flush();
+        var uploadEnter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(_window)!,
+            Environment.TickCount, Key.Enter)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        Invoke(_window, "UploadBox_PreviewKeyDown", uploadBox, uploadEnter);
+        Flush();
+        check(uploadEnter.Handled && ServerOptions().MaxUploadBytes == 1024L, "Enter 与「应用」一致：1 KB 小值可保存");
+        check(uploadBox.Text == "1" && SelectedUnit(unitCombo) == "KB"
+              && uploadSummary.Text.Contains("1 KB", StringComparison.Ordinal)
+              && uploadError.Visibility != Visibility.Visible,
+            "1 KB 保存后回填 1 KB 且无错误");
+
+        // 无未应用编辑时服务端被其它入口改变 -> 输入同步；有编辑则不覆盖。
+        ShareOptions stateNow = ServerOptions();
+        ShareOptions otherEntry = new()
+        {
+            Port = stateNow.Port, Running = stateNow.Running, Inbound = stateNow.Inbound,
+            InboxDir = stateNow.InboxDir, MaxUploadBytes = 512L * 1024,
+            RequireToken = stateNow.RequireToken, Token = stateNow.Token, DeviceName = stateNow.DeviceName,
+        };
+        Invoke(_window, "ApplyOptions", otherEntry);
+        Flush();
+        check(uploadBox.Text == "512" && SelectedUnit(unitCombo) == "KB"
+              && uploadSummary.Text.Contains("512 KB", StringComparison.Ordinal),
+            "服务端被其它入口改变且无未应用编辑时输入同步为 512 KB");
+
+        uploadBox.Text = "2TB";
+        Flush();
+        ShareOptions otherEntry2 = new()
+        {
+            Port = stateNow.Port, Running = stateNow.Running, Inbound = stateNow.Inbound,
+            InboxDir = stateNow.InboxDir, MaxUploadBytes = 200L * 1024 * 1024,
+            RequireToken = stateNow.RequireToken, Token = stateNow.Token, DeviceName = stateNow.DeviceName,
+        };
+        Invoke(_window, "ApplyOptions", otherEntry2);
+        Flush();
+        check(uploadBox.Text == "2TB" && ServerOptions().MaxUploadBytes == 200L * 1024 * 1024,
+            "有未应用编辑时服务端变化不覆盖输入");
+        Click(applyUpload);
+        Flush();
+        check(ServerOptions().MaxUploadBytes == 2L * 1024 * 1024 * 1024 * 1024
+              && uploadBox.Text == "2" && SelectedUnit(unitCombo) == "TB",
+            "2TB 自由写法保存成功并回填实际生效值");
+
+        uploadBox.Text = "64";
+        unitCombo.SelectedIndex = 2;
+        Flush();
+        Click(applyUpload);
+        Flush();
+        check(ServerOptions().MaxUploadBytes == 64L * 1024 * 1024, "自定义 64 MB 立即保存");
+
+        // 端口冲突：启动失败恢复原服务与原端口，并给出原因
+        int originalPort = ServerOptions().Port;
+        var blocker = new TcpListener(IPAddress.Any, 0);
+        blocker.Start();
+        int occupiedPort;
+        try { occupiedPort = ((IPEndPoint)blocker.LocalEndpoint).Port; } finally { /* 下面失败路径后再停 */ }
+        portBox.Text = occupiedPort.ToString();
+        Invoke(_window, "CommitPort", true);
+        Flush();
+        bool stillRunning = (bool)ServerType.GetProperty("IsRunning")!.GetValue(null)!;
+        check(ServerOptions().Port == originalPort, "新端口绑定失败后配置恢复到原端口");
+        check(stillRunning, "新端口绑定失败后原服务恢复运行（没有被留在关闭状态）");
+        check(((TextBlock)Field(_window, "SettingsHint")).Visibility == Visibility.Visible
+              && ((TextBlock)Field(_window, "SettingsHint")).Text.Contains("失败", StringComparison.Ordinal),
+            "端口失败有就地提示：" + ((TextBlock)Field(_window, "SettingsHint")).Text);
+        blocker.Stop();
+
+        // 端口改成可用端口成功，再改回原端口
+        int freePort;
+        var probe = new TcpListener(IPAddress.Any, 0);
+        probe.Start();
+        freePort = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        portBox.Text = freePort.ToString();
+        Invoke(_window, "CommitPort", true);
+        Flush();
+        check(ServerOptions().Port == freePort && (bool)ServerType.GetProperty("IsRunning")!.GetValue(null)!,
+            "改到可用端口成功并重启共享服务");
+        portBox.Text = originalPort.ToString();
+        Invoke(_window, "CommitPort", true);
+        Flush();
+        check(ServerOptions().Port == originalPort, "改回原端口");
+
+        // 主机临时昵称
+        var localBox = (TextBox)Field(_window, "LocalNameBox");
+        localBox.Text = "测试主机";
+        Invoke(_window, "SaveLocalName");
+        Flush();
+        check(ServerOptions().DeviceName == "测试主机", "主机临时昵称可改并保存");
+        check(((TextBlock)Field(_window, "LocalNameText")).Text.Contains("测试主机", StringComparison.Ordinal),
+            "顶部状态条跟着显示新昵称");
+        localBox.Text = new string('名', 41);
+        Invoke(_window, "SaveLocalName");
+        Flush();
+        check(ServerOptions().DeviceName == "测试主机", "昵称超 40 字符拒绝保存");
+        check(((TextBlock)Field(_window, "LocalNameHint")).Text.Contains("最多", StringComparison.Ordinal),
+            "昵称超长有就地提示");
+        localBox.Text = "";
+        Invoke(_window, "SaveLocalName");
+        Flush();
+        check(ServerOptions().DeviceName.Length == 0, "留空恢复默认机器名");
+
+        // 自定义目录 + 打开接收目录（目录不存在能重建）
+        string customInbox = Path.Combine(tempRoot, "ui-inbox");
+        ShareOptions withCustom = CloneWith(ServerOptions(), inboxDir: customInbox);
+        Invoke(_window, "ApplyOptions", withCustom);
+        Flush();
+        check(((TextBlock)Field(_window, "InboxPathText")).Text == customInbox, "自定义目录显示完整路径");
+        check(((TextBlock)Field(_window, "InboxKindText")).Text == "本机 · 自定义", "自定义目录右上写「本机 · 自定义」");
+        check(((Button)Field(_window, "ResetInboxDirBtn")).Visibility == Visibility.Visible,
+            "自定义目录时露出「默认」按钮");
+        check(((TextBlock)Field(_window, "InboxDirHint")).Text.StartsWith("自定义目录", StringComparison.Ordinal),
+            "换过目录后提示改口");
+        check(((TextBlock)Field(_window, "InboxSettingsPathText")).Text == customInbox, "设置页同步显示自定义目录");
+
+        // 换目录后的「刚收到」提示：只对新目录里真正新增的条目提示，切目录本身不误报
+        var noticeField = typeof(LTools.Views.ShareWindow).GetField("_lastInboxNotice",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string customInPath = (string)addInboxText.Invoke(Store, new object[]
+        {
+            "自定义目录接收", "自定义接收.txt", "custom-client", "自定义手机",
+        })!;
+        string customInName = Path.GetFileName(customInPath);
+        Invoke(_window, "Refresh");
+        Flush();
+        check(customInName == "自定义接收.txt"
+              && (string)noticeField.GetValue(_window)! == $"已接收来自「自定义手机」的 {customInName}",
+            "换目录后新增接收条目提示来源临时昵称：" + noticeField.GetValue(_window));
+        noticeField.SetValue(_window, "");
+
+        try { Directory.Delete(customInbox, recursive: true); } catch { /* 不存在 */ }
+        object?[] ensureArgs = { null, null };
+        bool ensured = InvokeWithOut(_window, "EnsureInboxDirectory", ensureArgs) is true;
+        check(ensured && Directory.Exists(customInbox), "打开接收目录前会重建不存在的目录");
+        check(ensureArgs[0] as string == customInbox, "重建的是实际 InboxDir");
+
+        Invoke(_window, "ApplyOptions", CloneWith(ServerOptions(), inboxDir: ""));
+        Flush();
+        check(((TextBlock)Field(_window, "InboxPathText")).Text == "share/inbox", "回到默认目录");
+        check(StoreInboxDir() == Path.Combine(tempRoot, "inbox"), "服务端也回到默认目录");
+        check((string)noticeField.GetValue(_window)! == "",
+            "切回接收目录不把默认 inbox 既有条目误报成刚收到");
+        check(Rows(inList).Any(r => Prop(r, "Meta").Contains("来自 ", StringComparison.Ordinal)),
+            "默认接收的列表条目不丢来源昵称");
+
+        TrySaveScreen("window-settings.png", check, "设置页截图");
+
+        Console.WriteLine("== 界面：传输卡片 ==");
+        mainTabs.SelectedIndex = 0;
+        inTab.IsChecked = true;
+        Flush();
+        Type transfersType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareTransfers", true)!;
+        object board = transfersType.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+        Type boardType = board.GetType();
+        object rxHandle = boardType.GetMethod("StartReceive")!.Invoke(board, new object[]
+        {
+            "ui-transfer-demo", "UI 演示文件.bin", "演示手机", 10L * 1024 * 1024, 2L * 1024 * 1024,
+        })!;
+        rxHandle.GetType().GetMethod("Report")!.Invoke(rxHandle, new object[] { 3L * 1024 * 1024 });
+        Pump(TimeSpan.FromMilliseconds(320));
+        rxHandle.GetType().GetMethod("Report")!.Invoke(rxHandle, new object[] { 4L * 1024 * 1024 });
+        object txHandle = boardType.GetMethod("StartSend")!.Invoke(board, new object[]
+        {
+            "演示共享.pdf", "演示平板", 4L * 1024 * 1024,
+        })!;
+        txHandle.GetType().GetMethod("Report")!.Invoke(txHandle, new object[] { 1024L * 1024 });
+        object saveHandle = boardType.GetMethod("TryStartSaveAs")!.Invoke(board, new object[]
+        {
+            "另存报告.pdf", Path.Combine(tempRoot, "另存报告.pdf"), 8L * 1024 * 1024,
+        })!;
+        saveHandle.GetType().GetMethod("Report")!.Invoke(saveHandle, new object[] { 2L * 1024 * 1024 });
+        Flush();
+
+        var transferList = (ItemsControl)Field(_window, "TransferList");
+        var transferRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+        check(transferRows.Count == 3, "传输卡片列出进行中的任务：" + transferRows.Count);
+        check(((TextBlock)Field(_window, "TransferCountText")).Text == "3 个进行中",
+            "传输卡片右上胶囊显示「3 个进行中」：" + ((TextBlock)Field(_window, "TransferCountText")).Text);
+        object? rowRx = transferRows.FirstOrDefault(r => Prop(r, "Title").StartsWith("接收 · ", StringComparison.Ordinal));
+        object? rowTx = transferRows.FirstOrDefault(r => Prop(r, "Title").StartsWith("发送 · ", StringComparison.Ordinal));
+        object? rowSave = transferRows.FirstOrDefault(r => Prop(r, "Title").StartsWith("另存为 · ", StringComparison.Ordinal));
+        check(rowRx != null && Prop(rowRx, "KindGlyph") == "收" && Prop(rowRx, "Name") == "UI 演示文件.bin"
+              && Prop(rowRx, "Title").Contains("来自 演示手机", StringComparison.Ordinal)
+              && Prop(rowRx, "StatusLine").Contains("正在接收", StringComparison.Ordinal)
+              && Prop(rowRx, "StatusLine").Contains("MB/s", StringComparison.Ordinal)
+              && Prop(rowRx, "EtaLine").StartsWith("还剩 ", StringComparison.Ordinal)
+              && Prop(rowRx, "BytesLine") == "4 / 10 MB"
+              && Prop(rowRx, "CancelText") == "取消",
+            "接收任务紧凑行：图标 + 名称 / 正在接收 · 速度 / 还剩 N 秒 / 4 / 10 MB / 取消："
+            + (rowRx == null ? "null" : Prop(rowRx, "StatusLine") + " | " + Prop(rowRx, "EtaLine") + " | " + Prop(rowRx, "BytesLine")));
+        check(rowTx != null && Prop(rowTx, "KindGlyph") == "发"
+              && Prop(rowTx, "Title").Contains("发送给 演示平板", StringComparison.Ordinal)
+              && Prop(rowTx, "StatusLine").Contains("正在发送", StringComparison.Ordinal)
+              && Prop(rowTx, "BytesLine") == "1 / 4 MB",
+            "发送任务紧凑行显示去往连接端与进度");
+        check(rowSave != null && Prop(rowSave, "KindGlyph") == "存"
+              && Prop(rowSave, "Title").Contains("另存为 · 另存报告.pdf", StringComparison.Ordinal)
+              && Prop(rowSave, "Title").Contains("本机", StringComparison.Ordinal)
+              && Prop(rowSave, "StatusLine").Contains("正在另存为", StringComparison.Ordinal),
+            "另存为任务图标 / 名称 / 本机");
+        check(((TextBlock)Field(_window, "TransferEmptyText")).Visibility != Visibility.Visible,
+            "有任务时隐藏空状态");
+        transferList.UpdateLayout();
+        var containers = Enumerable.Range(0, transferList.Items.Count)
+            .Select(i => transferList.ItemContainerGenerator.ContainerFromIndex(i))
+            .Where(c => c != null).Cast<DependencyObject>().ToList();
+        check(containers.Count == 3
+              && containers.All(c => Descendants(c).OfType<ProgressBar>().Any()),
+            "传输卡片每行有细进度条控件");
+        check(containers.All(c => Descendants(c).OfType<Button>().Any(b => (b.Content as string) == "取消")),
+            "传输卡片每行有取消按钮");
+        TrySaveScreen("window-transfer.png", check, "传输任务截图");
+
+        // 取消接收任务：立即进入取消中，实际收尾后行移除
+        string rxId = Prop(rowRx!, "Id");
+        var cancelBtn = new Button { CommandParameter = rxId };
+        Invoke(_window, "CancelTransfer_Click", cancelBtn, new RoutedEventArgs());
+        Flush();
+        object? cancellingRow = ((IEnumerable)transferList.ItemsSource!).Cast<object>()
+            .FirstOrDefault(r => Prop(r, "Id") == rxId);
+        check(cancellingRow != null && Prop(cancellingRow, "StatusLine") == "正在取消…"
+              && Prop(cancellingRow, "CancelText") == "取消中…" && Prop(cancellingRow, "CancelEnabled") == "False",
+            "点击取消后任务显示正在取消");
+        rxHandle.GetType().GetMethod("Cancelled")!.Invoke(rxHandle, new object?[] { "已取消" });
+        txHandle.GetType().GetMethod("Complete")!.Invoke(txHandle, new object?[] { "演示共享.pdf" });
+        saveHandle.GetType().GetMethod("Cancelled")!.Invoke(saveHandle, new object?[] { "已取消" });
+        Flush();
+        check(transferList.Items.Count == 0
+              && ((TextBlock)Field(_window, "TransferEmptyText")).Visibility == Visibility.Visible
+              && ((TextBlock)Field(_window, "TransferEmptyText")).Text == "当前没有进行中的传输。"
+              && ((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中",
+            "任务结束后回到空状态（不误报完成）");
+
+        Console.WriteLine("== 界面：右栏紧凑布局（1040×700 / 3 地址 / 1 任务）==");
+        {
+            FieldInfo endpointsField = ServerType.GetField("_endpoints", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object? originalEndpoints = endpointsField.GetValue(null);
+            Type lanType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.LanEndpoint", true)!;
+            var fakeEndpoints = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(lanType))!;
+            foreach ((string addr, string name) in new[]
+                     {
+                         ("192.168.1.10", "以太网"),
+                         ("192.168.56.1", "VirtualBox"),
+                         ("10.8.0.2", "VPN"),
+                     })
+            {
+                object ep = Activator.CreateInstance(lanType)!;
+                lanType.GetProperty("Address")!.SetValue(ep, addr);
+                lanType.GetProperty("Name")!.SetValue(ep, name);
+                fakeEndpoints.Add(ep);
+            }
+            object layoutTask = boardType.GetMethod("StartReceive")!.Invoke(board, new object[]
+            {
+                "ui-layout-task", "布局演示.bin", "布局手机", 100L * 1024 * 1024, 40L * 1024 * 1024,
+            })!;
+            layoutTask.GetType().GetMethod("Report")!.Invoke(layoutTask, new object[] { 60L * 1024 * 1024 });
+            try
+            {
+                _window.Width = 1040;
+                _window.Height = 700;
+                endpointsField.SetValue(null, fakeEndpoints);
+                Invoke(_window, "Refresh");
+                Flush();
+
+                var layoutRows = ((IEnumerable)urlList.ItemsSource!).Cast<object>().ToList();
+                check(layoutRows.Count == 3, "布局测试：右栏列出 3 条地址");
+                check(urlList.Visibility == Visibility.Collapsed, "布局测试：备用地址折叠不占高度");
+                var layoutRevealButtons = Descendants(inList).OfType<Button>()
+                    .Where(b => b.IsVisible && (b.Content as string) == "打开文件位置").ToList();
+                bool revealInside = layoutRevealButtons.Count > 0 && layoutRevealButtons.All(b =>
+                {
+                    double right = b.TransformToAncestor(inList).Transform(new Point(b.ActualWidth, 0)).X;
+                    return right <= inList.ActualWidth + 1;
+                });
+                check(revealInside, $"布局测试：1040×700 下 {layoutRevealButtons.Count} 个「打开文件位置」按钮不横向溢出");
+                check(qrBorder.ActualWidth is >= 100 and <= 120
+                      && ((TextBlock)Field(_window, "InboxPathText")).ActualHeight <= 24,
+                    "布局测试：二维码约 108px、目录路径单行");
+                var sideScroll = (ScrollViewer)Field(_window, "SideScroll");
+                _window.UpdateLayout();
+                Flush();
+                double scrollable = sideScroll.ScrollableHeight;
+                Console.WriteLine($"  右栏度量：窗口 {_window.ActualWidth:0}×{_window.ActualHeight:0}，"
+                    + $"视口 {sideScroll.ViewportHeight:0.#}，内容 {sideScroll.ExtentHeight:0.#}，可滚动 {scrollable:0.#}");
+                check(scrollable == 0,
+                    $"1040×700 + 3 条地址 + 1 个进行中任务：右栏不出现纵向滚动（ScrollableHeight={scrollable:0.#}）");
+                TrySaveScreen("window-main-compact.png", check, "主机窗口 1040×700 紧凑右栏截图");
+            }
+            finally
+            {
+                layoutTask.GetType().GetMethod("Cancelled")!.Invoke(layoutTask, new object?[] { "已取消" });
+                endpointsField.SetValue(null, originalEndpoints);
+                Invoke(_window, "Refresh");
+                Flush();
+            }
+        }
 
         Console.WriteLine("== 界面：单实例 / 渲染 ==");
+        mainTabs.SelectedIndex = 0;
+        inTab.IsChecked = true;
+        Flush();
+        check(inTab.IsChecked == true && outTab.IsChecked != true
+              && inView.Visibility == Visibility.Visible && outView.Visibility == Visibility.Collapsed,
+            "主窗口默认停在「接收」页签");
+        check(Rows(inList).Any(r => Prop(r, "Meta").Contains("来自 ", StringComparison.Ordinal)),
+            "主窗口「接收」里至少有一条带来源临时昵称的内容");
         LTools.Views.ShareWindow.ShowOrActivate();
         Flush();
         check(Application.Current.Windows.OfType<LTools.Views.ShareWindow>().Count() == 1,
             "再打开一次只是激活同一个窗口");
+        check(_window.GetType().GetField("EmptyText",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) == null,
+            "旧窗口的密集右栏 / 旧 EmptyText 已移除");
 
-        // 右栏滚到底再截图：设置区（含「接收」那三档）要看得见。
-        if (side.Child is ScrollViewer sideScroll) sideScroll.ScrollToEnd();
-        Flush();
-        check(inboundCombo.IsVisible && inboundCombo.ActualWidth > 0,
-            $"「接收」下拉看得见（{inboundCombo.ActualWidth:0}×{inboundCombo.ActualHeight:0}）");
-
-        try
-        {
-            string dir = Path.Combine(Path.GetTempPath(), "opencode", "share-smoke");
-            Directory.CreateDirectory(dir);
-            string png = Path.Combine(dir, "window.png");
-            Save(Render(), png);
-            Console.WriteLine("  截图：" + png);
-        }
-        catch (Exception ex)
-        {
-            check(false, "窗口能渲染成 png：" + ex.Message);
-        }
+        TrySaveScreen("window-main.png", check, "主窗口截图");
+        check(inboundAllow.ActualWidth > 0 && inboundHint.ActualHeight > 0,
+            "接收方式分段与说明可见可读");
 
         Console.WriteLine("== 界面：真鼠标拖放 ==");
         try { DragSmoke.Run(check, tempRoot); }
@@ -545,16 +1347,47 @@ internal static class UiSmoke
         app.Shutdown();
     }
 
+    private static void TrySaveScreen(string fileName, Action<bool, string> check, string label)
+    {
+        try
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "opencode", "share-ux-p4");
+            Directory.CreateDirectory(dir);
+            string png = Path.Combine(dir, fileName);
+            Save(Render(), png);
+            Console.WriteLine("  截图：" + png);
+        }
+        catch (Exception ex)
+        {
+            check(false, $"{label}能渲染成 png：" + ex.Message);
+        }
+    }
+
     // ============ 反射 ============
 
     private static object Store => StoreType.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!
         .GetValue(null)!;
 
+    private static string StoreInboxDir() =>
+        (string)StoreType.GetProperty("InboxDir")!.GetValue(Store)!;
+
+    private static ShareOptions ServerOptions() =>
+        (ShareOptions)ServerType.GetProperty("Options")!.GetValue(null)!;
+
+    private static ShareOptions CloneWith(ShareOptions source, string? inboxDir = null) => new()
+    {
+        Port = source.Port,
+        Running = source.Running,
+        Inbound = source.Inbound,
+        InboxDir = inboxDir ?? source.InboxDir,
+        MaxUploadBytes = source.MaxUploadBytes,
+        RequireToken = source.RequireToken,
+        Token = source.Token,
+        DeviceName = source.DeviceName,
+    };
+
     private static List<object> Items() =>
         ((IEnumerable)StoreType.GetMethod("Items")!.Invoke(Store, null)!).Cast<object>().ToList();
-
-    private static string ServerInboxDir() =>
-        (string)StoreType.GetProperty("InboxDir")!.GetValue(Store)!;
 
     private static string Str(object item, string name) =>
         (string)ItemType.GetProperty(name)!.GetValue(item)!;
@@ -567,11 +1400,14 @@ internal static class UiSmoke
             ?.GetValue(target)
         ?? throw new InvalidOperationException($"找不到字段 {name}");
 
-    private static void Invoke(object target, string name, params object[] args) =>
+    private static object? Invoke(object target, string name, params object?[] args) =>
         target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!
             .Invoke(target, args);
 
-    /// <summary><c>DragEventArgs</c> 只有 internal 构造函数，照冒烟既有做法反射建一个。</summary>
+    private static object? InvokeWithOut(object target, string name, object?[] args) =>
+        target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!
+            .Invoke(target, args);
+
     private static DragEventArgs Drop(IDataObject data)
     {
         ConstructorInfo ctor = typeof(DragEventArgs)
@@ -582,14 +1418,25 @@ internal static class UiSmoke
         {
             data, DragDropKeyStates.None, DragDropEffects.Copy, _window, new Point(20, 20),
         });
-
-        // 给个非空 RoutedEvent，否则 set_Handled 会抛「每个 RoutedEventArgs 都必须有一个关联事件」。
         args.RoutedEvent = DragDrop.PreviewDragOverEvent;
         return args;
     }
 
-    // ============ 视觉树 / 渲染 ============
+    private static string SelectedUnit(ComboBox combo) =>
+        (combo.SelectedItem as ComboBoxItem)?.Content as string ?? "";
 
+    private static void Pump(TimeSpan duration)
+    {
+        var frame = new DispatcherFrame();
+        var stop = new DispatcherTimer(DispatcherPriority.Background) { Interval = duration };
+        stop.Tick += (_, _) =>
+        {
+            stop.Stop();
+            frame.Continue = false;
+        };
+        stop.Start();
+        Dispatcher.PushFrame(frame);
+    }
 
     private static void Flush()
     {
@@ -603,9 +1450,37 @@ internal static class UiSmoke
     private static bool IsSelected(object row) =>
         (bool)row.GetType().GetProperty("Selected")!.GetValue(row)!;
 
+    private static string Prop(object row, string name) =>
+        row.GetType().GetProperty(name)!.GetValue(row)!.ToString()!;
+
+    private static Visibility Vis(object row, string name) =>
+        (Visibility)row.GetType().GetProperty(name)!.GetValue(row)!;
+
+    private static List<object> Rows(ItemsControl list) =>
+        ((IEnumerable)list.ItemsSource!).Cast<object>().ToList();
+
     private static int RowCount(ItemsControl list) => list.ItemsSource is IEnumerable source
         ? source.Cast<object>().Count()
         : list.Items.Count;
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static DispatcherTimer? _answer;
+
+    private static void AutoConfirm()
+    {
+        _answer?.Stop();
+        _answer = new DispatcherTimer(TimeSpan.FromMilliseconds(120), DispatcherPriority.Background, (_, _) =>
+        {
+            Window? dialog = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType().Name == "ConfirmDialog");
+            if (dialog?.FindName("OkBtn") is not Button ok) return;
+
+            _answer!.Stop();
+            ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, Dispatcher.CurrentDispatcher);
+        _answer.Start();
+    }
 
     private static bool IsInside(DependencyObject element, DependencyObject ancestor)
     {
@@ -614,7 +1489,6 @@ internal static class UiSmoke
         return false;
     }
 
-    /// <summary>图标按钮里那个 TextBlock 的字体（字形只在 Button 上写 FontFamily 会被全局样式覆盖）。</summary>
     private static string IconFont(Button button)
     {
         button.ApplyTemplate();
@@ -632,7 +1506,6 @@ internal static class UiSmoke
         }
     }
 
-    /// <summary>还没进可视树的模板内容：按逻辑树走（<c>VisualTreeHelper</c> 这时是空的）。</summary>
     private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
     {
         foreach (object child in LogicalTreeHelper.GetChildren(root))

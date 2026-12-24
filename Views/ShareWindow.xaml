@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:LTools.Views"
         xmlns:controls="clr-namespace:LTools.Views.Controls"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="局域网共享" Width="940" Height="620" MinWidth="760" MinHeight="480"
+        Title="局域网共享" Width="1040" Height="700" MinWidth="840" MinHeight="560"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         AllowDrop="True"
         PreviewDragOver="Window_PreviewDragOver" PreviewDragLeave="Window_PreviewDragLeave"
@@ -19,15 +19,14 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- 输入框内右侧的小图标按钮（剪贴板 / 选择文件）：透明底，悬停浅灰。 -->
+        <!-- 输入区右侧的小图标按钮（剪贴板 / 选择文件）：透明底，悬停浅灰；字形字体在代码里统一用 IconCatalog.GlyphFont。 -->
         <Style x:Key="ComposeIconBtn" TargetType="Button">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="26"/>
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
             <Setter Property="Margin" Value="2,0,0,0"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -37,19 +36,14 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              TextBlock.FontFamily="{TemplateBinding FontFamily}"
-                                              TextBlock.FontSize="{TemplateBinding FontSize}"
-                                              TextBlock.Foreground="{TemplateBinding Foreground}"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource PressedBgBrush}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource SelectedBgBrush}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource PressedBgBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -57,55 +51,191 @@
             </Setter>
         </Style>
 
-        <Style x:Key="ShareRowBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="24"/>
-            <Setter Property="MinWidth" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="FontFamily" Value="Segoe UI Symbol"/>
-            <Setter Property="FontSize" Value="13"/>
+        <Style x:Key="ShareCard" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource CornerMd}"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
 
-        <!-- 行内文字按钮（复制 / 打开文件 / 查看 / 另存为） -->
+        <Style x:Key="ShareCardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+        </Style>
+
+        <!-- 卡片右上角状态 / 数量小胶囊 -->
+        <Style x:Key="SharePill" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Style>
+
+        <Style x:Key="SharePillText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+
+        <!-- 地址文字：Hand 表示点选为二维码（不直接打开；打开走旁边「打开」按钮），周围内容仍是箭头 -->
+        <Style x:Key="ShareLinkText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="TextDecorations" Value="Underline"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 接收方式三档分段按钮 -->
+        <Style x:Key="InboundSegment" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="4,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter Property="FontWeight" Value="Medium"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ShareHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="18"/>
+        </Style>
+
+        <Style x:Key="ShareSoftHint" TargetType="TextBlock" BasedOn="{StaticResource ShareHint}">
+            <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
+        </Style>
+
         <Style x:Key="ShareActionBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
-            <Setter Property="Height" Value="24"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="MinHeight" Value="0"/>
             <Setter Property="MinWidth" Value="0"/>
-            <Setter Property="Padding" Value="7,0"/>
-            <Setter Property="Margin" Value="2,0,0,0"/>
-            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+        </Style>
+
+        <Style x:Key="ShareRemoveBtn" TargetType="Button" BasedOn="{StaticResource BtnGhostDanger}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        </Style>
+
+        <!-- 侧栏卡片的主按钮：浅主色底 + 主色字（比 BtnPrimary 克制，适合 308px 侧栏） -->
+        <Style x:Key="ShareSoftPrimaryBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource PrimarySoftBorderBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+            <Setter Property="Tag" Value="{StaticResource PrimarySoftHoverBrush}"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+
+        <Style x:Key="ShareProgressBar" TargetType="ProgressBar">
+            <Setter Property="Height" Value="4"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Background" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid x:Name="PART_Track" Background="{TemplateBinding Background}"
+                              SnapsToDevicePixels="True">
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}" CornerRadius="2"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PresetBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
         </Style>
 
         <DataTemplate x:Key="ShareRowTemplate">
             <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
+                    BorderThickness="1" CornerRadius="{StaticResource CornerMd}" Padding="10,8" Margin="0,0,0,6"
                     Tag="{Binding Key}" MouseLeftButtonDown="Row_MouseLeftButtonDown"
                     ToolTip="{Binding Tip}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="28"/>
+                        <ColumnDefinition Width="36"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
                               Visibility="{Binding PickVisibility}" VerticalAlignment="Center"
-                              Margin="0,0,7,0" Click="RowPick_Click" ToolTip="选中这一项（批量管理）"/>
+                              Margin="0,0,8,0" Click="RowPick_Click" ToolTip="选中这一项（批量管理）"/>
 
-                    <Border Grid.Column="1" Width="26" Height="26" CornerRadius="4" Background="{StaticResource SurfaceAltBrush}"
-                            VerticalAlignment="Center">
+                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="{StaticResource CornerSm}"
+                            Background="{StaticResource SurfaceAltBrush}" VerticalAlignment="Center"
+                            HorizontalAlignment="Left">
                         <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"/>
+                                   FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource SecondaryTextBrush}"/>
                     </Border>
 
-                    <StackPanel Grid.Column="2" Margin="8,0,8,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding Name}"/>
-                        <TextBlock Text="{Binding Meta}" FontSize="11" Foreground="{StaticResource HintTextBrush}"
-                                   TextTrimming="CharacterEllipsis"/>
+                    <StackPanel Grid.Column="2" Margin="4,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource FontSizeSecondary}"
+                                   FontWeight="Medium" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                        <TextBlock Text="{Binding Meta}" FontSize="{StaticResource FontSizeHint}"
+                                   Foreground="{StaticResource HintTextBrush}" TextTrimming="CharacterEllipsis"
+                                   Margin="0,2,0,0"/>
                     </StackPanel>
 
-                    <!-- 行内常驻按钮（不再收进「⋯」菜单） -->
                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="{Binding Action1}" Style="{StaticResource ShareActionBtn}"
                                 CommandParameter="{Binding Key}" Click="RowAction1_Click"
@@ -116,41 +246,45 @@
                         <Button Content="另存为" Style="{StaticResource ShareActionBtn}"
                                 CommandParameter="{Binding Key}" Click="RowAction3_Click"
                                 Visibility="{Binding SaveVisibility}" ToolTip="另存到别处"/>
-                        <Button Content="✕" Style="{StaticResource ShareRowBtn}" CommandParameter="{Binding Key}"
-                                Click="RowRemove_Click" Foreground="{StaticResource DangerBrush}"
-                                ToolTip="移除（原文件不动）"/>
+                        <Button Content="打开文件位置" Style="{StaticResource ShareActionBtn}"
+                                CommandParameter="{Binding Path}" Click="RevealRowLocation_Click"
+                                ToolTip="在资源管理器中打开所在目录并选中该文件"/>
+                        <Button Content="✕" Style="{StaticResource ShareRemoveBtn}" CommandParameter="{Binding Key}"
+                                Click="RowRemove_Click" ToolTip="移除（原文件不动）"/>
                     </StackPanel>
                 </Grid>
             </Border>
         </DataTemplate>
+
         <DataTemplate x:Key="ShareTextRowTemplate">
             <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
+                    BorderThickness="1" CornerRadius="{StaticResource CornerMd}" Padding="10,8" Margin="0,0,0,6"
                     Tag="{Binding Key}" MouseLeftButtonDown="Row_MouseLeftButtonDown"
                     ToolTip="{Binding Tip}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="28"/>
+                        <ColumnDefinition Width="36"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <CheckBox Grid.Column="0" IsChecked="{Binding Selected, Mode=TwoWay}"
                               Visibility="{Binding PickVisibility}" VerticalAlignment="Top"
-                              Margin="0,2,7,0" Click="RowPick_Click" ToolTip="选中这一项（批量管理）"/>
+                              Margin="0,3,8,0" Click="RowPick_Click" ToolTip="选中这一项（批量管理）"/>
 
-                    <Border Grid.Column="1" Width="26" Height="26" CornerRadius="4" Background="{StaticResource SurfaceAltBrush}"
-                            VerticalAlignment="Top" Margin="0,1,0,0">
+                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="{StaticResource CornerSm}"
+                            Background="{StaticResource SurfaceAltBrush}" VerticalAlignment="Top"
+                            HorizontalAlignment="Left" Margin="0,1,0,0">
                         <TextBlock Text="{Binding Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"/>
+                                   FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource SecondaryTextBrush}"/>
                     </Border>
 
-                    <StackPanel Grid.Column="2" Margin="8,0,8,0">
-                        <TextBlock Text="{Binding Meta}" FontSize="10.5"
+                    <StackPanel Grid.Column="2" Margin="4,0,10,0">
+                        <TextBlock Text="{Binding Meta}" FontSize="{StaticResource FontSizeHint}"
                                    Foreground="{StaticResource HintTextBrush}"/>
-                        <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" LineHeight="18"
-                                   Margin="0,2,0,0" MaxHeight="38"/>
+                        <TextBlock Text="{Binding Body}" FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"
+                                   LineHeight="18" Margin="0,3,0,0" MaxHeight="40"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Top">
@@ -163,9 +297,11 @@
                         <Button Content="另存为" Style="{StaticResource ShareActionBtn}"
                                 CommandParameter="{Binding Key}" Click="RowAction3_Click"
                                 Visibility="{Binding SaveVisibility}" ToolTip="另存到别处"/>
-                        <Button Content="✕" Style="{StaticResource ShareRowBtn}" CommandParameter="{Binding Key}"
-                                Click="RowRemove_Click" Foreground="{StaticResource DangerBrush}"
-                                ToolTip="移除（原文件不动）"/>
+                        <Button Content="打开文件位置" Style="{StaticResource ShareActionBtn}"
+                                CommandParameter="{Binding Path}" Click="RevealRowLocation_Click"
+                                ToolTip="在资源管理器中打开所在目录并选中该文件"/>
+                        <Button Content="✕" Style="{StaticResource ShareRemoveBtn}" CommandParameter="{Binding Key}"
+                                Click="RowRemove_Click" ToolTip="移除（原文件不动）"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -174,177 +310,78 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="36"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <controls:TitleBar Grid.Row="0" x:Name="Bar"/>
 
-        <!-- 底部发送区在左栏里（跟着内容流走），不横跨右栏 -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="280"/>
-            </Grid.ColumnDefinitions>
+        <!-- 顶部状态条 + 主操作 -->
+        <Border Grid.Row="1" Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,1" Padding="16,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"
+                         Fill="{StaticResource HintTextBrush}"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSecondary}"
+                               FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                    <TextBlock x:Name="LocalNameText" VerticalAlignment="Center" Margin="14,0,0,0"
+                               FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource SecondaryTextBrush}"/>
+                </StackPanel>
+                <Button Grid.Column="2" x:Name="ToggleBtn" Click="Toggle_Click" Height="32" MinWidth="96"
+                        Margin="0,0,0,0" Style="{StaticResource BtnPrimary}"/>
+            </Grid>
+        </Border>
 
-            <!-- 左栏：发出去的 + 收到的 + 发送区 -->
-            <DockPanel Grid.Column="0">
-                <Grid DockPanel.Dock="Top" Height="40" Margin="12,0,8,0">
+        <TabControl Grid.Row="2" x:Name="MainTabs" Style="{StaticResource PanelTabControl}"
+                    Background="{StaticResource BgBrush}" BorderThickness="0" Padding="0">
+            <TabItem Style="{StaticResource PanelTabItem}" Header="收发">
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="308"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="OutTitle" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
-                               Foreground="{StaticResource TextBrush}"/>
-                    <Button x:Name="OutAllBtn" Grid.Column="1" Content="全选" Click="OutAll_Click"
-                            Style="{StaticResource ShareActionBtn}" Visibility="Collapsed" Margin="0,0,4,0"
-                            ToolTip="全选 / 取消全选"/>
-                    <Button x:Name="OutDeleteBtn" Grid.Column="2" Content="删除选中" Click="OutDelete_Click"
-                            Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
-                            Foreground="{StaticResource DangerBrush}" Margin="0,0,6,0"
-                            ToolTip="把这批从共享列表移除（副本连文件一起删，原文件不动）"/>
-                    <Button x:Name="OutBatchBtn" Grid.Column="3" Content="批量管理" Click="OutBatch_Click"
-                            Style="{StaticResource ShareActionBtn}" ToolTip="勾选多条一起删"/>
-                </Grid>
 
-                <Border DockPanel.Dock="Bottom" Padding="12,8,12,8" Background="{StaticResource BgBrush}"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Bottom" Margin="2,6,0,0" FontSize="11" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}"
-                                   Text="回车发送 · Shift+回车换行 · 文件可拖进来，文字 / 图片也可以粘贴"/>
+                    <!-- 左主区：发送 / 接收 切换 + 批量管理 + 底部发送区 -->
+                    <DockPanel Grid.Column="0">
+                        <Border DockPanel.Dock="Top" Background="Transparent" Padding="16,10,16,6">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="OutTab" Style="{StaticResource CaptureTab}" GroupName="ShareView"
+                                             Content="发送" Checked="ViewTab_Changed"/>
+                                <RadioButton x:Name="InTab" Style="{StaticResource CaptureTab}" GroupName="ShareView"
+                                             Content="接收" IsChecked="True" Checked="ViewTab_Changed"/>
+                            </StackPanel>
+                        </Border>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <Border x:Name="ComposeHost" Background="{StaticResource SurfaceBrush}"
-                                    BorderThickness="1" CornerRadius="8">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=ComposeBox}"
-                                                         Value="True">
-                                                <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
+                        <!-- 底部发送区 -->
+                        <Border DockPanel.Dock="Bottom" Padding="16,10,16,12" Background="{StaticResource BgBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="ComposeTargetText" Text="发送给连接端" Margin="2,0,0,6"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="SemiBold"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBox x:Name="ComposeBox" MinHeight="42" MaxHeight="140"
-                                             AcceptsReturn="True" TextWrapping="Wrap"
-                                             VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-                                             Background="Transparent" BorderThickness="0" Padding="10,11,4,10"
-                                             TextChanged="ComposeBox_TextChanged"
-                                             PreviewKeyDown="ComposeBox_PreviewKeyDown"
-                                             controls:TextBoxClear.Attach="False"
-                                             controls:TextBoxPlaceholder.Text="写点什么，或把文件拖进来…"/>
-
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,8"
-                                                VerticalAlignment="Bottom">
-                                        <Button x:Name="ClipboardBtn" Style="{StaticResource ComposeIconBtn}"
-                                                Click="PasteClipboard_Click"
-                                                ToolTip="读取剪贴板里的文字 / 图片 / 文件">
-                                            <TextBlock Text="&#xE77F;" FontFamily="Segoe MDL2 Assets" FontSize="15"/>
-                                        </Button>
-                                        <Button x:Name="PlusBtn" Style="{StaticResource ComposeIconBtn}"
-                                                Click="ChooseFiles_Click" ToolTip="选择文件…">
-                                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="15"/>
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <Button Grid.Column="1" x:Name="SendBtn" Content="发送" Click="Send_Click"
-                                    Height="42" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Bottom"
-                                    Style="{StaticResource BtnPrimary}" ToolTip="回车也可以发送"/>
-                        </Grid>
-                    </DockPanel>
-                </Border>
-
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8,0,8,8">
-                    <StackPanel>
-                        <ItemsControl x:Name="OutList"/>
-
-                        <Grid x:Name="InHeader" Margin="4,14,0,4" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="InTitle" VerticalAlignment="Center" FontSize="12"
-                                       Foreground="{StaticResource SecondaryTextBrush}"/>
-                            <Button x:Name="InAllBtn" Grid.Column="1" Content="全选" Click="InAll_Click"
-                                    Style="{StaticResource ShareActionBtn}" Visibility="Collapsed" Margin="0,0,4,0"
-                                    ToolTip="全选 / 取消全选"/>
-                            <Button x:Name="InDeleteBtn" Grid.Column="2" Content="删除选中" Click="InDelete_Click"
-                                    Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
-                                    Foreground="{StaticResource DangerBrush}" Margin="0,0,6,0"
-                                    ToolTip="把这些收到的文件从本机删掉（不能恢复）"/>
-                            <Button x:Name="InBatchBtn" Grid.Column="3" Content="批量管理" Click="InBatch_Click"
-                                    Style="{StaticResource ShareActionBtn}" ToolTip="勾选多条一起删"/>
-                        </Grid>
-                        <ItemsControl x:Name="InList"/>
-
-                        <TextBlock x:Name="EmptyText" Margin="4,10,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}" Visibility="Collapsed"
-                                   Text="还没有内容。在下面的输入框写一句话按回车，或者点输入框右边的图标取剪贴板 / 选文件，也可以直接把文件拖进来。"/>
-                    </StackPanel>
-                </ScrollViewer>
-            </DockPanel>
-
-            <!-- 右栏：状态 / 二维码 / 地址 / 开关，设置项直接平铺 -->
-            <Border x:Name="SidePanel" Grid.Column="1" Background="{StaticResource SurfaceAltBrush}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="14,12,14,16">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8" HorizontalAlignment="Center">
-                            <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,6,0"
-                                     VerticalAlignment="Center" Fill="{StaticResource HintTextBrush}"/>
-                            <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="12"
-                                       Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <Button x:Name="ToggleBtn" Click="Toggle_Click" Height="32" Margin="0,0,0,12"
-                                Style="{StaticResource BtnPrimary}"/>
-
-                        <Border x:Name="QrBorder" Width="184" Height="184" Background="White" CornerRadius="6" Padding="4"
-                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                HorizontalAlignment="Center" Cursor="Hand"
-                                MouseLeftButtonDown="Qr_Click"
-                                ToolTip="点一下换下一条地址（多网卡时）">
-                            <Image x:Name="QrImage" Stretch="Uniform" SnapsToDevicePixels="True"/>
-                        </Border>
-                        <TextBlock x:Name="QrHint" Margin="0,6,0,0" FontSize="11" TextAlignment="Center"
-                                   TextWrapping="Wrap" Foreground="{StaticResource HintTextBrush}"/>
-
-                        <TextBlock Text="共享地址" Margin="0,14,0,4" FontSize="11"
-                                   Foreground="{StaticResource SecondaryTextBrush}"/>
-                        <ItemsControl x:Name="UrlList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Margin="0,0,0,4" Padding="4,3" CornerRadius="4" Cursor="Hand"
-                                            BorderThickness="1" Tag="{Binding Index}"
-                                            MouseLeftButtonDown="UrlRow_Click"
-                                            ToolTip="用这条画二维码">
+                                    <Border x:Name="ComposeHost" Background="{StaticResource SurfaceBrush}"
+                                            BorderThickness="1" CornerRadius="{StaticResource CornerLg}">
                                         <Border.Style>
                                             <Style TargetType="Border">
-                                                <Setter Property="Background" Value="Transparent"/>
-                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Selected}" Value="True">
-                                                        <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
-                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=ComposeBox}"
+                                                                 Value="True">
+                                                        <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -354,121 +391,600 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Url}" FontFamily="Consolas" FontSize="11"
-                                                           TextWrapping="Wrap" ToolTip="{Binding Full}"/>
-                                                <TextBlock Text="{Binding Token}" FontFamily="Consolas" FontSize="10.5"
-                                                           Foreground="{StaticResource HintTextBrush}" TextWrapping="Wrap"/>
+
+                                            <TextBox x:Name="ComposeBox" MinHeight="42" MaxHeight="140"
+                                                     AcceptsReturn="True" TextWrapping="Wrap"
+                                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                                     Background="Transparent" BorderThickness="0" Padding="10,11,4,10"
+                                                     TextChanged="ComposeBox_TextChanged"
+                                                     PreviewKeyDown="ComposeBox_PreviewKeyDown"
+                                                     controls:TextBoxClear.Attach="False"
+                                                     controls:TextBoxPlaceholder.Text="输入文本，或将文件拖放到此处…"/>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,8"
+                                                        VerticalAlignment="Bottom">
+                                                <Button x:Name="ClipboardBtn" Style="{StaticResource ComposeIconBtn}"
+                                                        Click="PasteClipboard_Click"
+                                                        ToolTip="读取剪贴板中的文本 / 图片 / 文件">
+                                                    <TextBlock x:Name="ClipboardGlyph" Text="&#xE77F;"
+                                                               FontSize="15"/>
+                                                </Button>
+                                                <Button x:Name="PlusBtn" Style="{StaticResource ComposeIconBtn}"
+                                                        Click="ChooseFiles_Click" ToolTip="选择文件…">
+                                                    <TextBlock x:Name="PlusGlyph" Text="&#xE710;" FontSize="15"/>
+                                                </Button>
                                             </StackPanel>
-                                            <Button Grid.Column="1" Content="复制" Click="CopyUrlRow_Click"
-                                                    CommandParameter="{Binding Full}" Style="{StaticResource ShareActionBtn}"
-                                                    VerticalAlignment="Center" ToolTip="复制这条地址"/>
                                         </Grid>
                                     </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock x:Name="UrlHint" FontSize="10.5" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}" Visibility="Collapsed"/>
 
-                        <Separator Margin="0,14,0,10"/>
+                                    <Button Grid.Column="1" x:Name="SendBtn" Content="发送" Click="Send_Click"
+                                            Height="42" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                                            Style="{StaticResource BtnPrimary}" ToolTip="按回车发送"/>
+                                </Grid>
+                                <TextBlock Margin="2,7,0,0" Style="{StaticResource ShareSoftHint}"
+                                           Text="按回车发送 · Shift+回车换行 · 支持拖放文件及粘贴文本 / 图片。发送后，连接端可在浏览器中查看 / 下载。"/>
+                            </StackPanel>
+                        </Border>
 
-                        <CheckBox x:Name="TokenCheck" Content="需要访问令牌" Click="Token_Click"/>
-                        <Button x:Name="ResetTokenBtn" Content="重置令牌…" Click="ResetToken_Click"
-                                Margin="0,6,0,0" Height="28" Visibility="Collapsed"
-                                Style="{StaticResource BtnGhost}"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,0,12,10">
+                            <Grid>
+                                <!-- 发送列表 -->
+                                <DockPanel x:Name="OutView" Visibility="Collapsed">
+                                    <Grid DockPanel.Dock="Top" Height="38" Margin="4,0,2,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="OutTitle" VerticalAlignment="Center"
+                                                   FontSize="{StaticResource FontSizeSecondary}" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}"/>
+                                        <Button x:Name="OutAllBtn" Grid.Column="1" Content="全选" Click="OutAll_Click"
+                                                Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
+                                                ToolTip="全选 / 取消全选"/>
+                                        <Button x:Name="OutDeleteBtn" Grid.Column="2" Content="删除选中" Click="OutDelete_Click"
+                                                Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
+                                                Foreground="{StaticResource DangerBrush}"
+                                                ToolTip="将选中项从共享列表移除（副本连同文件删除，原文件保持不变）"/>
+                                        <Button x:Name="OutBatchBtn" Grid.Column="3" Content="批量管理" Click="OutBatch_Click"
+                                                Style="{StaticResource ShareActionBtn}" ToolTip="勾选多项以便批量删除"/>
+                                    </Grid>
+                                    <StackPanel>
+                                        <ItemsControl x:Name="OutList"/>
+                                        <Border x:Name="OutEmptyPanel" Padding="6,24" Visibility="Collapsed">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="尚无发送内容"
+                                                           HorizontalAlignment="Center"
+                                                           FontSize="{StaticResource FontSizeSecondary}"
+                                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                                                <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center"
+                                                           Style="{StaticResource ShareSoftHint}"
+                                                           Text="在下方输入文本后按回车发送，或点击输入框右侧图标读取剪贴板 / 选择文件，也可将文件拖放到此处。"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </DockPanel>
 
-                        <Grid Margin="0,12,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="接收" VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{StaticResource HintTextBrush}"/>
-                            <ComboBox x:Name="InboundCombo" Grid.Column="1" Width="150" Height="26"
-                                      HorizontalAlignment="Left"
-                                      DisplayMemberPath="Value" SelectedValuePath="Key"
-                                      ToolTip="对方发来内容时本机怎么办"
-                                      SelectionChanged="Inbound_Changed"/>
-                        </Grid>
-                        <TextBlock x:Name="InboundHint" Margin="0,6,0,0" FontSize="10.5" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}"/>
+                                <!-- 接收列表 -->
+                                <DockPanel x:Name="InView" Visibility="Visible">
+                                    <Grid DockPanel.Dock="Top" Height="38" Margin="4,0,2,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="InTitle" VerticalAlignment="Center"
+                                                   FontSize="{StaticResource FontSizeSecondary}" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}"/>
+                                        <Button x:Name="InAllBtn" Grid.Column="1" Content="全选" Click="InAll_Click"
+                                                Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
+                                                ToolTip="全选 / 取消全选"/>
+                                        <Button x:Name="InDeleteBtn" Grid.Column="2" Content="删除选中" Click="InDelete_Click"
+                                                Style="{StaticResource ShareActionBtn}" Visibility="Collapsed"
+                                                Foreground="{StaticResource DangerBrush}"
+                                                ToolTip="从主机删除选中的接收文件（不可恢复）"/>
+                                        <Button x:Name="InBatchBtn" Grid.Column="3" Content="批量管理" Click="InBatch_Click"
+                                                Style="{StaticResource ShareActionBtn}" ToolTip="勾选多项以便批量删除"/>
+                                    </Grid>
+                                    <StackPanel>
+                                        <ItemsControl x:Name="InList"/>
+                                        <Border x:Name="InEmptyPanel" Padding="6,24" Visibility="Collapsed">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="尚无接收内容"
+                                                           HorizontalAlignment="Center"
+                                                           FontSize="{StaticResource FontSizeSecondary}"
+                                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                                                <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center"
+                                                           Style="{StaticResource ShareSoftHint}"
+                                                           Text="连接端在浏览器中发送的文本和文件将显示在此处，并显示来源临时昵称。"/>
+                                                <Button x:Name="OpenInboxEmptyBtn" Content="打开接收目录"
+                                                        Margin="0,10,0,0" HorizontalAlignment="Center"
+                                                        Height="30" Padding="12,0"
+                                                        Style="{StaticResource BtnGhost}" Click="OpenInboxDir_Click"
+                                                        ToolTip="在资源管理器中打开接收目录"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </DockPanel>
 
-                        <TextBlock x:Name="DeviceText" Margin="0,12,0,0" FontSize="11" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}"/>
+                    <!-- 右栏卡片：连接 / 接收目录 / 接收方式 / 传输任务 -->
+                    <Border x:Name="SidePanel" Grid.Column="1" Background="{StaticResource SurfaceAltBrush}"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
+                        <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" Padding="10,8,10,10">
+                            <StackPanel>
+                                <Border Style="{StaticResource ShareCard}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock Style="{StaticResource ShareCardTitle}" Margin="0" Text="连接"/>
+                                            <Border x:Name="ConnStatusPill" Style="{StaticResource SharePill}">
+                                                <TextBlock x:Name="ConnStatusText" Style="{StaticResource SharePillText}" Text="共享中"/>
+                                            </Border>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top">
+                                                <Border x:Name="QrBorder" Width="108" Height="108" Background="White"
+                                                        CornerRadius="{StaticResource CornerSm}" Padding="3"
+                                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                        Cursor="Hand" MouseLeftButtonDown="Qr_Click"
+                                                        ToolTip="点击切换下一条地址（多网卡时）">
+                                                    <Image x:Name="QrImage" Stretch="Uniform" SnapsToDevicePixels="True"/>
+                                                </Border>
+                                                <Button x:Name="QrZoomBtn" Content="放大" Margin="0,3,0,0"
+                                                        HorizontalAlignment="Center" Height="22" MinWidth="0" Padding="8,0"
+                                                        Style="{StaticResource ShareActionBtn}" Click="QrZoom_Click"
+                                                        ToolTip="放大二维码"
+                                                        AutomationProperties.Name="放大二维码"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top">
+                                                <TextBlock x:Name="QrHint" TextWrapping="Wrap" Style="{StaticResource ShareSoftHint}"/>
+                                                <Border x:Name="MainUrlRow" Margin="0,4,0,0" Height="26" Background="{StaticResource SurfaceBrush}"
+                                                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                        CornerRadius="{StaticResource CornerSm}" Padding="4,0,2,0"
+                                                        MouseLeftButtonDown="UrlRow_Click">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock x:Name="MainUrlLink" Style="{StaticResource ShareLinkText}"
+                                                                   VerticalAlignment="Center" Padding="0,2"/>
+                                                        <Button x:Name="MainUrlOpenBtn" Grid.Column="1" Content="打开"
+                                                                Click="OpenUrlRow_Click" Style="{StaticResource ShareActionBtn}"
+                                                                Height="22" MinWidth="0" Padding="5,0" Margin="2,0,0,0"
+                                                                ToolTip="用默认浏览器打开主地址"/>
+                                                        <Button x:Name="MainUrlCopyBtn" Grid.Column="2" Content="复制"
+                                                                Click="CopyUrlRow_Click" Style="{StaticResource ShareActionBtn}"
+                                                                Height="22" MinWidth="0" Padding="5,0" Margin="2,0,0,0"
+                                                                ToolTip="复制主地址"/>
+                                                    </Grid>
+                                                </Border>
+                                                <Button x:Name="BackupToggleBtn" Margin="0,3,0,0" HorizontalAlignment="Left"
+                                                        Style="{StaticResource ShareActionBtn}" Height="20" Padding="0"
+                                                        Click="UrlBackupToggle_Click" ToolTip="展开 / 收起备用地址"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="UrlHint" Style="{StaticResource ShareSoftHint}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                        <ItemsControl x:Name="UrlList" Margin="0,4,0,0" Visibility="Collapsed">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Margin="0,0,0,3" Padding="4,2" CornerRadius="{StaticResource CornerSm}"
+                                                            Cursor="Hand" BorderThickness="1" Tag="{Binding Index}"
+                                                            MouseLeftButtonDown="UrlRow_Click" ToolTip="点击设为此地址的二维码">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent"/>
+                                                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Selected}" Value="True">
+                                                                        <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Mark}" FontSize="8" VerticalAlignment="Center"
+                                                                       Foreground="{StaticResource PrimaryBrush}" Margin="0,0,4,0"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Full}" Style="{StaticResource ShareLinkText}"
+                                                                       VerticalAlignment="Center" Padding="0,2"
+                                                                       ToolTip="{Binding Full}"/>
+                                                            <Button Grid.Column="2" Content="打开" Click="OpenUrlRow_Click"
+                                                                    CommandParameter="{Binding Full}" Style="{StaticResource ShareActionBtn}"
+                                                                    Height="22" MinWidth="0" Padding="5,0" Margin="3,0,0,0"
+                                                                    ToolTip="用默认浏览器打开此地址"/>
+                                                            <Button Grid.Column="3" Content="复制" Click="CopyUrlRow_Click"
+                                                                    CommandParameter="{Binding Full}" Style="{StaticResource ShareActionBtn}"
+                                                                    Height="22" MinWidth="0" Padding="5,0" Margin="2,0,0,0"
+                                                                    ToolTip="复制此地址"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
 
-                        <!-- 设置项平铺，直接就地改（不再弹输入框） -->
-                        <Separator Margin="0,14,0,8"/>
-                        <TextBlock Text="设置" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"/>
+                                <Border Style="{StaticResource ShareCard}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock Style="{StaticResource ShareCardTitle}" Margin="0" Text="接收目录"/>
+                                            <TextBlock x:Name="InboxKindText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       FontSize="{StaticResource FontSizeHint}"
+                                                       Foreground="{StaticResource HintTextBrush}" Text="本机 · 默认"/>
+                                        </Grid>
+                                        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                                BorderThickness="1" CornerRadius="{StaticResource CornerSm}" Height="26" Padding="6,0">
+                                            <TextBlock x:Name="InboxPathText" FontFamily="{StaticResource MonoFont}"
+                                                       FontSize="{StaticResource FontSizeHint}" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button x:Name="OpenInboxBtn" Content="打开接收目录" Click="OpenInboxDir_Click"
+                                                    Height="26" Margin="0,0,4,0" Style="{StaticResource ShareSoftPrimaryBtn}"
+                                                    ToolTip="在资源管理器中打开接收目录"/>
+                                            <Button x:Name="ChooseInboxDirBtn" Content="更改…" Click="ChooseInboxDir_Click"
+                                                    Height="26" MinWidth="0" Padding="7,0" Margin="0,0,4,0"
+                                                    Style="{StaticResource BtnGhost}" ToolTip="更改接收内容保存目录"/>
+                                            <Button x:Name="ResetInboxDirBtn" Content="默认" Click="ResetInboxDir_Click"
+                                                    Height="26" MinWidth="0" Padding="7,0"
+                                                    Style="{StaticResource BtnGhost}" ToolTip="恢复为共享区的 inbox"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="InboxDirHint" Style="{StaticResource ShareSoftHint}" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </Border>
 
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="端口" VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{StaticResource HintTextBrush}"/>
-                            <TextBox x:Name="PortBox" Grid.Column="1" Width="88" HorizontalAlignment="Left"
-                                     Height="24" Padding="6,2" FontFamily="Consolas" FontSize="12"
-                                     VerticalContentAlignment="Center"
-                                     controls:TextBoxClear.Attach="False"
-                                     ToolTip="1024–65535，回车生效"
-                                     PreviewKeyDown="PortBox_PreviewKeyDown" LostFocus="PortBox_LostFocus"/>
-                        </Grid>
+                                <Border Style="{StaticResource ShareCard}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource ShareCardTitle}" Text="接收方式"/>
+                                        <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                                BorderThickness="1" CornerRadius="6" Padding="2">
+                                            <UniformGrid Columns="3">
+                                                <RadioButton x:Name="InboundAllowTab" Style="{StaticResource InboundSegment}"
+                                                             GroupName="ShareInboundSegment" Content="自动接收"
+                                                             Checked="InboundSegment_Changed"/>
+                                                <RadioButton x:Name="InboundConfirmTab" Style="{StaticResource InboundSegment}"
+                                                             GroupName="ShareInboundSegment" Content="需要确认"
+                                                             Checked="InboundSegment_Changed"/>
+                                                <RadioButton x:Name="InboundBlockTab" Style="{StaticResource InboundSegment}"
+                                                             GroupName="ShareInboundSegment" Content="不接受"
+                                                             Checked="InboundSegment_Changed"/>
+                                            </UniformGrid>
+                                        </Border>
+                                        <TextBlock x:Name="InboundHint" Margin="0,5,0,0" Style="{StaticResource ShareSoftHint}"
+                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                    </StackPanel>
+                                </Border>
 
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="上传上限 MB" VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{StaticResource HintTextBrush}"/>
-                            <TextBox x:Name="UploadBox" Grid.Column="1" Width="88" HorizontalAlignment="Left"
-                                     Height="24" Padding="6,2" FontFamily="Consolas" FontSize="12"
-                                     VerticalContentAlignment="Center"
-                                     controls:TextBoxClear.Attach="False"
-                                     ToolTip="1–4096，回车生效"
-                                     PreviewKeyDown="UploadBox_PreviewKeyDown" LostFocus="UploadBox_LostFocus"/>
-                        </Grid>
+                                <Border x:Name="TransferCard" Style="{StaticResource ShareCard}" Margin="0">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock Style="{StaticResource ShareCardTitle}" Margin="0" Text="传输"/>
+                                            <Border x:Name="TransferCountPill" Style="{StaticResource SharePill}">
+                                                <TextBlock x:Name="TransferCountText" Style="{StaticResource SharePillText}"
+                                                           Text="0 个进行中"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock x:Name="TransferEmptyText" Style="{StaticResource ShareSoftHint}"
+                                                   Text="当前没有进行中的传输。"/>
+                                        <ScrollViewer x:Name="TransferScroll" MaxHeight="280"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled"
+                                                      Visibility="Collapsed">
+                                            <ItemsControl x:Name="TransferList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{StaticResource SurfaceAltBrush}"
+                                                                BorderBrush="{StaticResource BorderBrush}"
+                                                                BorderThickness="1" CornerRadius="{StaticResource CornerSm}"
+                                                                Padding="6,5" Margin="0,0,0,4">
+                                                            <StackPanel>
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto"/>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Border Width="20" Height="20" CornerRadius="4"
+                                                                            Background="{StaticResource PrimarySoftBrush}"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding KindGlyph}" HorizontalAlignment="Center"
+                                                                                   VerticalAlignment="Center"
+                                                                                   FontSize="{StaticResource FontSizeHint}"
+                                                                                   Foreground="{StaticResource PrimaryBrush}"
+                                                                                   FontWeight="Medium"/>
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="5,0,0,0"
+                                                                               VerticalAlignment="Center"
+                                                                               FontSize="{StaticResource FontSizeSecondary}"
+                                                                               FontWeight="Medium"
+                                                                               Foreground="{StaticResource TextBrush}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               ToolTip="{Binding Title}"/>
+                                                                </Grid>
+                                                                <Grid Margin="0,3,0,0">
+                                                                    <TextBlock Text="{Binding StatusLine}"
+                                                                               FontSize="{StaticResource FontSizeHint}"
+                                                                               Foreground="{StaticResource SecondaryTextBrush}"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding EtaLine}" HorizontalAlignment="Right"
+                                                                               FontSize="{StaticResource FontSizeHint}"
+                                                                               Foreground="{StaticResource SecondaryTextBrush}"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                </Grid>
+                                                                <ProgressBar Style="{StaticResource ShareProgressBar}"
+                                                                             Value="{Binding Percent, Mode=OneWay}"
+                                                                             Margin="0,3,0,0"/>
+                                                                <Grid Margin="0,2,0,0">
+                                                                    <TextBlock Text="{Binding BytesLine}" VerticalAlignment="Center"
+                                                                               FontSize="{StaticResource FontSizeHint}"
+                                                                               Foreground="{StaticResource SecondaryTextBrush}"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                    <Button Content="{Binding CancelText}"
+                                                                            IsEnabled="{Binding CancelEnabled}"
+                                                                            CommandParameter="{Binding Id}"
+                                                                            Click="CancelTransfer_Click"
+                                                                            Style="{StaticResource ShareActionBtn}"
+                                                                            Height="22" Padding="6,0"
+                                                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                                            ToolTip="取消此传输任务"/>
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding ErrorLine}" Margin="0,2,0,0"
+                                                                           FontSize="{StaticResource FontSizeHint}"
+                                                                           Foreground="{StaticResource DangerBrush}"
+                                                                           TextWrapping="Wrap"
+                                                                           Visibility="{Binding ErrorVisibility}"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </TabItem>
 
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="共享目录" VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{StaticResource HintTextBrush}"/>
-                            <TextBlock Grid.Column="1" Text="share/" VerticalAlignment="Center"
-                                       FontFamily="Consolas" FontSize="12"/>
-                            <Button Grid.Column="2" Content="打开" Click="OpenFolder_Click" Height="24"
-                                    MinWidth="0" Padding="7,0" FontSize="11" Style="{StaticResource BtnGhost}"/>
-                        </Grid>
+            <TabItem Style="{StaticResource PanelTabItem}" Header="设置">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,12,16,16">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
 
-                        <TextBlock Text="收到的目录" Margin="0,10,0,0" FontSize="11"
-                                   Foreground="{StaticResource HintTextBrush}"/>
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="InboxPathText" VerticalAlignment="Center" FontFamily="Consolas"
-                                       FontSize="11" TextTrimming="CharacterEllipsis"/>
-                            <Button Grid.Column="1" Content="选…" Click="ChooseInboxDir_Click" Height="24"
-                                    MinWidth="0" Padding="7,0" FontSize="11" Style="{StaticResource BtnGhost}"
-                                    Margin="6,0,0,0" ToolTip="换一个目录存收到的内容"/>
-                            <Button Grid.Column="2" Content="默认" Click="ResetInboxDir_Click" Height="24"
-                                    MinWidth="0" Padding="7,0" FontSize="11" Style="{StaticResource BtnGhost}"
-                                    Margin="4,0,0,0" ToolTip="恢复成共享区里的 inbox"/>
-                        </Grid>
-                        <TextBlock x:Name="InboxDirHint" Margin="0,4,0,0" FontSize="10" TextWrapping="Wrap"
-                                   Foreground="{StaticResource HintTextBrush}"/>
+                        <StackPanel Grid.Column="0">
+                            <Border Style="{StaticResource ShareCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource ShareCardTitle}" Text="共享服务"/>
+                                    <TextBlock x:Name="SettingsStatusText" Style="{StaticResource ShareHint}"/>
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="端口" VerticalAlignment="Center" Width="52"
+                                                   FontSize="{StaticResource FontSizeHint}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}"/>
+                                        <TextBox x:Name="PortBox" Grid.Column="1" Width="96" MinHeight="30"
+                                                 Padding="8,3" FontFamily="{StaticResource MonoFont}"
+                                                 FontSize="{StaticResource FontSizeSecondary}"
+                                                 VerticalContentAlignment="Center" controls:TextBoxClear.Attach="False"
+                                                 ToolTip="1024–65535，按回车或点击「应用端口」"
+                                                 PreviewKeyDown="PortBox_PreviewKeyDown"/>
+                                        <Button x:Name="ApplyPortBtn" Grid.Column="2" Content="应用端口"
+                                                Margin="8,0,0,0" Height="30" MinWidth="0" Padding="10,0"
+                                                Style="{StaticResource BtnGhost}" Click="ApplyPort_Click"/>
+                                    </Grid>
+                                    <TextBlock Margin="0,6,0,0" Style="{StaticResource ShareSoftHint}"
+                                               Text="修改端口将重启共享服务；新端口绑定失败时将自动恢复原端口与原服务。"/>
+                                    <TextBlock x:Name="SettingsHint" Margin="0,6,0,0" FontSize="{StaticResource FontSizeHint}"
+                                               TextWrapping="Wrap" Foreground="{StaticResource DangerBrush}"
+                                               Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
 
-                        <TextBlock x:Name="SettingsHint" Margin="0,8,0,0" FontSize="10.5" TextWrapping="Wrap"
-                                   Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
-                    </StackPanel>
+                            <Border Style="{StaticResource ShareCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource ShareCardTitle}" Text="单文件上限"/>
+                                    <TextBlock x:Name="UploadLimitSummary" FontSize="{StaticResource FontSizeSecondary}"
+                                               Foreground="{StaticResource TextBrush}"/>
+                                    <TextBlock x:Name="DiskFreeText" Margin="0,4,0,0" Style="{StaticResource ShareSoftHint}"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button x:Name="Preset200Btn" Content="200 MB" Tag="209715200"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                        <Button x:Name="Preset1GBtn" Content="1 GB" Tag="1073741824"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                        <Button x:Name="Preset4GBtn" Content="4 GB" Tag="4294967296"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                        <Button x:Name="Preset16GBtn" Content="16 GB" Tag="17179869184"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                        <Button x:Name="Preset64GBtn" Content="64 GB" Tag="68719476736"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                        <Button x:Name="PresetUnlimitedBtn" Content="不限" Tag="0"
+                                                Style="{StaticResource PresetBtn}" Click="UploadPreset_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="自定义（可输入 4mb / 1.5GB / 512KB / 2TB 等写法）" Margin="0,4,0,5"
+                                               FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="UploadBox" Width="124" MinHeight="30" Padding="8,3"
+                                                 FontFamily="{StaticResource MonoFont}"
+                                                 FontSize="{StaticResource FontSizeSecondary}"
+                                                 VerticalContentAlignment="Center" controls:TextBoxClear.Attach="False"
+                                                 ToolTip="输入数字，可带单位 B / KB / MB / GB / TB；0 表示不限"
+                                                 TextChanged="UploadBox_TextChanged"
+                                                 PreviewKeyDown="UploadBox_PreviewKeyDown"/>
+                                        <ComboBox x:Name="UploadUnitCombo" Width="72" Height="30" Margin="6,0,0,0"
+                                                  SelectedIndex="2" VerticalAlignment="Center"
+                                                  SelectionChanged="UploadUnit_Changed">
+                                            <ComboBoxItem Content="B"/>
+                                            <ComboBoxItem Content="KB"/>
+                                            <ComboBoxItem Content="MB"/>
+                                            <ComboBoxItem Content="GB"/>
+                                            <ComboBoxItem Content="TB"/>
+                                        </ComboBox>
+                                        <Button x:Name="ApplyUploadBtn" Content="应用" Margin="6,0,0,0"
+                                                Height="30" MinWidth="0" Padding="12,0"
+                                                Style="{StaticResource BtnPrimary}" Click="ApplyUpload_Click"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="UploadHint" Margin="0,6,0,0" Style="{StaticResource ShareSoftHint}"
+                                               Text="0 表示不限；支持 B / KB / MB / GB / TB（大小写不敏感、可带小数），仅限制单个文件，不设整批总量上限。"/>
+                                    <TextBlock x:Name="UploadErrorText" Margin="0,4,0,0"
+                                               FontSize="{StaticResource FontSizeHint}" TextWrapping="Wrap"
+                                               Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource ShareCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource ShareCardTitle}" Text="主机昵称（临时）"/>
+                                    <TextBlock x:Name="LocalNameCurrentText" Style="{StaticResource ShareHint}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBox x:Name="LocalNameBox" Width="180" MinHeight="30" Padding="8,3"
+                                                 VerticalContentAlignment="Center" MaxLength="40"
+                                                 controls:TextBoxClear.Attach="False"
+                                                 ToolTip="其他连接端将看到「来自 …」；留空时使用机器名"
+                                                 PreviewKeyDown="LocalNameBox_PreviewKeyDown"/>
+                                        <Button x:Name="SaveLocalNameBtn" Content="保存昵称" Margin="8,0,0,0"
+                                                Height="30" MinWidth="0" Padding="12,0"
+                                                Style="{StaticResource BtnPrimary}" Click="SaveLocalName_Click"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="LocalNameHint" Margin="0,6,0,0" Style="{StaticResource ShareSoftHint}"
+                                               Text="默认使用机器名；临时昵称仅用于显示来源，不作为身份认证依据。"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <Border Style="{StaticResource ShareCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource ShareCardTitle}" Text="接收方式与令牌"/>
+                                    <TextBlock x:Name="SettingsInboundText" Style="{StaticResource ShareHint}"/>
+                                    <Button x:Name="GoInboundBtn" Content="前往「收发」页切换接收方式"
+                                            Margin="0,8,0,0" HorizontalAlignment="Left" Height="28" MinWidth="0"
+                                            Padding="10,0" Style="{StaticResource BtnGhost}"
+                                            Click="GoInbound_Click"/>
+                                    <CheckBox x:Name="TokenCheck" Content="需要访问令牌" Margin="0,12,0,0"
+                                              Click="Token_Click"/>
+                                    <Button x:Name="ResetTokenBtn" Content="重置令牌…" Click="ResetToken_Click"
+                                            Margin="0,8,0,0" HorizontalAlignment="Left" Height="28" MinWidth="0"
+                                            Padding="10,0" Visibility="Collapsed"
+                                            Style="{StaticResource BtnGhost}"/>
+                                    <TextBlock Margin="0,6,0,0" Style="{StaticResource ShareSoftHint}"
+                                               Text="令牌仅用于保护访问地址，不作为身份认证依据；连接端的临时昵称仅用于显示来源，亦不可作为安全依据。"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource ShareCard}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource ShareCardTitle}" Text="目录"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="共享目录" FontSize="{StaticResource FontSizeHint}"
+                                                   VerticalAlignment="Center" Foreground="{StaticResource SecondaryTextBrush}"/>
+                                        <TextBlock Grid.Column="1" Text="share/" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource FontSizeHint}"/>
+                                        <Button x:Name="OpenShareDirBtn" Grid.Column="2" Content="打开" Click="OpenFolder_Click"
+                                                Height="26" MinWidth="0" Padding="8,0"
+                                                Style="{StaticResource BtnGhost}" ToolTip="打开共享区目录"/>
+                                    </Grid>
+                                    <TextBlock Text="接收目录" Margin="0,10,0,4" FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <TextBlock x:Name="InboxSettingsPathText" FontFamily="{StaticResource MonoFont}"
+                                               FontSize="{StaticResource FontSizeHint}" TextWrapping="Wrap"
+                                               Foreground="{StaticResource TextBrush}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="OpenInboxSettingsBtn" Content="打开接收目录"
+                                                Click="OpenInboxDir_Click" Height="28" MinWidth="0" Padding="10,0"
+                                                Style="{StaticResource BtnGhost}"/>
+                                        <Button x:Name="ChooseInboxDirSettingsBtn" Content="更改…"
+                                                Click="ChooseInboxDir_Click" Height="28" MinWidth="0" Padding="8,0"
+                                                Margin="4,0,0,0" Style="{StaticResource BtnGhost}"/>
+                                        <Button x:Name="ResetInboxDirSettingsBtn" Content="默认"
+                                                Click="ResetInboxDir_Click" Height="28" MinWidth="0" Padding="8,0"
+                                                Margin="4,0,0,0" Style="{StaticResource BtnGhost}"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="InboxSettingsHint" Margin="0,6,0,0" Style="{StaticResource ShareSoftHint}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
                 </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- 二维码放大弹层：覆盖整个窗口内容，不放在右栏 ScrollViewer 里（不会被裁剪）。 -->
+        <Grid x:Name="QrZoomOverlay" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="100"
+              Visibility="Collapsed" AutomationProperties.Name="二维码放大弹层">
+            <Border x:Name="QrZoomBackdrop" Background="#8C0F141C"
+                    MouseLeftButtonDown="QrZoomBackdrop_Click"/>
+            <Border x:Name="QrZoomCard" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource CornerLg}" Padding="20,16"
+                    KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained"
+                    AutomationProperties.Name="二维码放大"
+                    AutomationProperties.LabeledBy="{Binding ElementName=QrZoomTitle}">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock x:Name="QrZoomTitle" Text="扫码打开共享页面"
+                                   FontSize="{StaticResource FontSizeSecondary}" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="QrZoomIndexText" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource HintTextBrush}"/>
+                    </Grid>
+                    <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource CornerSm}" Padding="6" Margin="0,10,0,8"
+                            HorizontalAlignment="Center">
+                        <Image x:Name="QrZoomImage" Width="360" Height="360" Stretch="Uniform"
+                               SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                               AutomationProperties.Name="共享地址二维码"/>
+                    </Border>
+                    <TextBlock x:Name="QrZoomUrl" FontFamily="{StaticResource MonoFont}"
+                               FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource TextBrush}"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="380"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button x:Name="QrZoomSwitchBtn" Content="换一条地址" Style="{StaticResource ShareActionBtn}"
+                                Height="30" Padding="10,0" Margin="0,0,6,0" Click="QrZoomSwitch_Click"
+                                ToolTip="循环切换当前二维码地址"
+                                AutomationProperties.Name="换一条地址"/>
+                        <Button x:Name="QrZoomOpenBtn" Content="打开" Style="{StaticResource ShareActionBtn}"
+                                Height="30" Padding="10,0" Margin="0,0,6,0" Click="OpenUrlRow_Click"
+                                ToolTip="用默认浏览器打开当前地址"
+                                AutomationProperties.Name="打开当前地址"/>
+                        <Button x:Name="QrZoomCopyBtn" Content="复制" Style="{StaticResource ShareActionBtn}"
+                                Height="30" Padding="10,0" Margin="0,0,6,0" Click="CopyUrlRow_Click"
+                                ToolTip="复制当前完整地址"
+                                AutomationProperties.Name="复制当前地址"/>
+                        <Button x:Name="QrZoomCloseBtn" Content="关闭" Style="{StaticResource ShareSoftPrimaryBtn}"
+                                Height="30" Padding="12,0" Margin="0" Click="QrZoomClose_Click"
+                                ToolTip="关闭二维码放大（Esc）"
+                                AutomationProperties.Name="关闭二维码放大"/>
+                    </StackPanel>
+                </StackPanel>
             </Border>
         </Grid>
     </Grid>

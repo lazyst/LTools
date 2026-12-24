@@ -16,7 +16,7 @@ public sealed class ShareStatusUnit : IStepUnit
         Name = "共享状态",
         Category = "LTools 功能",
         Icon = "globe",
-        Description = "局域网共享是否在跑、端口、带令牌的访问地址、收件目录与清单数量",
+        Description = "局域网共享的运行状态、端口、带令牌的访问地址、接收目录与清单数量",
         Kind = UnitKind.pure,
         Inputs = Array.Empty<InputSpec>(),
         Outputs = new[]
@@ -25,13 +25,13 @@ public sealed class ShareStatusUnit : IStepUnit
             new OutputSpec("port", "端口", ValueKind.number),
             new OutputSpec("urls", "访问地址", ValueKind.list, Description: "所有网卡的地址（带令牌时含 /s/<令牌>）"),
             new OutputSpec("url", "主地址", ValueKind.text),
-            new OutputSpec("inboxDir", "收件目录", ValueKind.text),
+            new OutputSpec("inboxDir", "接收目录", ValueKind.text),
             new OutputSpec("inbound", "接收方式", ValueKind.text, Description: "allow / confirm / block"),
-            new OutputSpec("maxUploadMb", "单文件上限", ValueKind.number),
+            new OutputSpec("maxUploadBytes", "单文件上限（字节）", ValueKind.number, Description: "0 = 不限；默认 4294967296（4 GiB）"),
             new OutputSpec("requireToken", "需要令牌", ValueKind.@bool),
             new OutputSpec("token", "令牌", ValueKind.text),
-            new OutputSpec("items", "已发出", ValueKind.number),
-            new OutputSpec("inbox", "已收到", ValueKind.number),
+            new OutputSpec("items", "发送", ValueKind.number),
+            new OutputSpec("inbox", "接收", ValueKind.number),
             new OutputSpec("lastError", "上次错误", ValueKind.text),
             new OutputSpec("value", "完整结果", ValueKind.@object),
         },
@@ -49,7 +49,7 @@ public sealed class ShareStatusUnit : IStepUnit
         ctx.SetOutput("url", Value.FromText(urls.FirstOrDefault() ?? ""));
         ctx.SetOutput("inboxDir", Value.FromText(s.InboxDir));
         ctx.SetOutput("inbound", Value.FromText(s.Inbound));
-        ctx.SetOutput("maxUploadMb", Value.FromNumber(s.MaxUploadMb));
+        ctx.SetOutput("maxUploadBytes", Value.FromNumber(s.MaxUploadBytes));
         ctx.SetOutput("requireToken", Value.FromBool(s.RequireToken));
         ctx.SetOutput("token", Value.FromText(s.Token ?? ""));
         ctx.SetOutput("items", Value.FromNumber(s.Items));
@@ -62,7 +62,7 @@ public sealed class ShareStatusUnit : IStepUnit
             ("url", Value.FromText(urls.FirstOrDefault() ?? "")),
             ("inboxDir", Value.FromText(s.InboxDir)),
             ("inbound", Value.FromText(s.Inbound)),
-            ("maxUploadMb", Value.FromNumber(s.MaxUploadMb)),
+            ("maxUploadBytes", Value.FromNumber(s.MaxUploadBytes)),
             ("requireToken", Value.FromBool(s.RequireToken)),
             ("token", Value.FromText(s.Token ?? "")),
             ("items", Value.FromNumber(s.Items)),
@@ -80,7 +80,7 @@ public sealed class ShareToggleUnit : IStepUnit
         Name = "开 / 关共享",
         Category = "LTools 功能",
         Icon = "power",
-        Description = "启动或停止局域网共享；状态记进设置，重启后按它恢复",
+        Description = "启动或停止局域网共享；运行状态写入设置，重启后按此恢复",
         Inputs = new[]
         {
             new InputSpec("mode", "操作", ValueKind.text, InputEditor.enumList,
@@ -105,7 +105,7 @@ public sealed class ShareToggleUnit : IStepUnit
             "on" => true,
             "off" => false,
             "" or "toggle" => !before.Running,
-            _ => throw ActionErrors.Precondition("操作只能是 toggle / on / off"),
+            _ => throw ActionErrors.Precondition("操作仅支持 toggle / on / off"),
         };
         ShareStatusReply s = ShareBridge.SetRunning(on, ctx.Token);
         IReadOnlyList<string> urls = s.Urls ?? Array.Empty<string>();
@@ -125,7 +125,7 @@ public sealed class ShareSendFilesUnit : IStepUnit
         Name = "共享发文件",
         Category = "LTools 功能",
         Icon = "upload",
-        Description = "把一个或多个文件加入「已发出」清单（对方用浏览器下载）；文件不存在就这一步失败",
+        Description = "将一个或多个文件加入「发送」清单（连接端可通过浏览器下载）；文件不存在时该步骤失败",
         Inputs = new[]
         {
             new InputSpec("paths", "文件", ValueKind.list, Required: true,
@@ -133,7 +133,7 @@ public sealed class ShareSendFilesUnit : IStepUnit
                 Description: "一个或多个文件路径；也可以是一个列表变量"),
             new InputSpec("copy", "发送副本", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false),
-                Description: "勾上 = 把文件复制进 share/files/ 再共享；不勾 = 原地共享（原文件删了会失效）"),
+                Description: "选中 = 将文件复制进 share/files/ 后共享；未选中 = 原地共享（原文件删除后失效）"),
         },
         Outputs = new[]
         {
@@ -161,10 +161,10 @@ public sealed class ShareSendTextUnit : IStepUnit
         Name = "共享发文字",
         Category = "LTools 功能",
         Icon = "send",
-        Description = "把一段文字加入「已发出」清单（对方用浏览器查看 / 复制）",
+        Description = "将一段文本加入「发送」清单（连接端可通过浏览器查看 / 复制）",
         Inputs = new[]
         {
-            new InputSpec("text", "文字", ValueKind.text, InputEditor.multiline, Required: true),
+            new InputSpec("text", "文本", ValueKind.text, InputEditor.multiline, Required: true),
             new InputSpec("name", "文件名", ValueKind.text,
                 Description: "留空 = 「文字 时间.txt」",
                 SpecialValues: SpecialValueList.Of(("自动命名", "", null))),
@@ -186,7 +186,7 @@ public sealed class ShareSendTextUnit : IStepUnit
     }
 }
 
-/// <summary>列出「已发出」或「已收到」的共享清单（只读）。</summary>
+/// <summary>列出「发送」或「接收」的共享清单（只读）。</summary>
 public sealed class ShareListUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -195,21 +195,21 @@ public sealed class ShareListUnit : IStepUnit
         Name = "共享清单",
         Category = "LTools 功能",
         Icon = "list",
-        Description = "列出「已发出」或「已收到」的共享内容（名称、大小、时间、id）",
+        Description = "列出「发送」或「接收」的共享内容（名称、大小、时间、id）",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
-            new InputSpec("side", "哪一组", ValueKind.text, InputEditor.enumList,
+            new InputSpec("side", "分组", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("items"), Options: new[] { "items", "inbox" },
-                Labels: new Dictionary<string, string> { ["items"] = "已发出", ["inbox"] = "已收到" }),
+                Labels: new Dictionary<string, string> { ["items"] = "发送", ["inbox"] = "接收" }),
         },
         Outputs = new[]
         {
             new OutputSpec("list", "清单", ValueKind.list,
-                Description: "已发出每项 { id, name, size, time, copied, exists }；已收到每项 { name, size, time }"),
+                Description: "发送的每项 { id, name, size, time, copied, exists }；接收的每项 { name, size, time }"),
             new OutputSpec("count", "数量", ValueKind.number),
             new OutputSpec("text", "名单", ValueKind.text, Description: "每行一个名称"),
-            new OutputSpec("inboxDir", "收件目录", ValueKind.text),
+            new OutputSpec("inboxDir", "接收目录", ValueKind.text),
             new OutputSpec("value", "完整结果", ValueKind.@object),
         },
     };
@@ -225,7 +225,9 @@ public sealed class ShareListUnit : IStepUnit
             Value list = Value.FromList(rows.Select(row => Value.Object(
                 ("name", Value.FromText(row.Name)),
                 ("size", Value.FromNumber(row.Size)),
-                ("time", Value.FromText(row.Time)))));
+                ("time", Value.FromText(row.Time)),
+                ("from", Value.FromText(row.FromName)),
+                ("fromClientId", Value.FromText(row.FromClientId)))));
             ctx.SetOutput("list", list);
             ctx.SetOutput("count", Value.FromNumber(rows.Count));
             ctx.SetOutput("text", Value.FromText(string.Join("\n", rows.Select(r => r.Name))));
@@ -250,7 +252,7 @@ public sealed class ShareListUnit : IStepUnit
     }
 }
 
-/// <summary>从共享清单里删一条（已发出的按 id，已收到的按文件名）。</summary>
+/// <summary>从共享清单里删一条（发送的按 id，接收的按文件名）。</summary>
 public sealed class ShareRemoveUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -259,18 +261,18 @@ public sealed class ShareRemoveUnit : IStepUnit
         Name = "删除共享条目",
         Category = "LTools 功能",
         Icon = "delete",
-        Description = "已发出的按 id 删（移出清单）；已收到的按文件名删（删文件）",
+        Description = "从共享清单删除条目（发送的按 id 移出清单；接收的按文件名删除文件）",
         Inputs = new[]
         {
-            new InputSpec("side", "哪一组", ValueKind.text, InputEditor.enumList,
+            new InputSpec("side", "分组", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("items"), Options: new[] { "items", "inbox" },
-                Labels: new Dictionary<string, string> { ["items"] = "已发出", ["inbox"] = "已收到" }),
+                Labels: new Dictionary<string, string> { ["items"] = "发送", ["inbox"] = "接收" }),
             new InputSpec("id", "条目 id", ValueKind.text,
-                Description: "「已发出」用（shareList / shareSendFiles 的输出）",
-                SpecialValues: SpecialValueList.Of(("已收到不用填", "", null))),
+                Description: "「发送」使用（shareList / shareSendFiles 的输出）",
+                SpecialValues: SpecialValueList.Of(("接收无需填写", "", null))),
             new InputSpec("name", "文件名", ValueKind.text,
-                Description: "「已收到」用；填 shareList 里的名称",
-                SpecialValues: SpecialValueList.Of(("已发出不用填", "", null))),
+                Description: "「接收」使用；填写 shareList 里的名称",
+                SpecialValues: SpecialValueList.Of(("发送无需填写", "", null))),
         },
         Outputs = new[]
         {
@@ -286,7 +288,7 @@ public sealed class ShareRemoveUnit : IStepUnit
     }
 }
 
-/// <summary>等对方发来一个文件（收件箱里新出现的文件）。</summary>
+/// <summary>等对方发来一个文件（接收清单里新出现的文件）。</summary>
 public sealed class ShareWaitIncomingUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -295,21 +297,21 @@ public sealed class ShareWaitIncomingUnit : IStepUnit
         Name = "等共享文件",
         Category = "LTools 功能",
         Icon = "clock",
-        Description = "等对方通过局域网共享发来文件（只看这一步开始后新出现的）；超时 done = false，不中断动作",
+        Description = "等待连接端通过局域网共享发送文件（仅检查本步骤开始后新出现的文件）；超时 done = false，不中断动作",
         Inputs = new[]
         {
             new InputSpec("keyword", "文件名包含", ValueKind.text,
-                Description: "留空 = 任何新文件",
+                Description: "留空时匹配任何新文件",
                 SpecialValues: SpecialValueList.Of(("任何新文件", "", null))),
-            new InputSpec("timeoutMs", "最多等待毫秒", ValueKind.number, InputEditor.number,
+            new InputSpec("timeoutMs", "最长等待毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(60_000),
-                Description: "0 = 用默认 60 秒；-1 = 一直等（按停止热键结束）"),
+                Description: "0 = 使用默认 60 秒；-1 = 持续等待（按停止热键结束）"),
             new InputSpec("intervalMs", "轮询间隔毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(500), Advanced: true),
         },
         Outputs = new[]
         {
-            new OutputSpec("done", "等到了", ValueKind.@bool),
+            new OutputSpec("done", "已完成", ValueKind.@bool),
             new OutputSpec("name", "文件名", ValueKind.text),
             new OutputSpec("path", "文件", ValueKind.text),
             new OutputSpec("size", "大小", ValueKind.number),
@@ -333,7 +335,7 @@ public sealed class ShareWaitIncomingUnit : IStepUnit
         while (true)
         {
             ShareListReply reply = ShareBridge.List(true, ctx.Token);
-            inboxDir = reply.InboxDir ?? inboxDir;   // 等待期间换了收件目录也按最新的拼路径
+            inboxDir = reply.InboxDir ?? inboxDir;   // 等待期间换了接收目录也按最新的拼路径
             ShareInboxInfo? hit = (reply.Inbox ?? Array.Empty<ShareInboxInfo>())
                 .FirstOrDefault(f => !known.Contains(f.Name) &&
                     (keyword.Length == 0 || f.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)));
@@ -374,7 +376,7 @@ public sealed class ShareWaitIncomingUnit : IStepUnit
     }
 }
 
-/// <summary>改接收方式 / 端口 / 上限 / 令牌 / 收件目录。</summary>
+/// <summary>改接收方式 / 端口 / 上限 / 令牌 / 接收目录。</summary>
 public sealed class ShareConfigureUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -383,29 +385,29 @@ public sealed class ShareConfigureUnit : IStepUnit
         Name = "共享设置",
         Category = "LTools 功能",
         Icon = "settings",
-        Description = "改局域网共享的接收方式、端口、单文件上限、访问令牌、收件目录；「不改」/ 留空 / 0 = 不改",
+        Description = "修改局域网共享的接收方式、端口、单文件字节上限、访问令牌、接收目录；maxUploadBytes：-1 = 不改、0 = 不限、正数 = 字节；端口 0 / 留空 / keep 表示不更改",
         Inputs = new[]
         {
             new InputSpec("inbound", "接收方式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("keep"), Options: new[] { "keep", "allow", "confirm", "block" },
                 Labels: new Dictionary<string, string>
                 {
-                    ["keep"] = "不改",
+                    ["keep"] = "不更改",
                     ["allow"] = "自动接收",
                     ["confirm"] = "需要确认",
                     ["block"] = "不接受",
                 }),
             new InputSpec("port", "端口", ValueKind.number, InputEditor.number,
-                Default: Value.FromNumber(0), Description: "0 = 不改；1024–65535"),
-            new InputSpec("maxUploadMb", "单文件上限 MB", ValueKind.number, InputEditor.number,
-                Default: Value.FromNumber(0), Description: "0 = 不改；1–4096"),
+                Default: Value.FromNumber(0), Description: "0 表示不更改；有效范围 1024–65535"),
+            new InputSpec("maxUploadBytes", "单文件上限（字节）", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(-1), Description: "-1 = 不改；0 = 不限；正数 = 字节上限（默认 4 GiB）"),
             new InputSpec("requireToken", "访问令牌", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("keep"), Options: new[] { "keep", "on", "off" },
-                Labels: new Dictionary<string, string> { ["keep"] = "不改", ["on"] = "需要", ["off"] = "不需要" }),
-            new InputSpec("inboxDir", "收件目录", ValueKind.text,
-                Description: "绝对路径；留空 = 不改；填「默认」= 回到 share/inbox",
+                Labels: new Dictionary<string, string> { ["keep"] = "不更改", ["on"] = "需要", ["off"] = "不需要" }),
+            new InputSpec("inboxDir", "接收目录", ValueKind.text,
+                Description: "绝对路径；留空表示不更改；填写「默认」返回 share/inbox",
                 Pickers: PickerKind.variable | PickerKind.folder | PickerKind.clear,
-                SpecialValues: SpecialValueList.Of(("不改", "", null), ("默认目录", "默认", null))),
+                SpecialValues: SpecialValueList.Of(("不更改", "", null), ("默认目录", "默认", null))),
             new InputSpec("resetToken", "重置令牌", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false)),
         },
@@ -415,19 +417,25 @@ public sealed class ShareConfigureUnit : IStepUnit
             new OutputSpec("port", "端口", ValueKind.number),
             new OutputSpec("urls", "访问地址", ValueKind.list),
             new OutputSpec("inbound", "接收方式", ValueKind.text),
-            new OutputSpec("maxUploadMb", "单文件上限", ValueKind.number),
+            new OutputSpec("maxUploadBytes", "单文件上限（字节）", ValueKind.number),
             new OutputSpec("requireToken", "需要令牌", ValueKind.@bool),
             new OutputSpec("token", "令牌", ValueKind.text),
-            new OutputSpec("inboxDir", "收件目录", ValueKind.text),
+            new OutputSpec("inboxDir", "接收目录", ValueKind.text),
         },
     };
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        double rawBytes = args.Number("maxUploadBytes");
+        long maxUploadBytes;
+        if (double.IsNaN(rawBytes) || rawBytes < -1 || rawBytes > long.MaxValue)
+            throw ActionErrors.Precondition("单文件上限需为 -1（不更改）、0（不限）或正数字节数");
+        maxUploadBytes = rawBytes < 0 ? -1L : (long)Math.Round(rawBytes);
+
         var request = new ShareConfigureRequest(
             args.Text("inbound"),
             (int)Math.Round(args.Number("port")),
-            (int)Math.Round(args.Number("maxUploadMb")),
+            maxUploadBytes,
             args.Text("requireToken"),
             args.Text("inboxDir"),
             args.Bool("resetToken"));
@@ -437,7 +445,7 @@ public sealed class ShareConfigureUnit : IStepUnit
         ctx.SetOutput("port", Value.FromNumber(s.Port));
         ctx.SetOutput("urls", Value.FromList((s.Urls ?? Array.Empty<string>()).Select(Value.FromText)));
         ctx.SetOutput("inbound", Value.FromText(s.Inbound));
-        ctx.SetOutput("maxUploadMb", Value.FromNumber(s.MaxUploadMb));
+        ctx.SetOutput("maxUploadBytes", Value.FromNumber(s.MaxUploadBytes));
         ctx.SetOutput("requireToken", Value.FromBool(s.RequireToken));
         ctx.SetOutput("token", Value.FromText(s.Token ?? ""));
         ctx.SetOutput("inboxDir", Value.FromText(s.InboxDir));

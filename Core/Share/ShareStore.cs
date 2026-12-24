@@ -5,13 +5,18 @@ using System.Text.Json;
 namespace LTools.Core.Share;
 
 /// <summary>
-/// 共享区落盘：<c>items.json</c>（本机发出去的清单）+ <c>files/</c>（剪贴板 / 截图落盘）
-/// + <c>inbox/</c>（对方发来的，目录即真相；可换成别处，见 <see cref="UseInbox"/>）。
+/// 共享区落盘：<c>items.json</c>（本机发送的清单）+ <c>files/</c>（剪贴板 / 截图落盘）
+/// + <c>received.json</c>（接收的文件清单，记来源临时昵称）+ 接收目录（可换成别处，见 <see cref="UseInbox"/>）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// **发送不复制文件**：清单只记绝对路径，大文件加进来是瞬间的，跨盘也一样。
 /// 代价是原文件移动 / 删除 / 改名后那一项失效（界面标「已失效」，下载 404）。
+/// </para>
+/// <para>
+/// **接收目录只暴露清单里的文件**：<c>received.json</c> 记 name / size / mtime / dir /
+/// 来源 client + 临时昵称 / receivedAt；目录里的其它文件（自定义目录里原有的文件）对方看不到也列不出。
+/// 清单第一次建立时会把默认 <c>inbox/</c> 里既有文件收成「未知连接端」（升级不丢已有接收文件）。
 /// </para>
 /// <para>
 /// 读清单失败按空表继续（坏文件不挡程序启动）；写清单先写 <c>.tmp</c> 再替换。
@@ -75,6 +80,7 @@ internal sealed class ShareStore
 
     private readonly object _gate = new();
     private List<ShareItem>? _items;
+    private List<ShareReceivedEntry>? _received;
 
     public ShareStore(string root)
     {
@@ -82,26 +88,28 @@ internal sealed class ShareStore
         FilesDir = Path.Combine(Root, "files");
         InboxDir = DefaultInboxDir;
         ItemsPath = Path.Combine(Root, "items.json");
+        ReceivedPath = Path.Combine(Root, "received.json");
     }
 
     public string Root { get; }
     public string ItemsPath { get; }
+    public string ReceivedPath { get; }
     public string FilesDir { get; }
 
-    /// <summary>默认收件目录：<c>&lt;数据根&gt;/share/inbox</c>。</summary>
+    /// <summary>默认接收目录：<c>&lt;数据根&gt;/share/inbox</c>。</summary>
     public string DefaultInboxDir => Path.Combine(Root, "inbox");
 
-    /// <summary>收到的内容存哪（配置里可改，空 = 默认）。</summary>
+    /// <summary>接收的内容存哪（配置里可改，空 = 默认）。</summary>
     public string InboxDir { get; private set; }
 
     public string PartialDir => Path.Combine(InboxDir, ".partial");
 
     /// <summary>
-    /// 换收件目录（<c>Share.InboxDir</c>）：空 = 回到默认；相对路径 / 非法路径退回默认。
+    /// 换接收目录（<c>Share.InboxDir</c>）：空 = 回到默认；相对路径 / 非法路径退回默认。
     /// </summary>
     /// <remarks>
-    /// 这个目录里的文件**对方都能下载**（浏览器只认「纯文件名」），所以窗口上要写明；
-    /// 不让填相对路径，免得跟着当前工作目录飘。
+    /// 只列 / 暴露 <c>received.json</c> 里登记在当前目录下的文件；换到别处时，
+    /// 那个目录里原有的其它文件既不会出现也下载不到。
     /// </remarks>
     public void UseInbox(string? dir)
     {
@@ -119,7 +127,7 @@ internal sealed class ShareStore
     }
 
     /// <summary>
-    /// 这个目录能不能当收件目录（能不能建出来、能不能写）。能就返回 <c>null</c>，否则返回原因。
+    /// 这个目录能不能当接收目录（能不能建出来、能不能写）。能就返回 <c>null</c>，否则返回原因。
     /// </summary>
     /// <remarks>
     /// 选目录时先探一次，别等对方发文件过来才在浏览器上看到 500；探针是个临时小文件，写完就删。
@@ -148,7 +156,7 @@ internal sealed class ShareStore
         Directory.CreateDirectory(PartialDir);
     }
 
-    // ============ 本机发出去的清单 ============
+    // ============ 本机发送的清单 ============
 
     public IReadOnlyList<ShareItem> Items()
     {
@@ -215,53 +223,264 @@ internal sealed class ShareStore
         return AddPath(path, copied: true);
     }
 
-    /// <summary>对方发来的文字：写进 <c>inbox/</c>（**不进**本机发出去的清单）。</summary>
-    public string AddInboxText(string text, string? name = null)
-    {
-        EnsureLayout();
-        string fileName = SafeName(name ?? $"文字 {Stamp()}.txt");
-        if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) fileName += ".txt";
+    // ============ 接收目录（清单即真相） ============
 
-        string path = UniquePath(InboxDir, fileName);
-        File.WriteAllText(path, text ?? "", new UTF8Encoding(false));
-        return path;
+    /// <summary>
+    /// 对方发来的文字：写进接收目录并记清单（**不进**本机发送的清单）。
+    /// </summary>
+    public string AddInboxText(string text, string? name = null, string? fromClientId = null, string? fromName = null)
+    {
+        lock (_gate)
+        {
+            EnsureLayout();
+            string dirKey = ReceivedDirKey(InboxDir);
+            string fileName = SafeName(name ?? $"文字 {Stamp()}.txt");
+            if (!fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) fileName += ".txt";
+            string path = UniqueInboxPathLocked(fileName, dirKey, out _);
+
+            File.WriteAllText(path, text ?? "", new UTF8Encoding(false));
+            var info = new FileInfo(path);
+            RecordReceivedLocked(fileName: Path.GetFileName(path), info.Length, info.LastWriteTime,
+                dirKey, fromClientId, fromName, DateTime.Now);
+            return path;
+        }
     }
 
-    // ============ 对方发来的 inbox ============
+    /// <summary>
+    /// 把一个收完的分片移进接收目录并记清单（重名自动加 <c> (2)</c>）。
+    /// 返回落盘后的完整路径。
+    /// </summary>
+    public string CommitInboxFile(string partialPath, string name, string? fromClientId, string? fromName)
+    {
+        lock (_gate)
+        {
+            EnsureLayout();
+            string dirKey = ReceivedDirKey(InboxDir);
+            string path = UniqueInboxPathLocked(SafeName(name), dirKey, out string finalName);
+            File.Move(partialPath, path);
+            var info = new FileInfo(path);
+            RecordReceivedLocked(finalName, info.Length, info.LastWriteTime, dirKey,
+                fromClientId, fromName, DateTime.Now);
+            return path;
+        }
+    }
 
-    /// <summary><c>inbox/</c> 下的文件，按修改时间倒序；<c>.partial/</c> 是子目录，天然不会被列出。</summary>
+    /// <summary>
+    /// 「接收目录」下**清单里登记、且文件还在**的条目，按接收时间倒序。
+    /// 目录里的其它文件不列出，也不能通过下载路由访问。
+    /// </summary>
     public IReadOnlyList<ShareInboxFile> Inbox()
     {
-        EnsureLayout();
-        try
+        lock (_gate)
         {
-            return Directory.EnumerateFiles(InboxDir)
-                .Select(p => new FileInfo(p))
-                .Where(f => f.Exists)
-                .OrderByDescending(f => f.LastWriteTime)
-                .Select(f => new ShareInboxFile(f.Name, f.Length, f.LastWriteTime, MimeFor(f.Name)))
+            EnsureLayout();
+            var received = LoadReceivedLocked();
+            string dirKey = ReceivedDirKey(InboxDir);
+            var result = new List<ShareInboxFile>();
+            foreach (ShareReceivedEntry entry in received)
+            {
+                if (!IsPlainName(entry.Name)) continue;
+                if (!DirEquals(entry.Dir, dirKey)) continue;
+                string path = Path.Combine(InboxDir, entry.Name);
+                if (!File.Exists(path)) continue;
+
+                result.Add(new ShareInboxFile(
+                    entry.Name, entry.Size, entry.Mtime, MimeFor(entry.Name),
+                    string.IsNullOrWhiteSpace(entry.FromName) ? ShareOptions.FallbackPeerName : entry.FromName,
+                    entry.FromClientId ?? "",
+                    entry.ReceivedAt));
+            }
+
+            return result
+                .OrderByDescending(f => f.ReceivedAt ?? f.Modified)
+                .ThenByDescending(f => f.Modified)
                 .ToList();
-        }
-        catch
-        {
-            return Array.Empty<ShareInboxFile>();
         }
     }
 
-    /// <summary>在 <c>inbox/</c> 里找一个不重名的位置（<c>报告 (2).pdf</c>）。</summary>
-    public string UniqueInboxPath(string name) => UniquePath(InboxDir, SafeName(name));
+    /// <summary>当前目录的清单里有没有这个名字（下载边界用）。</summary>
+    public bool HasInboxFile(string name)
+    {
+        if (!IsPlainName(name)) return false;
+        lock (_gate)
+        {
+            string dirKey = ReceivedDirKey(InboxDir);
+            return LoadReceivedLocked().Any(e => DirEquals(e.Dir, dirKey)
+                && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+    }
 
+    /// <summary>在接收目录里找一个不重名的位置（同时避开清单里已有的名字）。</summary>
+    public string UniqueInboxPath(string name)
+    {
+        lock (_gate)
+        {
+            EnsureLayout();
+            string dirKey = ReceivedDirKey(InboxDir);
+            return UniqueInboxPathLocked(SafeName(name), dirKey, out _);
+        }
+    }
+
+    /// <summary>只删清单里的文件（文件名不合法 / 不在清单里 / 文件不在都返回 false）。</summary>
     public bool RemoveInbox(string name)
     {
         if (!IsPlainName(name)) return false;
-        string path = Path.Combine(InboxDir, name);
-        if (!File.Exists(path)) return false;
-        TryDelete(path);
-        return true;
+        lock (_gate)
+        {
+            EnsureLayout();
+            string dirKey = ReceivedDirKey(InboxDir);
+            var received = LoadReceivedLocked();
+            int index = received.FindIndex(e => DirEquals(e.Dir, dirKey)
+                && string.Equals(e.Name, name, StringComparison.Ordinal));
+            if (index < 0) return false;
+
+            string path = Path.Combine(InboxDir, received[index].Name);
+            bool existed = File.Exists(path);
+            try
+            {
+                if (existed) File.Delete(path);
+            }
+            catch
+            {
+                return false;
+            }
+
+            received.RemoveAt(index);
+            SaveReceivedLocked(received);
+            return existed;
+        }
     }
 
     /// <summary>未完成分片用的临时文件路径。</summary>
     public string PartialPath(string uploadId) => Path.Combine(PartialDir, SafeName(uploadId) + ".part");
+
+    // ============ 清单读写（内部） ============
+
+    private sealed class ShareReceivedEntry
+    {
+        public string Name { get; set; } = "";
+        public long Size { get; set; }
+        public DateTime Mtime { get; set; }
+        public string Dir { get; set; } = "";
+        public string FromClientId { get; set; } = "";
+        public string FromName { get; set; } = ShareOptions.FallbackPeerName;
+        public DateTime ReceivedAt { get; set; }
+    }
+
+    private List<ShareReceivedEntry> LoadReceivedLocked()
+    {
+        if (_received != null) return _received;
+
+        if (File.Exists(ReceivedPath))
+        {
+            try
+            {
+                _received = JsonSerializer.Deserialize<List<ShareReceivedEntry>>(
+                    File.ReadAllText(ReceivedPath), Json) ?? new List<ShareReceivedEntry>();
+            }
+            catch
+            {
+                _received = new List<ShareReceivedEntry>();   // 坏了不暴露目录里的任何东西
+            }
+            return _received;
+        }
+
+        // 第一次建清单：只把默认 inbox/ 既有文件收成「未知连接端」（升级不丢已有接收文件）。
+        // 自定义目录（配置里换过去的）第一次建清单时**不扫**：那目录里的原有文件不该暴露给浏览器。
+        _received = new List<ShareReceivedEntry>();
+        string defaultDirKey = ReceivedDirKey(DefaultInboxDir);
+        try
+        {
+            if (Directory.Exists(DefaultInboxDir))
+            {
+                foreach (string path in Directory.EnumerateFiles(DefaultInboxDir))
+                {
+                    string fileName = Path.GetFileName(path);
+                    if (!IsPlainName(fileName)) continue;
+                    var info = new FileInfo(path);
+                    if (!info.Exists) continue;
+                    _received.Add(new ShareReceivedEntry
+                    {
+                        Name = fileName,
+                        Size = info.Length,
+                        Mtime = info.LastWriteTime,
+                        Dir = defaultDirKey,
+                        FromClientId = "",
+                        FromName = ShareOptions.FallbackPeerName,
+                        ReceivedAt = info.LastWriteTime,
+                    });
+                }
+            }
+
+            SaveReceivedLocked(_received);
+        }
+        catch
+        {
+            // 建清单失败按空表继续，不能挡住启动
+        }
+
+        return _received;
+    }
+
+    private void SaveReceivedLocked(List<ShareReceivedEntry> received)
+    {
+        Directory.CreateDirectory(Root);
+        AtomicFile.WriteJson(ReceivedPath, received, Json);
+    }
+
+    private void RecordReceivedLocked(string fileName, long size, DateTime modified, string dirKey,
+        string? fromClientId, string? fromName, DateTime receivedAt)
+    {
+        var received = LoadReceivedLocked();
+        received.Add(new ShareReceivedEntry
+        {
+            Name = fileName,
+            Size = size,
+            Mtime = modified,
+            Dir = dirKey,
+            FromClientId = SharePeerRegistry.CleanClientId(fromClientId),
+            FromName = ShareOptions.CleanDeviceName(fromName, ShareOptions.FallbackPeerName),
+            ReceivedAt = receivedAt,
+        });
+        SaveReceivedLocked(received);
+    }
+
+    private string UniqueInboxPathLocked(string fileName, string dirKey, out string finalName)
+    {
+        var received = LoadReceivedLocked();
+        var taken = new HashSet<string>(
+            received.Where(e => DirEquals(e.Dir, dirKey)).Select(e => e.Name),
+            StringComparer.OrdinalIgnoreCase);
+
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        string candidate = fileName;
+        for (int n = 2; File.Exists(Path.Combine(InboxDir, candidate))
+                        || Directory.Exists(Path.Combine(InboxDir, candidate))
+                        || taken.Contains(candidate); n++)
+        {
+            candidate = $"{stem} ({n}){ext}";
+        }
+
+        finalName = candidate;
+        Directory.CreateDirectory(InboxDir);
+        return Path.Combine(InboxDir, candidate);
+    }
+
+    private static string ReceivedDirKey(string dir)
+    {
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        }
+        catch
+        {
+            return dir.Trim();
+        }
+    }
+
+    private static bool DirEquals(string? a, string? b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     // ============ 纯函数 ============
 

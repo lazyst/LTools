@@ -488,20 +488,21 @@ internal static class LinkSuite
         // —— 局域网共享：服务与窗口都在宿主 ——
         Check.Equal("share.configure", ShareMethods.Configure, "共享设置方法名");
         ShareConfigureRequest? shareConfig = RoundTrip(LinkMessage.Request(29, ShareMethods.Configure,
-            new ShareConfigureRequest("confirm", 18888, 512, "on", @"D:\收件", true)))
+            new ShareConfigureRequest("confirm", 18888, 512L, "on", @"D:\接收", true)))
             .Read<ShareConfigureRequest>();
-        Check.True(shareConfig is { Inbound: "confirm", Port: 18888, MaxUploadMb: 512, RequireToken: "on", ResetToken: true },
-            "共享设置请求往返（接收方式 / 端口 / 上限 / 令牌 / 重置）");
-        Check.Equal(@"D:\收件", shareConfig?.InboxDir, "共享设置请求往返（收件目录原样）");
+        Check.True(shareConfig is { Inbound: "confirm", Port: 18888, MaxUploadBytes: 512, RequireToken: "on", ResetToken: true },
+            "共享设置请求往返（接收方式 / 端口 / 单文件字节上限 / 令牌 / 重置）");
+        Check.Equal(@"D:\接收", shareConfig?.InboxDir, "共享设置请求往返（接收目录原样）");
 
         ShareStatusReply? shareReply = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(29, ShareMethods.Status),
-                new ShareStatusReply(true, null, true, 18767, @"C:\share\inbox", "allow", 200,
+                new ShareStatusReply(true, null, true, 18767, @"C:\share\inbox", "allow", 4294967296L,
                     false, null, new List<string> { "http://192.168.1.2:18767" }, 2, 3, null)))
             .Read<ShareStatusReply>();
         Check.True(shareReply is { Ok: true, Running: true, Port: 18767, Items: 2, Inbox: 3 },
             "共享状态往返（运行 / 端口 / 数量）");
         Check.Equal("http://192.168.1.2:18767", shareReply?.Urls?[0], "共享状态往返（访问地址）");
+        Check.Equal(4294967296L, shareReply?.MaxUploadBytes, "共享状态往返带字节上限");
 
         ShareListReply? shareList = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(29, ShareMethods.List),

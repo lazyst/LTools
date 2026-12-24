@@ -1,6 +1,8 @@
 using System.IO;
+using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -62,7 +64,7 @@ var options = new ShareOptions
     Port = port,
     Running = true,
     Inbound = ShareInbound.allow,
-    MaxUploadMb = 64,
+    MaxUploadBytes = 64L * 1024 * 1024,
 };
 
 using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromSeconds(20) };
@@ -79,14 +81,187 @@ try
         Check(state.RootElement.GetProperty("ok").GetBoolean(), "/api/state 回 ok");
         Check(state.RootElement.GetProperty("items").GetArrayLength() == 0, "初始清单为空");
         Check(state.RootElement.GetProperty("inbound").GetString() == "allow", "状态里报「自动接收」");
+        Check(state.RootElement.GetProperty("maxUploadBytes").GetInt64() == 64L * 1024 * 1024,
+            "状态里报单文件字节上限");
+        Check(state.RootElement.GetProperty("deviceName").GetString() is { Length: > 0 },
+            "状态里报主机端临时昵称");
+        Check(state.RootElement.TryGetProperty("uploadLimitText", out _), "状态里带上限文案");
+        Check(state.RootElement.TryGetProperty("freeBytes", out var freeBytesEl)
+              && freeBytesEl.ValueKind == JsonValueKind.Number
+              && freeBytesEl.GetInt64() >= 0
+              && state.RootElement.TryGetProperty("freeText", out var freeTextEl)
+              && (freeTextEl.GetString() ?? "").Length > 0,
+            "状态里带主机接收目录所在磁盘剩余空间（freeBytes / freeText）");
     }
 
     string page = await http.GetStringAsync("/");
     Check(page.Contains("LTools", StringComparison.Ordinal), "/ 返回页面");
     Check(page.Contains("待发送", StringComparison.Ordinal) && page.Contains("id=\"pending\"", StringComparison.Ordinal),
-        "页面是「先攒后发」那一版（有「待发送」列表，选文件不立刻上传）");
+        "页面保留先加入待发送列表的规则（有「待发送」列表）");
     Check(page.Contains("data.inbound", StringComparison.Ordinal) && !page.Contains("allowInbound", StringComparison.Ordinal),
         "页面读接收三档 inbound（旧的 allowInbound 已经不在）");
+    Check(page.Contains("X-Share-Client", StringComparison.Ordinal)
+          && page.Contains("X-Share-Device", StringComparison.Ordinal)
+          && page.Contains("encodeURIComponent(device())", StringComparison.Ordinal),
+        "浏览器端每次请求带持久 clientId 与 URL 编码的临时昵称头");
+    Check(page.Contains("主机共享", StringComparison.Ordinal)
+          && page.Contains("主机接收", StringComparison.Ordinal)
+          && page.Contains("发送给主机", StringComparison.Ordinal)
+          && page.Contains("来自", StringComparison.Ordinal),
+        "浏览器端使用「主机共享」「主机接收」「发送给主机」「来自」口径");
+    Check(!page.Contains("电脑", StringComparison.Ordinal)
+          && !page.Contains("上传", StringComparison.Ordinal)
+          && !page.Contains("设备", StringComparison.Ordinal)
+          && !page.Contains("主机发来的", StringComparison.Ordinal)
+          && !page.Contains("主机收到的", StringComparison.Ordinal)
+          && !page.Contains("主机共享的", StringComparison.Ordinal)
+          && !page.Contains("主机接收的", StringComparison.Ordinal)
+          && !page.Contains(">收到的<", StringComparison.Ordinal)
+          && !page.Contains("对方发来的", StringComparison.Ordinal)
+          && !page.Contains("你叫「", StringComparison.Ordinal)
+          && !page.Contains("副本", StringComparison.Ordinal)
+          && !page.Contains("原地", StringComparison.Ordinal),
+        "浏览器端不再出现「电脑」「上传」「设备」或旧视角文案");
+    Check(page.Contains("too_large", StringComparison.Ordinal)
+          && page.Contains("rate_limited", StringComparison.Ordinal)
+          && page.Contains("storage", StringComparison.Ordinal)
+          && page.Contains("cancelled", StringComparison.Ordinal),
+        "浏览器端把 413 / 429 / 507 / 取消等错误码映射为可读说明");
+    Check(page.Contains("maxUploadBytes", StringComparison.Ordinal)
+          && page.Contains("单文件上限", StringComparison.Ordinal),
+        "浏览器端显示主机单文件上限并预检超限");
+    Check(page.Contains("id=\"oversizeModal\"", StringComparison.Ordinal)
+          && page.Contains("role=\"alertdialog\"", StringComparison.Ordinal)
+          && page.Contains("aria-modal=\"true\"", StringComparison.Ordinal)
+          && page.Contains("aria-labelledby=\"oversizeTitle\"", StringComparison.Ordinal)
+          && page.Contains("aria-describedby=\"oversizeDesc oversizeLimit\"", StringComparison.Ordinal)
+          && page.Contains("文件超过主机单文件上限", StringComparison.Ordinal)
+          && page.Contains("id=\"oversizeOk\"", StringComparison.Ordinal)
+          && page.Contains("知道了", StringComparison.Ordinal)
+          && page.Contains("function openOversizeModal(entries, limit)", StringComparison.Ordinal)
+          && page.Contains("shown = list.slice(0, 5)", StringComparison.Ordinal)
+          && page.Contains("还有 ' + rest + ' 个超限文件未列出", StringComparison.Ordinal)
+          && page.Contains("'主机单文件上限：' + limitLabel", StringComparison.Ordinal)
+          && page.Contains("'请选择不超过 ' + limitLabel + ' 的文件；未加入待发送列表。'", StringComparison.Ordinal)
+          && page.Contains("if (!$('oversizeModal').hidden) { closeOversizeModal(); return; }", StringComparison.Ordinal),
+        "浏览器超限改为 alertdialog 弹窗（前 5 项 + 其余数量、主机上限与建议、知道了 / Esc / 遮罩关闭）");
+    Check(page.Contains("function oversizeFilesOf(list)", StringComparison.Ordinal)
+          && page.Contains("const oversizedFiles = [];", StringComparison.Ordinal)
+          && page.Contains("if (max > 0 && f.size > max) { oversizedFiles.push({ name: f.name, size: f.size }); return; }", StringComparison.Ordinal)
+          && page.Contains("if (oversizedFiles.length) openOversizeModal(oversizedFiles, limitText());", StringComparison.Ordinal)
+          && page.Contains("if (oversizedPending.length) {", StringComparison.Ordinal)
+          && page.Contains("if (e && (e.code === 'too_large' || e.status === 413))", StringComparison.Ordinal)
+          && page.Contains("oversizeLimit = e.limit || limitText();", StringComparison.Ordinal)
+          && page.Contains("if (oversizeFails.length) openOversizeModal(oversizeFails, oversizeLimit || limitText());", StringComparison.Ordinal),
+        "超限弹窗覆盖选文件 / 发送前预检 / 服务端 413 too_large（limitText 带回，保留失败项与批量结果）");
+    Check(page.Contains("progHead", StringComparison.Ordinal)
+          && page.Contains("progSpeed", StringComparison.Ordinal)
+          && page.Contains("progEta", StringComparison.Ordinal)
+          && page.Contains("XMLHttpRequest", StringComparison.Ordinal)
+          && page.Contains("xhr.upload.onprogress", StringComparison.Ordinal),
+        "浏览器端发送进度区含队列位置 / 速度 / 剩余时间，分片发送用 XHR 进度");
+    Check(page.Contains("perr", StringComparison.Ordinal)
+          && page.Contains("重试", StringComparison.Ordinal)
+          && page.Contains("主机已取消本次接收", StringComparison.Ordinal)
+          && page.Contains("主机已停止接收", StringComparison.Ordinal),
+        "浏览器端支持逐项失败原因 / 重试 / 取消与停止接收提示");
+    Check(page.Contains("function parseRetryAfter(raw)", StringComparison.Ordinal)
+          && page.Contains("xhr.getResponseHeader('Retry-After')", StringComparison.Ordinal)
+          && page.Contains("function waitRetry(ms)", StringComparison.Ordinal)
+          && page.Contains("const MAX_APPEND_RETRIES = 5;", StringComparison.Ordinal)
+          && page.Contains("async function appendWithRetry(path, blob)", StringComparison.Ordinal)
+          && page.Contains("setProgressPhase('主机繁忙，' + wait + ' 秒后自动重试…');", StringComparison.Ordinal)
+          && page.Contains("if (e.loaded < e.total && now - paintAt < 80) return;", StringComparison.Ordinal),
+        "浏览器端 append 遇 429 按 Retry-After 自动等待重发当前分片（有上限可取消），并节流进度 DOM 更新");
+    Check(page.Contains("function rawUrl(", StringComparison.Ordinal)
+          && page.Contains("'?client=' + encodeURIComponent(clientId())", StringComparison.Ordinal)
+          && page.Contains("'&device=' + encodeURIComponent(device())", StringComparison.Ordinal)
+          && page.Contains("rawUrl('/api/raw/item/' + encodeURIComponent(it.id))", StringComparison.Ordinal)
+          && page.Contains("rawUrl('/api/raw/item/' + encodeURIComponent(it.id), true)", StringComparison.Ordinal)
+          && page.Contains("rawUrl('/api/raw/inbox/' + encodeURIComponent(f.name))", StringComparison.Ordinal),
+        "下载 / 缩略图链接带本端身份参数（client / device），缩略图带 preview=1");
+    Check(page.Contains("'&preview=1'", StringComparison.Ordinal)
+          && page.Contains("let listSig = null;", StringComparison.Ordinal)
+          && page.Contains("const sig = JSON.stringify([pc, items, inbox]);", StringComparison.Ordinal)
+          && page.Contains("if (sig !== listSig)", StringComparison.Ordinal)
+          && page.Contains("if (sig !== listSig) {", StringComparison.Ordinal),
+        "列表签名未变时不重建 DOM（轮询不重载缩略图）");
+    Check(page.Contains("role=\"tablist\"", StringComparison.Ordinal)
+          && page.Contains("id=\"tabSend\"", StringComparison.Ordinal)
+          && page.Contains("id=\"tabShared\"", StringComparison.Ordinal)
+          && page.Contains("id=\"tabInbox\"", StringComparison.Ordinal)
+          && page.Contains("aria-selected=\"true\"", StringComparison.Ordinal)
+          && page.Contains("data-tab=\"send\"", StringComparison.Ordinal)
+          && page.Contains("role=\"tabpanel\"", StringComparison.Ordinal)
+          && page.Contains("aria-controls=\"panelSend\"", StringComparison.Ordinal),
+        "页面保留三页签（窄屏：发送 / 主机共享 / 主机接收）的 tab 语义与 aria-selected，静态默认发送");
+    Check(page.Contains("function visibleTabs()", StringComparison.Ordinal)
+          && page.Contains("return wideScreen() ? ['shared', 'inbox'] : ['send', 'shared', 'inbox'];",
+              StringComparison.Ordinal)
+          && page.Contains("if (wide && tab === 'send') tab = 'shared';", StringComparison.Ordinal)
+          && page.Contains("sendTab.hidden = wide;", StringComparison.Ordinal)
+          && page.Contains("const order = visibleTabs();", StringComparison.Ordinal)
+          && page.Contains("applyTab('send');", StringComparison.Ordinal)
+          && page.Contains("setAttribute('role', 'region')", StringComparison.Ordinal),
+        "桌面宽屏只有「主机共享 / 主机接收」两个页签（activeTab=send 回落 host shared，键盘跳过隐藏页签），窄屏恢复三页签默认发送");
+    Check(page.Contains("#tabSend{display:none}", StringComparison.Ordinal)
+          && page.Contains("grid-template-columns:minmax(0,1fr) 360px", StringComparison.Ordinal)
+          && page.Contains("#panelSend{display:block;position:sticky;top:78px}", StringComparison.Ordinal)
+          && page.Contains(".stream{display:block}", StringComparison.Ordinal),
+        "桌面宽屏发送区作为右侧粘性常驻栏始终可见，不再有居中的空发送页");
+    Check(page.Contains("id=\"nickModal\"", StringComparison.Ordinal)
+          && page.Contains("role=\"dialog\"", StringComparison.Ordinal)
+          && page.Contains("aria-modal=\"true\"", StringComparison.Ordinal)
+          && !page.Contains("prompt(", StringComparison.Ordinal)
+          && page.Contains("e.key !== 'Escape'", StringComparison.Ordinal)
+          && page.Contains("本端昵称不能为空", StringComparison.Ordinal)
+          && page.Contains("本端昵称已保存", StringComparison.Ordinal)
+          && page.Contains("已取消修改本端昵称", StringComparison.Ordinal)
+          && page.Contains("保存失败", StringComparison.Ordinal),
+        "本端昵称改为页面内弹层（保存 / 取消 / 失败 / Esc / 遮罩），不再使用原生 prompt");
+    Check(page.Contains("id=\"batchResult\"", StringComparison.Ordinal)
+          && page.Contains("本次发送结果", StringComparison.Ordinal)
+          && page.Contains("已保存为 ", StringComparison.Ordinal)
+          && page.Contains("fin.name", StringComparison.Ordinal)
+          && page.Contains("actualName", StringComparison.Ordinal)
+          && page.Contains("id=\"batchClose\"", StringComparison.Ordinal)
+          && page.Contains("发送失败：", StringComparison.Ordinal)
+          && page.Contains("已向主机「", StringComparison.Ordinal)
+          && page.Contains("function batchSizeLabel(it)", StringComparison.Ordinal)
+          && page.Contains("size: item.file.size", StringComparison.Ordinal)
+          && page.Contains("chars: item.text.length", StringComparison.Ordinal)
+          && page.Contains("const suffix = size ? ' · ' + size : '';", StringComparison.Ordinal)
+          && page.Contains("'已发送文本' + suffix", StringComparison.Ordinal)
+          && page.Contains("'已保存为 ' + it.actualName + suffix", StringComparison.Ordinal)
+          && page.Contains("'已发送：' + it.name + suffix", StringComparison.Ordinal)
+          && page.Contains("'发送失败：' + it.name + suffix", StringComparison.Ordinal),
+        "批量结果持久区列出成功项（含重命名实际保存名）与失败项，每项文件显示大小、文本显示字数，可重试 / 关闭");
+    Check(page.Contains("freeBytes", StringComparison.Ordinal)
+          && page.Contains("freeText", StringComparison.Ordinal)
+          && page.Contains("diskReason", StringComparison.Ordinal)
+          && page.Contains("sendSpaceReason", StringComparison.Ordinal)
+          && page.Contains("主机磁盘剩余空间不足", StringComparison.Ordinal)
+          && page.Contains("主机磁盘空间不足", StringComparison.Ordinal),
+        "浏览器读取主机磁盘剩余空间并预检文件上限 / 空间不足，保留 507 映射");
+    Check(page.Contains("速度计算中", StringComparison.Ordinal)
+          && page.Contains("id=\"resumeBox\"", StringComparison.Ordinal)
+          && page.Contains("未完成传输", StringComparison.Ordinal)
+          && page.Contains("重新选择同名文件并点击「发送」可继续", StringComparison.Ordinal)
+          && page.Contains("清除未完成", StringComparison.Ordinal)
+          && page.Contains("全部清除", StringComparison.Ordinal)
+          && page.Contains("/api/upload/pending/clear", StringComparison.Ordinal)
+          && page.Contains("该传输正在进行中，无法清除", StringComparison.Ordinal),
+        "未完成传输区说明续传并支持清除（含活跃接收保护），速度不可测显示「速度计算中」");
+    Check(page.Contains("role=\"status\"", StringComparison.Ordinal)
+          && page.Contains("aria-live=\"polite\"", StringComparison.Ordinal)
+          && page.Contains("aria-label=", StringComparison.Ordinal)
+          && page.Contains("alt=\"\"", StringComparison.Ordinal)
+          && page.Contains("@media (min-width:900px)", StringComparison.Ordinal)
+          && page.Contains("position:sticky", StringComparison.Ordinal)
+          && page.Contains("连接中断，正在重试…", StringComparison.Ordinal)
+          && page.Contains("令牌已更新，需重新扫码", StringComparison.Ordinal)
+          && page.Contains("主机已设为「不接受」", StringComparison.Ordinal),
+        "具备 aria-live / aria-label / alt、移动端单列与桌面两栏粘性发送区及断线 / 令牌 / 不接受提示");
 
     string source = Path.Combine(tempRoot, "src.txt");
     File.WriteAllText(source, "hello-share", new UTF8Encoding(false));
@@ -117,12 +292,13 @@ try
     Check((await http.GetAsync("/nowhere")).StatusCode == HttpStatusCode.NotFound,
         "未知路径 404");
 
-    Console.WriteLine("== 分片上传（含断点续传）==");
+    Console.WriteLine("== 分片接收（含断点续传）==");
     byte[] payload = RandomNumberGenerator.GetBytes(40_000);
     string sha = Convert.ToHexString(SHA256.HashData(payload));
 
-    using (var init = await PostJsonDoc(http, "/api/upload/init",
-               new { name = "上传.bin", size = payload.Length, uploadId = "smoke-upload" }))
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "接收.bin", size = payload.Length, uploadId = "smoke-upload" },
+               "upload-client", "拍照手机"))
     {
         Check(init.RootElement.GetProperty("ok").GetBoolean(), "init ok");
         Check(init.RootElement.GetProperty("offset").GetInt64() == 0, "首次 offset = 0");
@@ -140,49 +316,201 @@ try
     }
 
     using (var finish = await PostJsonDoc(http,
-               $"/api/upload/finish?uploadId=smoke-upload&name={Uri.EscapeDataString("上传.bin")}&size={payload.Length}&sha256={sha}",
+               $"/api/upload/finish?uploadId=smoke-upload&name={Uri.EscapeDataString("接收.bin")}&size={payload.Length}&sha256={sha}",
                new { }))
     {
         Check(finish.RootElement.GetProperty("ok").GetBoolean(), "finish ok");
-        Check(finish.RootElement.GetProperty("name").GetString() == "上传.bin", "收件名对得上");
+        Check(finish.RootElement.GetProperty("name").GetString() == "接收.bin", "收件名对得上");
     }
 
-    string inboxPath = Path.Combine(tempRoot, "inbox", "上传.bin");
+    string inboxPath = Path.Combine(tempRoot, "inbox", "接收.bin");
     Check(File.Exists(inboxPath), "文件落进 inbox/");
     Check(File.ReadAllBytes(inboxPath).SequenceEqual(payload), "收件字节一致");
+
+    using (var state = await GetJson(http, "/api/state"))
+    {
+        var got = state.RootElement.GetProperty("inbox").EnumerateArray()
+            .FirstOrDefault(e => e.GetProperty("name").GetString() == "接收.bin");
+        Check(got.ValueKind != JsonValueKind.Undefined, "状态清单列出接收的文件");
+        Check(got.GetProperty("from").GetString() == "拍照手机", "收件记录记下来源临时昵称");
+        Check(got.GetProperty("fromClientId").GetString() == "upload-client", "收件记录记下来源 clientId");
+        Check(state.RootElement.GetProperty("peers").EnumerateArray()
+                .Any(p => p.GetProperty("clientId").GetString() == "upload-client"
+                          && p.GetProperty("name").GetString() == "拍照手机"),
+            "服务端内存注册表保存连接端临时昵称");
+    }
 
     Check((await PostJson(http,
               $"/api/upload/finish?uploadId=smoke-upload&name=x.bin&size={payload.Length}",
               new { })).StatusCode == HttpStatusCode.NotFound, "重复 finish 找不到临时文件");
+
+    Console.WriteLine("== 未完成传输隔离与清除 ==");
+    string partialDir = Path.Combine(tempRoot, "inbox", ".partial");
+    Directory.CreateDirectory(partialDir);
+    void SeedPartial(string id, string name, long size, long received, string? clientId)
+    {
+        File.WriteAllBytes(Path.Combine(partialDir, id + ".part"), new byte[received]);
+        if (clientId != null)
+        {
+            File.WriteAllText(Path.Combine(partialDir, id + ".json"),
+                JsonSerializer.Serialize(new { name, size, clientId, fromName = "种子连接端" }), new UTF8Encoding(false));
+        }
+    }
+
+    // 活跃接收：init 建任务后不允许清除同一 uploadId。
+    using (var activeInit = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "正在接收.bin", size = 8, uploadId = "pending-active" },
+               "pending-a", "甲方手机"))
+        Check(activeInit.RootElement.GetProperty("ok").GetBoolean(), "活跃接收 init 成功");
+    using (var activeClear = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-active" }, "pending-a", "甲方手机"))
+    {
+        Check(activeClear.StatusCode == HttpStatusCode.Conflict, "正在接收中的 uploadId 不允许清除（409）");
+        using var doc = JsonDocument.Parse(await activeClear.Content.ReadAsStringAsync());
+        Check(doc.RootElement.GetProperty("error").GetString() == "active", "活跃接收清除返回 active 错误码");
+    }
+    Check(await Append(http, "pending-active", 0, new byte[8]), "活跃接收仍可正常追加分片");
+    using (var activeFinish = await PostJson(http,
+               $"/api/upload/finish?uploadId=pending-active&name={Uri.EscapeDataString("正在接收.bin")}&size=8", new { }))
+        Check(activeFinish.IsSuccessStatusCode, "活跃接收 finish 正常收尾");
+
+    SeedPartial("pending-a-file", "甲方未完成.bin", 3000, 1200, "pending-a");
+    SeedPartial("pending-b-file", "乙方未完成.bin", 5000, 800, "pending-b");
+    SeedPartial("pending-legacy", "旧无主.bin", 100, 10, null);                 // 无 meta 的旧分片
+    SeedPartial("pending-oldmeta", "旧元数据.bin", 200, 20, null);
+    File.WriteAllText(Path.Combine(partialDir, "pending-oldmeta.json"),
+        "{\"name\":\"旧元数据.bin\",\"size\":200}", new UTF8Encoding(false));   // 无 ClientId 的旧 meta
+
+    string[] PendingIdsOf(JsonDocument doc) => doc.RootElement.GetProperty("pending").EnumerateArray()
+        .Select(e => e.GetProperty("uploadId").GetString() ?? "").ToArray();
+
+    using (var pa = await GetJsonAs(http, "/api/upload/pending", "pending-a", "甲方手机"))
+    {
+        string[] ids = PendingIdsOf(pa);
+        Check(ids.SequenceEqual(new[] { "pending-a-file" }),
+            "未完成列表只返回当前连接端自己的条目：" + string.Join(",", ids));
+    }
+    using (var pb = await GetJsonAs(http, "/api/upload/pending", "pending-b", "乙方手机"))
+    {
+        string[] ids = PendingIdsOf(pb);
+        Check(ids.SequenceEqual(new[] { "pending-b-file" }),
+            "另一连接端只看到自己的未完成项：" + string.Join(",", ids));
+    }
+    using (var anon = await GetJson(http, "/api/upload/pending"))
+        Check(anon.RootElement.GetProperty("pending").GetArrayLength() == 0, "无 clientId 不暴露任何未完成项");
+
+    string partA = Path.Combine(partialDir, "pending-a-file.part");
+    string metaA = Path.Combine(partialDir, "pending-a-file.json");
+    string partB = Path.Combine(partialDir, "pending-b-file.part");
+    string metaB = Path.Combine(partialDir, "pending-b-file.json");
+    string partLegacy = Path.Combine(partialDir, "pending-legacy.part");
+    string partOldMeta = Path.Combine(partialDir, "pending-oldmeta.part");
+    string metaOldMeta = Path.Combine(partialDir, "pending-oldmeta.json");
+
+    using (var clearOther = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-b-file" }, "pending-a", "甲方手机"))
+    {
+        Check(clearOther.StatusCode == HttpStatusCode.NotFound, "A 不能清除 B 的未完成项");
+        Check((await clearOther.Content.ReadAsStringAsync()).Contains("not_found", StringComparison.Ordinal),
+            "越权清除返回 not_found");
+    }
+    Check(File.Exists(partB) && File.Exists(metaB), "越权清除后 B 的未完成文件原样保留");
+
+    using (var clearLegacy = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-legacy" }, "pending-a", "甲方手机"))
+        Check(clearLegacy.StatusCode == HttpStatusCode.NotFound, "旧无主分片不可经接口清除");
+    using (var clearOldMeta = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-oldmeta" }, "pending-a", "甲方手机"))
+        Check(clearOldMeta.StatusCode == HttpStatusCode.NotFound, "无 ClientId 的旧 meta 不可经接口清除");
+    using (var badUploadId = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "../evil" }, "pending-a", "甲方手机"))
+        Check(badUploadId.StatusCode == HttpStatusCode.NotFound, "非纯 uploadId 被拒绝（不可穿越路径）");
+    Check(File.Exists(partLegacy) && File.Exists(partOldMeta), "旧无主分片与 meta 未被清除");
+
+    using (var clearA = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-a-file" }, "pending-a", "甲方手机"))
+    {
+        Check(clearA.StatusCode == HttpStatusCode.OK, "A 可清除自己名下的未完成项");
+        using var doc = JsonDocument.Parse(await clearA.Content.ReadAsStringAsync());
+        Check(doc.RootElement.GetProperty("cleared").GetInt32() == 1, "清除返回 cleared = 1");
+    }
+    Check(!File.Exists(partA) && !File.Exists(metaA), "清除自己的未完成项会删除 .part 与 .json");
+    using (var paAfter = await GetJsonAs(http, "/api/upload/pending", "pending-a", "甲方手机"))
+        Check(paAfter.RootElement.GetProperty("pending").GetArrayLength() == 0, "清除后自己名下未完成列表为空");
+
+    using (var clearAllA = await PostJsonAs(http, "/api/upload/pending/clear", new { }, "pending-a", "甲方手机"))
+    {
+        Check(clearAllA.StatusCode == HttpStatusCode.OK, "整体清除只看自己名下条目");
+        using var doc = JsonDocument.Parse(await clearAllA.Content.ReadAsStringAsync());
+        Check(doc.RootElement.GetProperty("cleared").GetInt32() == 0, "整体清除不触碰他人与旧无主分片");
+    }
+    Check(File.Exists(partB) && File.Exists(partLegacy) && File.Exists(partOldMeta),
+        "整体清除后 B 与旧无主分片仍保留");
+
+    using (var clearAllB = await PostJsonAs(http, "/api/upload/pending/clear", new { }, "pending-b", "乙方手机"))
+    {
+        Check(clearAllB.StatusCode == HttpStatusCode.OK, "B 可整体清除自己的未完成项");
+        using var doc = JsonDocument.Parse(await clearAllB.Content.ReadAsStringAsync());
+        Check(doc.RootElement.GetProperty("cleared").GetInt32() == 1, "B 整体清除 cleared = 1");
+    }
+    Check(!File.Exists(partB) && !File.Exists(metaB), "B 的未完成文件已删除");
+    using (var pbAfter = await GetJsonAs(http, "/api/upload/pending", "pending-b", "乙方手机"))
+        Check(pbAfter.RootElement.GetProperty("pending").GetArrayLength() == 0, "B 清除后列表为空");
+    Check(File.Exists(partLegacy) && File.Exists(partOldMeta), "旧无主分片与 meta 仍需在本机目录处理");
+
+    // 清理测试用旧无主分片，避免影响后续断言。
+    foreach (string p in new[] { partLegacy, partOldMeta, metaOldMeta })
+    {
+        try { if (File.Exists(p)) File.Delete(p); } catch { /* 临时目录 */ }
+    }
 
     Console.WriteLine("== 手机发来的文字 ==");
     MethodInfo itemsMethod = storeType.GetMethod("Items")!;
     int OutCount() => ((System.Collections.IEnumerable)itemsMethod.Invoke(store, null)!).Cast<object>().Count();
 
     int outBeforeText = OutCount();
-    using (var text = await PostJson(http, "/api/text", new { text = "手机发来的" }))
+    using (var text = await PostJsonAs(http, "/api/text", new { text = "手机发来的" }, "text-client", "我的手机"))
         Check(text.IsSuccessStatusCode, "/api/text 收下文字");
 
-    Check(OutCount() == outBeforeText, "对方发来的文字不进「发出去的」清单");
+    Check(OutCount() == outBeforeText, "对方发来的文字不进发送清单");
 
     string inboxText = Directory.EnumerateFiles(Path.Combine(tempRoot, "inbox"), "文字 *.txt")
         .FirstOrDefault() ?? "";
     Check(inboxText.Length > 0, "文字落进 inbox/文字 <时间>.txt");
     Check(inboxText.Length > 0 && File.ReadAllText(inboxText) == "手机发来的", "落盘内容对得上");
 
-    Console.WriteLine("== 收到的目录 ==");
+    using (var state = await GetJson(http, "/api/state"))
+    {
+        var got = state.RootElement.GetProperty("inbox").EnumerateArray()
+            .FirstOrDefault(e => e.GetProperty("name").GetString() == Path.GetFileName(inboxText));
+        Check(got.ValueKind != JsonValueKind.Undefined && got.GetProperty("from").GetString() == "我的手机",
+            "文字接收也记录「来自 我的手机」");
+    }
+
+    Console.WriteLine("== 接收目录 ==");
     string customInbox = Path.Combine(tempRoot, "custom-inbox");
+    Directory.CreateDirectory(customInbox);
+    File.WriteAllText(Path.Combine(customInbox, "目录原有文件.txt"), "private");
     apply.Invoke(null, new object[]
     {
         new ShareOptions
         {
             Port = port, Running = true, Inbound = ShareInbound.allow,
-            InboxDir = customInbox, MaxUploadMb = 64,
+            InboxDir = customInbox, MaxUploadBytes = 64L * 1024 * 1024,
         }
     });
-    Check(await WaitReady(http), "换收到的目录后服务重启");
+    Check(await WaitReady(http), "换接收目录后生效（同端口原地热更新）");
 
-    using (var changed = await PostJson(http, "/api/text", new { text = "进自定义目录" }))
+    using (var state = await GetJson(http, "/api/state"))
+    {
+        Check(!state.RootElement.GetProperty("inbox").EnumerateArray()
+                .Any(e => e.GetProperty("name").GetString() == "目录原有文件.txt"),
+            "自定义目录里原有的文件不会被列出");
+    }
+    Check((await http.GetAsync("/api/raw/inbox/" + Uri.EscapeDataString("目录原有文件.txt"))).StatusCode
+          == HttpStatusCode.NotFound, "自定义目录里原有的文件不能下载");
+
+    using (var changed = await PostJsonAs(http, "/api/text", new { text = "进自定义目录" }, "custom-client", "平板"))
         Check(changed.IsSuccessStatusCode, "文字收下");
 
     string customFile = Directory.Exists(customInbox)
@@ -195,20 +523,668 @@ try
         "默认 inbox 里没有它（按内容比：名字带分钟，可能撞名）");
 
     using (var state = await GetJson(http, "/api/state"))
-        Check(state.RootElement.GetProperty("inbox").EnumerateArray()
-                .Any(e => e.GetProperty("name").GetString() == Path.GetFileName(customFile)),
-            "状态里列的是自定义目录的内容");
+    {
+        var got = state.RootElement.GetProperty("inbox").EnumerateArray()
+            .FirstOrDefault(e => e.GetProperty("name").GetString() == Path.GetFileName(customFile));
+        Check(got.ValueKind != JsonValueKind.Undefined, "状态里列的是自定义目录接收的内容");
+        Check(got.ValueKind != JsonValueKind.Undefined && got.GetProperty("from").GetString() == "平板",
+            "自定义目录收件也记来源昵称");
+        Check(!state.RootElement.GetProperty("inbox").EnumerateArray()
+                .Any(e => e.GetProperty("name").GetString() == "目录原有文件.txt"),
+            "状态仍不列原有文件");
+    }
 
     using (var raw = await http.GetAsync("/api/raw/inbox/" + Uri.EscapeDataString(Path.GetFileName(customFile))))
         Check(raw.IsSuccessStatusCode && await raw.Content.ReadAsStringAsync() == "进自定义目录",
-            "自定义目录里的文件能下载");
+            "自定义目录里通过共享接收的文件能下载");
 
     // 回到默认：后面的窗口段按默认 inbox 断言。
     apply.Invoke(null, new object[]
     {
-        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadMb = 64 }
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadBytes = 64L * 1024 * 1024 }
     });
-    Check(await WaitReady(http), "恢复默认目录后服务重启");
+    Check(await WaitReady(http), "恢复默认目录后生效（同端口原地热更新）");
+
+    Console.WriteLine("== 单文件上限（字节 / 0 = 不限 / 413 JSON 错误码）==");
+    apply.Invoke(null, new object[]
+    {
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadBytes = 1024 }
+    });
+    Check(await WaitReady(http), "改小单文件上限后生效（同端口原地热更新）");
+    using (var tooBig = await PostJsonAs(http, "/api/upload/init",
+               new { name = "太大.bin", size = 2048, uploadId = "too-big" }, "limit-client", "大文件手机"))
+    {
+        Check(tooBig.StatusCode == HttpStatusCode.RequestEntityTooLarge, "超过上限 init 返回 413");
+        string body = await tooBig.Content.ReadAsStringAsync();
+        Check(body.Contains("\"error\":\"too_large\"", StringComparison.Ordinal),
+            "413 返回明确 JSON error code=too_large：" + body);
+        Check(body.Contains("1024", StringComparison.Ordinal), "413 带上限数值");
+    }
+
+    apply.Invoke(null, new object[]
+    {
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadBytes = 0 }
+    });
+    Check(await WaitReady(http), "改为 0 = 不限后生效（同端口原地热更新）");
+    using (var state = await GetJson(http, "/api/state"))
+        Check(state.RootElement.GetProperty("maxUploadBytes").GetInt64() == 0, "状态里报 0 = 不限");
+    byte[] unbounded = RandomNumberGenerator.GetBytes(2048);
+    using (var init = await PostJsonAs(http, "/api/upload/init",
+               new { name = "不限.bin", size = unbounded.Length, uploadId = "unlimited" },
+               "unlimit-client", "不限连接端"))
+        Check(init.IsSuccessStatusCode, "0 = 不限时超过旧硬顶的文件也能 init");
+    Check(await Append(http, "unlimited", 0, unbounded), "0 = 不限时能追加");
+    using (var finish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId=unlimited&name={Uri.EscapeDataString("不限.bin")}&size={unbounded.Length}",
+               new { }, "unlimit-client", "不限连接端"))
+        Check(finish.StatusCode == HttpStatusCode.OK, "0 = 不限时能收尾");
+    Check(File.Exists(Path.Combine(tempRoot, "inbox", "不限.bin")), "不限模式收下的文件落盘");
+
+    // 停掉再启动（真正重启）后服务端内存注册表清空（临时昵称不跨重启保留）。
+    apply.Invoke(null, new object[]
+    {
+        new ShareOptions { Port = port, Running = false, Inbound = ShareInbound.allow, MaxUploadBytes = 64L * 1024 * 1024 }
+    });
+    apply.Invoke(null, new object[]
+    {
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadBytes = 64L * 1024 * 1024 }
+    });
+    Check(await WaitReady(http), "停止再启动服务");
+    using (var state = await GetJson(http, "/api/state"))
+        Check(!state.RootElement.GetProperty("peers").EnumerateArray()
+            .Any(p => p.GetProperty("clientId").GetString() == "unlimit-client"),
+            "重启后临时昵称注册表重置");
+
+    Console.WriteLine("== 热更新配置（同端口不重启 / 保留临时昵称）==");
+    using (var warm = await PostJsonAs(http, "/api/text", new { text = "热更新前" }, "hot-client", "热更新手机"))
+        Check(warm.IsSuccessStatusCode, "热更新前登记连接端临时昵称");
+    ShareOptions beforeHot = (ShareOptions)serverType.GetProperty("Options")!.GetValue(null)!;
+    int hotPort = (int)serverType.GetProperty("RunningPort")!.GetValue(null)!;
+    ShareOptions hotNext = new()
+    {
+        Port = beforeHot.Port,
+        Running = true,
+        Inbound = ShareInbound.confirm,
+        InboxDir = beforeHot.InboxDir,
+        MaxUploadBytes = 128L * 1024 * 1024,
+        RequireToken = beforeHot.RequireToken,
+        Token = beforeHot.Token,
+        DeviceName = beforeHot.DeviceName,
+    };
+    bool hotOk = (bool)apply.Invoke(null, new object[] { hotNext })!;
+    Check(hotOk, "同端口改上限 / 接收方式 Apply 成功");
+    Check((int)serverType.GetProperty("RunningPort")!.GetValue(null)! == hotPort,
+        "改上限 / 接收方式后服务仍绑同一端口（没有重启 Kestrel）");
+    using (var hotState = await GetJsonAs(http, "/api/state", "hot-client", "热更新手机"))
+    {
+        Check(hotState.RootElement.GetProperty("maxUploadBytes").GetInt64() == 128L * 1024 * 1024
+              && hotState.RootElement.GetProperty("inbound").GetString() == "confirm",
+            "热更新后新配置立即生效");
+        Check(hotState.RootElement.GetProperty("peers").EnumerateArray()
+                .Any(p => p.GetProperty("clientId").GetString() == "hot-client"
+                          && p.GetProperty("name").GetString() == "热更新手机"),
+            "热更新后对端临时昵称仍在注册表里");
+    }
+
+    // 主机昵称同样原地更新（SetDeviceName），不重启服务、不清注册表。
+    serverType.GetMethod("SetDeviceName")!.Invoke(null, new object[] { "热更新主机" });
+    Check((int)serverType.GetProperty("RunningPort")!.GetValue(null)! == hotPort,
+        "改主机临时昵称后服务端口不变");
+    using (var hotState = await GetJsonAs(http, "/api/state", "hot-client", "热更新手机"))
+    {
+        Check(hotState.RootElement.GetProperty("deviceName").GetString() == "热更新主机",
+            "状态里报新的主机临时昵称");
+        Check(hotState.RootElement.GetProperty("peers").EnumerateArray()
+                .Any(p => p.GetProperty("clientId").GetString() == "hot-client"
+                          && p.GetProperty("name").GetString() == "热更新手机"),
+            "改主机昵称后对端临时昵称仍保留");
+    }
+
+    ShareOptions afterHot = (ShareOptions)serverType.GetProperty("Options")!.GetValue(null)!;
+    ShareOptions hotBack = new()
+    {
+        Port = afterHot.Port,
+        Running = true,
+        Inbound = ShareInbound.allow,
+        InboxDir = afterHot.InboxDir,
+        MaxUploadBytes = 64L * 1024 * 1024,
+        RequireToken = afterHot.RequireToken,
+        Token = afterHot.Token,
+        DeviceName = afterHot.DeviceName,
+    };
+    Check((bool)apply.Invoke(null, new object[] { hotBack })!, "再热更新回自动接收 / 64 MB");
+    Check((int)serverType.GetProperty("RunningPort")!.GetValue(null)! == hotPort,
+        "再次热更新后端口仍不变");
+    using (var hotText = await PostJsonAs(http, "/api/text", new { text = "热更新之后" }, "hot-client", "热更新手机"))
+        Check(hotText.IsSuccessStatusCode, "热更新后同一连接端能继续请求");
+    using (var hotState = await GetJson(http, "/api/state"))
+    {
+        Check(hotState.RootElement.GetProperty("peers").EnumerateArray()
+                .Any(p => p.GetProperty("clientId").GetString() == "hot-client"
+                          && p.GetProperty("name").GetString() == "热更新手机"),
+            "多次热更新后临时昵称仍未被清空");
+        var got = hotState.RootElement.GetProperty("inbox").EnumerateArray()
+            .FirstOrDefault(e => e.GetProperty("name").GetString() is { } n && n.StartsWith("文字 ", StringComparison.Ordinal)
+                                 && e.GetProperty("from").GetString() == "热更新手机");
+        Check(got.ValueKind != JsonValueKind.Undefined, "热更新后接收的文字仍记来源临时昵称");
+    }
+
+    Console.WriteLine("== P2：传输任务（接收进度 / 取消续传 / 断线清理）==");
+    Type transfersType = asm.GetType("LTools.Core.Share.ShareTransfers", true)!;
+    object transferBoard = transfersType.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+    Type boardType = transferBoard.GetType();
+
+    byte[] progressPayload = RandomNumberGenerator.GetBytes(256 * 1024);
+    using (var init = await PostJsonAs(http, "/api/upload/init",
+               new { name = "进度.bin", size = progressPayload.Length, uploadId = "progress-upload" },
+               "progress-client", "进度手机"))
+        Check(init.IsSuccessStatusCode, "P2 接收：init 成功");
+    using (var appendReq = new HttpRequestMessage(HttpMethod.Post,
+               "/api/upload/append?uploadId=progress-upload&offset=0")
+           {
+               Content = new SlowByteContent(progressPayload, 16 * 1024, 70),
+           })
+    {
+        appendReq.Headers.TryAddWithoutValidation("X-Share-Client", "progress-client");
+        appendReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("进度手机"));
+        Task<HttpResponseMessage> appendSlow = http.SendAsync(appendReq);
+
+        bool sawReceive = false;
+        bool sawPositive = false;
+        bool monotonic = true;
+        bool peerOk = true;
+        bool etaConsistent = true;
+        long lastDone = 0;
+        long maxDone = 0;
+        for (int i = 0; i < 100 && !appendSlow.IsCompleted; i++)
+        {
+            await Task.Delay(25);
+            object? snap = SnapOf(boardType, transferBoard, name: "进度.bin", kind: "Receive");
+            if (snap == null) continue;
+            sawReceive = true;
+            long done = SnapLong(snap, "DoneBytes");
+            long total = SnapLong(snap, "TotalBytes");
+            if (done < lastDone) monotonic = false;
+            if (done > 0) sawPositive = true;
+            lastDone = done;
+            maxDone = Math.Max(maxDone, done);
+            if (SnapStr(snap, "PeerName") != "进度手机") peerOk = false;
+            double speed = Convert.ToDouble(SnapProp(snap, "SpeedBytesPerSec"));
+            object? eta = SnapProp(snap, "EtaSeconds");
+            if (double.IsNaN(speed) || speed < 0) etaConsistent = false;
+            if (speed > 0 && done > 0 && done < total && eta == null) etaConsistent = false;
+        }
+
+        using (HttpResponseMessage appendResponse = await appendSlow)
+            Check(appendResponse.IsSuccessStatusCode, "P2 接收：慢速追加完成");
+        Check(sawReceive && sawPositive, "P2 接收：追加过程中出现接收任务并推进进度");
+        Check(monotonic, "P2 接收：进度单调递增");
+        Check(maxDone > 0 && maxDone <= progressPayload.Length, $"P2 接收：已接收字节不超过总量（最大 {maxDone}）");
+        Check(peerOk, "P2 接收：任务记录来源临时昵称");
+        Check(etaConsistent, "P2 接收：速度 / 剩余时间字段合理（无速度时显示计算中）");
+    }
+    using (var finish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId=progress-upload&name={Uri.EscapeDataString("进度.bin")}&size={progressPayload.Length}",
+               new { }, "progress-client", "进度手机"))
+        Check(finish.IsSuccessStatusCode, "P2 接收：完成后收尾成功");
+    Check(File.Exists(Path.Combine(tempRoot, "inbox", "进度.bin")), "P2 接收：文件落盘");
+    Check(SnapOf(boardType, transferBoard, name: "进度.bin", kind: "Receive") == null,
+        "P2 接收：完成后任务从进行中移除");
+
+    Console.WriteLine("== P2：取消接收保留断点并可续传 ==");
+    byte[] cancelPayload = RandomNumberGenerator.GetBytes(256 * 1024);
+    using (var init = await PostJsonAs(http, "/api/upload/init",
+               new { name = "续传.bin", size = cancelPayload.Length, uploadId = "cancel-upload" },
+               "cancel-client", "取消手机"))
+        Check(init.IsSuccessStatusCode, "取消接收：init 成功");
+
+    object? cancelSnap = null;
+    HttpResponseMessage? cancelResp = null;
+    using (var cancelReq = new HttpRequestMessage(HttpMethod.Post,
+               "/api/upload/append?uploadId=cancel-upload&offset=0")
+           {
+               Content = new SlowByteContent(cancelPayload, 16 * 1024, 100),
+           })
+    {
+        cancelReq.Headers.TryAddWithoutValidation("X-Share-Client", "cancel-client");
+        cancelReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("取消手机"));
+        Task<HttpResponseMessage> cancelSend = http.SendAsync(cancelReq);
+        for (int i = 0; i < 60; i++)
+        {
+            await Task.Delay(30);
+            cancelSnap = SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive");
+            if (cancelSnap != null && SnapLong(cancelSnap, "DoneBytes") > 0) break;
+        }
+        string cancelTaskId = cancelSnap == null ? "" : SnapStr(cancelSnap, "Id");
+        bool accepted = cancelTaskId.Length > 0
+            && (bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { cancelTaskId })!;
+        Check(cancelSnap != null && accepted, "取消接收：任务出现且任务表接受取消");
+        try { cancelResp = await cancelSend; }
+        catch (Exception ex)
+        {
+            Check(false, "取消接收：追加请求应返回 409 cancelled，但出现异常：" + ex);
+        }
+        if (cancelResp != null)
+        {
+            string body = await cancelResp.Content.ReadAsStringAsync();
+            Check(cancelResp.StatusCode == HttpStatusCode.Conflict
+                  && body.Contains("\"error\":\"cancelled\"", StringComparison.Ordinal),
+                $"取消接收：追加返回 409 cancelled（实际 {(int)cancelResp.StatusCode}：{body}）");
+        }
+    }
+    cancelResp?.Dispose();
+
+    string cancelPart = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.part");
+    long kept = File.Exists(cancelPart) ? new FileInfo(cancelPart).Length : 0;
+    Check(kept > 0 && kept < cancelPayload.Length, $"取消接收：保留部分文件供续传（已接收 {kept} 字节）");
+    bool cancelGone = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive") == null, 3000);
+    Check(cancelGone, "取消接收：任务从进行中移除");
+
+    long resumeOffset = 0;
+    using (var again = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "续传.bin", size = cancelPayload.Length, uploadId = "cancel-upload" },
+               "cancel-client", "续传手机"))
+        resumeOffset = again.RootElement.GetProperty("offset").GetInt64();
+    Check(resumeOffset == kept && resumeOffset > 0, $"取消接收：重新 init 返回断点 offset={resumeOffset}（保留 {kept}）");
+    using (var rest = new HttpRequestMessage(HttpMethod.Post,
+               $"/api/upload/append?uploadId=cancel-upload&offset={resumeOffset}")
+           {
+               Content = new ByteArrayContent(cancelPayload[(int)resumeOffset..]),
+           })
+    {
+        rest.Headers.TryAddWithoutValidation("X-Share-Client", "cancel-client");
+        rest.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("续传手机"));
+        using HttpResponseMessage restResp = await http.SendAsync(rest);
+        Check(restResp.IsSuccessStatusCode, "取消接收：从断点续传成功");
+    }
+    using (var finish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId=cancel-upload&name={Uri.EscapeDataString("续传.bin")}&size={cancelPayload.Length}",
+               new { }, "cancel-client", "续传手机"))
+        Check(finish.IsSuccessStatusCode, "取消接收：续传后收尾成功");
+    string resumedPath = Path.Combine(tempRoot, "inbox", "续传.bin");
+    Check(File.Exists(resumedPath) && File.ReadAllBytes(resumedPath).SequenceEqual(cancelPayload),
+        "取消接收：续传文件与原始字节一致");
+
+    Console.WriteLine("== P2：连接端断开清理接收任务 ==");
+    byte[] abortPayload = RandomNumberGenerator.GetBytes(128 * 1024);
+    using (var init = await PostJsonAs(http, "/api/upload/init",
+               new { name = "断开.bin", size = abortPayload.Length, uploadId = "abort-upload" },
+               "abort-client", "断开手机"))
+        Check(init.IsSuccessStatusCode, "断线清理：init 成功");
+    using (var abortCts = new CancellationTokenSource())
+    using (var abortReq = new HttpRequestMessage(HttpMethod.Post,
+               "/api/upload/append?uploadId=abort-upload&offset=0")
+           {
+               Content = new SlowByteContent(abortPayload, 16 * 1024, 100),
+           })
+    {
+        abortReq.Headers.TryAddWithoutValidation("X-Share-Client", "abort-client");
+        abortReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("断开手机"));
+        Task<HttpResponseMessage> abortSend = http.SendAsync(abortReq, abortCts.Token);
+        object? abortSnap = null;
+        for (int i = 0; i < 40; i++)
+        {
+            await Task.Delay(30);
+            abortSnap = SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive");
+            if (abortSnap != null) break;
+        }
+        Check(abortSnap != null, "断线清理：断开前接收任务存在");
+        abortCts.Cancel();
+        try { using HttpResponseMessage ignored = await abortSend; }
+        catch { /* 客户端主动取消，连接断开 */ }
+    }
+    bool abortGone = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive") == null, 3000);
+    Check(abortGone, "断线清理：连接端断开后不残留接收任务");
+
+    Console.WriteLine("== P2：下载传输任务（Range / 取消 / 断线清理）==");
+    byte[] bigPayload = RandomNumberGenerator.GetBytes(8 * 1024 * 1024);
+    string bigSource = Path.Combine(tempRoot, "大文件.bin");
+    File.WriteAllBytes(bigSource, bigPayload);
+    object bigItem = addPath.Invoke(store, new object[] { bigSource, false })!;
+    string bigId = (string)bigItem.GetType().GetProperty("Id")!.GetValue(bigItem)!;
+
+    using (var rangeReq = new HttpRequestMessage(HttpMethod.Get, $"/api/raw/item/{bigId}"))
+    {
+        rangeReq.Headers.Range = new RangeHeaderValue(100, 199);
+        rangeReq.Headers.TryAddWithoutValidation("X-Share-Client", "range-client");
+        rangeReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("分段手机"));
+        using HttpResponseMessage rangeResp = await http.SendAsync(rangeReq);
+        byte[] rangeBytes = await rangeResp.Content.ReadAsByteArrayAsync();
+        Check(rangeResp.StatusCode == HttpStatusCode.PartialContent, "Range 请求返回 206");
+        Check(rangeResp.Content.Headers.ContentRange?.ToString() == $"bytes 100-199/{bigPayload.Length}",
+            "Range 响应带上 Content-Range：" + rangeResp.Content.Headers.ContentRange);
+        Check(rangeResp.Content.Headers.ContentLength == 100 && rangeBytes.SequenceEqual(bigPayload[100..200]),
+            "Range 响应字节与长度正确");
+        Check(rangeResp.Headers.AcceptRanges.Contains("bytes"), "下载仍声明 Accept-Ranges");
+        using (var state = await GetJson(http, "/api/state"))
+            Check(state.RootElement.GetProperty("items").GetArrayLength() >= 2, "大文件进入共享清单");
+    }
+    await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "分段手机") == null, 2000);
+
+    Console.WriteLine("== P2：缩略图预览不入传输任务 / 列表签名 ==");
+    var previewCounter = new SmokeCounter();
+    Type snapshotType = boardType.Assembly.GetType("LTools.Core.Share.ShareTransferSnapshot", true)!;
+    Type finishedDelegateType = typeof(Action<>).MakeGenericType(snapshotType);
+    ParameterExpression snapParam = Expression.Parameter(snapshotType, "s");
+    Delegate finishedHandler = Expression.Lambda(
+        finishedDelegateType,
+        Expression.Increment(Expression.Property(Expression.Constant(previewCounter), nameof(SmokeCounter.Value))),
+        snapParam).Compile();
+    EventInfo finishedEvent = boardType.GetEvent("Finished")!;
+    finishedEvent.AddEventHandler(transferBoard, finishedHandler);
+    try
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            using var previewReq = new HttpRequestMessage(HttpMethod.Get,
+                $"/api/raw/item/{bigId}?client=preview-client&device={Uri.EscapeDataString("预览手机")}&preview=1");
+            using HttpResponseMessage previewResp = await http.SendAsync(previewReq);
+            byte[] previewBytes = await previewResp.Content.ReadAsByteArrayAsync();
+            Check(previewResp.StatusCode == HttpStatusCode.OK && previewBytes.SequenceEqual(bigPayload),
+                "缩略图 / 预览请求正常返回字节");
+            Check(previewResp.Content.Headers.ContentDisposition == null, "预览响应不带 Content-Disposition");
+            Check(SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send") == null,
+                "预览请求不建立发送任务");
+        }
+        Check(previewCounter.Value == 0, "预览请求不触发完成事件（无完成提示）");
+    }
+    finally
+    {
+        finishedEvent.RemoveEventHandler(transferBoard, finishedHandler);
+    }
+
+    Console.WriteLine("== P2：原生下载（仅查询参数身份，无自定义头）==");
+    using (var anchorReq = new HttpRequestMessage(HttpMethod.Get,
+               $"/api/raw/item/{bigId}?client=anchor-client&device={Uri.EscapeDataString("原生下载手机")}"))
+    using (HttpResponseMessage anchorResp = await http.SendAsync(anchorReq, HttpCompletionOption.ResponseHeadersRead))
+    {
+        Check(anchorResp.StatusCode == HttpStatusCode.OK, "原生下载（仅查询参数身份）200");
+        object? anchorSnap = null;
+        for (int i = 0; i < 60; i++)
+        {
+            await Task.Delay(20);
+            anchorSnap = SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "原生下载手机");
+            if (anchorSnap != null) break;
+        }
+        Check(anchorSnap != null, "原生下载建立发送任务");
+        if (anchorSnap != null)
+            Check(SnapStr(anchorSnap, "PeerName") == "原生下载手机", "原生下载任务记录连接端临时昵称");
+        System.Collections.IEnumerable peers = (System.Collections.IEnumerable)serverType.GetProperty("Peers")!.GetValue(null)!;
+        bool peerRegistered = false;
+        foreach (object? p in peers)
+        {
+            if (p == null) continue;
+            Type pt = p.GetType();
+            if ((string?)pt.GetProperty("ClientId")!.GetValue(p) == "anchor-client"
+                && (string?)pt.GetProperty("Name")!.GetValue(p) == "原生下载手机")
+                peerRegistered = true;
+        }
+        Check(peerRegistered, "查询参数身份登记进连接端注册表");
+        string? last = (string?)serverType.GetProperty("LastDevice")!.GetValue(null);
+        Check(last == "原生下载手机", "最近连接保持为该连接端昵称（实际：" + (last ?? "空") + "）");
+        byte[] body = await anchorResp.Content.ReadAsByteArrayAsync();
+        Check(body.SequenceEqual(bigPayload), "原生下载字节与原文一致");
+    }
+    bool anchorGone = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "原生下载手机") == null, 3000);
+    Check(anchorGone, "原生下载完成后发送任务移除");
+
+    using (var slowReq = new HttpRequestMessage(HttpMethod.Get, $"/api/raw/item/{bigId}"))
+    {
+        slowReq.Headers.TryAddWithoutValidation("X-Share-Client", "download-client");
+        slowReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("下载手机"));
+        using HttpResponseMessage slowResp = await http.SendAsync(slowReq, HttpCompletionOption.ResponseHeadersRead);
+        Check(slowResp.StatusCode == HttpStatusCode.OK && slowResp.Content.Headers.ContentLength == bigPayload.Length,
+            "慢速下载：响应状态与 Content-Length 正确");
+
+        object? sendSnap = null;
+        for (int i = 0; i < 40; i++)
+        {
+            await Task.Delay(25);
+            sendSnap = SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "下载手机");
+            if (sendSnap != null) break;
+        }
+        Check(sendSnap != null, "下载过程中出现「发送」任务");
+        if (sendSnap != null)
+        {
+            Check(SnapStr(sendSnap, "PeerName") == "下载手机", "下载任务记录去往连接端昵称");
+            Check(SnapLong(sendSnap, "TotalBytes") == bigPayload.Length,
+                "下载任务总字节等于本次响应 Content-Length");
+            string sendId = SnapStr(sendSnap, "Id");
+            using var stream = await slowResp.Content.ReadAsStreamAsync();
+            byte[] first = new byte[64 * 1024];
+            await stream.ReadExactlyAsync(first);
+            await Task.Delay(60);
+            object? progressed = SnapOf(boardType, transferBoard, id: sendId);
+            Check(progressed == null || SnapLong(progressed, "DoneBytes") >= first.Length,
+                "下载任务已发送字节随实际写出增长");
+            Check((bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { sendId })!,
+                "下载任务可取消");
+            long downloaded = first.Length;
+            bool cutOff = false;
+            try
+            {
+                byte[] buffer = new byte[64 * 1024];
+                while (downloaded < bigPayload.Length)
+                {
+                    int n = await stream.ReadAsync(buffer);
+                    if (n <= 0) break;
+                    downloaded += n;
+                }
+            }
+            catch (Exception) { cutOff = true; }
+            Check(cutOff || downloaded < bigPayload.Length,
+                $"取消下载：响应流提前中止（已读取 {downloaded} / {bigPayload.Length}）");
+            bool sendGone = await WaitUntilAsync(
+                () => SnapOf(boardType, transferBoard, id: sendId) == null, 3000);
+            Check(sendGone, "取消下载后任务移除");
+        }
+    }
+
+    using (var abortDownloadReq = new HttpRequestMessage(HttpMethod.Get, $"/api/raw/item/{bigId}"))
+    {
+        abortDownloadReq.Headers.TryAddWithoutValidation("X-Share-Client", "download-abort");
+        abortDownloadReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("断线手机"));
+        using HttpResponseMessage abortDownloadResp =
+            await http.SendAsync(abortDownloadReq, HttpCompletionOption.ResponseHeadersRead);
+        using (var abortStream = await abortDownloadResp.Content.ReadAsStreamAsync())
+        {
+            byte[] small = new byte[4096];
+            await abortStream.ReadExactlyAsync(small);
+            Check(SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "断线手机") != null,
+                "连接端取消下载前发送任务存在");
+        }
+    }
+    bool downloadAbortGone = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "大文件.bin", kind: "Send", peer: "断线手机") == null, 3000);
+    Check(downloadAbortGone, "连接端取消下载后清理发送任务");
+
+    Console.WriteLine("== P2：另存为（异步 / 重复目标 / 取消清理）==");
+    Type saveAsType = asm.GetType("LTools.Core.Share.ShareSaveAs", true)!;
+    MethodInfo trySaveAs = saveAsType.GetMethod("TryStart", BindingFlags.Public | BindingFlags.Static)!;
+    string saveDir = Path.Combine(tempRoot, "save-as");
+    Directory.CreateDirectory(saveDir);
+    byte[] saveBytes = RandomNumberGenerator.GetBytes(512 * 1024);
+    string saveSrc = Path.Combine(tempRoot, "另存源.bin");
+    File.WriteAllBytes(saveSrc, saveBytes);
+    string saveDest = Path.Combine(saveDir, "另存结果.bin");
+
+    object? blockerHandle = boardType.GetMethod("TryStartSaveAs")!.Invoke(
+        transferBoard, new object[] { Path.GetFileName(saveDest), saveDest, 100L });
+    Check(blockerHandle != null, "另存为阻塞任务建立");
+    object?[] blockedArgs = { saveSrc, saveDest, null };
+    bool blockedStart = (bool)trySaveAs.Invoke(null, blockedArgs)!;
+    Check(!blockedStart && ((string?)blockedArgs[2] ?? "").Contains("已有", StringComparison.Ordinal),
+        "同一目标已有另存为任务时拒绝并提示：" + blockedArgs[2]);
+    if (blockerHandle != null)
+        blockerHandle.GetType().GetMethod("Cancelled")!.Invoke(blockerHandle, new object?[] { "测试清理" });
+
+    object?[] saveOkArgs = { saveSrc, saveDest, null };
+    Check((bool)trySaveAs.Invoke(null, saveOkArgs)!, "另存为任务启动成功");
+    bool saved = await WaitUntilAsync(
+        () => File.Exists(saveDest)
+              && SnapOf(boardType, transferBoard, kind: "SaveAs") == null, 5000);
+    Check(saved, "另存为完成并移除任务");
+    Check(File.Exists(saveDest) && File.ReadAllBytes(saveDest).SequenceEqual(saveBytes), "另存为内容与源文件一致");
+    Check(!Directory.EnumerateFiles(saveDir).Any(f => Path.GetFileName(f).Contains(".ltools-save-", StringComparison.Ordinal)),
+        "另存为成功后不残留临时文件");
+
+    string bigSaveSrc = Path.Combine(tempRoot, "另存大源.bin");
+    using (var fs = File.Create(bigSaveSrc)) fs.SetLength(256L * 1024 * 1024);
+    string cancelDest = Path.Combine(saveDir, "取消结果.bin");
+    object?[] cancelSaveArgs = { bigSaveSrc, cancelDest, null };
+    Check((bool)trySaveAs.Invoke(null, cancelSaveArgs)!, "大文件另存为启动");
+    object? saveTask = SnapOf(boardType, transferBoard, kind: "SaveAs");
+    string saveTaskId = saveTask == null ? "" : SnapStr(saveTask, "Id");
+    bool saveCancelOk = saveTaskId.Length > 0
+        && (bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { saveTaskId })!;
+    Check(saveCancelOk, "另存为任务可取消");
+    bool saveCleared = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, kind: "SaveAs") == null, 5000);
+    Check(saveCleared, "取消另存为后任务移除");
+    Check(!File.Exists(cancelDest), "取消另存为不生成目标文件");
+    string cancelDestPrefix = "." + Path.GetFileName(cancelDest) + ".ltools-save-";
+    Check(!Directory.EnumerateFiles(saveDir).Any(f => Path.GetFileName(f).StartsWith(cancelDestPrefix, StringComparison.Ordinal)),
+        "取消另存为清理临时文件");
+    Check(File.Exists(bigSaveSrc), "取消另存为不影响源文件");
+
+    Console.WriteLine("== 限流：分片追加独立预算 / init 独立 30 / 跨分钟恢复 ==");
+    MethodInfo resetRateLimit = serverType.GetMethod("ResetRateLimitForTests",
+        BindingFlags.NonPublic | BindingFlags.Static)!;
+    MethodInfo setRateLimitClock = serverType.GetMethod("SetRateLimitClockForTests",
+        BindingFlags.NonPublic | BindingFlags.Static)!;
+    try
+    {
+        // 默认预算：同一分钟 205 次 append + 穿插 /api/state 均不 429（旧规则约第 120 个请求就 429）。
+        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
+        const int rateChunks = 205;
+        const int rateChunkSize = 4096;
+        long rateTotal = (long)rateChunks * rateChunkSize;
+        byte[] rateChunk = new byte[rateChunkSize];
+        using (var rateInit = await PostJsonAs(http, "/api/upload/init",
+                   new { name = "限流默认.bin", size = rateTotal, uploadId = "rate-default-append" },
+                   "rate-client", "限流手机"))
+            Check(rateInit.IsSuccessStatusCode, "限流默认：init 成功");
+
+        bool appendAllOk = true;
+        bool interspersedStateOk = true;
+        int appendBad = -1;
+        for (int i = 0; i < rateChunks; i++)
+        {
+            using var content = new ByteArrayContent(rateChunk);
+            using HttpResponseMessage resp = await http.PostAsync(
+                $"/api/upload/append?uploadId=rate-default-append&offset={(long)i * rateChunkSize}", content);
+            if (resp.StatusCode != HttpStatusCode.OK)
+            {
+                appendAllOk = false;
+                if (appendBad < 0) appendBad = i + 1;
+            }
+            if ((i + 1) % 10 == 0 || i == rateChunks - 1)
+            {
+                using HttpResponseMessage st = await http.GetAsync("/api/state");
+                if (st.StatusCode != HttpStatusCode.OK) interspersedStateOk = false;
+            }
+        }
+        Check(appendAllOk, $"同一分钟连续 {rateChunks} 次 append 全部 200（不等于 429，首个失败={appendBad}）");
+        Check(interspersedStateOk, "205 次 append 期间穿插 /api/state 全部 200（不互相挤占）");
+        using (var rateFinish = await PostJson(http,
+                   "/api/upload/finish?uploadId=rate-default-append&name=" + Uri.EscapeDataString("限流默认.bin")
+                   + "&size=" + rateTotal, new { }))
+            Check(rateFinish.IsSuccessStatusCode, "限流默认：205 片后 finish 成功");
+        Check(File.Exists(Path.Combine(tempRoot, "inbox", "限流默认.bin")),
+            "限流默认：分片完整落盘");
+
+        // init 仍保留独立 30/min：第 31 次即使是一般预算尚未用完也 429。
+        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
+        int init429At = -1;
+        bool init429RateLimited = false;
+        bool init429HasRetryAfter = false;
+        for (int i = 1; i <= 32; i++)
+        {
+            using HttpResponseMessage resp = await PostJson(http, "/api/upload/init", new { name = "", size = 1 });
+            if (resp.StatusCode == HttpStatusCode.TooManyRequests && init429At < 0)
+            {
+                init429At = i;
+                string body = await resp.Content.ReadAsStringAsync();
+                init429RateLimited = body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal);
+                init429HasRetryAfter = resp.Headers.TryGetValues("Retry-After", out var values)
+                    && values.Any(v => int.TryParse(v, out int sec) && sec is >= 1 and <= 60);
+            }
+        }
+        Check(init429At == 31, $"upload/init 仍在第 31 次触发每分钟 30 次上限（实际 {init429At}）");
+        Check(init429RateLimited && init429HasRetryAfter,
+            "init 429 返回 JSON rate_limited 与真实 Retry-After（1–60 秒）");
+
+        // append 独立预算可配置：超出预算返回 429；期间一般请求不受影响。
+        resetRateLimit.Invoke(null, new object?[] { 300, 30, 2, null });
+        byte[] capChunk = new byte[1024];
+        using (var capInit = await PostJsonAs(http, "/api/upload/init",
+                   new { name = "限流独立.bin", size = (long)capChunk.Length * 3, uploadId = "rate-cap-append" },
+                   "rate-client", "限流手机"))
+            Check(capInit.IsSuccessStatusCode, "append 预算测试：init 成功");
+        bool capFirstTwo = true;
+        for (int i = 0; i < 2; i++)
+        {
+            using var content = new ByteArrayContent(capChunk);
+            using HttpResponseMessage resp = await http.PostAsync(
+                $"/api/upload/append?uploadId=rate-cap-append&offset={(long)i * capChunk.Length}", content);
+            if (resp.StatusCode != HttpStatusCode.OK) capFirstTwo = false;
+        }
+        Check(capFirstTwo, "append 预算测试：前 2 次追加成功");
+        using (var content = new ByteArrayContent(capChunk))
+        using (HttpResponseMessage capped = await http.PostAsync(
+                   $"/api/upload/append?uploadId=rate-cap-append&offset={(long)capChunk.Length * 2}", content))
+        {
+            string body = await capped.Content.ReadAsStringAsync();
+            Check(capped.StatusCode == HttpStatusCode.TooManyRequests
+                  && body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal),
+                $"append 超出独立预算返回 429 rate_limited（实际 {(int)capped.StatusCode}：{body}）");
+            Check(capped.Headers.TryGetValues("Retry-After", out var values)
+                  && values.Any(v => int.TryParse(v, out int sec) && sec is >= 1 and <= 60),
+                "append 429 带真实的 Retry-After 秒数");
+        }
+        using (HttpResponseMessage stillState = await http.GetAsync("/api/state"))
+            Check(stillState.StatusCode == HttpStatusCode.OK,
+                "append 预算用尽时一般请求仍可用（计数互相独立）");
+        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
+        using (var content = new ByteArrayContent(capChunk))
+        using (HttpResponseMessage resumed = await http.PostAsync(
+                   $"/api/upload/append?uploadId=rate-cap-append&offset={(long)capChunk.Length * 2}", content))
+            Check(resumed.StatusCode == HttpStatusCode.OK, "复位预算后同一分片可继续追加");
+        using (var capFinish = await PostJson(http,
+                   "/api/upload/finish?uploadId=rate-cap-append&name=" + Uri.EscapeDataString("限流独立.bin")
+                   + "&size=" + ((long)capChunk.Length * 3), new { }))
+            Check(capFinish.IsSuccessStatusCode, "append 预算测试：收尾成功");
+
+        // 跨分钟：用可控时钟走到分钟末触发 429（Retry-After=剩余秒数），进入下一分钟后恢复。
+        long minute = 1_700_000;
+        long nearMinuteEnd = minute * 60_000 + 59_500;
+        resetRateLimit.Invoke(null, new object?[] { 2, 30, 6000, nearMinuteEnd });
+        using (HttpResponseMessage s1 = await http.GetAsync("/api/state"))
+            Check(s1.StatusCode == HttpStatusCode.OK, "跨分钟测试：第 1 个一般请求 200");
+        using (HttpResponseMessage s2 = await http.GetAsync("/api/state"))
+            Check(s2.StatusCode == HttpStatusCode.OK, "跨分钟测试：第 2 个一般请求 200");
+        using (HttpResponseMessage s3 = await http.GetAsync("/api/state"))
+        {
+            bool retryOne = s3.Headers.TryGetValues("Retry-After", out var vals)
+                && vals.Any(v => v == "1");
+            string body = await s3.Content.ReadAsStringAsync();
+            Check(s3.StatusCode == HttpStatusCode.TooManyRequests
+                  && retryOne
+                  && body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal),
+                $"跨分钟测试：超过 2/min 返回 429，Retry-After 为真实剩余 1 秒（实际 {string.Join(",", vals ?? Array.Empty<string>())}）");
+        }
+        setRateLimitClock.Invoke(null, new object?[] { (minute + 1) * 60_000 + 100L });
+        using (HttpResponseMessage s4 = await http.GetAsync("/api/state"))
+            Check(s4.StatusCode == HttpStatusCode.OK, "跨分钟测试：进入下一分钟窗口后自动恢复 200");
+    }
+    finally
+    {
+        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
+    }
 
     Console.WriteLine("== 需要确认 ==");
     Type promptType = asm.GetType("LTools.Views.ShareInboundPrompt", throwOnError: true)!;
@@ -216,30 +1192,37 @@ try
 
     apply.Invoke(null, new object[]
     {
-        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.confirm, MaxUploadMb = 64 }
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.confirm, MaxUploadBytes = 64L * 1024 * 1024 }
     });
-    Check(await WaitReady(http), "切成「需要确认」后服务重启");
+    Check(await WaitReady(http), "切成「需要确认」后生效（同端口原地热更新）");
 
     using (var state = await GetJson(http, "/api/state"))
         Check(state.RootElement.GetProperty("inbound").GetString() == "confirm", "状态里报「需要确认」");
 
     // 本机先点「取消」
     autoAnswer.SetValue(null, new Func<string, string, bool>((_, _) => false));
-    using (var deniedText = await PostJson(http, "/api/text", new { text = "不该收下的文字" }))
+    using (var deniedText = await PostJsonAs(http, "/api/text", new { text = "不该收下的文字" }, "deny-client", "拒绝测试机"))
     {
         Check(deniedText.StatusCode == HttpStatusCode.Forbidden, "拒绝时文字 403");
         Check((await deniedText.Content.ReadAsStringAsync()).Contains("declined", StringComparison.Ordinal),
-            "回执写明 declined（页面据此说「电脑拒绝了这次发送」）");
+            "回执写明 declined（页面据此说「主机拒绝了本次发送」）");
     }
     Check(!Directory.EnumerateFiles(Path.Combine(tempRoot, "inbox"), "文字 *.txt")
             .Any(f => File.ReadAllText(f) == "不该收下的文字"),
         "拒绝的文字没落盘");
 
-    // 本机点「允许接收」
-    autoAnswer.SetValue(null, new Func<string, string, bool>((_, what) => what.Contains("确认.bin")));
+    // 本机点「允许接收」：确认框拿到的是发送端临时昵称
+    string? promptDevice = null;
+    autoAnswer.SetValue(null, new Func<string, string, bool>((who, what) =>
+    {
+        promptDevice = who;
+        return what.Contains("确认.bin");
+    }));
     const string confirmId = "confirm-upload";
-    using (var init = await PostJsonDoc(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId }))
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId },
+               "confirm-client", "确认手机"))
         Check(init.RootElement.GetProperty("ok").GetBoolean(), "允许之后才 init");
+    Check(promptDevice == "确认手机", "接收确认框显示发送端临时昵称（实际：" + (promptDevice ?? "空") + "）");
     Check(!File.Exists(Path.Combine(tempRoot, "inbox", ".partial", confirmId + ".part")),
         "允许之后也还没写字节（等 append）");
 
@@ -248,10 +1231,10 @@ try
     using (var again = await PostJson(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId }))
         Check(again.StatusCode == HttpStatusCode.OK, "同一个 uploadId 不重复问");
 
-    // 没经过 init 的上传（没被允许过）不许追加
+    // 没经过 init 的接收请求（没被允许过）不许追加
     using (var rogue = await PostJson(http, "/api/upload/append?uploadId=rogue&offset=0", new { }))
     {
-        Check(rogue.StatusCode == HttpStatusCode.Forbidden, "没确认过的上传不许追加");
+        Check(rogue.StatusCode == HttpStatusCode.Forbidden, "没确认过的接收请求不许追加");
         Check((await rogue.Content.ReadAsStringAsync()).Contains("unapproved", StringComparison.Ordinal),
             "回执写明 unapproved");
     }
@@ -266,12 +1249,12 @@ try
     Console.WriteLine("== 不接受 ==");
     apply.Invoke(null, new object[]
     {
-        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.block, MaxUploadMb = 64 }
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.block, MaxUploadBytes = 64L * 1024 * 1024 }
     });
-    Check(await WaitReady(http), "改配置后服务重启");
+    Check(await WaitReady(http), "改配置后生效（同端口原地热更新）");
     using (var denied = await PostJson(http, "/api/upload/init", new { name = "x.bin", size = 10, uploadId = "x" }))
     {
-        Check(denied.StatusCode == HttpStatusCode.Forbidden, "不接受时上传 403");
+        Check(denied.StatusCode == HttpStatusCode.Forbidden, "不接受时接收请求 403");
         Check((await denied.Content.ReadAsStringAsync()).Contains("paused", StringComparison.Ordinal),
             "回执写明 paused");
     }
@@ -284,12 +1267,15 @@ try
     string token = ShareOptions.NewToken();
     apply.Invoke(null, new object[]
     {
-        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadMb = 64, RequireToken = true, Token = token }
+        new ShareOptions { Port = port, Running = true, Inbound = ShareInbound.allow, MaxUploadBytes = 64L * 1024 * 1024, RequireToken = true, Token = token }
     });
-    Check(await WaitReady(http), "开令牌后服务重启");
+    Check(await WaitReady(http), "开令牌后生效（同端口原地热更新）");
 
     Check((await http.GetAsync("/api/state")).StatusCode == HttpStatusCode.Unauthorized, "无令牌 401");
     Check((await http.GetAsync("/api/state?k=wrong")).StatusCode == HttpStatusCode.Unauthorized, "错令牌 401");
+    using (var clearNoToken = await http.PostAsync("/api/upload/pending/clear",
+               new StringContent("{}", Encoding.UTF8, "application/json")))
+        Check(clearNoToken.StatusCode == HttpStatusCode.Unauthorized, "清除未完成接口同样需要访问令牌");
 
     string hint = await http.GetStringAsync("/");
     Check(hint.Contains("访问令牌", StringComparison.Ordinal), "根路径只回提示页");
@@ -364,10 +1350,38 @@ static async Task<JsonDocument> GetJson(HttpClient http, string path)
     return JsonDocument.Parse(await r.Content.ReadAsStringAsync());
 }
 
+static async Task<JsonDocument> GetJsonAs(HttpClient http, string path, string clientId, string nickname)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Get, path);
+    request.Headers.TryAddWithoutValidation("X-Share-Client", clientId);
+    request.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString(nickname));
+    using var r = await http.SendAsync(request);
+    r.EnsureSuccessStatusCode();
+    return JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+}
+
 static async Task<HttpResponseMessage> PostJson(HttpClient http, string path, object body)
 {
     var content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
     return await http.PostAsync(path, content);
+}
+
+static async Task<HttpResponseMessage> PostJsonAs(HttpClient http, string path, object body, string clientId, string nickname)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Post, path)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+    };
+    request.Headers.TryAddWithoutValidation("X-Share-Client", clientId);
+    request.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString(nickname));
+    return await http.SendAsync(request);
+}
+
+static async Task<JsonDocument> PostJsonAsDoc(HttpClient http, string path, object body, string clientId, string nickname)
+{
+    using var r = await PostJsonAs(http, path, body, clientId, nickname);
+    r.EnsureSuccessStatusCode();
+    return JsonDocument.Parse(await r.Content.ReadAsStringAsync());
 }
 
 static async Task<JsonDocument> PostJsonDoc(HttpClient http, string path, object body)
@@ -384,4 +1398,79 @@ static async Task<bool> Append(HttpClient http, string uploadId, long offset, by
     if (!r.IsSuccessStatusCode) return false;
     using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
     return doc.RootElement.GetProperty("offset").GetInt64() == offset + data.Length;
+}
+
+static IReadOnlyList<object> SnapshotsOf(Type boardType, object board)
+{
+    var snap = (System.Collections.IEnumerable)boardType.GetMethod("Snapshot")!.Invoke(board, null)!;
+    return snap.Cast<object>().ToList();
+}
+
+static object? SnapOf(Type boardType, object board, string? name = null, string? kind = null,
+    string? id = null, string? peer = null)
+{
+    foreach (object snap in SnapshotsOf(boardType, board))
+    {
+        Type type = snap.GetType();
+        if (name != null && SnapStr(snap, "Name") != name) continue;
+        if (kind != null && type.GetProperty("Kind")!.GetValue(snap)!.ToString() != kind) continue;
+        if (id != null && SnapStr(snap, "Id") != id) continue;
+        if (peer != null && SnapStr(snap, "PeerName") != peer) continue;
+        return snap;
+    }
+    return null;
+}
+
+static object? SnapProp(object snap, string name) => snap.GetType().GetProperty(name)!.GetValue(snap);
+
+static long SnapLong(object snap, string name) => Convert.ToInt64(SnapProp(snap, name)!);
+
+static string SnapStr(object snap, string name) => SnapProp(snap, name) as string ?? "";
+
+static async Task<bool> WaitUntilAsync(Func<bool> condition, int timeoutMs)
+{
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    while (sw.ElapsedMilliseconds < timeoutMs)
+    {
+        if (condition()) return true;
+        await Task.Delay(40);
+    }
+    return condition();
+}
+
+sealed class SlowByteContent : HttpContent
+{
+    private readonly byte[] _data;
+    private readonly int _chunk;
+    private readonly int _delayMs;
+
+    public SlowByteContent(byte[] data, int chunk, int delayMs)
+    {
+        _data = data;
+        _chunk = chunk;
+        _delayMs = delayMs;
+        Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+    }
+
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+    {
+        for (int offset = 0; offset < _data.Length; offset += _chunk)
+        {
+            int count = Math.Min(_chunk, _data.Length - offset);
+            await stream.WriteAsync(_data.AsMemory(offset, count));
+            await stream.FlushAsync();
+            if (_delayMs > 0) await Task.Delay(_delayMs);
+        }
+    }
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = _data.Length;
+        return true;
+    }
+}
+
+sealed class SmokeCounter
+{
+    public int Value { get; set; }
 }

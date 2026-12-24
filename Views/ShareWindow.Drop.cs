@@ -42,7 +42,7 @@ public partial class ShareWindow : Window
         data.GetDataPresent(DataFormats.FileDrop) ? "文件"
         : data.GetDataPresent(DataFormats.Bitmap) ? "图片"
         : data.GetDataPresent(DataFormats.UnicodeText) ? "文字"
-        : "不认识的内容";
+        : "无法识别的内容";
 
     private void Window_PreviewDrop(object sender, DragEventArgs e)
     {
@@ -58,12 +58,16 @@ public partial class ShareWindow : Window
 
         if (TryGetDroppedImage(e.Data, out BitmapSource? image) && image != null)
         {
-            TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png"));
+            if (TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png")))
+                ToastService.Show("已加入发送列表：拖放图片", "共享", 2200, ToastKind.success);
             return;
         }
 
         if (e.Data.GetData(DataFormats.UnicodeText) is string text && text.Trim().Length > 0)
+        {
             InsertIntoCompose(text);
+            ToastService.Show("已将拖放的文本填入输入框，按回车发送", "共享", 2200, ToastKind.info);
+        }
     }
 
     /// <summary>从拖放数据里取图片（PNG 流优先，其次位图）。</summary>
@@ -123,6 +127,16 @@ public partial class ShareWindow : Window
     /// <summary>焦点不在输入框时的 Ctrl+V：图片 / 文件进共享区，文字填进输入框。</summary>
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_qrZoomOpen)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseQrZoom();
+            }
+            return;
+        }
+
         if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
         if (ComposeBox.IsKeyboardFocusWithin) return;
 
@@ -135,6 +149,7 @@ public partial class ShareWindow : Window
         if (Native.NativeClipboard.TryGetText(out string text) && text.Trim().Length > 0)
         {
             InsertIntoCompose(text);
+            ToastService.Show("已将剪贴板文本填入输入框，按回车发送", "共享", 2200, ToastKind.info);
             e.Handled = true;
         }
     }

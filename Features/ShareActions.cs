@@ -23,7 +23,7 @@ internal static class ShareActions
         ShareOptions options = ShareServer.Options;
         IReadOnlyList<string> urls = Urls(options);
         return new ShareStatusReply(true, null, ShareServer.IsRunning, options.Port,
-            ShareStore.Default.InboxDir, options.Inbound.ToString(), options.MaxUploadMb,
+            ShareStore.Default.InboxDir, options.Inbound.ToString(), options.MaxUploadBytes,
             options.RequireToken, options.Token, urls,
             ShareStore.Default.Items().Count, ShareStore.Default.Inbox().Count,
             ShareServer.LastError);
@@ -48,28 +48,29 @@ internal static class ShareActions
         if (inbound is not ("" or "keep"))
         {
             if (!Enum.TryParse(inbound, true, out ShareInbound parsed) || !Enum.IsDefined(parsed))
-                throw ActionErrors.Precondition("接收方式只能是 allow / confirm / block（或留空不改）");
+                throw ActionErrors.Precondition("接收方式仅支持 allow / confirm / block（留空表示不更改）");
             next.Inbound = parsed;
             changed = true;
         }
 
         if (req.Port is < 0)
-            throw ActionErrors.Precondition("端口不能为负数（0 = 不改）");
+            throw ActionErrors.Precondition("端口不能为负数（0 表示不更改）");
         if (req.Port is > 0)
         {
             if (req.Port is < 1024 or > 65535)
-                throw ActionErrors.Precondition("端口要填 1024–65535 之间的整数");
+                throw ActionErrors.Precondition("端口需为 1024–65535 之间的整数");
             next.Port = req.Port.Value;
             changed = true;
         }
 
-        if (req.MaxUploadMb is < 0)
-            throw ActionErrors.Precondition("单文件上限不能为负数（0 = 不改）");
-        if (req.MaxUploadMb is > 0)
+        // 语义：null / -1 = 不更改；0 = 不限；正数 = 字节上限（long，不再有 4096 MB 硬顶）。
+        if (req.MaxUploadBytes is < -1)
+            throw ActionErrors.Precondition("单文件上限不能小于 -1（-1 表示不更改，0 表示不限，正数表示字节数）");
+        if (req.MaxUploadBytes is not (null or -1))
         {
-            if (req.MaxUploadMb is < 1 or > 4096)
-                throw ActionErrors.Precondition("单文件上限要填 1–4096 MB");
-            next.MaxUploadMb = req.MaxUploadMb.Value;
+            if (req.MaxUploadBytes < 0)
+                throw ActionErrors.Precondition("单文件上限需为 -1（不更改）、0（不限）或正数字节数");
+            next.MaxUploadBytes = req.MaxUploadBytes.Value;
             changed = true;
         }
 
@@ -80,7 +81,7 @@ internal static class ShareActions
             {
                 "on" or "true" or "1" or "yes" => true,
                 "off" or "false" or "0" or "no" => false,
-                _ => throw ActionErrors.Precondition("令牌开关只能是 on / off（或留空不改）"),
+                _ => throw ActionErrors.Precondition("访问令牌只能为 on / off（留空表示不更改）"),
             };
             changed = true;
         }
@@ -100,9 +101,9 @@ internal static class ShareActions
             else
             {
                 if (!Path.IsPathFullyQualified(inboxDir))
-                    throw ActionErrors.Precondition("收件目录要填绝对路径（或「默认」回到 share/inbox）");
+                    throw ActionErrors.Precondition("接收目录需为绝对路径（或填写「默认」返回 share/inbox）");
                 string? error = ShareStore.CheckInboxDir(inboxDir);
-                if (error != null) throw ActionErrors.Precondition("收件目录不可写：" + error);
+                if (error != null) throw ActionErrors.Precondition("接收目录不可写：" + error);
                 next.InboxDir = inboxDir;
             }
             changed = true;
@@ -118,7 +119,7 @@ internal static class ShareActions
             .Select(p => (p ?? "").Trim())
             .Where(p => p.Length > 0)
             .ToList();
-        if (list.Count == 0) throw ActionErrors.Precondition("没有要发送的文件");
+        if (list.Count == 0) throw ActionErrors.Precondition("没有需要发送的文件");
 
         var missing = list.Where(p => !File.Exists(p)).ToList();
         if (missing.Count > 0)
@@ -147,7 +148,7 @@ internal static class ShareActions
 
     public static ShareSendReply SendText(string? text, string? name)
     {
-        if (string.IsNullOrEmpty(text)) throw ActionErrors.Precondition("要发送的文字为空");
+        if (string.IsNullOrEmpty(text)) throw ActionErrors.Precondition("待发送的文本为空");
         ShareItem item = ShareStore.Default.AddText(text, name);
         ShareItemInfo info = ToInfo(item);
         return new ShareSendReply(true, null, new[] { info }, 1);
@@ -160,7 +161,7 @@ internal static class ShareActions
         if (inbox)
         {
             List<ShareInboxInfo> received = ShareStore.Default.Inbox()
-                .Select(f => new ShareInboxInfo(f.Name, f.Size, f.Modified.ToString(TimeFormat)))
+                .Select(f => new ShareInboxInfo(f.Name, f.Size, f.Modified.ToString(TimeFormat), f.FromName, f.FromClientId))
                 .ToList();
             return new ShareListReply(true, null, null, received, ShareStore.Default.InboxDir);
         }
@@ -178,26 +179,26 @@ internal static class ShareActions
         if (inbox)
         {
             string file = (name ?? "").Trim();
-            if (file.Length == 0) throw ActionErrors.Precondition("删除收到的文件要填文件名");
+            if (file.Length == 0) throw ActionErrors.Precondition("删除接收文件需填写文件名");
             removed = ShareStore.Default.RemoveInbox(file);
         }
         else
         {
             string key = (id ?? "").Trim();
-            if (key.Length == 0) throw ActionErrors.Precondition("删除已发出的条目要填 id");
+            if (key.Length == 0) throw ActionErrors.Precondition("删除发送条目需填写 id");
             removed = ShareStore.Default.Remove(key);
         }
         return new ShareRemoveReply(true, null, removed);
     }
 
-    /// <summary>「哪一组」：空 = 默认那一组；只认 items（已发出）/ inbox（已收到）。</summary>
+    /// <summary>「分组」：空 = 默认那一组；仅接受 items（发送）/ inbox（接收）。</summary>
     private static bool ParseInboxSide(string? side, bool defaultValue)
     {
         string value = (side ?? "").Trim().ToLowerInvariant();
         if (value.Length == 0) return defaultValue;
         if (value == "inbox") return true;
         if (value == "items") return false;
-        throw ActionErrors.Precondition("「哪一组」只能是 items（已发出）或 inbox（已收到）");
+        throw ActionErrors.Precondition("分组仅支持 items（发送）或 inbox（接收）");
     }
 
     private static ShareItemInfo ToInfo(ShareItem item) => new(
@@ -215,7 +216,8 @@ internal static class ShareActions
 
     private static void Apply(ShareOptions next)
     {
-        ShareServer.Apply(next);
+        if (!ShareServer.Apply(next))
+            throw ActionErrors.Precondition("共享服务启动失败：" + (ShareServer.LastError ?? "未知原因"));
         SettingsStore.Modify(file => file.Share = next);
     }
 }
