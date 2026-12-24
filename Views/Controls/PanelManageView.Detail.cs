@@ -34,7 +34,6 @@ public partial class PanelManageView : UserControl
     private void RenderDetailCore()
     {
         DetailHost.Children.Clear();
-        _groupNameBoxes.Clear();
         _sceneNameBox = null;
         if (_selectedKey == CommonKey)
         {
@@ -491,45 +490,25 @@ public partial class PanelManageView : UserControl
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var name = new TextBox
+        // 分组名只读显示；双击名称、铅笔或右键「重命名分组」都走同一个模态输入框。
+        var name = new TextBlock
         {
             Text = group.Name,
             MinWidth = 60,
             MaxWidth = 240,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            BorderThickness = new Thickness(1),
-            BorderBrush = Brushes.Transparent,   // 悬停 / 聚焦时由样式显出边
-            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
             FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             Padding = new Thickness(2, 1, 2, 1),
-            ToolTip = "点击可直接重命名（Enter 保存，Esc 取消）",
+            ToolTip = "双击重命名分组",
         };
-        _groupNameBoxes[group] = name;
-        void CommitName()
+        name.MouseLeftButtonDown += (_, e) =>
         {
-            string v = name.Text.Trim();
-            if (v.Length == 0) { name.Text = group.Name; return; }
-            if (v == group.Name) return;
-            group.Name = v;
-            PanelLibrary.Save();
-            SetStatus("分组名已保存", ok: true);
-        }
-        name.LostFocus += (_, _) => CommitName();
-        name.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape)
-            {
-                name.Text = group.Name;
-                name.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-                e.Handled = true;
-                return;
-            }
-            if (e.Key != Key.Enter) return;
-            CommitName();
-            name.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            if (e.ClickCount != 2) return;
+            RenameGroup(group);
             e.Handled = true;
         };
-        // 显式的「重命名」入口：borderless 输入框太像纯文本，给个铅笔
+
         var rename = new Button
         {
             Style = (Style)FindResource("MiniBtn"),
@@ -544,13 +523,9 @@ public partial class PanelManageView : UserControl
             Margin = new Thickness(4, 0, 0, 0),
             ToolTip = "重命名分组",
         };
-        rename.Click += (_, _) =>
-        {
-            name.Focus();
-            name.SelectAll();
-        };
+        rename.Click += (_, _) => RenameGroup(group);
 
-        // 名字 + 铅笔放一起；拖动排序只认左侧手柄，避免抢 TextBox 的选字 / 重命名
+        // 名字 + 铅笔放一起；拖动排序只认左侧手柄，点 / 双击名称不参与起拖
         var grip = new Border
         {
             Width = 20,

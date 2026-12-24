@@ -470,7 +470,7 @@ public partial class SuperPanelWindow
         AddFloatGroupItem(menu, group);
         menu.Items.Add(new Separator());
         AddGroupTransferMenus(menu, group, global);
-        AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global), icon: "edit");
+        AddMenuItem(menu, "重命名分组", () => RenameGroupFromPanel(group), icon: "edit");
         AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true, icon: "delete");
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global), icon: "settings");
@@ -557,7 +557,7 @@ public partial class SuperPanelWindow
             AddFloatGroupItem(menu, group);
             menu.Items.Add(new Separator());
             AddGroupTransferMenus(menu, group, global);
-            AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global), icon: "edit");
+            AddMenuItem(menu, "重命名分组", () => RenameGroupFromPanel(group), icon: "edit");
             AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true, icon: "delete");
             menu.Items.Add(new Separator());
         }
@@ -602,6 +602,16 @@ public partial class SuperPanelWindow
         }, icon: "refresh");
         AddMenuItem(menu, "删除场景", () => DeleteSceneFromPanel(scene), danger: true, icon: "delete");
         return menu;
+    }
+
+    /// <summary>
+    /// 分组右键「重命名分组」与双击分组标题共用：弹出与「修改场景名称」同一套面板 Owner 模态输入框，
+    /// 确认且名称变化时刷新面板；设置页经 ConfigStore.NotifyChanged 同步。
+    /// </summary>
+    private void RenameGroupFromPanel(PanelGroupDto group)
+    {
+        if (!PanelGroupOps.Rename(this, group)) return;
+        RebuildAll();
     }
 
     /// <summary>
@@ -824,13 +834,6 @@ public partial class SuperPanelWindow
     /// <summary>菜单在场时点击面板其它位置：只关菜单，**这一下点击照常交给面板内容**（不再吞）。</summary>
     private void OnWindowMouseDown(object sender, MouseButtonEventArgs e)
     {
-        // 正在原地改分组名时点到别处：先自动提交（不重建，避免正在双击另一个分组标题时把目标树换掉）。
-        if (_groupRename is { Finished: false } rename
-            && !VisualTree.IsInside(e.OriginalSource as DependencyObject, rename.Box))
-        {
-            CommitActiveGroupRename(rebuild: false);
-        }
-
         bool hadMenu = _openMenu != null;
         if (hadMenu)
         {

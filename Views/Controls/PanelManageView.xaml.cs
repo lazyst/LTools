@@ -40,7 +40,6 @@ public partial class PanelManageView : UserControl
     private SceneHoverDragSwitch? _sceneHover;
     private bool _sceneHoverHintShown;
     private TextBox? _sceneNameBox;    // 右侧场景名输入框（右键「重命名场景」用）
-    private readonly Dictionary<PanelGroupDto, TextBox> _groupNameBoxes = new();
     private string _reloadSignature = "";
     private string _shownPage = "";
     private string? _tileDragSourceSceneKey;

@@ -2105,7 +2105,7 @@ internal static class Program
                     Pump(null, 180);
                 }
             }
-            // ---- ㉔ 场景标签拖动排序 / 场景右键改名 / 分组双击原地改名（同一时刻仅一个框）----
+            // ---- ㉔ 场景标签拖动排序 / 场景右键改名 / 分组改名弹窗 ----
             {
                 PanelGroupDto RGroup(string id, string name, params string[] actions) => new()
                 {
@@ -2170,7 +2170,6 @@ internal static class Program
                 var rGlobalGroups = (StackPanel)rp.FindName("GlobalGroups")!;
                 var rContextGroups = (StackPanel)rp.FindName("ContextGroups")!;
                 var rGlobalRail = (StackPanel)rp.FindName("GlobalGroupRail")!;
-                var rContextTabsHost = (FrameworkElement)rp.FindName("ContextSceneTabsHost")!;
                 var rSearch = (TextBox)rp.FindName("SearchBox")!;
 
                 Button? RTab(StackPanel host, string key) =>
@@ -2539,7 +2538,7 @@ internal static class Program
                     try { Call(controllerType, "PublishMirror"); } catch { /* 仅清镜像 */ }
                 }
 
-                // ---- 分组原地改名：双击 / 另一分组自动提交 / 失焦提交 / Esc 取消 / 右键菜单入口 ----
+                // ---- 分组改名弹窗：双击 / 右键同一入口；预填全选 / 校验 / 取消 / 确认 / 落盘 ----
                 PanelGroupDto RGroupOf(string id) =>
                     ((PanelConfig)Get(panels, "Current")!).Global.Scenes
                         .Concat(((PanelConfig)Get(panels, "Current")!).Context.Scenes)
@@ -2550,11 +2549,20 @@ internal static class Program
                     host.Children.OfType<StackPanel>().FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
                 TextBlock? RTitle(StackPanel? block) =>
                     block?.Children.OfType<TextBlock>().FirstOrDefault();
-                List<TextBox> RBoxes() => new[] { rGlobalGroups, rContextGroups }
-                    .SelectMany(h => h.Children.OfType<StackPanel>())
-                    .SelectMany(b => b.Children.OfType<TextBox>())
-                    .Where(t => t.Tag as string == "GroupRename")
-                    .ToList();
+                IEnumerable<TextBox> RDescendingTextBoxes(DependencyObject root)
+                {
+                    if (root is TextBox tb) yield return tb;
+                    int count = VisualTreeHelper.GetChildrenCount(root);
+                    for (int i = 0; i < count; i++)
+                    {
+                        foreach (TextBox nested in RDescendingTextBoxes(VisualTreeHelper.GetChild(root, i)))
+                            yield return nested;
+                    }
+                }
+                List<TextBox> RGroupTextBoxes() => new[] { rGlobalGroups, rContextGroups }
+                    .SelectMany(RDescendingTextBoxes).ToList();
+                List<TextBox> RInlineBoxes() => RGroupTextBoxes()
+                    .Where(t => t.Tag as string == "GroupRename").ToList();
                 void RDoubleClickAt(Point p)
                 {
                     MoveTo(p);
@@ -2568,134 +2576,180 @@ internal static class Program
                     mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
                     Pump(rp, 200);
                 }
-                void RRaiseKey(UIElement target, Key key)
-                {
-                    var source = PresentationSource.FromVisual(target)
-                        ?? throw new InvalidOperationException("没有 PresentationSource");
-                    target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key)
-                    {
-                        RoutedEvent = Keyboard.KeyDownEvent,
-                    });
-                    Pump(rp, 160);
-                }
 
-                // 1) 双击全局分组标题 → 只有一个框、聚焦且全选 → Enter 提交。
-                rp.Activate();
-                Pump(rp, 120);
-                var rTitleA = RTitle(RBlock(rGlobalGroups, "ggA"));
-                Check("㉔ 双击改名前置：全局分组标题可见", rTitleA != null && rTitleA.IsVisible);
-                if (rTitleA != null) RDoubleClickAt(Center(Rect(rTitleA)));
-                var rBoxes1 = RBoxes();
-                var rBoxA = rBoxes1.FirstOrDefault();
-                Check("㉔ 双击分组标题只出现一个 GroupRename 框",
-                    rBoxes1.Count == 1 && rBoxA != null && rBoxA.Tag as string == "GroupRename",
-                    string.Join(",", rBoxes1.Select(b => b.Text)));
-                Check("㉔ 改名框立即获得键盘焦点并全选",
-                    rBoxA != null && rBoxA.IsKeyboardFocused && rBoxA.Text == "分组A"
-                    && rBoxA.SelectionLength == rBoxA.Text.Length && rBoxA.SelectionStart == 0,
-                    rBoxA == null ? "no box"
-                        : $"focused={rBoxA.IsKeyboardFocused} text={rBoxA.Text} sel={rBoxA.SelectionLength}/{rBoxA.Text.Length}");
-                if (rBoxA != null)
+                object? rGroupPrevWindow = controllerType.GetField("_window", Any)!.GetValue(null);
+                controllerType.GetField("_window", Any)!.SetValue(rp, rp);
+                Call(controllerType, "PublishMirror");
+                Pump(rp, 100);
+                int rGroupNotify = 0;
+                Action rGroupChanged = () => rGroupNotify++;
+                EventInfo rGroupChangedEvent = Lt.GetType("LTools.Features.ConfigStore", true)!
+                    .GetEvent("Changed", Any)!;
+                MethodInfo rGroupChangedAdd = rGroupChangedEvent.GetAddMethod(true)!;
+                MethodInfo rGroupChangedRemove = rGroupChangedEvent.GetRemoveMethod(true)!;
+                Delegate rGroupHandler = rGroupChanged;
+                rGroupChangedAdd.Invoke(null, new object?[] { rGroupHandler });
+                try
                 {
-                    rBoxA.Text = "分组甲改名";
-                    RRaiseKey(rBoxA, Key.Enter);
-                }
-                Check("㉔ Enter 提交分组改名并重建清理",
-                    RGroupOf("ggA").Name == "分组甲改名" && RBoxes().Count == 0,
-                    $"{RGroupOf("ggA").Name} boxes={RBoxes().Count}");
-
-                // 2) 双击 A 改名后不提交，直接双击 B：A 自动提交、只剩 B 一个框并聚焦全选。
-                rp.Activate();
-                Pump(rp, 80);
-                var rTitleA2 = RTitle(RBlock(rGlobalGroups, "ggA"));
-                if (rTitleA2 != null) RDoubleClickAt(Center(Rect(rTitleA2)));
-                var rBoxA2 = RBoxes().FirstOrDefault();
-                Check("㉔ 第二次双击 A 只有一个框", RBoxes().Count == 1 && rBoxA2 != null);
-                if (rBoxA2 != null)
-                {
-                    rBoxA2.Text = "分组A自动提交";
-                    rp.UpdateLayout();
-                    Pump(rp, 70);
-                    var rTitleB = RTitle(RBlock(rGlobalGroups, "ggB"));
-                    Check("㉔ 双击 B 前置：B 标题可见", rTitleB != null && rTitleB.IsVisible);
-                    if (rTitleB != null) RDoubleClickAt(Center(Rect(rTitleB)));
+                    // 1) 真实双击全局分组标题 → 唯一 InputDialog（面板 Owner / 可见 / 模态镜像）
+                    //    → 空名校验留框 → 输入带空格新名确定 → trim 写回并刷新标题。
+                    rp.Activate();
                     Pump(rp, 120);
-                    var rBoxes2 = RBoxes();
-                    Check("㉔ 双击另一分组：上一个自动提交且只保留一个改名框",
-                        rBoxes2.Count == 1 && RGroupOf("ggA").Name == "分组A自动提交"
-                        && rBoxes2[0].Text == "分组B",
-                        $"boxes={rBoxes2.Count} ({string.Join("/", rBoxes2.Select(b => b.Text))}) A={RGroupOf("ggA").Name}");
-                    Check("㉔ 新改名框聚焦并全选",
-                        rBoxes2.Count == 1 && rBoxes2[0].IsKeyboardFocused
-                        && rBoxes2[0].SelectionLength == rBoxes2[0].Text.Length,
-                        rBoxes2.Count == 0 ? "no box"
-                            : $"focused={rBoxes2[0].IsKeyboardFocused} sel={rBoxes2[0].SelectionLength}/{rBoxes2[0].Text.Length}");
-                    if (rBoxes2.Count == 1)
-                    {
-                        var rBoxB = rBoxes2[0];
-                        rBoxB.Text = "不应保存B";
-                        RRaiseKey(rBoxB, Key.Escape);
-                    }
-                }
-                Check("㉔ Esc 取消恢复原名不写盘且无残留框",
-                    RGroupOf("ggB").Name == "分组B" && RBoxes().Count == 0,
-                    $"{RGroupOf("ggB").Name} boxes={RBoxes().Count}");
-                var rTitleBAfter = RTitle(RBlock(rGlobalGroups, "ggB"));
-                Check("㉔ Esc 取消后标题恢复可见",
-                    rTitleBAfter != null && rTitleBAfter.IsVisible && rTitleBAfter.Text == "分组B");
+                    var rTitleA = RTitle(RBlock(rGlobalGroups, "ggA"));
+                    Check("㉔ 双击改名前置：全局分组标题可见", rTitleA != null && rTitleA.IsVisible);
+                    int rRevBefore = (int)Get(panels, "Revision")!;
+                    bool rDrivenA = rTitleA != null && OpenAndDrive(rInputType,
+                        () => RDoubleClickAt(Center(Rect(rTitleA))),
+                        dialog =>
+                        {
+                            Check("㉔ 双击分组标题只弹一个 InputDialog（无旧行内框）",
+                                Application.Current.Windows.OfType<Window>()
+                                    .Count(w => w.GetType() == rInputType && w.IsVisible) == 1
+                                && RInlineBoxes().Count == 0 && RGroupTextBoxes().Count == 0);
+                            Check("㉔ 分组改名弹窗标题 / 提示与场景改名统一",
+                                dialog.Title == "修改分组名称"
+                                && ((TextBlock)dialog.FindName("PromptText")!).Text == "输入新的分组名称：",
+                                $"{dialog.Title} | {((TextBlock)dialog.FindName("PromptText")!).Text}");
+                            Check("㉔ 分组改名弹窗显示时面板仍可见未关",
+                                rp.IsVisible && (bool)Get(controllerType, "IsOpen")!);
+                            Check("㉔ 分组改名弹窗 Owner = 面板并跟随置顶",
+                                ReferenceEquals(dialog.Owner, rp) && dialog.Topmost == rp.Topmost);
+                            Check("㉔ 分组改名弹窗显示期间镜像 Modal / Interacting",
+                                RMirrorFlag("Modal") && RMirrorFlag("Interacting"));
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            Check("㉔ 分组改名弹窗预填当前名并全选聚焦",
+                                db.Text == "分组A" && db.IsKeyboardFocused
+                                && db.SelectionLength == db.Text.Length && db.SelectionStart == 0,
+                                $"text={db.Text} focused={db.IsKeyboardFocused} sel={db.SelectionLength}/{db.Text.Length}");
 
-                // 3) 失焦 / 点空白自动提交。
-                var rTitleB2 = RTitle(RBlock(rGlobalGroups, "ggB"));
-                if (rTitleB2 != null) RDoubleClickAt(Center(Rect(rTitleB2)));
-                var rBoxB2 = RBoxes().FirstOrDefault();
-                if (rBoxB2 != null)
-                {
-                    rBoxB2.Text = "失焦提交B";
-                    Rect rpr = Rect(rContextTabsHost);
-                    Point rblank = new(rpr.Right - 120, rpr.Top + rpr.Height / 2);
-                    MoveTo(rblank);
-                    Pump(rp, 80);
-                    MouseDown(rp);
-                    MouseUp(rp);
+                            db.Text = "   ";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                            Pump(null, 90);
+                            var err = (TextBlock)dialog.FindName("ErrorText")!;
+                            Check("㉔ 分组空名校验：留在弹窗显示统一提示且不改名",
+                                dialog.IsVisible && err.Visibility == Visibility.Visible
+                                && err.Text == "分组名称不能为空。" && RGroupOf("ggA").Name == "分组A",
+                                $"visible={dialog.IsVisible} err={err.Text}");
+
+                            db.Text = "  分组甲改名  ";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                        });
+                    Pump(rp, 280);
+                    Check("㉔ 分组改名弹窗确认完成并关闭", rDrivenA);
+                    var rTitleAAfter = RTitle(RBlock(rGlobalGroups, "ggA"));
+                    Check("㉔ 确认分组改名：trim 写回 + 标题刷新 + 无旧行内框",
+                        RGroupOf("ggA").Name == "分组甲改名"
+                        && rTitleAAfter != null && rTitleAAfter.IsVisible
+                        && rTitleAAfter.Text == "分组甲改名"
+                        && RInlineBoxes().Count == 0 && RGroupTextBoxes().Count == 0,
+                        $"{RGroupOf("ggA").Name} title={rTitleAAfter?.Text} boxes={RGroupTextBoxes().Count}");
+                    Check("㉔ 确认分组改名：保存推进 Revision 并通知设置页",
+                        (int)Get(panels, "Revision")! > rRevBefore && rGroupNotify >= 1,
+                        $"rev={rRevBefore}->{(int)Get(panels, "Revision")!} notify={rGroupNotify}");
+                    Check("㉔ 分组改名弹窗关闭后镜像 Modal 清空且面板模态计数归零",
+                        !RMirrorFlag("Modal")
+                        && (int)rp.GetType().GetField("_modalCount", Any)!.GetValue(rp)! == 0);
+
+                    // 2) 取消不改：再次双击同一分组，输入内容后直接关窗（取消）。
+                    int rRevCancel = (int)Get(panels, "Revision")!;
+                    int rNotifyCancel = rGroupNotify;
+                    var rTitleA2 = RTitle(RBlock(rGlobalGroups, "ggA"));
+                    bool rCancelDriven = rTitleA2 != null && OpenAndDrive(rInputType,
+                        () => RDoubleClickAt(Center(Rect(rTitleA2))),
+                        dialog =>
+                        {
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            Check("㉔ 再次双击分组标题弹窗预填已保存名称",
+                                db.Text == "分组甲改名" && db.IsKeyboardFocused
+                                && db.SelectionLength == db.Text.Length);
+                            db.Text = "不应保存";
+                            dialog.Close();
+                        });
                     Pump(rp, 220);
-                }
-                Check("㉔ 点空白失焦自动提交并落盘",
-                    RGroupOf("ggB").Name == "失焦提交B" && RBoxes().Count == 0,
-                    $"{RGroupOf("ggB").Name} boxes={RBoxes().Count}");
+                    Check("㉔ 取消分组改名：不改名不写盘不通知且无旧行内框",
+                        rCancelDriven && RGroupOf("ggA").Name == "分组甲改名"
+                        && (int)Get(panels, "Revision")! == rRevCancel && rGroupNotify == rNotifyCancel
+                        && RInlineBoxes().Count == 0,
+                        $"{RGroupOf("ggA").Name} rev={rRevCancel}->{(int)Get(panels, "Revision")!}");
 
-                // 4) 通用区（global=false）双击同入口。
-                rp.Activate();
-                Pump(rp, 80);
-                var rCommonTitle = RTitle(RBlock(rContextGroups, "cCommon"));
-                Check("㉔ 通用分组标题可见", rCommonTitle != null);
-                if (rCommonTitle != null) RDoubleClickAt(Center(Rect(rCommonTitle)));
-                var rBoxCommon = RBoxes().FirstOrDefault();
-                Check("㉔ 通用分组双击同样只有一个框并聚焦全选",
-                    RBoxes().Count == 1 && rBoxCommon != null && rCommonTitle != null
-                    && rBoxCommon.Text == rCommonTitle.Text && rBoxCommon.IsKeyboardFocused
-                    && rBoxCommon.SelectionLength == rBoxCommon.Text.Length,
-                    rBoxCommon == null ? "no box" : $"text={rBoxCommon.Text} focused={rBoxCommon.IsKeyboardFocused}");
-                if (rBoxCommon != null) RRaiseKey(rBoxCommon, Key.Escape);
-                Check("㉔ 通用分组 Esc 后无残留", RBoxes().Count == 0);
+                    // 3) 同名不写盘：输入同名（带首尾空格）确定，关闭但不保存、不通知。
+                    int rRevSame = (int)Get(panels, "Revision")!;
+                    int rNotifySame = rGroupNotify;
+                    var rTitleSame = RTitle(RBlock(rGlobalGroups, "ggA"));
+                    bool rSameDriven = rTitleSame != null && OpenAndDrive(rInputType,
+                        () => RDoubleClickAt(Center(Rect(rTitleSame))),
+                        dialog =>
+                        {
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            db.Text = "  分组甲改名  ";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                        });
+                    Pump(rp, 220);
+                    Check("㉔ 同名分组改名不写盘不通知",
+                        rSameDriven && RGroupOf("ggA").Name == "分组甲改名"
+                        && (int)Get(panels, "Revision")! == rRevSame && rGroupNotify == rNotifySame,
+                        $"rev={rRevSame}->{(int)Get(panels, "Revision")!} notify={rNotifySame}->{rGroupNotify}");
 
-                // 5) 右键菜单「重命名分组」共用同一入口（走分组轨道菜单）。
-                var rRailBtn = rGlobalRail.Children.OfType<Button>().FirstOrDefault();
-                ContextMenu? rGroupMenu = rRailBtn == null ? null : EnsureMenuOf(rp, rRailBtn);
-                MenuItem? rRenameGroupItem = RItem(rGroupMenu, "重命名分组");
-                Check("㉔ 分组菜单含重命名分组", rRenameGroupItem != null);
-                if (rGroupMenu != null)
-                {
-                    ClickMenuEntry(rGroupMenu, "重命名分组");
+                    // 4) 通用分组双击同一入口（弹窗预填 / 取消不改）。
+                    var rCommonTitle = RTitle(RBlock(rContextGroups, "cCommon"));
+                    Check("㉔ 通用分组标题可见", rCommonTitle != null && rCommonTitle.IsVisible);
+                    bool rCommonDriven = rCommonTitle != null && OpenAndDrive(rInputType,
+                        () => RDoubleClickAt(Center(Rect(rCommonTitle))),
+                        dialog =>
+                        {
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            Check("㉔ 通用分组双击弹出同一弹窗并预填当前名",
+                                db.Text == "常用" && db.IsKeyboardFocused
+                                && db.SelectionLength == db.Text.Length
+                                && RInlineBoxes().Count == 0,
+                                $"text={db.Text} focused={db.IsKeyboardFocused}");
+                            db.Text = "不应保存通用";
+                            dialog.Close();
+                        });
+                    Pump(rp, 220);
+                    Check("㉔ 通用分组取消不改名且无旧行内框",
+                        rCommonDriven && RGroupOf("cCommon").Name == "常用" && RInlineBoxes().Count == 0,
+                        RGroupOf("cCommon").Name);
+
+                    // 5) 右键分组轨道「重命名分组」共用同一弹窗（第二组 = 分组B）。
+                    var rRailButtons = rGlobalRail.Children.OfType<Button>().ToList();
+                    var rRailBtn = rRailButtons.Skip(1).FirstOrDefault() ?? rRailButtons.FirstOrDefault();
+                    ContextMenu? rGroupMenu = rRailBtn == null ? null : EnsureMenuOf(rp, rRailBtn);
+                    MenuItem? rRenameGroupItem = RItem(rGroupMenu, "重命名分组");
+                    Check("㉔ 分组菜单含重命名分组", rRenameGroupItem != null);
+                    bool rMenuDriven = rGroupMenu != null && OpenAndDrive(rInputType,
+                        () => ClickMenuEntry(rGroupMenu, "重命名分组"),
+                        dialog =>
+                        {
+                            Check("㉔ 右键「重命名分组」弹出唯一 InputDialog 且面板可见",
+                                Application.Current.Windows.OfType<Window>()
+                                    .Count(w => w.GetType() == rInputType && w.IsVisible) == 1
+                                && rp.IsVisible && RMirrorFlag("Modal") && RMirrorFlag("Interacting")
+                                && RInlineBoxes().Count == 0);
+                            Check("㉔ 右键分组改名弹窗 Owner / 置顶跟随面板",
+                                ReferenceEquals(dialog.Owner, rp) && dialog.Topmost == rp.Topmost);
+                            var db = (TextBox)dialog.FindName("ValueBox")!;
+                            Check("㉔ 右键「重命名分组」预填当前名并全选聚焦",
+                                db.Text == "分组B" && db.IsKeyboardFocused
+                                && db.SelectionLength == db.Text.Length && db.SelectionStart == 0,
+                                $"text={db.Text} focused={db.IsKeyboardFocused} sel={db.SelectionLength}/{db.Text.Length}");
+                            db.Text = "分组B右键改名";
+                            ClickDialog(rInputType, dialog, "Ok_Click");
+                        });
                     Pump(rp, 260);
+                    var rTitleBAfter = RTitle(RBlock(rGlobalGroups, "ggB"));
+                    Check("㉔ 右键分组改名确认：标题刷新并落盘",
+                        rMenuDriven && RGroupOf("ggB").Name == "分组B右键改名"
+                        && rTitleBAfter != null && rTitleBAfter.Text == "分组B右键改名"
+                        && RInlineBoxes().Count == 0,
+                        $"{RGroupOf("ggB").Name} title={rTitleBAfter?.Text}");
                 }
-                var rBoxMenu = RBoxes().FirstOrDefault();
-                Check("㉔ 右键「重命名分组」打开唯一改名框并聚焦全选",
-                    RBoxes().Count == 1 && rBoxMenu != null && rBoxMenu.IsKeyboardFocused
-                    && rBoxMenu.SelectionLength == rBoxMenu.Text.Length && rBoxMenu.Text.Length > 0,
-                    rBoxMenu == null ? "no box"
-                        : $"text={rBoxMenu.Text} focused={rBoxMenu.IsKeyboardFocused} sel={rBoxMenu.SelectionLength}/{rBoxMenu.Text.Length}");
-                if (rBoxMenu != null) RRaiseKey(rBoxMenu, Key.Escape);
-                Check("㉔ 右键改名 Esc 后无残留", RBoxes().Count == 0);
+                finally
+                {
+                    rGroupChangedRemove.Invoke(null, new object?[] { rGroupHandler });
+                    controllerType.GetField("_window", Any)!.SetValue(rp, rGroupPrevWindow);
+                    try { Call(controllerType, "PublishMirror"); } catch { /* 仅清镜像 */ }
+                }
 
                 rp.Close();
                 Pump(null, 160);
@@ -2706,8 +2760,8 @@ internal static class Program
                     && string.Join(",", rDisk.Context.Scenes.Select(s => s.Id)) == "cr2,cc1,cr1,crOff,cr3"
                     && rDisk.Global.Scenes.First(s => s.Id == "sg2").Name == "新全局乙"
                     && rDisk.Context.Scenes.First(s => s.Id == "cr2").Name == "新上下文二"
-                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggA").Name == "分组A自动提交"
-                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggB").Name == "失焦提交B",
+                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggA").Name == "分组甲改名"
+                    && rDisk.Global.Scenes.First(s => s.Id == "sg1").Groups.First(g => g.Id == "ggB").Name == "分组B右键改名",
                     string.Join(",", rDisk.Global.Scenes.Select(s => s.Id)) + " | " +
                     string.Join(",", rDisk.Context.Scenes.Select(s => s.Id)));
             }

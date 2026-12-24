@@ -32,7 +32,6 @@ public partial class SuperPanelWindow
 
     private void RebuildAll()
     {
-        FlushActiveGroupRename();
         _tiles.Clear();
         _runBadges.Clear();
         _selected = -1;
@@ -169,7 +168,6 @@ public partial class SuperPanelWindow
 
     private void BuildGlobal()
     {
-        FlushActiveGroupRename();
         GlobalGroups.Children.Clear();
         GlobalGroupRail.Children.Clear();
         _globalRailBars.Clear();
@@ -192,7 +190,6 @@ public partial class SuperPanelWindow
 
     private void BuildContext()
     {
-        FlushActiveGroupRename();
         ContextGroups.Children.Clear();
         ContextGroupRail.Children.Clear();
         _contextRailBars.Clear();
@@ -255,7 +252,7 @@ public partial class SuperPanelWindow
         anchors.Clear();
         rail.Children.Clear();
 
-        anchors.AddRange(AddGroups(host, groups, drag, global));
+        anchors.AddRange(AddGroups(host, groups, drag));
 
         if (query.Length > 0 || groups.Count == 0 || anchors.Count != groups.Count)
         {
@@ -545,8 +542,7 @@ public partial class SuperPanelWindow
     /// 把所有分组铺进 <paramref name="host"/>：一个分组 = 一个小块（标题 + 磁贴网格）。
     /// 返回每个分组的块，供左缘导航条当滚动锚点（块数 = 分组数，搜索过滤时可能更少）。
     /// </summary>
-    private List<FrameworkElement> AddGroups(StackPanel host, List<PanelGroupDto> groups, TileDragSort drag,
-                                             bool global)
+    private List<FrameworkElement> AddGroups(StackPanel host, List<PanelGroupDto> groups, TileDragSort drag)
     {
         var anchors = new List<FrameworkElement>();
         string query = SearchBox.Text?.Trim() ?? "";
@@ -575,7 +571,7 @@ public partial class SuperPanelWindow
                 title.MouseLeftButtonDown += (_, e) =>
                 {
                     if (e.ClickCount != 2) return;
-                    BeginRenameGroup(group, global);
+                    RenameGroupFromPanel(group);
                     e.Handled = true;
                 };
                 block.Children.Add(title);

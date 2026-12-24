@@ -477,7 +477,6 @@ public partial class SuperPanelWindow : Window
     /// </remarks>
     internal void Adopt(ForegroundApp? foreground, int invokeX, int invokeY)
     {
-        FlushActiveGroupRename();
         PrewarmOnly = false;
         _foreground = foreground;
         _invokeX = invokeX;
@@ -624,7 +623,6 @@ public partial class SuperPanelWindow : Window
     /// <summary>收起 / 隐藏 / 关窗前停掉一切拖动、轨道悬停与滚动动画，别让计时器在后台继续跑。</summary>
     private void CancelTransientInteractions()
     {
-        FlushActiveGroupRename();
         if (_globalDrag.IsActive) _globalDrag.Cancel();
         if (_contextDrag.IsActive) _contextDrag.Cancel();
         if (_sceneTabDrag.IsActive) _sceneTabDrag.Cancel();

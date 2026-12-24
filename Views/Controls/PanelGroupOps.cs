@@ -3,17 +3,58 @@ using System.Collections.Generic;
 using System.Text;
 using System.Windows;
 using LTools.Config;
+using LTools.Features;
 using LTools.Features.Panel;
 using LTools.Views;
 
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 分组移动 / 合并的确认框、数据调用与结果文案：超级面板与设置·面板管理共用。
-/// 合并是破坏性结构操作，必须先 <see cref="ConfirmDialog"/> 确认才写盘；移动非破坏性直接执行。
+/// 分组改名的纯规则与弹窗口径：trim 非空且与原名不同才写回；空 / 纯空白 / 同名都不改。
+/// 超级面板与设置·面板管理共用这一份文案、校验和输入弹窗。
+/// </summary>
+internal static class GroupRenameRules
+{
+    public const string DialogTitle = "修改分组名称";
+    public const string DialogPrompt = "输入新的分组名称：";
+    public const string EmptyError = "分组名称不能为空。";
+
+    /// <summary>输入框校验：与 <see cref="TryResolve"/> 同一口径（纯空白即空）。</summary>
+    public static string? Validate(string? input) => string.IsNullOrWhiteSpace(input) ? EmptyError : null;
+
+    public static bool TryResolve(string? input, string currentName, out string resolved)
+    {
+        resolved = currentName;
+        string value = (input ?? "").Trim();
+        if (value.Length == 0 || string.Equals(value, currentName, StringComparison.Ordinal))
+            return false;
+        resolved = value;
+        return true;
+    }
+}
+
+/// <summary>
+/// 分组移动 / 合并 / 改名的确认框、数据调用与结果文案：超级面板与设置·面板管理共用。
+/// 合并是破坏性结构操作，必须先 <see cref="ConfirmDialog"/> 确认才写盘；移动与改名非破坏性直接执行。
 /// </summary>
 internal static class PanelGroupOps
 {
+    /// <summary>
+    /// 分组改名为统一模态输入框（标题 / 提示 / 校验 / trim 写回口径只有这一份）。
+    /// 确认且名称确实变化时写回并保存、通知已打开页面；取消、空名（弹窗内拦截）或同名返回 false。
+    /// </summary>
+    public static bool Rename(Window? owner, PanelGroupDto group)
+    {
+        if (group == null) return false;
+        var (ok, value) = InputDialog.Show(owner, GroupRenameRules.DialogTitle,
+            GroupRenameRules.DialogPrompt, group.Name, validate: GroupRenameRules.Validate);
+        if (!ok || !GroupRenameRules.TryResolve(value, group.Name, out string name)) return false;
+        group.Name = name;
+        PanelLibrary.Save();
+        ConfigStore.NotifyChanged();
+        return true;
+    }
+
     /// <summary>执行跨场景 / 跨区域移动（无确认框，非破坏性）；失败返回 null。</summary>
     public static PanelLibrary.GroupMoveResult? Move(PanelGroupDto source, List<PanelGroupDto> sourceGroups,
         PanelSceneTarget target)

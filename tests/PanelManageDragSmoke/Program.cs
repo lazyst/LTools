@@ -13,6 +13,7 @@ using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Features.Panel;
 using LTools.Views.Controls;
 
 namespace PanelManageDragSmoke;
@@ -932,6 +933,220 @@ internal static class Program
                 reopenOrder == "g2,g1,gOff,g3,common,r2,c3,r1,c2,c1", reopenOrder);
             reopenSceneWin.Close();
             Pump(null, 100);
+
+        // ============ ⑨ 分组卡片改名弹窗：无行内输入框；铅笔 / 右键 / 双击同一弹窗 ============
+        {
+            Type inputType = Lt.GetType("LTools.Views.InputDialog", true)!;
+            var renameCfg = (PanelConfig)Get(panels, "Current")!;
+            renameCfg.Global.Scenes.Clear();
+            renameCfg.Context.Scenes.Clear();
+            renameCfg.Global.Scenes.Add(new PanelSceneDto
+            {
+                Id = "rs1",
+                Name = "改分组场景",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    Group("rg1", "改名前甲", new[] { ids[0] }),
+                    Group("rg2", "改名前乙", new[] { ids[1] }),
+                    Group("rg3", "改名前丙", new[] { ids[2] }),
+                },
+            });
+            renameCfg.Global.ActiveSceneId = "rs1";
+            Call(panels, "Save");
+
+            var renameView = new PanelManageView();
+            var renameWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = renameView,
+            };
+            renameWin.Show();
+            renameWin.Activate();
+            Pump(renameWin, 100);
+            renameView.SelectScene("rs1");
+            renameView.Reload();
+            renameWin.UpdateLayout();
+            Pump(renameWin, 280);
+
+            var rStatus = (TextBlock)renameView.FindName("StatusText")!;
+            var rGhost = (Canvas)renameView.FindName("GhostLayer")!;
+            PanelGroupDto RGroup(string id) => ((PanelConfig)Get(panels, "Current")!)
+                .Global.Scenes.SelectMany(s => s.Groups).First(g => g.Id == id);
+            TextBlock? RNameText(Border? card, string text) =>
+                card == null ? null : Descendants<TextBlock>(card).FirstOrDefault(t => t.Text == text);
+            Button? RPencil(Border? card) => card == null ? null : Descendants<Button>(card)
+                .FirstOrDefault(b => b.ToolTip is string tip && tip.Contains("重命名分组"));
+            bool RNoInlineBoxes() => renViewCards().All(c => !Descendants<TextBox>(c).Any());
+            List<Border> renViewCards() => ((StackPanel)renameView.FindName("DetailHost")!)
+                .Children.OfType<Border>().Where(b => b.Tag is PanelGroupDto).ToList();
+
+            Check("⑨ 分组卡片不再使用行内改名输入框（无 TextBox / 旧字段已删）",
+                RNoInlineBoxes()
+                && renameView.GetType().GetField("_groupNameBoxes", Any) == null,
+                $"cards={renViewCards().Count} boxes={renViewCards().Sum(c => Descendants<TextBox>(c).Count())}");
+
+            // 1) 铅笔点击 → 同一 InputDialog（预填全选 / 空名校验留框 / trim 确认写回并刷新）
+            var rg1Card = Card(renameView, "rg1");
+            var rg1Pencil = RPencil(rg1Card);
+            Check("⑨ 分组卡片含铅笔重命名按钮", rg1Pencil != null);
+            int revBefore = (int)Get(panels, "Revision")!;
+            bool pencilDriven = rg1Pencil != null && OpenAndDrive(inputType,
+                () => ClickAt(Center(Rect(rg1Pencil))),
+                dialog =>
+                {
+                    Check("⑨ 铅笔打开唯一 InputDialog（标题 / 提示 / Owner）",
+                        Application.Current.Windows.OfType<Window>()
+                            .Count(w => w.GetType() == inputType && w.IsVisible) == 1
+                        && dialog.Title == "修改分组名称"
+                        && ((TextBlock)dialog.FindName("PromptText")!).Text == "输入新的分组名称："
+                        && ReferenceEquals(dialog.Owner, renameWin) && dialog.Topmost == renameWin.Topmost,
+                        $"{dialog.Title} owner={dialog.Owner?.GetType().Name ?? "null"}");
+                    Check("⑨ 弹窗显示时设置页窗口保持可见",
+                        renameWin.IsVisible && ReferenceEquals(dialog.Owner, renameWin));
+                    var db = (TextBox)dialog.FindName("ValueBox")!;
+                    Check("⑨ 分组改名弹窗预填当前名并全选聚焦",
+                        db.Text == "改名前甲" && db.IsKeyboardFocused
+                        && db.SelectionLength == db.Text.Length && db.SelectionStart == 0,
+                        $"text={db.Text} focused={db.IsKeyboardFocused} sel={db.SelectionLength}/{db.Text.Length}");
+                    Check("⑨ 弹窗打开期间卡片仍无行内输入框", RNoInlineBoxes());
+
+                    db.Text = "   ";
+                    ClickDialog(inputType, dialog, "Ok_Click");
+                    Pump(null, 90);
+                    var err = (TextBlock)dialog.FindName("ErrorText")!;
+                    Check("⑨ 空名校验：留在弹窗显示统一提示且不改名",
+                        dialog.IsVisible && err.Visibility == Visibility.Visible
+                        && err.Text == "分组名称不能为空。" && RGroup("rg1").Name == "改名前甲",
+                        $"visible={dialog.IsVisible} err={err.Text}");
+
+                    db.Text = "  分组甲新名  ";
+                    ClickDialog(inputType, dialog, "Ok_Click");
+                });
+            Pump(renameWin, 280);
+            var rg1CardAfter = Card(renameView, "rg1");
+            Check("⑨ 铅笔确认：trim 写回 + 卡片标题刷新 + 状态提示 + 无行内框",
+                pencilDriven && RGroup("rg1").Name == "分组甲新名"
+                && RNameText(rg1CardAfter, "分组甲新名") != null
+                && rStatus.Text == "分组名已保存" && RNoInlineBoxes(),
+                $"{RGroup("rg1").Name} status={rStatus.Text}");
+            Check("⑨ 铅笔确认：保存推进 Revision 并保持当前选中",
+                (int)Get(panels, "Revision")! > revBefore && SelectedKey(renameView) == "rs1",
+                $"rev={revBefore}->{(int)Get(panels, "Revision")!} selected={SelectedKey(renameView)}");
+
+            // 2) 右键菜单「重命名分组」→ 同一弹窗；取消不改名
+            var rg2Card = Card(renameView, "rg2");
+            var rg2Menu = rg2Card?.ContextMenu;
+            Check("⑨ 分组卡片右键菜单含重命名分组",
+                rg2Menu?.Items.OfType<MenuItem>().Any(i => i.Header as string == "重命名分组") == true);
+            int revCancel = (int)Get(panels, "Revision")!;
+            bool menuDriven = rg2Menu != null && OpenAndDrive(inputType,
+                () => ClickMenuEntry(rg2Menu, "重命名分组"),
+                dialog =>
+                {
+                    Check("⑨ 右键菜单打开同一 InputDialog 且 Owner = 设置窗口",
+                        dialog.Title == "修改分组名称" && ReferenceEquals(dialog.Owner, renameWin)
+                        && Application.Current.Windows.OfType<Window>()
+                            .Count(w => w.GetType() == inputType && w.IsVisible) == 1);
+                    var db = (TextBox)dialog.FindName("ValueBox")!;
+                    Check("⑨ 右键分组改名弹窗预填当前名并全选聚焦",
+                        db.Text == "改名前乙" && db.IsKeyboardFocused
+                        && db.SelectionLength == db.Text.Length,
+                        $"text={db.Text} focused={db.IsKeyboardFocused} sel={db.SelectionLength}/{db.Text.Length}");
+                    db.Text = "不应保存";
+                    dialog.Close();
+                });
+            Pump(renameWin, 240);
+            Check("⑨ 右键改名取消：不改名不写盘且保持选中",
+                menuDriven && RGroup("rg2").Name == "改名前乙"
+                && (int)Get(panels, "Revision")! == revCancel
+                && SelectedKey(renameView) == "rs1" && RNoInlineBoxes(),
+                $"{RGroup("rg2").Name} rev={revCancel}->{(int)Get(panels, "Revision")!}");
+
+            // 3) 双击分组名称 → 同一弹窗；单击名称不弹窗；双击不触发拖动
+            var rg3Card = Card(renameView, "rg3");
+            var rg3Name = RNameText(rg3Card, "改名前丙");
+            Check("⑨ 分组名称以只读文本显示（非 TextBox）",
+                rg3Name != null && rg3Card != null && !Descendants<TextBox>(rg3Card).Any());
+            if (rg3Name != null)
+            {
+                ClickAt(Center(Rect(rg3Name)));
+                Pump(renameWin, 200);
+                Check("⑨ 单击分组名称不弹改名窗且不破坏选中",
+                    !Application.Current.Windows.OfType<Window>()
+                        .Any(w => w.GetType() == inputType && w.IsVisible)
+                    && SelectedKey(renameView) == "rs1");
+            }
+            bool dblDriven = rg3Name != null && OpenAndDrive(inputType,
+                () => DoubleClickAt(renameWin, Center(Rect(rg3Name))),
+                dialog =>
+                {
+                    var db = (TextBox)dialog.FindName("ValueBox")!;
+                    Check("⑨ 双击分组名称打开同一 InputDialog 并预填全选",
+                        dialog.Title == "修改分组名称" && ReferenceEquals(dialog.Owner, renameWin)
+                        && db.Text == "改名前丙" && db.IsKeyboardFocused
+                        && db.SelectionLength == db.Text.Length,
+                        $"text={db.Text} focused={db.IsKeyboardFocused}");
+                    db.Text = "分组丙双击改名";
+                    ClickDialog(inputType, dialog, "Ok_Click");
+                });
+            Pump(renameWin, 280);
+            var rg3CardAfter = Card(renameView, "rg3");
+            Check("⑨ 双击名称确认改名：刷新卡片 / 状态并落盘；不触发拖动",
+                dblDriven && RGroup("rg3").Name == "分组丙双击改名"
+                && RNameText(rg3CardAfter, "分组丙双击改名") != null
+                && rStatus.Text == "分组名已保存" && RNoInlineBoxes()
+                && rGhost.Children.Count == 0 && CardOrder(renameView) == "rg1,rg2,rg3",
+                $"{RGroup("rg3").Name} cards={CardOrder(renameView)} ghost={rGhost.Children.Count}");
+            SaveShot(renameWin, Path.Combine(_shotDir, "12-group-rename-cards.png"));
+
+            // 4) 重读落盘 + 重开设置页确认名称保留且仍无行内框
+            renameWin.Close();
+            Pump(null, 140);
+            Call(panels, "Reload");
+            Check("⑨ 重读 panel.json：分组改名已落盘",
+                RGroup("rg1").Name == "分组甲新名" && RGroup("rg2").Name == "改名前乙"
+                && RGroup("rg3").Name == "分组丙双击改名",
+                $"{RGroup("rg1").Name},{RGroup("rg2").Name},{RGroup("rg3").Name}");
+
+            var reopenRenameView = new PanelManageView();
+            var reopenRenameWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = reopenRenameView,
+            };
+            reopenRenameWin.Show();
+            Pump(reopenRenameWin, 100);
+            reopenRenameView.SelectScene("rs1");
+            reopenRenameView.Reload();
+            reopenRenameWin.UpdateLayout();
+            Pump(reopenRenameWin, 260);
+            var reopenCards = ((StackPanel)reopenRenameView.FindName("DetailHost")!)
+                .Children.OfType<Border>().Where(b => b.Tag is PanelGroupDto).ToList();
+            bool reopenHasNewNames = reopenCards.Any(c => Descendants<TextBlock>(c).Any(t => t.Text == "分组甲新名"))
+                && reopenCards.Any(c => Descendants<TextBlock>(c).Any(t => t.Text == "分组丙双击改名"));
+            Check("⑨ 重开设置页：新分组名保留且分组卡片无行内输入框",
+                reopenHasNewNames && reopenCards.All(c => !Descendants<TextBox>(c).Any()),
+                string.Join(",", reopenCards.Select(c => ((PanelGroupDto)c.Tag!).Name)));
+            reopenRenameWin.Close();
+            Pump(null, 120);
+        }
         }
         catch (Exception ex)
         {
@@ -1047,7 +1262,81 @@ internal static class Program
         }
     }
 
-    // ============ 真鼠标 / 键盘 / 截图 / 泵 ============
+    // ============ 弹窗驱动 / 真鼠标 / 键盘 / 截图 / 泵 ============
+
+    /// <summary>执行 <paramref name="open"/> 并驱动它弹出的模态对话框（与 PanelDragSmoke 同法）。</summary>
+    private static bool OpenAndDrive(Type dialogType, Action open, Action<Window> drive, int timeoutMs = 6000)
+    {
+        bool drove = false;
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        var driver = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Background,
+            (_, _) => { }, Dispatcher.CurrentDispatcher);
+        driver.Tick += (_, _) =>
+        {
+            Window? dialog = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType() == dialogType && w.IsVisible);
+            if (dialog == null)
+            {
+                if (DateTime.UtcNow > deadline) driver.Stop();
+                return;
+            }
+            driver.Stop();
+            drove = true;
+            try
+            {
+                drive(dialog);
+            }
+            catch (Exception ex)
+            {
+                Check("驱动分组改名弹窗未抛异常", false, ex.ToString());
+                try { dialog.Close(); } catch { /* 已关 */ }
+            }
+        };
+        driver.Start();
+        open();
+        while (!drove && DateTime.UtcNow < deadline) Pump(null, 40);
+        driver.Stop();
+        Window? stray = Application.Current.Windows.OfType<Window>()
+            .FirstOrDefault(w => w.GetType() == dialogType && w.IsVisible);
+        if (stray != null)
+        {
+            try { stray.Close(); } catch { /* 已关 */ }
+            Pump(null, 80);
+        }
+        return drove && stray == null;
+    }
+
+    private static void ClickDialog(Type dialogType, Window dialog, string method) =>
+        dialogType.GetMethod(method, Any)!.Invoke(dialog, new object?[] { dialog, new RoutedEventArgs() });
+
+    private static void ClickMenuEntry(ContextMenu menu, string header)
+    {
+        var item = menu.Items.OfType<MenuItem>().FirstOrDefault(i => i.Header as string == header)
+            ?? throw new InvalidOperationException("菜单项不存在：" + header);
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    private static void ClickAt(Point p)
+    {
+        MoveTo(p);
+        Thread.Sleep(60);
+        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(40);
+        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+    }
+
+    private static void DoubleClickAt(Window win, Point p)
+    {
+        MoveTo(p);
+        Pump(win, 80);
+        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(35);
+        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(55);
+        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(35);
+        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+    }
 
     private static void MouseDown(Window win)
     {

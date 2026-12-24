@@ -166,9 +166,10 @@ public partial class PanelManageView : UserControl
 
     private void RenameGroup(PanelGroupDto group)
     {
-        if (!_groupNameBoxes.TryGetValue(group, out var box)) return;
-        box.Focus();
-        box.SelectAll();
+        if (!PanelGroupOps.Rename(Window.GetWindow(this), group)) return;
+        RefreshAll();
+        Features.SuperPanel.Refresh();
+        SetStatus("分组名已保存", ok: true);
     }
 
     private void NewChildSceneForSelection()

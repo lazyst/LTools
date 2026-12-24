@@ -45,7 +45,7 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "窗口空白右键菜单范围：两区空白弹菜单 / 标题栏左栏空白不弹空菜单", WindowMenuPolicy));
         cases.Add(new("panelDrag", "场景排序落点几何：标签横向 / 场景行纵向 / 原位 no-op", SceneOrderGeometry));
         cases.Add(new("panelDrag", "场景排序：全局 / 上下文根 / 同父兄弟 / 跨类 no-op / 禁用保留落盘", SceneOrderPersist));
-        cases.Add(new("panelDrag", "分组原地改名规则：trim 非空且变化才写回 / 空名同名不写", GroupRenameRuleTest));
+        cases.Add(new("panelDrag", "分组改名规则：trim 非空且变化才写回 / 空名同名不写 / 弹窗文案校验统一", GroupRenameRuleTest));
     }
 
     private static void GroupDrop()
@@ -1463,6 +1463,14 @@ internal static class PanelDragSuite
         Check.False(GroupRenameRules.TryResolve("旧名字", "旧名字", out _), "同名不写");
         Check.False(GroupRenameRules.TryResolve(" 旧名字 ", "旧名字", out _), "仅首尾空白视同同名不写");
         Check.False(GroupRenameRules.TryResolve(null, "旧名字", out _), "null 不改名");
+
+        Check.Equal("修改分组名称", GroupRenameRules.DialogTitle, "分组改名弹窗标题与场景改名统一");
+        Check.Equal("输入新的分组名称：", GroupRenameRules.DialogPrompt, "分组改名弹窗提示");
+        Check.Equal("分组名称不能为空。", GroupRenameRules.Validate("   "), "纯空白校验收口与 TryResolve 一致");
+        Check.Equal("分组名称不能为空。", GroupRenameRules.Validate(""), "空串校验提示");
+        Check.Equal("分组名称不能为空。", GroupRenameRules.Validate(null), "null 校验提示");
+        Check.True(GroupRenameRules.Validate(" 新名字 ") == null, "非空输入通过校验（保存时再 trim）");
+        Check.True(GroupRenameRules.Validate("旧名字") == null, "同名也通过校验（由 TryResolve 决定不写盘）");
     }
 
     private static void WindowMenuPolicy()

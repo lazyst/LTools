@@ -30,8 +30,6 @@ public partial class SuperPanelWindow
 
     private void FocusSearch()
     {
-        // 正在原地改分组名：焦点归改名框，别让 Activated / 切页把焦点抢到搜索框。
-        if (_groupRename != null) return;
         // 面板显示时不拿前台：给非活动窗口里的控件设焦点会把它推成前台（目标程序就丢了选区）。
         // 用户点输入框 / 菜单触发的激活也不抢：焦点该留在点中的那一处。
         if (_noActivate || _activatingForInput) return;
@@ -141,7 +139,6 @@ public partial class SuperPanelWindow
     /// </summary>
     internal void RequestEscape()
     {
-        if (_groupRename != null) { CancelActiveGroupRename(); return; }
         if (_globalDrag.IsActive) { _globalDrag.Cancel(); return; }
         if (_contextDrag.IsActive) { _contextDrag.Cancel(); return; }
         if (_pinned) return;
@@ -235,7 +232,6 @@ public partial class SuperPanelWindow
 
     private void ApplyPageMode()
     {
-        if (_page != PanelPage.Actions) FlushActiveGroupRename();
         ActionsPane.Visibility = _page == PanelPage.Actions ? Visibility.Visible : Visibility.Collapsed;
         StashView.Visibility = _page == PanelPage.Stash ? Visibility.Visible : Visibility.Collapsed;
         FeaturesPane.Visibility = _page == PanelPage.Features ? Visibility.Visible : Visibility.Collapsed;
