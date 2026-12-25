@@ -40,8 +40,6 @@ internal static class MacroRecorder
     private static int _lastY;
     private static bool _haveMove;
     private static volatile bool _recording;
-    // 钩子线程独占读（HandleCapsLock / ShouldHandleCapsLock），StartCore 在 Gate 内重置：volatile 保证跨线程可见。
-    private static volatile bool _capsSwallowedDown;   // 录制中吞掉的 CapsLock 仍处于按下状态
     private static bool _stopScheduled;               // 达事件上限后只排一次 Stop（Gate 内读写）
 
     // 这次录制给谁：新建一个键鼠回放动作，还是填进编辑器里那一步（见 MacroRecordTarget）。
@@ -63,29 +61,7 @@ internal static class MacroRecorder
     // 录制开始时的虚拟桌面矩形：回放换分辨率 / 换显示器布局时按比例缩放鼠标坐标。
     private static int _deskLeft, _deskTop, _deskWidth, _deskHeight;
 
-    // 热键按下锁存：避免键盘自动重复反复触发；keyup 时即使修饰键已先松开也要吞掉。
-    private static bool _recordHotkeyDown;
-
     public static bool IsRecording => _recording;
-
-    /// <summary>键盘钩子是否需要接管 CapsLock：录制中，或录制的 CapsLock 仍按住（补吞 keyup）。</summary>
-    public static bool ShouldHandleCapsLock => _recording || _capsSwallowedDown;
-
-    /// <summary>录制期间吞掉 CapsLock；返回 false 表示该事件应原样放行。</summary>
-    public static bool HandleCapsLock(bool isDown)
-    {
-        if (isDown)
-        {
-            _capsSwallowedDown = true;
-            return true;
-        }
-        if (_capsSwallowedDown)
-        {
-            _capsSwallowedDown = false;
-            return true;
-        }
-        return false;   // 录制开始前就按下的 CapsLock：它的 keyup 原样放行
-    }
 
     /// <summary>当前录制的事件数（供指示器显示）。</summary>
     public static int EventCount { get { lock (Gate) return _events.Count; } }
@@ -149,7 +125,6 @@ internal static class MacroRecorder
             _events.Clear();
             _downKeys.Clear();
             _downButtons.Clear();
-            _capsSwallowedDown = false;
             _target = target;
             _ticket = ticket;
             // 以热键事件的系统 tick 作为零点：录制开始后到第一个输入的停顿也会被回放。
@@ -276,47 +251,31 @@ internal static class MacroRecorder
     }
 
     /// <summary>
-    /// 钩子回调内调用：识别录制热键。命中返回 true（吞掉该键），未命中返回 false。
+    /// 钩子回调内调用：识别录制热键。命中返回 true（这个 keydown 要吞掉），未命中返回 false。
     /// 录制中是「停止」；没录制时是「开始录一段新的键鼠回放」。两条都只在 <see cref="MacroSettings.Enabled"/>
     /// 打开、且没有宏在回放 / 动作在运行时才认。
     /// </summary>
-    public static bool HandleHotkey(ushort vk, bool isDown, bool isUp, uint rawTime)
+    /// <remarks>
+    /// 只判 keydown；自动重复与配对 keyup 由键盘钩子的统一按键所有权表吞掉，
+    /// 所以停止录制后即使修饰键 / 热键先松开，抬起也不会漏给前台。
+    /// </remarks>
+    public static bool HandleHotkey(ushort vk, bool isDown, uint rawTime)
     {
+        if (!isDown || vk != MacroSettings.RecordHotkeyVk) return false;
+
         bool canStop = _recording;
         bool canStart = !_recording && MacroSettings.Enabled
                         && !MacroPlayer.IsPlaying && !AutomationRunner.IsRunning
                         && !GuideRecorder.IsRecording;
+        if (!canStop && !canStart) return false;
+        if (!MacroSettings.IsRecordChordDown(vk)) return false;
 
-        if (!canStop && !canStart)
-        {
-            // 不锁存：长按过热键后再开始录制，残留状态会让下一次录制热键失灵。
-            if (isUp) _recordHotkeyDown = false;
-            return false;
-        }
-
-        if (vk != MacroSettings.RecordHotkeyVk) return false;
-
-        if (isDown)
-        {
-            if (!_recordHotkeyDown && MacroSettings.IsRecordChordDown(vk))
-            {
-                _recordHotkeyDown = true;
-                // CapsLock 只是当修饰键用：抬起时别补一下 Esc 打进前台程序。
-                if (MacroSettings.RecordHotkeyCapsLock) AppState.OtherKeyPressed = true;
-                // 录制中 → 停止；否则新建一段录制。
-                if (_recording) Stop();
-                else StartCore(rawTime, MacroRecordTarget.Action, null);
-            }
-            return _recordHotkeyDown;   // 已锁存：吞掉自动重复
-        }
-
-        if (isUp && _recordHotkeyDown)
-        {
-            _recordHotkeyDown = false;
-            return true;
-        }
-
-        return false;
+        // CapsLock 只是当修饰键用：抬起时别补一下 Esc 打进前台程序。
+        if (MacroSettings.RecordHotkeyCapsLock) AppState.OtherKeyPressed = true;
+        // 录制中 → 停止；否则新建一段录制。
+        if (_recording) Stop();
+        else StartCore(rawTime, MacroRecordTarget.Action, null);
+        return true;
     }
 
     /// <summary>钩子回调内调用：记录键盘事件（只追加内存，不做 IO / 序列化）。</summary>

@@ -20,7 +20,8 @@
 
 - 回调不碰 WPF、不 `Invoke` / 等 UI、不阻塞 >300ms；阻塞操作走后台线程。
 - 忽略 `LLKHF_INJECTED`（防自注入递归）。
-- 吞掉 keydown 必须吞掉配对 keyup（`AppState.SwallowedVks`）。
+- 吞掉 keydown 必须吞掉配对 keyup：统一由 `Hooks/HookKeyOwnership` 记账（自动重复继续吞，配对 keyup 必吞）。
+  CapsLock 的抬起按 keydown 时的所有者回送（状态机 / 录制 / 钩子屏蔽），跨模式切换不丢配对。
 - 前台进程 / 标题只在 `ForegroundAppCache` 的后台线程取；钩子只做字符串比较，取不到就放行。
 - 热键录入期间 `HotkeyCapture.IsCapturing`：CapsLock 必须放行给录入框（否则录不出 `capslock+h`），
   录入结束由 `ResyncLight` 收拾一次灯。

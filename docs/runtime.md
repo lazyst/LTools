@@ -119,8 +119,8 @@
   不可变快照（名单为空零解析；口径同 `SuperPanel.ShowCore`），命中即放行 down/up（不注入、不激活、面板不弹）。
   快照由 `PanelLibrary` 加载 / 保存后发布，执行器收到 `config.changed` 重载面板配置即更新。
 - `Features/StopKeyRouter`：普通停止键（默认 `CapsLock+F3`）停普通动作 + 宏回放，常驻停止键
-  （默认 `CapsLock+F4`）只停常驻；两组各一份吞键配对状态，别在两边各存「已吞 keydown」标志。
-  匹配是**精确**的（修饰键 + CapsLock 必须完全一致）：`F4` 不会顶替 `CapsLock+F4`。
+  （默认 `CapsLock+F4`）只停常驻；只判 keydown，命中的键交给键盘钩子的统一按键所有权表吞掉自动重复与配对 keyup，
+  别在路由里再存「已吞 keydown」标志。匹配是**精确**的（修饰键 + CapsLock 必须完全一致）：`F4` 不会顶替 `CapsLock+F4`。
 - CapsLock 前缀只走钩子（`RegisterHotKey` 不支持）；匹配读钩子记的 `AppState.CapsLockPhysicallyDown`
   （`GetAsyncKeyState` 兜底），录制 / 独占运行期间状态机不更新也不影响。
   非 CapsLock 的自定义停止键仍由 `MacroHotkey` 注册系统热键兜底（普通 / 常驻两个 id）。

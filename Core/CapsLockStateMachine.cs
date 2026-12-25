@@ -114,7 +114,7 @@ internal static class CapsLockStateMachine
     /// <summary>
     /// CapsLock 当修饰键、且当前确实按住时：按下的其它键（不管有没有绑定）都要吞掉。
     /// 没绑定的组合如果放行，会退化成单独那个键（<c>CapsLock+C</c> 变成输入 c），不像修饰键。
-    /// 只判 keydown；配对的 keyup 由 <see cref="AppState.SwallowedVks"/> 吞。
+    /// 只判 keydown；配对的 keyup 由键盘钩子的统一按键所有权表吞。
     /// </summary>
     public static bool ShouldSwallowWhileHeld(ushort vk, bool isDown) =>
         isDown

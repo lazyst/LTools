@@ -85,7 +85,7 @@ internal static class KeyWaiter
 
     /// <summary>
     /// 钩子回调里调用。返回 true = 吞掉这个按键（keydown 与它配对的 keyup 都由这里管，
-    /// 不要再走 <c>AppState.SwallowedVks</c>）。
+    /// 不进键盘钩子的统一按键所有权表）。
     /// </summary>
     public static bool HandleKey(ushort vk, bool isDown, bool isUp)
     {

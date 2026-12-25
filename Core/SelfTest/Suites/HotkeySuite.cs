@@ -239,7 +239,7 @@ internal static class HotkeySuite
             Check.True(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: true),
                 "按住 CapsLock 时未绑定的 C 要吞");
             Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: false),
-                "keyup 交给 SwallowedVks 配对吞，不在这里判");
+                "keyup 交给键盘钩子的统一按键所有权表配对吞，不在这里判");
             Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(Win32.VkCapital, isDown: true),
                 "CapsLock 自己由状态机处理");
 

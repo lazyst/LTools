@@ -4,7 +4,7 @@ using LTools.Features.Running;
 namespace LTools.Features;
 
 /// <summary>
-/// 停止热键的唯一路由：普通动作 / 宏回放一个键，常驻动作另一个键；吞键配对状态各一份。
+/// 停止热键的唯一路由：普通动作 / 宏回放一个键，常驻动作另一个键。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,31 +13,22 @@ namespace LTools.Features;
 /// 非 CapsLock 自定义组合的兜底。
 /// </para>
 /// <para>
+/// 只判 keydown；命中的 keydown 由键盘钩子的统一按键所有权表吞掉自动重复与配对 keyup，
+/// 这里不再自存「已吞 keydown」标志。
+/// </para>
+/// <para>
 /// 只停在跑的那一类：普通键遇到只有常驻时给一次提示，反过来也一样；动作全停用运行列表 /
 /// 「全部停止」，不在停止键里偷偷扩大范围。
 /// </para>
 /// </remarks>
 internal static class StopKeyRouter
 {
-    private static volatile bool _swallowedNormal;
-    private static volatile bool _swallowedResident;
-
-    /// <summary>钩子里的停止入口。</summary>
-    public static bool HandleKey(ushort vk, bool isDown, bool isUp)
+    /// <summary>钩子里的停止入口：命中返回 true（keydown 要吞掉并入统一所有权表）。</summary>
+    public static bool HandleKeyDown(ushort vk)
     {
         bool normalKey = vk == MacroSettings.PlaybackStopVk;
         bool residentKey = vk == MacroSettings.ResidentStopVk;
         if (!normalKey && !residentKey) return false;
-
-        if (isUp)
-        {
-            bool swallowed = (normalKey && _swallowedNormal) || (residentKey && _swallowedResident);
-            if (normalKey) _swallowedNormal = false;
-            if (residentKey) _swallowedResident = false;
-            return swallowed;
-        }
-
-        if (!isDown) return false;
 
         bool anyNormal = RunningActions.IsAny;
         bool anyResident = ResidentActions.IsAny;
@@ -50,14 +41,12 @@ internal static class StopKeyRouter
 
         if (normalHit)
         {
-            _swallowedNormal = true;
             AppState.OtherKeyPressed = true;   // CapsLock 只是修饰键，别在抬起时补一下 Esc
             if (anyNormal || macro) AutomationRunner.StopNormal();
             else if (anyResident) ShowHint($"常驻动作请按 {MacroSettings.ResidentStopHotkeyDisplay} 停止");
             return true;
         }
 
-        _swallowedResident = true;
         AppState.OtherKeyPressed = true;
         if (anyResident) AutomationRunner.StopResident();
         else if (anyNormal) ShowHint($"普通动作请按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止");

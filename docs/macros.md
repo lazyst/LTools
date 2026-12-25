@@ -32,6 +32,10 @@
   默认关闭，录到的输入与目标程序实际收到的一致。
 - 停止 = 录制热键 / 界面按钮。`Stop` 不落盘，只触发 `Recorded(MacroRecordResult)`：
   结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
+- 按键所有权（`Hooks/HookKeyOwnership`）：透明录制中按下的 CapsLock 归录制（吞掉、不录进宏，抬起成对吞掉；
+  停止后才松开也一样）；录制开始前就按住的 CapsLock 归 `CapsLockStateMachine`，录制中松开仍送回状态机收尾并清
+  `CapsLockIsDown`。录制热键、停止热键、快捷键等吞掉的 keydown 都由同一张表负责自动重复与配对 keyup，
+  模式切换（开始 / 停止录制）不会漏成半截按键；停止后 CapsLock 物理 / 逻辑状态与系统一致，其他键照常放行。
 - 生命周期（`RecordingStarted` / `RecordingStopped` / `Recorded`）是**广播**：热键发起的录制，
   开着的编辑器同样要跟着让开；订阅者一律经 `MacroRecording`（进程无关的那一层）再 `Ui.Post` 摸窗口。
 - 「让开」= **最小化**（`RecordingStepAside`），不能 `Hide()`：模态窗口一隐藏，`ShowDialog` 当场结束，

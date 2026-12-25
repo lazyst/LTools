@@ -5,6 +5,8 @@ using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Units.Input;
+using LTools.Hooks;
+using LTools.Native;
 
 namespace LTools.Core.SelfTest;
 
@@ -30,6 +32,8 @@ internal static class MacroSuite
         cases.Add(new("macro", "热键：旧默认一次性迁移，自定义值不动", LegacyHotkeyMigration));
         cases.Add(new("macro", "录制：默认不保留 LTools 快捷键（透明录制）", RecordingKeepHotkeysDefault));
         cases.Add(new("macro", "停止热键：F4 与 CapsLock+F4 不互相顶替", StopHotkeysAreDistinct));
+        cases.Add(new("macro", "按键所有权：吞下的 keydown 配对 keyup 与自动重复", KeyOwnershipPairs));
+        cases.Add(new("macro", "录制：CapsLock+F2 结束后 CapsLock 状态恢复、其他键不被卡住", CapsLockRecordingOwnership));
     }
 
     private static void ParseAndId()
@@ -341,6 +345,146 @@ internal static class MacroSuite
         finally
         {
             AppState.CapsLockPhysicallyDown = wasCaps;
+            MacroSettings.Load(new AppConfig());
+        }
+    }
+
+    /// <summary>
+    /// 统一按键所有权表：被吞的 keydown 记账到配对 keyup（只吞一次），自动重复可查；
+    /// CapsLock 的所有者记录在抬起时取出并清空。纯数据结构，自测直接断言。
+    /// </summary>
+    private static void KeyOwnershipPairs()
+    {
+        var own = new HookKeyOwnership();
+        Check.False(own.IsSwallowed(0x41), "没吞过 = 不在账上");
+        own.SwallowDown(0x41);
+        Check.True(own.IsSwallowed(0x41), "吞下 keydown 后账上有它（自动重复继续吞）");
+        Check.Equal(1, own.PendingSwallowedCount, "待配对抬起数 = 1");
+        Check.True(own.ConsumeSwallowedUp(0x41), "配对 keyup 被吞掉");
+        Check.False(own.ConsumeSwallowedUp(0x41), "抬起只吞一次");
+        Check.Equal(0, own.PendingSwallowedCount, "配对后清账");
+
+        own.ClaimCapsLock(CapsLockKeyOwner.Recorder);
+        Check.Equal(CapsLockKeyOwner.Recorder, own.CapsOwner, "CapsLock 所有者已登记");
+        Check.Equal(CapsLockKeyOwner.Recorder, own.TakeCapsLockUpOwner(), "抬起取回同一个所有者");
+        Check.Equal(CapsLockKeyOwner.None, own.CapsOwner, "抬起后所有者清空");
+
+        own.SwallowDown(0x42);
+        own.ClaimCapsLock(CapsLockKeyOwner.StateMachineSwallowed);
+        own.Clear();
+        Check.Equal(0, own.PendingSwallowedCount, "Clear 清掉吞键账");
+        Check.Equal(CapsLockKeyOwner.None, own.CapsOwner, "Clear 清掉 CapsLock 所有者");
+    }
+
+    /// <summary>
+    /// 用户报过：CapsLock+F2 开始 / 结束键鼠录制后键盘无响应。
+    /// 根因是录制开始前按下的 CapsLock 归状态机（CapsLockIsDown=true），录制中松开时
+    /// keyup 绕过了状态机；停止后 ShouldSwallowWhileHeld 把后续所有键全吞掉。
+    /// 这里用真实 KeyboardHook.HandleKeyEvent 驱动完整录制路径（不装系统钩子）。
+    /// </summary>
+    private static void CapsLockRecordingOwnership()
+    {
+        MacroSettings.Load(new AppConfig { Macros = new MacroConfig() });
+        bool oldModifier = AppState.CapsLockModifier;
+        bool oldDown = AppState.CapsLockIsDown;
+        bool oldPhys = AppState.CapsLockPhysicallyDown;
+        int oldPress = AppState.CapsLockPressTime;
+        bool oldOther = AppState.OtherKeyPressed;
+        bool oldManual = AppState.CapsLockManuallyEnabled;
+        try
+        {
+            if (MacroRecorder.IsRecording) MacroRecorder.Stop(force: true);
+            KeyboardHook.ClearKeyState();
+            AppState.CapsLockModifier = true;
+            AppState.CapsLockIsDown = false;
+            AppState.CapsLockPhysicallyDown = false;
+            AppState.CapsLockPressTime = 0;
+            AppState.OtherKeyPressed = false;
+            // 避免状态机在自测里为了对齐指示灯去注入 CapsLock。
+            AppState.CapsLockManuallyEnabled = true;
+
+            uint t = 10_000;
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, true, false, t, 0),
+                "CapsLock 按下由状态机吞掉（修饰键模式）");
+            Check.True(AppState.CapsLockIsDown, "状态机记下 CapsLock 逻辑按下");
+
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, true, false, t + 10, 0),
+                "CapsLock+F2 按下：录制热键吞掉");
+            Check.True(MacroRecorder.IsRecording, "开始录制");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, true, false, t + 20, 0),
+                "录制热键自动重复继续吞");
+            Check.True(MacroRecorder.IsRecording, "自动重复没有把录制又停掉");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, false, true, t + 30, 0),
+                "录制热键抬起配对吞掉");
+
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, true, false, t + 40, 0),
+                "录制中普通键放行");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, false, true, t + 50, 0),
+                "录制中普通键抬起放行");
+
+            // 根因路径：录制开始前按住的 CapsLock（归状态机）在录制中松开。
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, false, true, t + 60, 0),
+                "录制中松开开始前按住的 CapsLock：抬起由状态机收尾并吞掉");
+            Check.False(AppState.CapsLockIsDown, "CapsLock 逻辑按下态已清（停止后不会吞光其他键）");
+
+            // 第二次 CapsLock+F2 停止：录制中按下的 CapsLock 归录制吞，停止后才抬起也要配对吞。
+            // Stop 有 600ms 开录防抖（真实时间），自测里等过防抖窗口再按停止键。
+            System.Threading.Thread.Sleep(650);
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, true, false, t + 70, 0),
+                "录制中按下 CapsLock 被录制吞掉（不录进宏）");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, true, false, t + 80, 0),
+                "再按 CapsLock+F2 停止录制");
+            Check.False(MacroRecorder.IsRecording, "录制已停止");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, false, true, t + 90, 0),
+                "停止键抬起仍被配对吞掉");
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, false, true, t + 100, 0),
+                "停止后才松开的 CapsLock 抬起仍被录制配对吞掉");
+            Check.False(AppState.CapsLockIsDown, "停止后 CapsLock 逻辑态仍是松开的");
+
+            // 修复前：CapsLockIsDown 残留为 true，ShouldSwallowWhileHeld 把这里之后所有按键吞光。
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, true, false, t + 110, 0),
+                "录制结束后普通键按下不再被吞（键盘有响应）");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, false, true, t + 120, 0),
+                "录制结束后普通键抬起正常放行");
+            Check.False(AppState.CapsLockIsDown, "普通键走完后 CapsLock 逻辑态仍一致");
+
+            // 另一种常见路径：录制全程按住 CapsLock，开始后不松直接再按 F2 停止，最后才松开 CapsLock。
+            uint t2 = t + 1000;
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, true, false, t2, 0),
+                "按住 CapsLock 按下归状态机");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, true, false, t2 + 10, 0),
+                "按住 CapsLock 按 F2 开始录制");
+            Check.True(MacroRecorder.IsRecording, "开始录制（全程按住 CapsLock）");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, false, true, t2 + 20, 0),
+                "F2 抬起配对吞掉（按住 CapsLock）");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, true, false, t2 + 30, 0),
+                "录制中普通键照常放行（按住 CapsLock）");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, false, true, t2 + 40, 0),
+                "录制中普通键抬起照常放行（按住 CapsLock）");
+            System.Threading.Thread.Sleep(650);
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, true, false, t2 + 50, 0),
+                "按住 CapsLock 再按 F2 停止录制");
+            Check.False(MacroRecorder.IsRecording, "录制已停止（全程按住 CapsLock）");
+            Check.True(KeyboardHook.HandleKeyEvent(0x71, false, true, t2 + 60, 0),
+                "停止后 F2 抬起仍被配对吞掉");
+            Check.True(KeyboardHook.HandleKeyEvent((ushort)Win32.VkCapital, false, true, t2 + 70, 0),
+                "最后松开 CapsLock 仍由状态机收尾并吞掉");
+            Check.False(AppState.CapsLockIsDown, "全程按住 CapsLock 停止后逻辑态恢复");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, true, false, t2 + 80, 0),
+                "全程按住 CapsLock 场景结束后普通键放行");
+            Check.False(KeyboardHook.HandleKeyEvent(0x4B, false, true, t2 + 90, 0),
+                "全程按住 CapsLock 场景结束后普通键抬起放行");
+        }
+        finally
+        {
+            if (MacroRecorder.IsRecording) MacroRecorder.Stop(force: true);
+            KeyboardHook.ClearKeyState();
+            AppState.CapsLockModifier = oldModifier;
+            AppState.CapsLockIsDown = oldDown;
+            AppState.CapsLockPhysicallyDown = oldPhys;
+            AppState.CapsLockPressTime = oldPress;
+            AppState.OtherKeyPressed = oldOther;
+            AppState.CapsLockManuallyEnabled = oldManual;
             MacroSettings.Load(new AppConfig());
         }
     }

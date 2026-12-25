@@ -49,8 +49,6 @@ internal static class GuideRecorder
     private static GuideWindowInfo? _pendingWindow;
     private static int _pendingPid;
 
-    private static bool _stopKeyDown;
-
     public static bool IsRecording => _recording;
 
     public static int StepCount
@@ -98,7 +96,6 @@ internal static class GuideRecorder
             _pendingShot = null;
             _pendingWindow = null;
             _pendingPid = 0;
-            _stopKeyDown = false;
 
             _id = IdFactory.NewId();
             GuideStore.Ensure(_id);
@@ -221,47 +218,22 @@ internal static class GuideRecorder
     // ============ 钩子回调（HookDispatcher 线程） ============
 
     /// <summary>
-    /// 钩子回调内：识别停止组合键 <c>Ctrl+Shift+F2</c>。命中返回 true（吞掉该键）。
+    /// 钩子回调内：识别停止组合键 <c>Ctrl+Shift+F2</c>。命中返回 true（keydown 要吞掉）。
     /// </summary>
     /// <remarks>
-    /// 只在录制中认。开始录制不占用任何全局键（由用户自己绑内置功能）——所以这里
+    /// 只在录制中认，且只判 keydown；自动重复与配对 keyup 由键盘钩子的统一按键所有权表吞掉。
+    /// 开始录制不占用任何全局键（由用户自己绑内置功能）——所以这里
     /// 不需要「未录制时也能启动」的分支。
     /// </remarks>
-    public static bool HandleHotkey(ushort vk, bool isDown, bool isUp)
+    public static bool HandleHotkey(ushort vk, bool isDown)
     {
-        if (!_recording)
-        {
-            if (isUp) _stopKeyDown = false;
-            return false;
-        }
-
-        if (vk != Win32.VkF2)
-        {
-            if (isUp) _stopKeyDown = false;
-            return false;
-        }
+        if (!_recording || !isDown || vk != Win32.VkF2) return false;
 
         var mods = KeyState.Modifiers();
-        if ((mods & (KeyMods.Ctrl | KeyMods.Shift)) != (KeyMods.Ctrl | KeyMods.Shift))
-        {
-            if (isUp) _stopKeyDown = false;
-            return false;
-        }
+        if ((mods & (KeyMods.Ctrl | KeyMods.Shift)) != (KeyMods.Ctrl | KeyMods.Shift)) return false;
 
-        if (isDown)
-        {
-            if (_stopKeyDown) return true;   // 自动重复
-            _stopKeyDown = true;
-            Ui.Post(Stop);
-            return true;
-        }
-
-        if (isUp && _stopKeyDown)
-        {
-            _stopKeyDown = false;
-            return true;
-        }
-        return false;
+        Ui.Post(Stop);
+        return true;
     }
 
     /// <summary>钩子回调内：记一个鼠标事件（只观察，不改事件本身）。</summary>
