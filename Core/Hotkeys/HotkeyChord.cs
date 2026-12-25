@@ -49,6 +49,19 @@ internal readonly struct HotkeyChord
     /// </summary>
     public bool IsBare => Modifiers.Length == 0 && !CapsLock;
 
+    /// <summary>
+    /// 按住不放时是否跟随系统键盘自动重复（Windows 的 repeat keydown）再次触发：
+    /// 只认带 CapsLock 前缀且主键不是修饰键（也不是 CapsLock 自己）的组合，例如
+    /// <c>capslock+s</c> / <c>capslock+left</c>。裸单键、其它组合与 CapsLock 自身仍一次按下只触发一次。
+    /// </summary>
+    public bool RepeatsWhileHeld =>
+        CapsLock && Vk != Win32.VkCapital && !IsModifierKey(Vk);
+
+    /// <summary>主键是不是修饰键（Shift / Ctrl / Alt / Win，含左右与通用 VK）：修饰键长按不连发。</summary>
+    public static bool IsModifierKey(ushort vk) =>
+        vk is 0x10 or 0x11 or 0x12 or 0x5B or 0x5C
+        || (vk >= 0xA0 && vk <= 0xA5);
+
     private bool Has(ushort vk) => Modifiers.Contains(vk);
 
     /// <summary>

@@ -124,6 +124,12 @@
 - CapsLock 前缀只走钩子（`RegisterHotKey` 不支持）；匹配读钩子记的 `AppState.CapsLockPhysicallyDown`
   （`GetAsyncKeyState` 兜底），录制 / 独占运行期间状态机不更新也不影响。
   非 CapsLock 的自定义停止键仍由 `MacroHotkey` 注册系统热键兜底（普通 / 常驻两个 id）。
+- 键盘钩子命中热键的键记「归热键」：配对 keyup 仍吞，系统自动重复回到 `HotkeyRegistry`；只有
+  `HotkeyChord.RepeatsWhileHeld`（CapsLock + 非修饰主键）按 Windows 重复节奏继续触发，其余重复由钩子 /
+  路由继续吞。停止热键命中仍整段吞自动重复（`SwallowDown`），不参与热键连发。
+- `AutomationRunner.PrepareToRun`（`ActionExecutor.Run` 调用）只在没有运行且 CapsLock **物理未按住**时清残留
+  CapsLock 逻辑态；物理按住时保留 `CapsLockIsDown` / 按下时间 / `OtherKeyPressed`，否则长按热键动作一开跑就清掉
+  修饰态，后续 repeat 与同一次按住里的其它组合键都匹配不到 CapsLock 前缀。
 - `AutomationRunner.StopNormal` / `StopResident` 分别调 `RunCoordinator.CancelNormal` / `CancelResident`；
   `Stop`（托盘 / 「全部停止」/ 退出）仍是 `CancelAll`。常驻不能成为停止键的盲区，但也不该被普通停止键误停。
 - 停止 / `run.stop` / `POST /api/runs/{id}/stop` 都能停「排队中」的运行：撤掉排队项、立即把句柄置为

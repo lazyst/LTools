@@ -77,8 +77,8 @@ internal static class ActionExecutor
         IReadOnlyDictionary<string, Value>? initialVariables,
         RunSource source = RunSource.Manual, bool allowResident = false, string? scriptEntry = null)
     {
-        // 从 CapsLock 菜单启动时 CapsLock 仍可能处于按下态；运行期间钩子会屏蔽 CapsLock，
-        // 若不在启动前清掉，状态机可能一直认为它按着（见 AutomationRunner.PrepareToRun）。
+        // 启动前清掉可能残留的 CapsLock 逻辑态（见 AutomationRunner.PrepareToRun）；
+        // CapsLock 物理上还按着时保留修饰态，长按热键的自动重复与同一次按住里的其它组合键都要用它匹配。
         AutomationRunner.PrepareToRun();
         return RunCoordinator.SubmitAction(action, cursorX, cursorY, initialVariables, source, allowResident,
             scriptEntry);

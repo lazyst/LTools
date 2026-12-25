@@ -41,7 +41,10 @@ internal static class HotkeyRegistry
     /// <summary>这个引用就是「暂停 / 恢复全局快捷键」，暂停时它仍要能按。</summary>
     private const string GateReference = "ltools.hotkeysToggle";
 
-    /// <summary>本次按下已经触发过的键：按住不放时系统会重复 keydown，不能连发。</summary>
+    /// <summary>
+    /// 本次按下已经触发过的键：配对 keyup 清（<see cref="KeyUp"/>）；
+    /// 自动重复只允许 <see cref="HotkeyChord.RepeatsWhileHeld"/> 的和弦继续触发，其余仍只响一次。
+    /// </summary>
     /// <remarks>UI 线程的 Rebuild / ClearLatches 会碰它，钩子线程也会碰，全部走 <see cref="FiredGate"/>。</remarks>
     private static readonly HashSet<ushort> Fired = new();
     private static readonly object FiredGate = new();
@@ -102,14 +105,27 @@ internal static class HotkeyRegistry
     /// 键盘钩子入口（keydown）：命中且名单放行时返回对应动作 Id；否则 null。
     /// **不吞键**由调用方决定——名单挡掉时要把按键正常交给下游程序。
     /// </summary>
-    public static string? TryFire(ushort vk)
+    public static string? TryFire(ushort vk) => TryFireCore(vk, repeat: false);
+
+    /// <summary>
+    /// 同一次按下的系统自动重复 keydown（由键盘钩子按按键所有权表判定）：只有按下锁存还在、
+    /// 且和弦支持 <see cref="HotkeyChord.RepeatsWhileHeld"/> 时继续返回同一绑定动作。
+    /// </summary>
+    public static string? TryFireRepeat(ushort vk) => TryFireCore(vk, repeat: true);
+
+    private static string? TryFireCore(ushort vk, bool repeat)
     {
         lock (FiredGate)
         {
-            if (Fired.Contains(vk))
+            if (repeat)
+            {
+                // 自动重复必须建立在「这次按下已经触发过且还没松开」上：松开（KeyUp 已清锁存）后不再触发。
+                if (!Fired.Contains(vk)) return null;
+            }
+            else if (Fired.Contains(vk))
             {
                 // 物理键已经抬起 = 上一次按下的锁存没被清（keyup 被别的分支提前吞掉 / 没送到钩子）。
-                // 就地自愈，否则这条单键会一直「隔一次才触发」。
+                // 就地自愈，否则这条单键会一直「隔一次才触发」；还按着又不标重复 = 同一次按下不再分发。
                 if (!KeyState.IsDown(vk)) Fired.Remove(vk);
                 else return null;
             }
@@ -130,6 +146,9 @@ internal static class HotkeyRegistry
             // 生效范围：绑定自己设了就按绑定，否则按组（优先级 绑定 > 组 > 全局默认）。
             // 见 AppFilterMatch.Allows 的重载。
             if (!AppFilterMatch.Allows(entry.Group, entry.Binding, current, app)) return null;
+
+            // 自动重复只让 CapsLock + 非修饰主键继续触发同一绑定；裸单键 / 其它组合仍只响一次。
+            if (repeat && !entry.Chord.RepeatsWhileHeld) return null;
 
             lock (FiredGate) Fired.Add(vk);
             return entry.Binding.ActionId;
@@ -172,7 +191,7 @@ internal static class HotkeyRegistry
         return false;
     }
 
-    /// <summary>按键抬起：清掉「已触发」锁存，下一次按下才能再触发。</summary>
+    /// <summary>按键抬起：清掉本次按下的锁存；下一次按下才能再触发，其后的自动重复也不再触发。</summary>
     public static void KeyUp(ushort vk)
     {
         lock (FiredGate) { if (Fired.Count > 0) Fired.Remove(vk); }

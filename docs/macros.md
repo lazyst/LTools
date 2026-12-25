@@ -34,7 +34,8 @@
   结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
 - 按键所有权（`Hooks/HookKeyOwnership`）：透明录制中按下的 CapsLock 归录制（吞掉、不录进宏，抬起成对吞掉；
   停止后才松开也一样）；录制开始前就按住的 CapsLock 归 `CapsLockStateMachine`，录制中松开仍送回状态机收尾并清
-  `CapsLockIsDown`。录制热键、停止热键、快捷键等吞掉的 keydown 都由同一张表负责自动重复与配对 keyup，
+  `CapsLockIsDown`。录制热键、停止热键等吞掉的 keydown 都由同一张表负责自动重复与配对 keyup
+  （命中快捷键的键配对 keyup 照吞、自动重复交回热键分发按和弦策略决定是否再触发），
   模式切换（开始 / 停止录制）不会漏成半截按键；停止后 CapsLock 物理 / 逻辑状态与系统一致，其他键照常放行。
 - 生命周期（`RecordingStarted` / `RecordingStopped` / `Recorded`）是**广播**：热键发起的录制，
   开着的编辑器同样要跟着让开；订阅者一律经 `MacroRecording`（进程无关的那一层）再 `Ui.Post` 摸窗口。

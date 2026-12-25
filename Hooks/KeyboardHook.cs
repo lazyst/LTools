@@ -21,6 +21,8 @@ namespace LTools.Hooks;
 /// - 其他键在 CapsLock 按住期间分发到各功能模块（vim/剪贴板/符号跳转等）；
 /// - 被吞掉的 keydown 统一记进 <see cref="HookKeyOwnership"/>：自动重复与配对 keyup 由这里收尾，
 ///   模式切换（开始 / 停止录制等）不会漏掉抬起；CapsLock 的抬起按 keydown 时的所有者回送。
+/// - 命中热键的键单独记「归热键」：配对 keyup 照吞，系统自动重复回到热键分发按和弦策略决定是否再触发
+///   （CapsLock + 非修饰主键可连续触发，裸单键 / 其它组合仍只响一次）。
 /// </remarks>
 internal static class KeyboardHook
 {
@@ -120,6 +122,9 @@ internal static class KeyboardHook
     /// nCode&lt;0 时回调直接放行，无副作用（CallNextHookEx 的 hhk 参数被系统忽略）。</summary>
     public static void WarmUp() => HookCallback(-1, IntPtr.Zero, IntPtr.Zero);
 
+    /// <summary>低级钩子事件是不是注入的（本进程 / 别的程序 SendInput）：入口直接放行，不进热键与状态机。</summary>
+    internal static bool IsInjected(uint flags) => (flags & Win32.LlkhfInjected) != 0;
+
     private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
         if (nCode == Win32.HcAction)
@@ -144,7 +149,7 @@ internal static class KeyboardHook
                 }
 
                 // 忽略注入事件（防递归）
-                if ((kb.Flags & Win32.LlkhfInjected) != 0)
+                if (IsInjected(kb.Flags))
                 {
                     return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
                 }
@@ -200,6 +205,11 @@ internal static class KeyboardHook
         else if (isDown && vk != Win32.VkCapital && Ownership.IsSwallowed(vk))
         {
             return true;   // 已吞 keydown 的自动重复，继续吞到抬起
+        }
+        else if (isDown && vk != Win32.VkCapital && Ownership.IsHotkeyOwned(vk))
+        {
+            // 热键命中的键：系统自动重复不在这里吞，交回热键分发（是否再触发只看和弦策略）。
+            return HandleHotkeyRepeat(vk);
         }
 
         // 长截图期间：Esc / Enter / 空格归拼接流程（吞掉，别让页面自己响应），其余按键照常。
@@ -322,7 +332,7 @@ internal static class KeyboardHook
                     if (hotkeyAction != null && BindingRef.Exists(hotkeyAction))
                     {
                         AppState.OtherKeyPressed = true;
-                        SwallowDown(vk);
+                        OwnHotkey(vk);
                         ActionExecutor.RunRef(hotkeyAction, 0, 0, RunSource.Hotkey);
                         return true;
                     }
@@ -385,7 +395,7 @@ internal static class KeyboardHook
                 if (hotkeyAction != null && BindingRef.Exists(hotkeyAction))
                 {
                     AppState.OtherKeyPressed = true;
-                    SwallowDown(vk);
+                    OwnHotkey(vk);
                     ActionExecutor.RunRef(hotkeyAction, 0, 0, RunSource.Hotkey);
                     return true;
                 }
@@ -443,6 +453,44 @@ internal static class KeyboardHook
                    !MacroRecorder.IsRecording && RunHookPolicy.CapsLockTapSendsEsc(running),
                    out bool swallow)
                && swallow;
+    }
+
+    /// <summary>
+    /// 热键命中键的系统自动重复 keydown：只有热键分发还能再次触发（是否连发由和弦策略决定），
+    /// 其它模式 / 路由一律继续吞掉，保持「吞 keydown 必吞配对 keyup」与按键不泄漏给前台。
+    /// </summary>
+    private static bool HandleHotkeyRepeat(ushort vk)
+    {
+        ActionRunConfig run = AppState.ActionRun;
+        int running = RunningActions.Count;
+        if (running > 0 && !RunHookPolicy.HandlesHotkey(run, running)) return true;
+        if (HotkeyCapture.IsCapturing || GuideRecorder.IsRecording) return true;
+
+        // 透明录制跳过 LTools 全部键盘功能；保留快捷键录制照常触发热键。
+        bool keepHotkeys = MacroRecorder.IsRecording
+                           && MacroSettings.KeepHotkeysWhileRecording
+                           && !InputGuard.Suspended;
+        if (MacroRecorder.IsRecording && !keepHotkeys) return true;
+        if (InputGuard.Suspended || HotkeyRegistry.Suspended) return true;
+
+        string? action = HotkeyRegistry.TryFireRepeat(vk);
+        if (action != null && BindingRef.Exists(action))
+        {
+            AppState.OtherKeyPressed = true;
+            ActionExecutor.RunRef(action, 0, 0, RunSource.Hotkey);
+            return true;
+        }
+
+        // 已经不再命中（松开 CapsLock / 范围或绑定变化 / 裸单键等不支持连发）：转成整段吞到抬起。
+        Ownership.SwallowDown(vk);
+        return true;
+    }
+
+    /// <summary>记录热键命中的键：配对 keyup 必吞，自动重复回到热键分发（CapsLock 仍归钩子屏蔽）。</summary>
+    private static void OwnHotkey(ushort vk)
+    {
+        if (vk == Win32.VkCapital) Ownership.ClaimCapsLock(CapsLockKeyOwner.Suppressed);
+        else Ownership.OwnHotkey(vk);
     }
 
     /// <summary>记录已吞键，使其自动重复与配对 keyup 也被吞（CapsLock 登记为钩子屏蔽）。</summary>

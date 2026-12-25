@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using LTools.Config;
 using LTools.Core;
+using LTools.Features;
+using LTools.Hooks;
 using LTools.Native;
 
 namespace LTools.Core.SelfTest;
@@ -21,6 +23,9 @@ internal static class HotkeySuite
         cases.Add(new("hotkeys", "生效范围的显示文案", Describe));
         cases.Add(new("hotkeys", "capslock 前缀的组合键解析", CapsLockChord));
         cases.Add(new("hotkeys", "按住 CapsLock 时未绑定的键要吞掉", CapsLockSwallow));
+        cases.Add(new("hotkeys", "长按自动重复策略：只认 CapsLock + 非修饰主键", HoldRepeatPolicy));
+        cases.Add(new("hotkeys", "长按 CapsLock+键：首次一次 / repeat 连续触发 / 松开停止", HoldRepeatDispatch));
+        cases.Add(new("hotkeys", "按键所有权：热键命中走重复、注入过滤、开跑保留 CapsLock 修饰态", HookOwnershipAndState));
         cases.Add(new("hotkeys", "内置预设组不可删除（BuiltIn 标记 / 默认名兜底 / 克隆保留）", BuiltInGroups));
     }
 
@@ -256,6 +261,256 @@ internal static class HotkeySuite
         {
             AppState.CapsLockModifier = modifier;
             AppState.CapsLockIsDown = down;
+        }
+    }
+
+    private static void HoldRepeatPolicy()
+    {
+        Check.True(HotkeyChord.TryParse("capslock+s", out var capsS, out _), "capslock+s 能解析");
+        Check.True(capsS.RepeatsWhileHeld, "CapsLock+字母长按跟随系统重复");
+
+        Check.True(HotkeyChord.TryParse("capslock+left", out var capsLeft, out _), "capslock+left 能解析");
+        Check.True(capsLeft.RepeatsWhileHeld, "CapsLock+方向键长按跟随系统重复（移动光标）");
+
+        Check.True(HotkeyChord.TryParse("capslock+ctrl+shift+s", out var capsCombo, out _),
+            "capslock+多修饰键能解析");
+        Check.True(capsCombo.RepeatsWhileHeld, "带 CapsLock 前缀且主键非修饰键：长按照常重复");
+
+        Check.True(HotkeyChord.TryParse("f8", out var f8, out _), "f8 能解析");
+        Check.False(f8.RepeatsWhileHeld, "裸单键仍一次按下只触发一次");
+        Check.True(HotkeyChord.TryParse("a", out var bareA, out _), "a 能解析");
+        Check.False(bareA.RepeatsWhileHeld, "裸字母不连发");
+        Check.True(HotkeyChord.TryParse("ctrl+s", out var ctrlS, out _), "ctrl+s 能解析");
+        Check.False(ctrlS.RepeatsWhileHeld, "不带 CapsLock 前缀的组合仍一次按下只触发一次");
+
+        Check.True(HotkeyChord.TryParse("capslock", out var capOnly, out _), "只有 capslock 时是单键");
+        Check.False(capOnly.RepeatsWhileHeld, "CapsLock 单键不连发");
+
+        Check.True(HotkeyChord.IsModifierKey(0xA0), "LSHIFT 是修饰键");
+        Check.True(HotkeyChord.IsModifierKey(0xA3), "RCONTROL 是修饰键");
+        Check.True(HotkeyChord.IsModifierKey(0x12), "通用 ALT 是修饰键");
+        Check.True(HotkeyChord.IsModifierKey(0x5B), "LWIN 是修饰键");
+        Check.False(HotkeyChord.IsModifierKey('S'), "S 不是修饰键");
+        Check.False(new HotkeyChord(0xA0, Array.Empty<ushort>(), capsLock: true).RepeatsWhileHeld,
+            "主键是修饰键（Shift）的组合不跟随重复");
+    }
+
+    /// <summary>
+    /// 长按 CapsLock+非修饰键：同一按下的 repeat keydown 每次都要返回同一绑定动作；
+    /// 裸单键 / 修饰键 / 松开后的 repeat 不误触。模拟键盘钩子「所有权表 + 热键分发」的完整事件序列，
+    /// 用触发次数断言首次一次、repeat 连续触发、松开停止。
+    /// </summary>
+    private static void HoldRepeatDispatch()
+    {
+        HotkeyFile beforeFile = HotkeyRegistry.File.Clone();
+        bool beforeEnabled = HotkeyRegistry.GlobalEnabled;
+        bool beforeSuspended = HotkeyRegistry.Suspended;
+        bool oldDown = AppState.CapsLockIsDown;
+        bool oldMod = AppState.CapsLockModifier;
+        bool oldPhys = AppState.CapsLockPhysicallyDown;
+        try
+        {
+            var file = new HotkeyFile();
+            file.Groups.Add(new HotkeyGroup
+            {
+                Id = "g1",
+                Name = "长按测试",
+                Bindings =
+                {
+                    new HotkeyBinding { Id = "b1", Chord = "capslock+s", ActionId = "test.caps.s" },
+                    new HotkeyBinding { Id = "b2", Chord = "capslock+left", ActionId = "test.caps.left" },
+                    new HotkeyBinding { Id = "b3", Chord = "f8", ActionId = "test.f8" },
+                    new HotkeyBinding { Id = "b4", Chord = "ctrl+s", ActionId = "test.ctrl.s" },
+                },
+            });
+            file.Normalize();
+
+            HotkeyRegistry.GlobalEnabled = true;
+            HotkeyRegistry.Suspended = false;
+            HotkeyRegistry.Load(file);
+            AppState.CapsLockModifier = true;
+            AppState.CapsLockIsDown = true;
+            AppState.CapsLockPhysicallyDown = true;
+
+            Check.Equal("test.caps.s", HotkeyRegistry.TryFire((ushort)'S'),
+                "首次 keydown 正常触发绑定");
+            Check.Equal("test.caps.s", HotkeyRegistry.TryFireRepeat((ushort)'S'),
+                "系统 repeat keydown 继续触发同一绑定");
+            Check.Equal("test.caps.s", HotkeyRegistry.TryFireRepeat((ushort)'S'),
+                "后续 repeat keydown 仍继续触发同一绑定");
+            HotkeyRegistry.KeyUp((ushort)'S');
+            Check.True(HotkeyRegistry.TryFireRepeat((ushort)'S') is null,
+                "松开后的 repeat 不再触发");
+            Check.Equal("test.caps.s", HotkeyRegistry.TryFire((ushort)'S'),
+                "再次按下重新触发一次");
+            HotkeyRegistry.KeyUp((ushort)'S');
+
+            Check.Equal("test.caps.left", HotkeyRegistry.TryFire((ushort)0x25),
+                "CapsLock+左方向键首次触发");
+            Check.Equal("test.caps.left", HotkeyRegistry.TryFireRepeat((ushort)0x25),
+                "CapsLock+左方向键长按连续触发");
+            HotkeyRegistry.KeyUp((ushort)0x25);
+
+            AppState.CapsLockIsDown = false;
+            Check.Equal("test.f8", HotkeyRegistry.TryFire((ushort)0x77),
+                "裸 F8 首次触发");
+            Check.True(HotkeyRegistry.TryFireRepeat((ushort)0x77) is null,
+                "裸 F8 自动重复不连发");
+            HotkeyRegistry.KeyUp((ushort)0x77);
+
+            Check.True(HotkeyRegistry.TryFireRepeat(0xA0) is null,
+                "Shift 自动重复不触发任何绑定");
+            Check.True(HotkeyRegistry.TryFireRepeat(0x11) is null,
+                "Ctrl 自动重复不触发任何绑定");
+            Check.True(HotkeyRegistry.TryFireRepeat(Win32.VkCapital) is null,
+                "CapsLock 自身自动重复不触发绑定");
+
+            // 完整所有权 + 分发流程：触发次数口径（长按派发 repeat keydown 时动作应被重复触发）。
+            AppState.CapsLockIsDown = true;
+            var ownership = new HookKeyOwnership();
+            int triggered = 0;
+            void Down(ushort vk, bool repeat)
+            {
+                if (repeat)
+                {
+                    if (!ownership.IsHotkeyOwned(vk)) return;
+                    if (HotkeyRegistry.TryFireRepeat(vk) != null) triggered++;
+                    return;
+                }
+                if (HotkeyRegistry.TryFire(vk) != null)
+                {
+                    triggered++;
+                    ownership.OwnHotkey(vk);
+                }
+            }
+            void Up(ushort vk)
+            {
+                HotkeyRegistry.KeyUp(vk);
+                ownership.ConsumeSwallowedUp(vk);
+            }
+
+            Down((ushort)'S', repeat: false);
+            Check.Equal(1, triggered, "首次按下只触发一次");
+            Down((ushort)'S', repeat: true);
+            Down((ushort)'S', repeat: true);
+            Check.Equal(3, triggered, "长按 repeat keydown 按系统节奏持续触发（首次 + 2 次重复）");
+            Up((ushort)'S');
+            Down((ushort)'S', repeat: true);
+            Check.Equal(3, triggered, "松开后的迟到 repeat 不触发（停止）");
+            Check.True(ownership.IsHotkeyOwned((ushort)'S') == false, "松开后热键所有权清账");
+
+            int beforeModifier = triggered;
+            Down(0xA0, repeat: true);
+            Down(0x11, repeat: true);
+            Check.Equal(beforeModifier, triggered, "修饰键自动重复不误触动作");
+            Down((ushort)'S', repeat: false);
+            Check.Equal(beforeModifier + 1, triggered, "下一次新的 CapsLock+S 按下重新触发");
+            Up((ushort)'S');
+
+            // 注入事件在钩子入口就被过滤，不会进入热键分发。
+            Check.True(KeyboardHook.IsInjected(Win32.LlkhfInjected), "LLKHF_INJECTED 判为注入事件");
+            Check.False(KeyboardHook.IsInjected(0), "物理 keydown 不当作注入事件");
+            Check.False(KeyboardHook.IsInjected(Win32.LlkhfExtended), "其它 flags 不影响注入判定");
+        }
+        finally
+        {
+            HotkeyRegistry.Load(beforeFile);
+            HotkeyRegistry.GlobalEnabled = beforeEnabled;
+            HotkeyRegistry.Suspended = beforeSuspended;
+            AppState.CapsLockIsDown = oldDown;
+            AppState.CapsLockModifier = oldMod;
+            AppState.CapsLockPhysicallyDown = oldPhys;
+            KeyboardHook.ClearKeyState();
+        }
+    }
+
+    /// <summary>
+    /// 统一按键所有权：热键命中的键不放进「重复也吞」的账；配对 keyup 必吞并清账；
+    /// 开跑前准备（PrepareToRun）在 CapsLock 仍物理按住时不清逻辑按下态（否则长按重复匹配不到 CapsLock 前缀）。
+    /// </summary>
+    private static void HookOwnershipAndState()
+    {
+        var own = new HookKeyOwnership();
+        own.OwnHotkey(0x53);
+        Check.True(own.IsHotkeyOwned(0x53), "热键命中记「归热键」");
+        Check.False(own.IsSwallowed(0x53), "归热键的键不放进「重复也吞」的账");
+        Check.Equal(1, own.PendingSwallowedCount, "待配对 keyup 计数含归热键");
+        own.OwnHotkey(0x53);
+        Check.Equal(1, own.PendingSwallowedCount, "重复标记不重复计数");
+        Check.True(own.ConsumeSwallowedUp(0x53), "归热键的配对 keyup 仍必吞");
+        Check.False(own.IsHotkeyOwned(0x53), "keyup 后清账");
+        Check.False(own.ConsumeSwallowedUp(0x53), "抬起只吞一次");
+
+        own.OwnHotkey(0x53);
+        own.SwallowDown(0x53);
+        Check.True(own.IsSwallowed(0x53), "改判整段吞的键自动重复继续吞");
+        Check.False(own.IsHotkeyOwned(0x53), "改判整段吞后不再归热键重复");
+        Check.True(own.ConsumeSwallowedUp(0x53), "整段吞的配对 keyup 被吞");
+        own.SwallowDown(0x41);
+        own.Clear();
+        Check.Equal(0, own.PendingSwallowedCount, "Clear 清掉两类未配对账");
+
+        bool oldDown = AppState.CapsLockIsDown;
+        bool oldPhys = AppState.CapsLockPhysicallyDown;
+        bool oldOther = AppState.OtherKeyPressed;
+        int oldPress = AppState.CapsLockPressTime;
+        try
+        {
+            AppState.CapsLockIsDown = true;
+            AppState.CapsLockPhysicallyDown = true;
+            AppState.CapsLockPressTime = 12345;
+            AppState.OtherKeyPressed = true;
+            AutomationRunner.PrepareToRun();
+            Check.True(AppState.CapsLockIsDown, "CapsLock 物理按住时开跑准备不清逻辑按下态");
+            Check.Equal(12345, AppState.CapsLockPressTime, "开跑准备不清按下时间（长按判定不变）");
+            Check.True(AppState.OtherKeyPressed, "开跑准备不清「已按其它键」标记");
+
+            AppState.CapsLockPhysicallyDown = false;
+            AutomationRunner.PrepareToRun();
+            Check.False(AppState.CapsLockIsDown, "CapsLock 已松开时残留逻辑态照旧清掉");
+            Check.Equal(0, AppState.CapsLockPressTime, "残留按下时间清掉");
+            Check.False(AppState.OtherKeyPressed, "残留标记清掉");
+        }
+        finally
+        {
+            AppState.CapsLockIsDown = oldDown;
+            AppState.CapsLockPhysicallyDown = oldPhys;
+            AppState.CapsLockPressTime = oldPress;
+            AppState.OtherKeyPressed = oldOther;
+        }
+
+        // CapsLock 单键状态机语义不变：按住超过阈值松开不补 Esc、清掉逻辑态，其它键标记归零。
+        bool wasModifier = AppState.CapsLockModifier;
+        bool wasDown2 = AppState.CapsLockIsDown;
+        bool wasOther2 = AppState.OtherKeyPressed;
+        int wasPress2 = AppState.CapsLockPressTime;
+        bool wasManual = AppState.CapsLockManuallyEnabled;
+        try
+        {
+            AppState.CapsLockModifier = true;
+            AppState.CapsLockIsDown = false;
+            AppState.OtherKeyPressed = false;
+            AppState.CapsLockManuallyEnabled = true;
+
+            Check.True(CapsLockStateMachine.TryHandle(Win32.VkCapital, true, false, true, out bool swallowDown),
+                "CapsLock 按下由状态机处理");
+            Check.True(swallowDown, "修饰键模式吞 CapsLock 按下");
+            Check.True(AppState.CapsLockIsDown, "状态机记下逻辑按下态");
+
+            AppState.CapsLockPressTime = Environment.TickCount - 500;
+            Check.True(CapsLockStateMachine.TryHandle(Win32.VkCapital, false, true, true, out bool swallowUp),
+                "CapsLock 长按后抬起由状态机处理");
+            Check.True(swallowUp, "修饰键模式吞 CapsLock 抬起");
+            Check.False(AppState.CapsLockIsDown, "长按松开清逻辑按下态");
+            Check.False(AppState.OtherKeyPressed, "长按松开重置其它键标记");
+        }
+        finally
+        {
+            AppState.CapsLockModifier = wasModifier;
+            AppState.CapsLockIsDown = wasDown2;
+            AppState.OtherKeyPressed = wasOther2;
+            AppState.CapsLockPressTime = wasPress2;
+            AppState.CapsLockManuallyEnabled = wasManual;
         }
     }
 

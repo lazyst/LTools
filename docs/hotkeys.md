@@ -22,6 +22,8 @@
 - 忽略 `LLKHF_INJECTED`（防自注入递归）。
 - 吞掉 keydown 必须吞掉配对 keyup：统一由 `Hooks/HookKeyOwnership` 记账（自动重复继续吞，配对 keyup 必吞）。
   CapsLock 的抬起按 keydown 时的所有者回送（状态机 / 录制 / 钩子屏蔽），跨模式切换不丢配对。
+  例外是命中热键的键：记「归热键」——配对 keyup 照吞，系统自动重复 keydown 回到热键分发，
+  由和弦策略决定是否再次触发（见下一节「长按」）。
 - 前台进程 / 标题只在 `ForegroundAppCache` 的后台线程取；钩子只做字符串比较，取不到就放行。
 - 热键录入期间 `HotkeyCapture.IsCapturing`：CapsLock 必须放行给录入框（否则录不出 `capslock+h`），
   录入结束由 `ResyncLight` 收拾一次灯。
@@ -37,11 +39,21 @@
 - 匹配在透明分支之后、`CapsLockStateMachine.TryHandle` 之前；**修饰键精确匹配**，按「组顺序 → 绑定顺序」取第一条。
   命中吞键并投递动作；按住 CapsLock（修饰键模式）时没命中也要吞，避免退化成单独那个键；
   没按住 CapsLock 的未命中才照常下传。
+- **长按自动重复**：同一按下的系统 repeat keydown 是否再触发只看 `HotkeyChord.RepeatsWhileHeld`——
+  只认带 CapsLock 前缀且主键非修饰键（`capslock+s` / `capslock+left` 等）；首次 keydown 正常触发一次，
+  后续系统 repeat keydown 按 Windows 键盘重复节奏继续触发同一绑定，松开即停。
+  裸单键（`f8` / `a` / `space`）、不带 CapsLock 前缀的组合、主键是修饰键的组合与 CapsLock 自身仍一次按下只触发一次；
+  修饰键（Shift / Ctrl / Alt / Win）长按不误触发。不额外起定时器，重复节奏跟随系统设置。
+  停止热键 / 录制热键 / 透明录制 / 独占运行 / 录入 / 注入事件仍按原口径吞掉或忽略，不走热键重复。
 - 录制默认走透明分支（热键不介入）；打开「录制时保留快捷键」后，匹配被提到录制分支里：
   被 LTools 吃掉的键不进宏，其余键仍然只观察放行（见 `docs/macros.md`）。
 - 单键（`f8` / `a` / `space`）合法：命中会吞掉那个键，风险提示只放在录入处（`IsBare` 时弹一次确认）。
-- **单键锁存只能靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
-  （自动化 / 录入 / 录制）。`TryFire` 内另有一层自愈。
+- **按下锁存靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
+  （自动化 / 录入 / 录制）。自动重复只有锁存还在（同一次按下未松开）才允许按和弦策略再触发，
+  松开后迟到的 repeat 不触发；`TryFire` 内另有一层自愈。
+- 从热键启动动作前 `AutomationRunner.PrepareToRun` 只清**残留** CapsLock 逻辑态；CapsLock 物理按住时保留
+  `CapsLockIsDown` / 按下时间 / `OtherKeyPressed`，否则长按 repeat 与同一次按住里的其它组合键都匹配不到
+  CapsLock 前缀，抬起也失去状态机收尾。
 - 空 `Chord` 是合法状态（有动作、还没想好键）：显示「（未设置）」，不进命中表，不算冲突。
 - 冲突：`FindConflicts` 只算已启用组里的重复组合键，两条都标红；不精确算两份范围是否重叠（宁可多报）。
 - `HotkeyRegistry.Revision`：保存 / 导入 / 播种 / 删动作后 `Load` 递增，热键页只在落后时重建。

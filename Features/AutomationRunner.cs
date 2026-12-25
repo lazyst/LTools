@@ -69,10 +69,15 @@ internal static class AutomationRunner
     /// 由 <see cref="ActionExecutor"/> 在**调用线程**（通常是 UI 线程）先调用：
     /// 清掉可能残留的 CapsLock 按下态，避免从 CapsLock 菜单启动后状态卡住。
     /// </summary>
-    /// <remarks>并发时**别清**：别的运行可能正靠它算「CapsLock 按住 → 算修饰键」，清掉会让面板手势错乱。</remarks>
+    /// <remarks>
+    /// 并发时**别清**：别的运行可能正靠它算「CapsLock 按住 → 算修饰键」，清掉会让面板手势错乱。
+    /// CapsLock 物理上还按着时也**别清**：长按 CapsLock+键触发的动作一开跑就清逻辑态，后续自动重复
+    /// 与同一次按住里的其它组合键会匹配不到 CapsLock 前缀，抬起也无法按状态机收尾。
+    /// </remarks>
     public static void PrepareToRun()
     {
         if (RunningActions.Count > 0) return;
+        if (AppState.CapsLockPhysicallyDown) return;
 
         AppState.CapsLockIsDown = false;
         AppState.CapsLockPressTime = 0;

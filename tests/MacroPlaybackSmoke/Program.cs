@@ -83,6 +83,7 @@ internal static class Program
         try
         {
             DataRoundTrip(macro);
+            RepeatedKeyDownSegment(asm);
 
             // —— 仅键盘：鼠标事件不注入，按键照旧 ——
             SetCursorPos(origin.X, origin.Y);
@@ -199,6 +200,40 @@ internal static class Program
 
         Console.WriteLine(_failed == 0 ? "macroplayback-only：通过" : $"macroplayback-only：{_failed} 项失败");
         return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 真实 WH_KEYBOARD_LL 钩子：同键连续注入 keydown（系统自动重复也是逐条 WM_KEYDOWN，没有
+    /// 单独的 repeat 消息；只是这次注入带 LLKHF_INJECTED）。产品自己的 KeyboardHook 按设计忽略
+    /// 注入事件，所以产品热键的长按重复分发由 <c>--selftest --filter hotkeys</c> 断言；这里钉住
+    /// 系统把每一条重复 keydown 都送进低级钩子回调这一前提。
+    /// </summary>
+    private static void RepeatedKeyDownSegment(Assembly asm)
+    {
+        Type input = asm.GetType("LTools.Native.InputHelper", true)!;
+        const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+        MethodInfo down = input.GetMethod("Down", any, new[] { typeof(ushort) })!;
+        MethodInfo up = input.GetMethod("Up", any, new[] { typeof(ushort) })!;
+
+        ClearSeen();
+        try
+        {
+            down.Invoke(null, new object[] { F24 });
+            down.Invoke(null, new object[] { F24 });
+            down.Invoke(null, new object[] { F24 });
+            Thread.Sleep(150);
+            Check(SeenDownCount(F24) >= 3,
+                $"真实钩子：同键连续重复 keydown 逐条进回调（收到 {SeenDownCount(F24)} 条 F24 keydown）");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "重复 keydown 注入不该失败：" + (ex.InnerException?.Message ?? ex.Message));
+        }
+        finally
+        {
+            try { up.Invoke(null, new object[] { F24 }); } catch { /* 收尾松开 */ }
+            Thread.Sleep(120);
+        }
     }
 
     // ============ 数据 / 回放 ============
@@ -453,6 +488,7 @@ internal static class Program
 
     private static readonly object SeenGate = new();
     private static readonly List<ushort> SeenKeys = new();
+    private static readonly List<ushort> SeenDowns = new();
     private static readonly ManualResetEventSlim _ready = new(false);
     private static IntPtr _hook;
     private static uint _hookThreadId;
@@ -483,19 +519,33 @@ internal static class Program
         if (code >= 0 && (wParam == WmKeyDown || wParam == WmKeyUp || wParam == WmSysKeyDown || wParam == WmSysKeyUp))
         {
             var info = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
-            lock (SeenGate) SeenKeys.Add((ushort)info.VkCode);
+            lock (SeenGate)
+            {
+                SeenKeys.Add((ushort)info.VkCode);
+                if (wParam == WmKeyDown || wParam == WmSysKeyDown)
+                    SeenDowns.Add((ushort)info.VkCode);
+            }
         }
         return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
 
     private static void ClearSeen()
     {
-        lock (SeenGate) SeenKeys.Clear();
+        lock (SeenGate)
+        {
+            SeenKeys.Clear();
+            SeenDowns.Clear();
+        }
     }
 
     private static int SeenCount(ushort vk)
     {
         lock (SeenGate) return SeenKeys.Count(k => k == vk);
+    }
+
+    private static int SeenDownCount(ushort vk)
+    {
+        lock (SeenGate) return SeenDowns.Count(k => k == vk);
     }
 
     // ============ Win32 ============
