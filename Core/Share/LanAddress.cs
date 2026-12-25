@@ -9,30 +9,9 @@ internal sealed class LanEndpoint
 {
     public string Address { get; init; } = "";
     public string Name { get; init; } = "";
-    public int PrefixLength { get; init; } = 24;
     public bool HasGateway { get; init; }
 
     public string Url(int port) => $"http://{Address}:{port}/";
-
-    /// <summary>
-    /// 来源是否属于这块地址所在子网。Kestrel 只绑 `0.0.0.0`（IPv4），所以只处理 IPv4；
-    /// IPv4-mapped IPv6 先转回来。
-    /// </summary>
-    public bool Contains(IPAddress? remote)
-    {
-        if (remote == null) return false;
-        if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
-        if (remote.AddressFamily != AddressFamily.InterNetwork) return false;
-
-        try
-        {
-            return IPNetwork.Parse($"{Address}/{PrefixLength}").Contains(remote);
-        }
-        catch
-        {
-            return false;
-        }
-    }
 }
 
 /// <summary>
@@ -47,7 +26,7 @@ internal sealed class LanEndpoint
 /// </para>
 /// <para>
 /// 排序只影响「二维码默认画哪一条」：有网关的在前，其次 192.168 &gt; 10 &gt; 其它。
-/// 共享服务的入站校验认**每一块**地址所在子网（<see cref="ShareServer.Endpoints"/>）。
+/// 地址只用于展示和生成访问 URL；服务端不按网段筛选来源，来源网络由用户防火墙或其它方式控制。
 /// </para>
 /// </remarks>
 internal static class LanAddress
@@ -74,13 +53,11 @@ internal static class LanAddress
                 foreach (var ua in props.UnicastAddresses)
                 {
                     if (!IsListable(ua.Address)) continue;
-                    if (ua.PrefixLength is <= 0 or > 32) continue;
 
                     list.Add(new LanEndpoint
                     {
                         Address = ua.Address.ToString(),
                         Name = ni.Name,
-                        PrefixLength = ua.PrefixLength,
                         HasGateway = gateway,
                     });
                 }

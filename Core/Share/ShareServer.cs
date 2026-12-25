@@ -22,7 +22,8 @@ namespace LTools.Core.Share;
 /// <remarks>
 /// <para>
 /// 仅在主机端运行服务，连接端用浏览器打开固定地址。安全边界见 <c>docs/share.md</c>：
-/// 默认关闭、只接受选中网卡的同一子网、浏览器只读、令牌可选。
+/// 默认关闭、浏览器只读、令牌可选；来源网络由用户自行通过防火墙或网络配置控制，
+/// 服务端不按来源 IP 拒绝。
 /// </para>
 /// <para>
 /// 线程：Kestrel 回调只碰 <see cref="ShareStore"/>（内部有锁）与文件流；写剪贴板走
@@ -354,12 +355,6 @@ internal static class ShareServer
             }
 
             IPAddress? remote = Normalize(ctx.Connection.RemoteIpAddress);
-            if (!IsLocal(remote))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await ctx.Response.WriteAsync("forbidden");
-                return;
-            }
 
             // 每个连接端带持久 clientId + 临时昵称（优先请求头，原生下载退回查询参数）；
             // 只用于显示「来自谁」，不是鉴权。
@@ -1344,21 +1339,6 @@ internal static class ShareServer
     {
         if (ip == null) return null;
         return ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
-    }
-
-    private static bool IsLocal(IPAddress? remote)
-    {
-        if (remote == null) return false;
-        if (IPAddress.IsLoopback(remote)) return true;
-
-        // 所有网卡都算「同一子网」（手机连 Wi-Fi、电脑插网线时两块网卡各自成网）。
-        lock (Gate)
-        {
-            foreach (LanEndpoint endpoint in _endpoints)
-                if (endpoint.Contains(remote)) return true;
-        }
-
-        return false;
     }
 
     private static string ProvidedToken(HttpContext ctx)

@@ -14,7 +14,7 @@ using LTools.Features.Units.Tools;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 局域网共享的纯逻辑：文件名清洗、MIME、清单、目录重名、配置归一、子网判断。
+/// 局域网共享的纯逻辑：文件名清洗、MIME、清单、目录重名、配置归一、地址列表。
 /// 不碰 Kestrel / WPF——真服务与页面靠 <c>tests/ShareSmoke</c> 与手点。
 /// </summary>
 internal static class ShareSuite
@@ -34,7 +34,7 @@ internal static class ShareSuite
         cases.Add(new("share", "连接端临时昵称注册表：内存保存、重启清空、不是认证", PeerRegistry));
         cases.Add(new("share", "「接收」三档：选项文案 / 落盘用英文键", InboundModes));
         cases.Add(new("share", "接收目录：默认 / 自定义 / 归一", InboxDirs));
-        cases.Add(new("share", "子网判断与地址优先级", Subnets));
+        cases.Add(new("share", "地址列表与优先级", Addresses));
         cases.Add(new("share", "配置规则：上限非负 / 主机昵称长度", ConfigRules));
         cases.Add(new("share", "传输任务：百分比 / 速度 / 剩余时间 / 状态流转与取消", Transfers));
         cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
@@ -604,19 +604,8 @@ internal static class ShareSuite
         }
     }
 
-    private static void Subnets()
+    private static void Addresses()
     {
-        var endpoint = new LanEndpoint { Address = "192.168.1.7", PrefixLength = 24 };
-
-        Check.True(endpoint.Contains(IPAddress.Parse("192.168.1.9")), "同子网");
-        Check.False(endpoint.Contains(IPAddress.Parse("192.168.2.9")), "不同子网");
-        Check.False(endpoint.Contains(IPAddress.Parse("10.0.0.1")), "另一网段");
-        Check.True(endpoint.Contains(IPAddress.Parse("::ffff:192.168.1.9")), "IPv4-mapped 转回来");
-        Check.False(endpoint.Contains(null), "空来源");
-
-        Check.True(new LanEndpoint { Address = "10.0.1.5", PrefixLength = 16 }
-            .Contains(IPAddress.Parse("10.0.2.9")), "公司 /16 网段");
-
         Check.Equal(3, LanAddress.Rank("192.168.1.7"), "192.168 最高");
         Check.Equal(2, LanAddress.Rank("10.1.2.3"), "10 次之");
         Check.Equal(1, LanAddress.Rank("172.16.0.1"), "企业网最后");
