@@ -5,7 +5,7 @@
 
 ## 何时用 / 不用
 
-- 用：按条件选分支、重复固定次数、遍历列表、几件事同时跑、后台启动并等结果。
+- 用：按条件选分支、重复固定次数、遍历列表、几件事并行、后台启动并等结果。
 - 不用：等窗口 / 文字 / 网页元素，用对应单元 `timeoutMs`，不要 while + delay。
 
 ## 形态 {#shape}
@@ -13,12 +13,12 @@
 - `flow.if`：`then`/`elif[]`/`else`；`flow.while` 条件成立就继续；`flow.forEach` 遍历列表；`flow.repeat` 固定次数。
 - `flow.parallel`：每支 `branch "名字"` 独立子运行，父按 `wait`（all/any）/ `timeoutMs` 收尾。
 - `flow.break`/`flow.continue` 跳出/跳过；`flow.return` 结束子动作。
-- `flow.group`：纯可读分组（`title` 可选），子步骤放 `body`，不是循环、不分作用域。
+- `flow.group`：纯可读分组（`title` 可选），子步骤放 `body`，非循环、不分作用域。
 
 ## 开工
 
 1. 条件写在步骤行：`left=… op="…" right=…`；多行用 `and`/`or`，一行只写一种，取反 `negate=true`。
-2. 一元判断（`isEmpty`/`isTrue`/`found`）不写 `right`；`A 且(B 或 C)` 用嵌套 `flow.if`。
+2. 一元判断（`isEmpty`/`isNotEmpty`/`isTrue`/`isFalse`）不写 `right`；括号嵌套 `flow.if`
 3. 循环体缩进两格；遍历输出 `item`/`index`；累积值在循环外先建。
 4. 分支输出 `out.父变量=分支变量`；两支写同一个父变量是 error。
 

@@ -1469,6 +1469,12 @@ internal static partial class Program
         Check(opBox != null, "每行有比较方式下拉");
         if (opBox != null)
         {
+            string options = string.Join(",", opBox.Items.OfType<ComboBoxItem>().Select(item => item.Tag as string));
+            Check(options == "equals,notEquals,contains,notContains,startsWith,endsWith,regex,isEmpty,isNotEmpty,greater,less,greaterOrEqual,lessOrEqual,isTrue,isFalse",
+                $"比较方式下拉共 15 项（实际 {options}）");
+            Check(!opBox.Items.OfType<ComboBoxItem>().Any(item =>
+                    item.Tag is "found" or "notFound" or "active" or "notActive"),
+                "比较方式下拉不出现已取消单设的 found / active 键");
             foreach (object item in opBox.Items)
             {
                 if (item is ComboBoxItem { Tag: "isTrue" }) opBox.SelectedItem = item;

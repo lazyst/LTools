@@ -39,6 +39,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "步骤组：空组提醒 / 重试提醒 / out 报错 / 深度 / 并行分支", StepGroupRules));
         cases.Add(new("validator", "并行分支输出：父变量 = 分支变量 的路径 / 重复 / 来源提醒", ParallelOutRules));
         cases.Add(new("validator", "C# 界面代码 / await 的线程权限提示", ScriptThreadRules));
+        cases.Add(new("validator", "条件比较方式：保留的可用、旧键报不认识", ConditionOpsRules));
     }
 
     private static void Clean()
@@ -447,6 +448,38 @@ internal static class ValidatorSuite
         ActionValidationResult script = Validate(resident);
         Check.True(Has(script, IssueSeverity.warning, "/steps/0/in/timeoutMs"),
             "常驻脚本有限超时应提醒：" + Describe(script));
+    }
+
+    private static void ConditionOpsRules()
+    {
+        foreach (string op in FlowUnits.Compare.Ops)
+        {
+            Step step = Step.Of("flow.if");
+            step.When.Rows.Add(FlowUnits.Compare.NeedsRight(op)
+                ? ConditionRow.Of(StepArg.FromVar("v"), op, StepArg.FromText("x"))
+                : ConditionRow.Of(StepArg.FromVar("v"), op));
+            ActionValidationResult result = Validate(Program(Var("v", ValueKind.text), step));
+            Check.Equal(0, result.Issues.Count(i => i.Path.StartsWith("/steps/0/when/rows/0", StringComparison.Ordinal)),
+                $"保留的比较方式「{op}」应通过校验：" + Describe(result));
+        }
+
+        foreach (string retired in new[] { "found", "notFound", "active", "notActive" })
+        {
+            Step step = Step.Of("flow.if");
+            step.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("v"), retired, StepArg.FromText("x")));
+            ActionValidationResult result = Validate(Program(Var("v", ValueKind.text), step));
+            ActionIssue? issue = result.Issues.FirstOrDefault(i => i.Path == "/steps/0/when/rows/0/op");
+            Check.True(issue != null && issue.Severity == IssueSeverity.error,
+                $"旧比较方式「{retired}」应报错：" + Describe(result));
+            if (issue == null) continue;
+            Check.Contains(issue.Message, "不认识", $"旧比较方式「{retired}」提示不认识");
+            Check.Contains(issue.Message, "可用：", $"旧比较方式「{retired}」列出可选项");
+            string candidates = issue.Message[(issue.Message.IndexOf("可用：", StringComparison.Ordinal) + 3)..];
+            Check.Contains(issue.Message, "isTrue", $"旧比较方式「{retired}」候选里有 isTrue");
+            Check.Contains(issue.Message, "isFalse", $"旧比较方式「{retired}」候选里有 isFalse");
+            Check.False(candidates.Contains(retired, StringComparison.Ordinal),
+                $"旧比较方式「{retired}」不再出现在候选里");
+        }
     }
 
     /// <summary>步骤组：空组只提醒、重试提醒覆盖步骤组、out 按普通块报错、嵌套深度与并行分支后代扫描不变。</summary>

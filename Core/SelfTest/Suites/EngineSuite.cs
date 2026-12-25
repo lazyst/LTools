@@ -224,7 +224,7 @@ internal static class EngineSuite
         Check.Equal("yes", Run(Program(Any("B"))).Variables["flag"].AsText(), "或：命中第二行");
         Check.Equal("no", Run(Program(Any("C"))).Variables["flag"].AsText(), "或：都不命中");
 
-        // 逐行取反 + 一元判断：count 不为空 且 不是 3
+        // 显式否定 + 取反：count 不为空（isNotEmpty）且 不是 3
         Step mixed = Step.Of("flow.if");
         mixed.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "isNotEmpty"));
         mixed.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "equals", StepArg.FromNumber(3), negate: true));
@@ -232,9 +232,29 @@ internal static class EngineSuite
         mixed.Else.Add(Write("flag", "bad"));
 
         Check.Equal("ok", Run(Program(new[] { Var("count", ValueKind.number, Value.FromNumber(5)) }, mixed))
-            .Variables["flag"].AsText(), "取反：5 不是 3 → 满足");
+            .Variables["flag"].AsText(), "isNotEmpty 且取反：5 非空且不是 3 → 满足");
         Check.Equal("bad", Run(Program(new[] { Var("count", ValueKind.number, Value.FromNumber(3)) }, mixed))
-            .Variables["flag"].AsText(), "取反：3 是 3 → 不满足");
+            .Variables["flag"].AsText(), "isNotEmpty 且取反：3 是 3 → 不满足");
+
+        // 显式 isFalse 与 isTrue + 取反 等价（为假的两种写法都可用）
+        Step explicitFalse = Step.Of("flow.if");
+        explicitFalse.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("done"), "isFalse"));
+        explicitFalse.Then.Add(Write("flag", "falseBranch"));
+        explicitFalse.Else.Add(Write("flag", "trueBranch"));
+        Check.Equal("falseBranch", Run(Program(new[] { Var("done", ValueKind.@bool, Value.FromBool(false)) }, explicitFalse))
+            .Variables["flag"].AsText(), "isFalse：false 满足");
+        Check.Equal("trueBranch", Run(Program(new[] { Var("done", ValueKind.@bool, Value.FromBool(true)) }, explicitFalse))
+            .Variables["flag"].AsText(), "isFalse：true 不满足");
+
+        // isTrue + 取反 = 为假（保留 op + negate 的等价语义）
+        Step notFlag = Step.Of("flow.if");
+        notFlag.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("done"), "isTrue", negate: true));
+        notFlag.Then.Add(Write("flag", "falseBranch"));
+        notFlag.Else.Add(Write("flag", "trueBranch"));
+        Check.Equal("falseBranch", Run(Program(new[] { Var("done", ValueKind.@bool, Value.FromBool(false)) }, notFlag))
+            .Variables["flag"].AsText(), "isTrue + 取反：false 满足");
+        Check.Equal("trueBranch", Run(Program(new[] { Var("done", ValueKind.@bool, Value.FromBool(true)) }, notFlag))
+            .Variables["flag"].AsText(), "isTrue + 取反：true 不满足");
     }
 
     private static Step Condition(string left, string op, string? right = null)

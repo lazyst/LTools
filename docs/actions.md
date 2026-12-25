@@ -158,11 +158,20 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - `flow.if` / `flow.while` 用 `Step.When`；`Branch.When` 同型。`ConditionSet { Match: all|any, Rows[] }`。
 - `UnitSpec.Conditioned` 是「这个单元有条件」的唯一判定；`in` 里没有 `left/op/right/negate`。
-- 引擎只调 `FlowUnits.Compare.Satisfied`（按行短路、空组不成立）；`Truthy` 只认
-  true/false/1/0/yes/no/on/off 与非空列表/对象，别的文本报错。
+- 比较方式共 15 个（`FlowUnits.Compare.Ops`）：`equals` / `notEquals` / `contains` / `notContains` /
+  `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` /
+  `lessOrEqual` / `isTrue` / `isFalse`。其中 `BinaryOps` 11 个需要右值：前 7 个文本比较与 `greater` / `less` /
+  `greaterOrEqual` / `lessOrEqual`；`isEmpty` / `isNotEmpty` / `isTrue` / `isFalse` 是一元判断，不写右值。
+- 显式否定「不等于 / 不包含 / 不为空 / 为假」保留为独立比较方式；条件行上的「取反」（`negate`）仍可用，
+  作用于本行结论。`found` / `notFound` / `active` / `notActive` 不再单设，改用 `isTrue` / `isFalse`
+  配合真值规则或成员路径判断。
+- 引擎只调 `FlowUnits.Compare.Satisfied`（按行短路、空组不成立）；`isTrue` / `isFalse` 的真值：布尔按自身、
+  数字非 0、列表 / 对象非空，对象成员按 `active` → `found` → `flag` 优先级取（都没有再看对象是否非空），
+  文本只认 true/false/1/0/yes/no/on/off，其余文本报错（提示改用「不为空」）。
+  对象同时带 `active` / `found` 时用变量成员路径 `${obj.active}` / `${obj.found}` 判具体成员（`StepArg` 支持 `a.b[0]`）。
 - 「如果」支持 `elif…`：`Step.Then` 是第一支，`Step.Elif` 是一串分支，`Step.Else` 可选。
   编辑器的「否则如果」、`ProgramWalker` 的 `/elif1`、`StepText` 的 `elif` 都在这一份列表上。
-- 条件组不做嵌套分组：`A 且 (B 或 C)` 用嵌套「如果」。
+- 条件组不做嵌套分组：`A 且 (B 或 C)` 用嵌套「如果」；步骤文本写 `left=… op=… negate=true`。
 
 ## 5. 子动作
 

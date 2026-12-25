@@ -10,28 +10,25 @@
 ```text
 flow.if left=${ok} op="isFalse" and left=${count} op="greater" right=3
   ui.toast text="成功"
-elif left=${retry} op="isTrue"
-  ui.toast text="重试"
 else
   ui.toast text="失败"
 ```
 
-- 连接词只有 `and`（全部满足）与 `or`（任一满足），一行只用一种；混用就改成嵌套的 `flow.if`。
-- 一元判断（`isEmpty` / `isNotEmpty` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`）不写 `right`。
-- `negate=true` 把这一行结论取反。
-- `A 且 (B 或 C)` 用嵌套 `flow.if`；不要试图在一行里写括号。
+- 连接词只有 `and`（全满足）与 `or`（任一满足），一行只用一种；混用改用嵌套 `flow.if`。
+- 一元判断（`isEmpty`/`isNotEmpty`/`isTrue`/`isFalse`）不写 `right`。
+- 显式否定（如 `notEquals`、`isNotEmpty`）或 `negate=true` 取反本行均可。
+- `A 且 (B 或 C)` 用嵌套 `flow.if`。
 
 ## 运算符
 
-`equals` `notEquals` `contains` `notContains` `startsWith` `endsWith` `regex`
-`isEmpty` `isNotEmpty` `greater` `less` `greaterOrEqual` `lessOrEqual`
-`isTrue` `isFalse` `found` `notFound` `active` `notActive`
+`equals, notEquals, contains, notContains, startsWith, endsWith, regex, isEmpty, isNotEmpty, greater, less, greaterOrEqual, lessOrEqual, isTrue, isFalse`
 
-`needsRight` = `equals notEquals contains notContains startsWith endsWith regex greater less greaterOrEqual lessOrEqual`。
+`needsRight` = `equals, notEquals, contains, notContains, startsWith, endsWith, regex, greater, less, greaterOrEqual, lessOrEqual`
 
 ## 常见坑
 
-- `left` 写变量用 `${名}`；写常量直接写值。
-- `right` 是文本比较就写字符串，是数字比较就写数字；类型不对运行期报错。
-- 条件里不要内联动作单元；先单独一步取值，再在条件里引用变量。
-- 等待类单元的超时不报错：条件要判 `done` / `found`，别判「没抛异常」。
+- `isTrue` / `isFalse` 真值：布尔自身；数字非 0；列表 / 对象非空；对象看 active、found、flag；文本只认 true/false/1/0/yes/no/on/off，其余报错；需单判成员用路径 `${obj.active}` / `${obj.found}`。
+- `left` 变量写 `${名}`；常量直接写值。
+- `right` 文本比较写字符串，数字比较写数字；类型不符运行期报错。
+- 条件内不要内联动作单元；先单独取值，再引用变量。
+- 等待类超时不报错：判 `done` / `found`，不看是否报错。

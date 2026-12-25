@@ -18,7 +18,6 @@ internal static partial class StepSummary
     private static readonly HashSet<string> UnaryOps = new(StringComparer.OrdinalIgnoreCase)
     {
         "isEmpty", "isNotEmpty", "isTrue", "isFalse",
-        "found", "notFound", "active", "notActive",
     };
 
     public static string Title(Step step) => Title(step.Unit);

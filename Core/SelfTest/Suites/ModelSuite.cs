@@ -123,8 +123,9 @@ internal static class ModelSuite
 
         Step choice = Step.Of("flow.if");
         choice.When.Match = ConditionMatch.any;
-        choice.When.Rows.Add(ConditionRow.Of(StepArg.FromText("a"), "isEmpty"));
+        choice.When.Rows.Add(ConditionRow.Of(StepArg.FromText("a"), "isNotEmpty"));
         choice.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("b"), "equals", StepArg.FromNumber(2), negate: true));
+        choice.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("b"), "isFalse"));
         choice.Else.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", "1"));
 
         var elif = new Branch();
@@ -148,9 +149,12 @@ internal static class ModelSuite
         Check.Equal(1, back.Steps[1].Else.Count, "条件分支（else）");
         Check.Equal(1, back.Steps[1].Elif.Count, "条件分支（elif）");
         Check.Equal(ConditionMatch.any, back.Steps[1].When.Match, "组合方式");
-        Check.Equal(2, back.Steps[1].When.Rows.Count, "条件行数");
+        Check.Equal(3, back.Steps[1].When.Rows.Count, "条件行数");
+        Check.Equal("isNotEmpty", back.Steps[1].When.Rows[0].Op, "条件不为空（显式否定）");
         Check.Equal("b", back.Steps[1].When.Rows[1].Left?.VariablePath, "条件左值（变量引用）");
         Check.True(back.Steps[1].When.Rows[1].Negate, "条件取反");
+        Check.Equal("isFalse", back.Steps[1].When.Rows[2].Op, "条件为假（显式否定）往返");
+        Check.False(back.Steps[1].When.Rows[2].Negate, "显式为假不带取反");
         Check.Equal("c", back.Steps[1].Elif[0].When.Rows[0].Right?.Literal.AsText(), "否则如果的条件");
         Check.Equal(1, back.Steps[1].Elif[0].Steps.Count, "否则如果的子步骤");
         Check.Equal(FailMode.@continue, back.Steps[0].OnFail, "失败策略");

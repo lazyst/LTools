@@ -321,7 +321,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
   `staging_create(copyFromActionId=id)`。`staging_list` 回 `baseActionId` / `baseSubActionId`；复制来源的回执
   `next` 指 `staging_read`；重复复制同源草稿回 `existingDraftId` 提示。自测断言在 `KnowledgeSuite.StagedDraftReuse`，
   Golden 流程探针「改动作复用同源草稿」走 guide → staging_list → read → edit，同源草稿数不变。
-- 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
+- 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops`（15 项比较方式）/ `condition.needsRight`
   来自同一份声明；`optionParams` / `specialValues` 这类字段不进卡，特殊值见 `fields/special-values`）。
 
 **P4 收口后实测**（本机口径；`tests/AiGolden` 跑「P4 收口 实测」一轮）：

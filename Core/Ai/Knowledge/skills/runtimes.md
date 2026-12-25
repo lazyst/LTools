@@ -6,8 +6,8 @@
 ## 何时用 / 不用
 
 - 默认 `script.csharp`：零依赖，解析 / 转换 / 调单元。
-- 要第三方库 → `script.python`；要 .NET SDK 工程 / NuGet → `script.dotnet`（自绘 WPF + NuGet 走它）。
-- 要 PS 系统命令 → `script.powershell`；要 AHK 输入语义 → `script.ahk`（随包）。
+- 要第三方库 → `script.python`；要 .NET SDK 工程 / NuGet → `script.dotnet`（WPF/NuGet）。
+- 要 PS 系统命令 → `script.powershell`；要 AHK 语义 → `script.ahk`。
 - 单个动作单元能做，不写脚本。
 
 ## 开工

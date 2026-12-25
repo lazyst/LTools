@@ -118,6 +118,24 @@ internal static class StepRowSuite
         Check.True(condition.Any(p => p.Tone == StepTone.Text && p.Text == "\"Excel\""),
             "条件右边文本加引号");
 
+        // 显式 isFalse：摘要用「为假」且不带取反外壳；取反摘要仍包「非（…）」。
+        var flip = Step.Of("flow.if");
+        flip.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("ok"), "isFalse"));
+        string flipText = StepSummary.ConditionText(flip.When);
+        Check.Contains(flipText, "${ok}", "isFalse 保留左值");
+        Check.Contains(flipText, "为假", "显式 isFalse 的摘要标签是「为假」");
+        Check.False(flipText.Contains("非（", StringComparison.Ordinal), "显式否定不带取反外壳");
+
+        var negated = Step.Of("flow.if");
+        negated.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("ok"), "isTrue", negate: true));
+        string negatedText = StepSummary.ConditionText(negated.When);
+        Check.Contains(negatedText, "非（", "取反仍带否定外壳");
+        Check.Contains(negatedText, "为真", "取反不改变 isTrue 的标签");
+
+        var notEmpty = Step.Of("flow.if");
+        notEmpty.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("text"), "isNotEmpty"));
+        Check.Contains(StepSummary.ConditionText(notEmpty.When), "不为空", "显式 isNotEmpty 的摘要标签是「不为空」");
+
         // 空条件：明确说「未设置条件」，不显示半截比较。
         List<StepSegment> empty = StepSummary.Segments(Step.Of("flow.if"));
         Check.True(empty.Any(p => p.Text == "（未设置条件）"), "空条件有占位");

@@ -600,12 +600,14 @@ internal static class Program
                   {"op":"replace","path":"/editorDrawerWidth","value":520},
                   {"op":"replace","path":"/editorRunPanelRatio","value":0.4},
                   {"op":"replace","path":"/scriptEditorFontSize","value":14},
+                  {"op":"replace","path":"/textWindowFontSize","value":20},
                   {"op":"replace","path":"/pinPageSize","value":50},
                   {"op":"replace","path":"/captureHistoryPageSize","value":10}
                 ]
                 """), uiRev, "smoke-config-ui");
             UiStateFile uiDisk = ConfigBundle.ReadUiStrict(anchor);
-            Ok(uiDisk.EditorDrawerWidth == 520 && uiDisk.ScriptEditorFontSize == 14 && uiDisk.PinPageSize == 50,
+            Ok(uiDisk.EditorDrawerWidth == 520 && uiDisk.ScriptEditorFontSize == 14
+               && uiDisk.TextWindowFontSize == 20 && uiDisk.PinPageSize == 50,
                 "ui 域写入并归一");
             string uiBadJson = AiToolHandlers.Call("ltools_config_patch", "ui",
                 () => AiToolHandlers.ConfigPatch("ui", Ops("""

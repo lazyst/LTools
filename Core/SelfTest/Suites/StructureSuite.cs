@@ -96,7 +96,13 @@ internal static class StructureSuite
         Check.False(spec.Inputs.Any(i => i.Key is "left" or "op" or "right" or "negate"),
             "条件不再声明成参数");
 
-        // 比较方式的候选与「要不要右值」都只有一份
+        // 比较方式的候选与「要不要右值」都只有一份；显式否定可用，found / active 类不保留。
+        Check.Equal(
+            "equals,notEquals,contains,notContains,startsWith,endsWith,regex,isEmpty,isNotEmpty,greater,less,greaterOrEqual,lessOrEqual,isTrue,isFalse",
+            string.Join(",", FlowUnits.Compare.Ops), "比较方式共 15 项");
+        Check.Equal(
+            "equals,notEquals,contains,notContains,startsWith,endsWith,regex,greater,less,greaterOrEqual,lessOrEqual",
+            string.Join(",", FlowUnits.Compare.BinaryOps), "需要右值的比较方式 11 项");
         Check.Equal(string.Join(",", FlowUnits.Compare.Ops),
             string.Join(",", ConditionsOpOptions()), "条件编辑器的比较方式就是 Compare.Ops");
 
@@ -104,6 +110,14 @@ internal static class StructureSuite
         {
             bool binary = FlowUnits.Compare.BinaryOps.Contains(op, StringComparer.OrdinalIgnoreCase);
             Check.Equal(binary, FlowUnits.Compare.NeedsRight(op), $"「{op}」要不要右值");
+        }
+
+        foreach (string retired in new[] { "found", "notFound", "active", "notActive" })
+        {
+            Check.False(FlowUnits.Compare.Ops.Contains(retired, StringComparer.OrdinalIgnoreCase),
+                $"旧比较方式「{retired}」不应再出现在候选里");
+            Check.False(FlowUnits.Compare.BinaryOps.Contains(retired, StringComparer.OrdinalIgnoreCase),
+                $"旧比较方式「{retired}」不应再出现在右值清单里");
         }
 
         // 条件行三个值字段的声明（编辑器与知识包共用）

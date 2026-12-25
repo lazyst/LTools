@@ -673,22 +673,131 @@ print("helper-ok", v.flush())
 
     private static void CompareMatrix()
     {
-        Check.True(FlowUnits.Compare.Test(Value.FromText("Hello"), "contains", Value.FromText("ell")), "包含");
-        Check.True(FlowUnits.Compare.Test(Value.FromText("abc"), "startsWith", Value.FromText("AB")), "前缀忽略大小写");
-        Check.True(FlowUnits.Compare.Test(Value.FromText("abc"), "endsWith", Value.FromText("bc")), "后缀");
-        Check.True(FlowUnits.Compare.Test(Value.FromText("a1b2"), "regex", Value.FromText("\\d")), "正则");
-        Check.True(FlowUnits.Compare.Test(Value.FromList(), "isEmpty", Value.Empty), "空列表");
-        Check.True(FlowUnits.Compare.Test(Value.FromText("x"), "isNotEmpty", Value.Empty), "非空文本");
-        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "greater", Value.FromNumber(2)), "数字比较");
-        Check.True(FlowUnits.Compare.Test(Value.Object(("found", Value.FromBool(true))), "found", Value.Empty), "对象 found 成员");
-        Check.True(FlowUnits.Compare.Test(Value.FromText("yes"), "isTrue", Value.Empty), "yes 算真");
+        // 全部 15 个比较方式，逐一断言成立 / 不成立，以及取反后翻转。
+        var ctx = new StepContext(
+            new ActionEngine(),
+            new ActionRunState(new ActionRunOptions(), new ActionProgram()),
+            new VariableScope(),
+            Step.Of("flow.if"));
+
+        bool Row(Value left, string op, Value right, bool negate = false)
+        {
+            var set = new ConditionSet();
+            set.Rows.Add(ConditionRow.Of(StepArg.FromValue(left), op, StepArg.FromValue(right), negate));
+            return FlowUnits.Compare.Satisfied(set, ctx, "如果");
+        }
+
+        // equals / notEquals / contains / notContains / startsWith / endsWith / regex
+        var hello = Value.FromText("Hello");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "equals", Value.FromText("3")), "equals：数字与文本宽松相等");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(3), "equals", Value.FromNumber(4)), "equals：不相等");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "notEquals", Value.FromText("4")), "notEquals：不相等");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(3), "notEquals", Value.FromText("3")), "notEquals：相等不成立");
+        Check.True(FlowUnits.Compare.Test(hello, "contains", Value.FromText("ell")), "contains：包含（忽略大小写）");
+        Check.False(FlowUnits.Compare.Test(hello, "contains", Value.FromText("xyz")), "contains：不包含");
+        Check.True(FlowUnits.Compare.Test(hello, "notContains", Value.FromText("xyz")), "notContains：不包含（忽略大小写）");
+        Check.False(FlowUnits.Compare.Test(hello, "notContains", Value.FromText("ell")), "notContains：包含不成立");
+        Check.True(FlowUnits.Compare.Test(Value.FromText("abc"), "startsWith", Value.FromText("AB")), "startsWith：前缀忽略大小写");
+        Check.False(FlowUnits.Compare.Test(Value.FromText("abc"), "startsWith", Value.FromText("bc")), "startsWith：前缀不符");
+        Check.True(FlowUnits.Compare.Test(Value.FromText("abc"), "endsWith", Value.FromText("bc")), "endsWith：后缀");
+        Check.False(FlowUnits.Compare.Test(Value.FromText("abc"), "endsWith", Value.FromText("ab")), "endsWith：后缀不符");
+        Check.True(FlowUnits.Compare.Test(Value.FromText("a1b2"), "regex", Value.FromText("\\d")), "regex：正则命中");
+        Check.False(FlowUnits.Compare.Test(Value.FromText("abc"), "regex", Value.FromText("\\d")), "regex：不命中");
+
+        // isEmpty / isNotEmpty（显式否定与取反都可用）
+        Check.True(FlowUnits.Compare.Test(Value.FromList(), "isEmpty", Value.Empty), "isEmpty：空列表");
+        Check.False(FlowUnits.Compare.Test(Value.FromText("x"), "isEmpty", Value.Empty), "isEmpty：非空文本为假");
+        Check.True(FlowUnits.Compare.Test(Value.FromText("x"), "isNotEmpty", Value.Empty), "isNotEmpty：非空文本");
+        Check.False(FlowUnits.Compare.Test(Value.FromList(), "isNotEmpty", Value.Empty), "isNotEmpty：空列表不成立");
+        Check.True(Row(Value.FromText("x"), "isEmpty", Value.Empty, negate: true), "isEmpty + 取反 = 非空");
+        Check.True(Row(Value.FromList(), "isNotEmpty", Value.Empty, negate: true), "isNotEmpty + 取反 = 为空");
+        Check.True(Row(Value.FromText("a"), "equals", Value.FromText("b"), negate: true), "equals + 取反 = 不等于");
+        Check.True(Row(hello, "contains", Value.FromText("xyz"), negate: true), "contains + 取反 = 不包含");
+
+        // 数值比较
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "greater", Value.FromNumber(2)), "greater");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(2), "greater", Value.FromNumber(2)), "greater：相等不成立");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(2), "less", Value.FromNumber(3)), "less");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(3), "less", Value.FromNumber(3)), "less：相等不成立");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "greaterOrEqual", Value.FromNumber(3)), "greaterOrEqual");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(2), "greaterOrEqual", Value.FromNumber(3)), "greaterOrEqual：小于不成立");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(3), "lessOrEqual", Value.FromNumber(3)), "lessOrEqual");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(4), "lessOrEqual", Value.FromNumber(3)), "lessOrEqual：大于不成立");
+
+        // isTrue：布尔 / 数字 / 列表 / 对象 / 文本既有真值语义
+        Check.True(FlowUnits.Compare.Test(Value.FromBool(true), "isTrue", Value.Empty), "isTrue：true");
+        Check.False(FlowUnits.Compare.Test(Value.FromBool(false), "isTrue", Value.Empty), "isTrue：false");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(1), "isTrue", Value.Empty), "isTrue：非 0 数字");
+        Check.False(FlowUnits.Compare.Test(Value.FromNumber(0), "isTrue", Value.Empty), "isTrue：0 为假");
+        Check.True(FlowUnits.Compare.Test(Value.FromList(new[] { Value.FromText("a") }), "isTrue", Value.Empty), "isTrue：非空列表");
+        Check.False(FlowUnits.Compare.Test(Value.FromList(), "isTrue", Value.Empty), "isTrue：空列表");
+        Check.True(FlowUnits.Compare.Test(Value.FromText("yes"), "isTrue", Value.Empty), "isTrue：yes 算真");
+        Check.False(FlowUnits.Compare.Test(Value.FromText("0"), "isTrue", Value.Empty), "isTrue：0 文本算假");
+        Check.True(Row(Value.FromBool(false), "isTrue", Value.Empty, negate: true), "isTrue + 取反 = 为假");
+        Check.True(FlowUnits.Compare.Test(Value.FromBool(false), "isFalse", Value.Empty), "isFalse：false");
+        Check.False(FlowUnits.Compare.Test(Value.FromBool(true), "isFalse", Value.Empty), "isFalse：true 不成立");
+        Check.True(FlowUnits.Compare.Test(Value.FromNumber(0), "isFalse", Value.Empty), "isFalse：0 为假");
+        Check.True(FlowUnits.Compare.Test(
+                Value.Object(("active", Value.FromBool(false)), ("text", Value.FromText("x"))),
+                "isFalse", Value.Empty), "isFalse：active=false 富对象为假");
+        Check.False(FlowUnits.Compare.Test(
+                Value.Object(("active", Value.FromBool(true)), ("found", Value.FromBool(false))),
+                "isFalse", Value.Empty), "isFalse：active 优先于 found");
+
+        // 真值：对象成员优先级 active → found → flag → 非空（兼顾单元输出对象）
+        Check.True(FlowUnits.Compare.Test(Value.Object(("found", Value.FromBool(true))), "isTrue", Value.Empty),
+            "isTrue：对象 found 成员");
+        Check.False(FlowUnits.Compare.Test(Value.Object(("found", Value.FromBool(false))), "isTrue", Value.Empty),
+            "isTrue：对象 found=false");
+        Check.True(FlowUnits.Compare.Test(Value.Object(("active", Value.FromBool(true))), "isTrue", Value.Empty),
+            "isTrue：对象 active 成员");
+        Check.False(FlowUnits.Compare.Test(Value.Object(("active", Value.FromBool(false)), ("text", Value.FromText("x"))),
+            "isTrue", Value.Empty), "isTrue：active=false 不被富成员对象误判为真");
+        Check.False(FlowUnits.Compare.Test(
+                Value.Object(("active", Value.FromBool(false)), ("found", Value.FromBool(true))),
+                "isTrue", Value.Empty), "isTrue：active 优先于 found（同时存在时不被 found 误判）");
+        Check.True(FlowUnits.Compare.Test(
+                Value.Object(("active", Value.FromBool(true)), ("found", Value.FromBool(false))),
+                "isTrue", Value.Empty), "isTrue：active=true 优先于 found");
+        Check.False(FlowUnits.Compare.Test(
+                Value.Object(("flag", Value.FromBool(false)), ("text", Value.FromText("x"))),
+                "isTrue", Value.Empty), "isTrue：flag=false 优先于非空");
+        Check.True(FlowUnits.Compare.Test(
+                Value.Object(("other", Value.FromNumber(1))), "isTrue", Value.Empty),
+            "isTrue：无布尔成员的非空对象为真");
+        Check.False(FlowUnits.Compare.Test(Value.Object(), "isTrue", Value.Empty), "isTrue：空对象为假");
+
+        // 变量成员路径 ${obj.active} / ${obj.found} 可用，冲突时用它判具体成员
+        var scope = new VariableScope();
+        scope.Set("obj", Value.Object(
+            ("active", Value.FromBool(false)), ("found", Value.FromBool(true)), ("text", Value.FromText("x"))));
+        scope.Set("found", Value.FromBool(true));
+        var scoped = new StepContext(new ActionEngine(),
+            new ActionRunState(new ActionRunOptions(), new ActionProgram()), scope, Step.Of("flow.if"));
+        bool VarRow(string path)
+        {
+            var set = new ConditionSet();
+            set.Rows.Add(ConditionRow.Of(StepArg.FromVar(path), "isTrue"));
+            return FlowUnits.Compare.Satisfied(set, scoped, "如果");
+        }
+        Check.False(VarRow("obj.active"), "变量成员路径 ${obj.active} 读到 false");
+        Check.True(VarRow("obj.found"), "变量成员路径 ${obj.found} 读到 true");
+        Check.True(VarRow("found"), "普通布尔变量仍可判断");
 
         ActionException bad = Check.Throws<ActionException>(
             () => FlowUnits.Compare.Test(Value.FromText("maybe"), "isTrue", Value.Empty), "非布尔文本应报错");
         Check.Contains(bad.Message, "不是布尔值");
+        Check.Contains(bad.Message, "不为空", "文本非空提示改用「不为空」");
 
         Check.Throws<ActionException>(
             () => FlowUnits.Compare.Test(Value.FromText("a"), "weird", Value.Empty), "未知比较方式应报错");
+        foreach (string retired in new[] { "found", "notFound", "active", "notActive" })
+        {
+            ActionException ex = Check.Throws<ActionException>(
+                () => FlowUnits.Compare.Test(Value.FromText("a"), retired, Value.FromText("a")),
+                $"旧比较方式「{retired}」不再被识别");
+            Check.Contains(ex.Message, "未知比较方式", $"旧比较方式「{retired}」报未知");
+        }
     }
 
     private static void VisibilityOptionGating()

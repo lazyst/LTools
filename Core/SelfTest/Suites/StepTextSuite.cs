@@ -501,11 +501,34 @@ internal static class StepTextSuite
         Check.False(mixed, "and / or 混用应报错");
         Check.Contains(mixedError, "嵌套");
 
-        // 取反跟着那一行
+        // 取反跟着那一行；显式否定（isFalse / isNotEmpty / notEquals / notContains）按 op 往返
         Check.True(StepText.TryParse("flow.if left=${a} op=equals right=1 negate=true",
                 out List<Step> negated, out string? negateError),
             "取反应能解析：" + negateError);
         Check.True(negated[0].When.Rows.Count == 1 && negated[0].When.Rows[0].Negate, "negate 落在这一行");
+        Check.True(StepText.TryParse("flow.if left=${ok} op=isTrue negate=true",
+                out List<Step> negatedTrue, out string? negatedTrueError),
+            "isTrue + 取反应能解析：" + negatedTrueError);
+        Check.Equal("isTrue", negatedTrue[0].When.Rows[0].Op, "取反不改变比较方式键");
+        Check.True(negatedTrue[0].When.Rows[0].Negate, "isTrue 那一行带取反");
+        Check.Contains(StepText.Write(negatedTrue), "op=\"isTrue\" negate=true", "写出保留 isTrue + negate");
+        Check.True(StepText.TryParse("flow.if left=${ok} op=isFalse",
+                out List<Step> explicitFalse, out string? explicitFalseError),
+            "显式 isFalse 应能解析：" + explicitFalseError);
+        Check.Equal("isFalse", explicitFalse[0].When.Rows[0].Op, "显式为假保留 op 键");
+        Check.False(explicitFalse[0].When.Rows[0].Negate, "显式为假不带取反");
+        string falseWritten = StepText.Write(explicitFalse);
+        Check.Contains(falseWritten, "op=\"isFalse\"", "写出显式 isFalse");
+        Check.True(StepText.TryParse(falseWritten, out List<Step> falseBack, out string? falseBackError),
+            "显式 isFalse 写 → 读稳定：" + falseBackError);
+        Check.Equal(falseWritten, StepText.Write(falseBack), "isFalse 往返稳定");
+        Check.True(StepText.TryParse(
+                "flow.if left=${a} op=notEquals right=1 and left=${b} op=notContains right=x and left=${c} op=isNotEmpty",
+                out List<Step> explicitNegatives, out string? explicitNegativesError),
+            "显式否定组合应能解析：" + explicitNegativesError);
+        Check.Equal("notEquals", explicitNegatives[0].When.Rows[0].Op, "notEquals 往返");
+        Check.Equal("notContains", explicitNegatives[0].When.Rows[1].Op, "notContains 往返");
+        Check.Equal("isNotEmpty", explicitNegatives[0].When.Rows[2].Op, "isNotEmpty 往返");
 
         // 条件循环：普通参数与条件可以共存（参数进 in，条件进 when）
         Check.True(StepText.TryParse("flow.while intervalMs=100 left=${n} op=less right=4",

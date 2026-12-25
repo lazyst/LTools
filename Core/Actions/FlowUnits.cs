@@ -28,18 +28,23 @@ internal static class FlowUnits
     /// <summary>条件比较（<c>flow.if</c> / <c>flow.while</c> 共用）。</summary>
     internal static class Compare
     {
-        /// <summary>需要「右值」的比较方式（其余是一元判断，右值不显示）。</summary>
+        /// <summary>需要「右值」的比较方式（其余一元判断，右值不显示）。</summary>
         public static readonly string[] BinaryOps =
         {
             "equals", "notEquals", "contains", "notContains", "startsWith", "endsWith",
             "regex", "greater", "less", "greaterOrEqual", "lessOrEqual",
         };
 
+        /// <summary>
+        /// 全部比较方式（唯一清单）：显式否定（不等于 / 不包含 / 不为空 / 为假）保留为独立方式，
+        /// 条件行上的「取反」仍可用；命中 / 激活类（found / notFound / active / notActive）不再单设，
+        /// 改用 isTrue / isFalse 的真值与成员路径判断。
+        /// </summary>
         public static readonly string[] Ops =
         {
             "equals", "notEquals", "contains", "notContains", "startsWith", "endsWith",
             "regex", "isEmpty", "isNotEmpty", "greater", "less", "greaterOrEqual",
-            "lessOrEqual", "isTrue", "isFalse", "found", "notFound", "active", "notActive",
+            "lessOrEqual", "isTrue", "isFalse",
         };
 
         /// <summary>比较方式是否需要右值。</summary>
@@ -104,22 +109,21 @@ internal static class FlowUnits
                 "lessOrEqual" => left.AsNumber() <= right.AsNumber(),
                 "isTrue" => Truthy(left),
                 "isFalse" => !Truthy(left),
-                "found" => MemberTruthy(left, "found"),
-                "notFound" => !MemberTruthy(left, "found"),
-                "active" => MemberTruthy(left, "active"),
-                "notActive" => !MemberTruthy(left, "active"),
                 _ => throw new ActionException($"未知比较方式：{op}"),
             };
         }
 
         /// <summary>
-        /// 布尔真值：布尔按自身、数字非 0、列表 / 对象非空、对象先看 <c>found</c> / <c>flag</c>。
+        /// 布尔真值（<c>isTrue</c>）：布尔按自身、数字非 0、列表 / 对象非空；
+        /// 对象成员按 <c>active</c> → <c>found</c> → <c>flag</c> 的优先级取真值（先后有就先用哪个），
+        /// 都没有再看对象是否非空。
         /// </summary>
         /// <remarks>
         /// 文本只认 true/false/1/0/yes/no/on/off，别的文本一律报错。
         /// 以前这里退回「文本非空即真」，于是把变量名当文本写进左值（<c>"found"</c> 而不是
         /// <c>${found}</c>）就永远成立，看起来像「如果永远进 then」（用户报过）。
         /// 宁可报一句能照着改的错，也不要悄悄判成 true。
+        /// 对象同时带 active / found 时，要判具体成员请写变量成员路径（<c>${obj.active}</c> / <c>${obj.found}</c>）。
         /// </remarks>
         private static bool Truthy(Value value)
         {
@@ -129,6 +133,7 @@ internal static class FlowUnits
                     return value.Items.Count > 0;
 
                 case ValueKind.@object:
+                    if (value.Members.TryGetValue("active", out var active)) return Truthy(active);
                     if (value.Members.TryGetValue("found", out var found)) return Truthy(found);
                     if (value.Members.TryGetValue("flag", out var flag)) return Truthy(flag);
                     return value.Members.Count > 0;
@@ -152,17 +157,6 @@ internal static class FlowUnits
                 default:
                     return value.AsBool();
             }
-        }
-
-        /// <summary>
-        /// 取对象成员的真值（条件里的 found / active）；不是对象时退回布尔真值
-        /// （文本要写成 true / 1 / no 这类，存了布尔值的对象也能判断）。
-        /// </summary>
-        private static bool MemberTruthy(Value value, string name)
-        {
-            if (value.Kind == ValueKind.@object && value.Members.TryGetValue(name, out var member))
-                return Truthy(member);
-            return Truthy(value);
         }
 
         private static bool IsEmpty(Value value) => value.Kind switch

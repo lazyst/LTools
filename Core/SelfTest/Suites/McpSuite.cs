@@ -210,9 +210,18 @@ internal static class McpSuite
         var condition = (Dictionary<string, object?>)get["condition"]!;
         var ops = (string[])condition["ops"]!;
         var needsRight = (string[])condition["needsRight"]!;
-        Check.True(ops.Contains("greater") && ops.Contains("isTrue"), "条件运算符清单完整");
-        Check.True(needsRight.Contains("greater") && !needsRight.Contains("isTrue"),
+        Check.True(ops.Contains("greater") && ops.Contains("isTrue") && ops.Contains("isFalse")
+                   && ops.Contains("notEquals") && ops.Contains("notContains")
+                   && ops.Contains("isNotEmpty"), "条件运算符清单完整");
+        Check.Equal(15, ops.Length, "条件运算符共 15 项");
+        Check.False(ops.Contains("found") || ops.Contains("notFound")
+                    || ops.Contains("active") || ops.Contains("notActive"),
+            "条件运算符不列已取消单设的 found / active 类键");
+        Check.True(needsRight.Contains("greater") && needsRight.Contains("notEquals")
+                   && needsRight.Contains("notContains") && !needsRight.Contains("isTrue")
+                   && !needsRight.Contains("isFalse") && !needsRight.Contains("isNotEmpty"),
             "needsRight 只列要右值的运算符");
+        Check.Equal(11, needsRight.Length, "needsRight 只列 11 个二元比较");
     }
 
     private static Dictionary<string, object?> CardOf(string key) =>

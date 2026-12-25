@@ -19,7 +19,7 @@ public enum ConditionMatch
 /// <remarks>
 /// 「如果」「否则如果」「条件循环」共用这一个形状，比较语义仍只有
 /// <see cref="FlowUnits.Compare.Test"/> 一处；条件和步骤参数无关（不在 <c>in</c> 里）。
-/// 一元判断（为空 / 为真 / 找到…）不用 <see cref="Right"/>。
+/// 一元判断（为空 / 不为空 / 为真 / 为假）不用 <see cref="Right"/>；否定也可用显式比较方式，取反仍保留。
 /// </remarks>
 public sealed class ConditionRow
 {
@@ -109,7 +109,7 @@ internal static class ConditionSpecs
 
     public static readonly InputSpec Op = new("op", "比较方式", ValueKind.text, InputEditor.enumList, Required: true,
         Default: Value.FromText("equals"), Options: FlowUnits.Compare.Ops,
-        Description: "一元判断（为空 / 为真 / 找到…）不用右值");
+        Description: "一元判断（为空 / 不为空 / 为真 / 为假）不用右值；否定也可用显式比较方式或勾「取反」");
 
     public static readonly InputSpec Right = new("right", "右值", Editor: InputEditor.condition,
         Description: "和左值比较的值；同样可以用「▾ 来源」选变量 / 取值结果");

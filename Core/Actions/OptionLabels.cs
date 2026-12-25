@@ -182,7 +182,9 @@ internal static class OptionLabels
         ["restore"] = "还原",
         ["resize"] = "调整到指定大小",
 
-        // —— 条件比较（flow.if / flow.while）——
+        // 条件比较（flow.if / flow.while）——
+        // equals / contains / startsWith / endsWith 与文本、数据单元共用，不能删；
+        // 显式否定 notEquals / notContains / isNotEmpty / isFalse 保留；found / active 类不再单设标签。
         ["equals"] = "等于",
         ["notEquals"] = "不等于",
         ["notContains"] = "不包含",
@@ -195,10 +197,6 @@ internal static class OptionLabels
         ["lessOrEqual"] = "小于等于",
         ["isTrue"] = "为真",
         ["isFalse"] = "为假",
-        ["found"] = "已找到",
-        ["notFound"] = "未找到",
-        ["active"] = "已激活",
-        ["notActive"] = "未激活",
 
         // —— 自动触发：事件类型（docs/triggers.md；表格「触发方式」列用短名）——
         ["window.foreground"] = "窗口切换",
