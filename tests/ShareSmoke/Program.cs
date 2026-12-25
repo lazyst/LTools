@@ -123,10 +123,10 @@ try
           && !page.Contains("原地", StringComparison.Ordinal),
         "浏览器端不再出现「电脑」「上传」「设备」或旧视角文案");
     Check(page.Contains("too_large", StringComparison.Ordinal)
-          && page.Contains("rate_limited", StringComparison.Ordinal)
           && page.Contains("storage", StringComparison.Ordinal)
-          && page.Contains("cancelled", StringComparison.Ordinal),
-        "浏览器端把 413 / 429 / 507 / 取消等错误码映射为可读说明");
+          && page.Contains("cancelled", StringComparison.Ordinal)
+          && !page.Contains("rate_limited", StringComparison.Ordinal),
+        "浏览器端把 413 / 507 / 取消等错误码映射为可读说明（不再有 rate_limited）");
     Check(page.Contains("maxUploadBytes", StringComparison.Ordinal)
           && page.Contains("单文件上限", StringComparison.Ordinal),
         "浏览器端显示主机单文件上限并预检超限");
@@ -165,14 +165,11 @@ try
           && page.Contains("主机已取消本次接收", StringComparison.Ordinal)
           && page.Contains("主机已停止接收", StringComparison.Ordinal),
         "浏览器端支持逐项失败原因 / 重试 / 取消与停止接收提示");
-    Check(page.Contains("function parseRetryAfter(raw)", StringComparison.Ordinal)
-          && page.Contains("xhr.getResponseHeader('Retry-After')", StringComparison.Ordinal)
-          && page.Contains("function waitRetry(ms)", StringComparison.Ordinal)
-          && page.Contains("const MAX_APPEND_RETRIES = 5;", StringComparison.Ordinal)
-          && page.Contains("async function appendWithRetry(path, blob)", StringComparison.Ordinal)
-          && page.Contains("setProgressPhase('主机繁忙，' + wait + ' 秒后自动重试…');", StringComparison.Ordinal)
-          && page.Contains("if (e.loaded < e.total && now - paintAt < 80) return;", StringComparison.Ordinal),
-        "浏览器端 append 遇 429 按 Retry-After 自动等待重发当前分片（有上限可取消），并节流进度 DOM 更新");
+    Check(page.Contains("xhr.upload.onprogress", StringComparison.Ordinal)
+          && page.Contains("if (e.loaded < e.total && now - paintAt < 80) return;", StringComparison.Ordinal)
+          && !page.Contains("parseRetryAfter", StringComparison.Ordinal)
+          && !page.Contains("appendWithRetry", StringComparison.Ordinal),
+        "浏览器端分片发送用 XHR 进度并节流，不再有已移除的 429 自动重试");
     Check(page.Contains("function rawUrl(", StringComparison.Ordinal)
           && page.Contains("'?client=' + encodeURIComponent(clientId())", StringComparison.Ordinal)
           && page.Contains("'&device=' + encodeURIComponent(device())", StringComparison.Ordinal)
@@ -1051,139 +1048,75 @@ try
         "取消另存为清理临时文件");
     Check(File.Exists(bigSaveSrc), "取消另存为不影响源文件");
 
-    Console.WriteLine("== 限流：分片追加独立预算 / init 独立 30 / 跨分钟恢复 ==");
-    MethodInfo resetRateLimit = serverType.GetMethod("ResetRateLimitForTests",
-        BindingFlags.NonPublic | BindingFlags.Static)!;
-    MethodInfo setRateLimitClock = serverType.GetMethod("SetRateLimitClockForTests",
-        BindingFlags.NonPublic | BindingFlags.Static)!;
-    try
+    Console.WriteLine("== 无限流：连续分片 / 状态查询 / 初始化均不 429 ==");
     {
-        // 默认预算：同一分钟 205 次 append + 穿插 /api/state 均不 429（旧规则约第 120 个请求就 429）。
-        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
-        const int rateChunks = 205;
-        const int rateChunkSize = 4096;
-        long rateTotal = (long)rateChunks * rateChunkSize;
-        byte[] rateChunk = new byte[rateChunkSize];
-        using (var rateInit = await PostJsonAs(http, "/api/upload/init",
-                   new { name = "限流默认.bin", size = rateTotal, uploadId = "rate-default-append" },
-                   "rate-client", "限流手机"))
-            Check(rateInit.IsSuccessStatusCode, "限流默认：init 成功");
+        const int manyChunks = 205;
+        const int chunkSize = 4096;
+        long chunkTotal = (long)manyChunks * chunkSize;
+        byte[] chunk = new byte[chunkSize];
+        using (var manyInit = await PostJsonAs(http, "/api/upload/init",
+                   new { name = "连续分片.bin", size = chunkTotal, uploadId = "many-chunks" },
+                   "many-client", "连续发送手机"))
+            Check(manyInit.IsSuccessStatusCode, "连续分片：init 成功");
 
         bool appendAllOk = true;
         bool interspersedStateOk = true;
         int appendBad = -1;
-        for (int i = 0; i < rateChunks; i++)
+        for (int i = 0; i < manyChunks; i++)
         {
-            using var content = new ByteArrayContent(rateChunk);
+            using var content = new ByteArrayContent(chunk);
             using HttpResponseMessage resp = await http.PostAsync(
-                $"/api/upload/append?uploadId=rate-default-append&offset={(long)i * rateChunkSize}", content);
+                $"/api/upload/append?uploadId=many-chunks&offset={(long)i * chunkSize}", content);
             if (resp.StatusCode != HttpStatusCode.OK)
             {
                 appendAllOk = false;
                 if (appendBad < 0) appendBad = i + 1;
             }
-            if ((i + 1) % 10 == 0 || i == rateChunks - 1)
+            if ((i + 1) % 10 == 0 || i == manyChunks - 1)
             {
                 using HttpResponseMessage st = await http.GetAsync("/api/state");
                 if (st.StatusCode != HttpStatusCode.OK) interspersedStateOk = false;
             }
         }
-        Check(appendAllOk, $"同一分钟连续 {rateChunks} 次 append 全部 200（不等于 429，首个失败={appendBad}）");
-        Check(interspersedStateOk, "205 次 append 期间穿插 /api/state 全部 200（不互相挤占）");
-        using (var rateFinish = await PostJson(http,
-                   "/api/upload/finish?uploadId=rate-default-append&name=" + Uri.EscapeDataString("限流默认.bin")
-                   + "&size=" + rateTotal, new { }))
-            Check(rateFinish.IsSuccessStatusCode, "限流默认：205 片后 finish 成功");
-        Check(File.Exists(Path.Combine(tempRoot, "inbox", "限流默认.bin")),
-            "限流默认：分片完整落盘");
+        Check(appendAllOk, $"同一分钟连续 {manyChunks} 次 append 全部 200（首个失败={appendBad}）");
+        Check(interspersedStateOk, $"{manyChunks} 次 append 期间穿插 /api/state 全部 200");
+        using (var manyFinish = await PostJson(http,
+                   "/api/upload/finish?uploadId=many-chunks&name=" + Uri.EscapeDataString("连续分片.bin")
+                   + "&size=" + chunkTotal, new { }))
+            Check(manyFinish.IsSuccessStatusCode, "连续分片：205 片后 finish 成功");
+        Check(File.Exists(Path.Combine(tempRoot, "inbox", "连续分片.bin")),
+            "连续分片：分片完整落盘");
 
-        // init 仍保留独立 30/min：第 31 次即使是一般预算尚未用完也 429。
-        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
-        int init429At = -1;
-        bool init429RateLimited = false;
-        bool init429HasRetryAfter = false;
-        for (int i = 1; i <= 32; i++)
+        int stateBad = 0;
+        for (int i = 0; i < 320; i++)
         {
-            using HttpResponseMessage resp = await PostJson(http, "/api/upload/init", new { name = "", size = 1 });
-            if (resp.StatusCode == HttpStatusCode.TooManyRequests && init429At < 0)
+            using HttpResponseMessage st = await http.GetAsync("/api/state");
+            if (st.StatusCode != HttpStatusCode.OK) stateBad++;
+        }
+        Check(stateBad == 0, $"连续 320 次 /api/state 全部 200（不再有 300 次/分钟上限，失败 {stateBad}）");
+
+        bool initAllOk = true;
+        int initBad = -1;
+        for (int i = 1; i <= 35; i++)
+        {
+            using HttpResponseMessage resp = await PostJsonAs(http, "/api/upload/init",
+                new { name = "批量初始化.bin", size = 4L, uploadId = "many-init" },
+                "many-client", "连续发送手机");
+            if (!resp.IsSuccessStatusCode)
             {
-                init429At = i;
-                string body = await resp.Content.ReadAsStringAsync();
-                init429RateLimited = body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal);
-                init429HasRetryAfter = resp.Headers.TryGetValues("Retry-After", out var values)
-                    && values.Any(v => int.TryParse(v, out int sec) && sec is >= 1 and <= 60);
+                initAllOk = false;
+                if (initBad < 0) initBad = i;
             }
         }
-        Check(init429At == 31, $"upload/init 仍在第 31 次触发每分钟 30 次上限（实际 {init429At}）");
-        Check(init429RateLimited && init429HasRetryAfter,
-            "init 429 返回 JSON rate_limited 与真实 Retry-After（1–60 秒）");
-
-        // append 独立预算可配置：超出预算返回 429；期间一般请求不受影响。
-        resetRateLimit.Invoke(null, new object?[] { 300, 30, 2, null });
-        byte[] capChunk = new byte[1024];
-        using (var capInit = await PostJsonAs(http, "/api/upload/init",
-                   new { name = "限流独立.bin", size = (long)capChunk.Length * 3, uploadId = "rate-cap-append" },
-                   "rate-client", "限流手机"))
-            Check(capInit.IsSuccessStatusCode, "append 预算测试：init 成功");
-        bool capFirstTwo = true;
-        for (int i = 0; i < 2; i++)
-        {
-            using var content = new ByteArrayContent(capChunk);
-            using HttpResponseMessage resp = await http.PostAsync(
-                $"/api/upload/append?uploadId=rate-cap-append&offset={(long)i * capChunk.Length}", content);
-            if (resp.StatusCode != HttpStatusCode.OK) capFirstTwo = false;
-        }
-        Check(capFirstTwo, "append 预算测试：前 2 次追加成功");
-        using (var content = new ByteArrayContent(capChunk))
-        using (HttpResponseMessage capped = await http.PostAsync(
-                   $"/api/upload/append?uploadId=rate-cap-append&offset={(long)capChunk.Length * 2}", content))
-        {
-            string body = await capped.Content.ReadAsStringAsync();
-            Check(capped.StatusCode == HttpStatusCode.TooManyRequests
-                  && body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal),
-                $"append 超出独立预算返回 429 rate_limited（实际 {(int)capped.StatusCode}：{body}）");
-            Check(capped.Headers.TryGetValues("Retry-After", out var values)
-                  && values.Any(v => int.TryParse(v, out int sec) && sec is >= 1 and <= 60),
-                "append 429 带真实的 Retry-After 秒数");
-        }
-        using (HttpResponseMessage stillState = await http.GetAsync("/api/state"))
-            Check(stillState.StatusCode == HttpStatusCode.OK,
-                "append 预算用尽时一般请求仍可用（计数互相独立）");
-        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
-        using (var content = new ByteArrayContent(capChunk))
-        using (HttpResponseMessage resumed = await http.PostAsync(
-                   $"/api/upload/append?uploadId=rate-cap-append&offset={(long)capChunk.Length * 2}", content))
-            Check(resumed.StatusCode == HttpStatusCode.OK, "复位预算后同一分片可继续追加");
-        using (var capFinish = await PostJson(http,
-                   "/api/upload/finish?uploadId=rate-cap-append&name=" + Uri.EscapeDataString("限流独立.bin")
-                   + "&size=" + ((long)capChunk.Length * 3), new { }))
-            Check(capFinish.IsSuccessStatusCode, "append 预算测试：收尾成功");
-
-        // 跨分钟：用可控时钟走到分钟末触发 429（Retry-After=剩余秒数），进入下一分钟后恢复。
-        long minute = 1_700_000;
-        long nearMinuteEnd = minute * 60_000 + 59_500;
-        resetRateLimit.Invoke(null, new object?[] { 2, 30, 6000, nearMinuteEnd });
-        using (HttpResponseMessage s1 = await http.GetAsync("/api/state"))
-            Check(s1.StatusCode == HttpStatusCode.OK, "跨分钟测试：第 1 个一般请求 200");
-        using (HttpResponseMessage s2 = await http.GetAsync("/api/state"))
-            Check(s2.StatusCode == HttpStatusCode.OK, "跨分钟测试：第 2 个一般请求 200");
-        using (HttpResponseMessage s3 = await http.GetAsync("/api/state"))
-        {
-            bool retryOne = s3.Headers.TryGetValues("Retry-After", out var vals)
-                && vals.Any(v => v == "1");
-            string body = await s3.Content.ReadAsStringAsync();
-            Check(s3.StatusCode == HttpStatusCode.TooManyRequests
-                  && retryOne
-                  && body.Contains("\"error\":\"rate_limited\"", StringComparison.Ordinal),
-                $"跨分钟测试：超过 2/min 返回 429，Retry-After 为真实剩余 1 秒（实际 {string.Join(",", vals ?? Array.Empty<string>())}）");
-        }
-        setRateLimitClock.Invoke(null, new object?[] { (minute + 1) * 60_000 + 100L });
-        using (HttpResponseMessage s4 = await http.GetAsync("/api/state"))
-            Check(s4.StatusCode == HttpStatusCode.OK, "跨分钟测试：进入下一分钟窗口后自动恢复 200");
-    }
-    finally
-    {
-        resetRateLimit.Invoke(null, new object?[] { 300, 30, 6000, null });
+        Check(initAllOk, $"连续 35 次 /api/upload/init 全部 200（不再有 30 次/分钟上限，首个失败={initBad}）");
+        using (var initChunk = new ByteArrayContent(new byte[4]))
+        using (HttpResponseMessage appended = await http.PostAsync(
+                   "/api/upload/append?uploadId=many-init&offset=0", initChunk))
+            Check(appended.StatusCode == HttpStatusCode.OK, "批量初始化后追加成功");
+        using (var initFinish = await PostJson(http,
+                   "/api/upload/finish?uploadId=many-init&name=" + Uri.EscapeDataString("批量初始化.bin")
+                   + "&size=4", new { }))
+            Check(initFinish.IsSuccessStatusCode, "批量初始化：finish 成功");
     }
 
     Console.WriteLine("== 需要确认 ==");

@@ -193,8 +193,8 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 临时数据根（`%TEMP%`），反射启动 `ShareServer`（随机端口），断言：页面与 `/api/state`、
 清单外路径 404、原件下载字节一致并声明 `Accept-Ranges`、分片上传中断后带 `offset` 续传、
 `sha256` 不匹配 422、重复 finish 404、不接受（block）403 + 需要确认的代答拒绝 / 允许、令牌关闭 / 打开两种形态（根路径提示页、
-无令牌 401、带令牌 200）；手机发来的文字只落 `inbox/`、**不进**发送清单；限流三套独立预算（205 次 append 穿插
-`/api/state` 全部 200、`upload/init` 第 31 次 429、append 独立预算 429 + 真实 `Retry-After`、可控时钟跨分钟恢复）；页面源码断言覆盖
+无令牌 401、带令牌 200）；手机发来的文字只落 `inbox/`、**不进**发送清单；服务端不限流（205 次 append 穿插
+`/api/state`、连续 320 次 `/api/state`、连续 35 次 `upload/init` 全部 200，不出现 429）；页面源码断言覆盖
 浏览器超限 `alertdialog` 弹窗（选文件 / 发送预检 / 413 `too_large`、前 5 项 + 其余数量、知道了 / Esc / 遮罩、焦点恢复、无限上限）。用
 `FrameworkReference Microsoft.AspNetCore.App`，因为 Kestrel 的共享框架不在默认输出里。
 
@@ -249,7 +249,7 @@ dotnet run --no-build                     # 27 条，约 2 秒
 
 在进程内 `ApiHost.Start` 起真 Kestrel（环回 + 空闲端口），只用 HTTP 客户端打：探活不要令牌、没 / 错令牌 401、
 Host 不是环回 403、POST 非 JSON 415、坏 JSON / 缺 action 400、动作 / 运行不存在 404、SSE 先发 `: connected`、
-超过限额 429；再以 `AllowExec=false` 重启验「只读档 POST 一律 403、GET 照常」。
+连续 140 次请求不触发限流；再以 `AllowExec=false` 重启验「只读档 POST 一律 403、GET 照常」。
 不写仓库数据：`api/` 落在冒烟自己的 `bin` 下。
 
 ### `UiGallery`（UiKit 视觉画廊：真实组件离屏出图）

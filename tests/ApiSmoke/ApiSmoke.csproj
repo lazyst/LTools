@@ -2,7 +2,7 @@
 
   <!--
     本地接口（HTTP / SSE）的端到端冒烟，不进 CI：
-    - 真起 Kestrel（环回 + 空闲端口），验探活 / 鉴权 / Host / Content-Type / 404 / 限流 / SSE
+    - 真起 Kestrel（环回 + 空闲端口），验探活 / 鉴权 / Host / Content-Type / 404 / SSE / 不限流
     - 只读档（AllowExec=false）：POST 一律 403，GET 照常
     - 之前先构建产品：dotnet build -p:NoWin32Manifest=true
         cd tests\ApiSmoke；dotnet build -v q；dotnet run（no-build 可跳过重编）

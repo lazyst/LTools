@@ -10,7 +10,7 @@ using LTools.Features.Running;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 本地接口的纯逻辑：令牌形状 / 比较 / 打码、端口归一、限流窗口、链路命令、SSE 事件名。
+/// 本地接口的纯逻辑：令牌形状 / 比较 / 打码、端口归一、链路命令、SSE 事件名。
 /// 真 Kestrel 收发靠 <c>tests/ApiSmoke</c>。
 /// </summary>
 internal static class ApiSuite
@@ -19,7 +19,6 @@ internal static class ApiSuite
     {
         cases.Add(new("api", "接口令牌：生成 / 定长比较 / 打码", Tokens));
         cases.Add(new("api", "接口端口归一到 1024–65535，且不撞 MCP", Ports));
-        cases.Add(new("api", "接口限流：窗口内限额 / 跨窗口恢复 / 按来源分开", RateLimits));
         cases.Add(new("api", "接口链路命令：三条各有归属", LinkCommands));
         cases.Add(new("api", "SSE 事件名按运行状态映射", EventNames));
     }
@@ -63,30 +62,6 @@ internal static class ApiSuite
         Check.Equal(65535, ApiSettings.NormalizePort(65535), "65535 是上限");
         Check.Equal(ApiSettings.DefaultPort, ApiSettings.NormalizePort(65536), "65536 越界");
         Check.Equal(ApiSettings.DefaultPort, ApiSettings.NormalizePort(-1), "负数越界");
-    }
-
-    private static void RateLimits()
-    {
-        var limiter = new ApiRateLimiter(limit: 3, windowMs: 10_000);
-
-        Check.True(limiter.TryAcquire("127.0.0.1", 0), "窗口内第 1 次");
-        Check.True(limiter.TryAcquire("127.0.0.1", 100), "窗口内第 2 次");
-        Check.True(limiter.TryAcquire("127.0.0.1", 200), "窗口内第 3 次");
-        Check.False(limiter.TryAcquire("127.0.0.1", 300), "第 4 次超额");
-        Check.False(limiter.TryAcquire("127.0.0.1", 9_999), "窗口没走完还是超额");
-
-        Check.True(limiter.TryAcquire("::1", 300), "另一个来源有自己的窗口");
-        Check.True(limiter.TryAcquire("::1", 300), "另一个来源的第 2 次");
-        Check.True(limiter.TryAcquire("::1", 301), "另一个来源的第 3 次");
-        Check.False(limiter.TryAcquire("::1", 302), "另一个来源也有同样的限额");
-
-        Check.True(limiter.TryAcquire("127.0.0.1", 10_000), "跨窗口恢复");
-        Check.True(limiter.TryAcquire("127.0.0.1", 10_001), "新窗口第 2 次");
-        Check.True(limiter.TryAcquire("127.0.0.1", 10_002), "新窗口第 3 次");
-        Check.False(limiter.TryAcquire("127.0.0.1", 10_003), "新窗口第 4 次再超额");
-
-        Check.Equal(6, limiter.RetryAfterSeconds("127.0.0.1", 14_000), "Retry-After 按窗口剩余秒数向上取整");
-        Check.Equal(1, limiter.RetryAfterSeconds("unknown", 0), "没记录的来源至少回 1 秒");
     }
 
     private static void LinkCommands()

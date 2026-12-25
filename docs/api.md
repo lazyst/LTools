@@ -32,7 +32,7 @@ Authorization: Bearer la_...
 也接受 `X-LTools-Token`。比较是定长的；日志 / 回执 / 审计只出现打码形态。
 
 服务只接受环回地址与 `Host: 127.0.0.1 / localhost / ::1`；请求体上限 1 MB；POST 必须是
-`Content-Type: application/json`（空 POST 除外，比如停止运行）；同一来源 10 秒最多 120 次请求，超出回 429 + `Retry-After`；
+`Content-Type: application/json`（空 POST 除外，比如停止运行）；
 不开 CORS。`GET /api` 是唯一不要令牌的地址，只回名字与版本。
 
 ## 3. 路由

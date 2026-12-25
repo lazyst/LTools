@@ -11,7 +11,7 @@ namespace ApiSmoke;
 
 /// <summary>
 /// 本地接口端到端：真起 Kestrel（环回 + 空闲端口），只用 HTTP 客户端打。
-/// 鉴权 / Host / Content-Type / 404 / 限流 / SSE / 只读档各走一遍。
+/// 鉴权 / Host / Content-Type / 404 / SSE / 只读档各走一遍。
 /// </summary>
 internal static class Program
 {
@@ -115,14 +115,14 @@ internal static class Program
 
         await CheckSse(http);
 
-        // 限流放最后：这一窗口后面的请求都会被拒，别影响前面的断言。
-        int limited = 0;
+        // 不限流：连续高频请求全部 200。
+        int rejected = 0;
         for (int i = 0; i < 140; i++)
         {
             Reply reply = await Send(http, HttpMethod.Get, "/api/runs", Token);
-            if (reply.Status == HttpStatusCode.TooManyRequests) limited++;
+            if (reply.Status != HttpStatusCode.OK) rejected++;
         }
-        Check("超过限额 → 429", limited > 0, $"429 × {limited}");
+        Check("连续 140 次请求不触发限流", rejected == 0, $"非 200 × {rejected}");
     }
 
     private static async Task CheckSse(HttpClient http)

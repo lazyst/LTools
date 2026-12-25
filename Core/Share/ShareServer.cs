@@ -36,24 +36,8 @@ namespace LTools.Core.Share;
 /// </remarks>
 internal static class ShareServer
 {
-    /// <summary>每个连接端 IP 每分钟的一般请求预算（页面 / 状态轮询 / 文本 / 收尾 / 下载等）。</summary>
-    private const int DefaultPerMinute = 300;
-
-    /// <summary>每分钟最多「开始」多少次接收（一次选二十个文件也算得下）；分片追加不计数。</summary>
-    private const int DefaultUploadsPerMinute = 30;
-
-    /// <summary>分片追加的独立预算：8 MB 分片约 47 GB/分钟，单连接端 2.89 GB（约 370 片）不会撞限流。</summary>
-    private const int DefaultAppendPerMinute = 6000;
-
     /// <summary>分片追加的流式读写缓冲：1 MiB 降低 syscall 与调度开销，用 ArrayPool 避免大对象堆分配。</summary>
     private const int AppendBufferSize = 1024 * 1024;
-
-    private enum RateLimitKind
-    {
-        General,
-        UploadStart,
-        Append,
-    }
 
     private static readonly object Gate = new();
     private static readonly object ApplyGate = new();
@@ -359,25 +343,6 @@ internal static class ShareServer
             // 每个连接端带持久 clientId + 临时昵称（优先请求头，原生下载退回查询参数）；
             // 只用于显示「来自谁」，不是鉴权。
             RememberPeer(ctx, remote);
-
-            // 一般请求按 IP 限流；upload/init 另有独立的每分钟开始次数上限；
-            // 8 MB 分片追加走自己的充足预算，不挤占也不会撞上一般请求上限。
-            RateLimitKind limitKind = path == "/api/upload/append"
-                ? RateLimitKind.Append
-                : path == "/api/upload/init" ? RateLimitKind.UploadStart : RateLimitKind.General;
-            if (!RateLimit.Allow(remote, limitKind, out int retryAfter))
-            {
-                ctx.Response.Headers.RetryAfter = retryAfter.ToString();
-                if (path.StartsWithSegments("/api"))
-                {
-                    ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                    ctx.Response.ContentType = "application/json; charset=utf-8";
-                    await ctx.Response.WriteAsync(JsonSerializer.Serialize(new { ok = false, error = "rate_limited" }, JsonOut));
-                    return;
-                }
-                ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                return;
-            }
 
             ShareOptions current = Options;
             if (current.RequireToken)
@@ -1381,89 +1346,4 @@ internal static class ShareServer
         "<p style=\"color:#6B7280\">请使用带令牌的完整地址，或扫描主机上显示的二维码。</p>" +
         "</body>";
 
-    // ============ 限流 ============
-
-    /// <summary>测试专用：清空限流计数并可选覆盖限额 / 时钟；结束时用默认参数复位。</summary>
-    internal static void ResetRateLimitForTests(
-        int perMinute = DefaultPerMinute,
-        int uploadsPerMinute = DefaultUploadsPerMinute,
-        int appendPerMinute = DefaultAppendPerMinute,
-        long? clockMs = null)
-    {
-        RateLimit.ResetForTests(perMinute, uploadsPerMinute, appendPerMinute, clockMs);
-    }
-
-    /// <summary>测试专用：推进 / 回退限流时钟（不清空计数），用来验证跨分钟恢复。</summary>
-    internal static void SetRateLimitClockForTests(long? clockMs)
-    {
-        RateLimit.SetClockForTests(clockMs);
-    }
-
-    private static class RateLimit
-    {
-        private static readonly ConcurrentDictionary<string, Counter> Map = new();
-        private static int _perMinute = DefaultPerMinute;
-        private static int _uploadsPerMinute = DefaultUploadsPerMinute;
-        private static int _appendsPerMinute = DefaultAppendPerMinute;
-        private static long _clockOverrideMs = long.MinValue;
-
-        private sealed class Counter
-        {
-            public long Minute;
-            public int Requests;
-            public int UploadStarts;
-            public int Appends;
-        }
-
-        private static long NowMs()
-        {
-            long clock = System.Threading.Volatile.Read(ref _clockOverrideMs);
-            return clock == long.MinValue ? Environment.TickCount64 : clock;
-        }
-
-        public static bool Allow(IPAddress? ip, RateLimitKind kind, out int retryAfterSeconds)
-        {
-            long now = NowMs();
-            long minute = now / 60_000;
-            long inMinute = now % 60_000;
-            if (inMinute < 0) inMinute += 60_000;
-            retryAfterSeconds = (int)Math.Clamp((60_000 - inMinute + 999) / 1000, 1, 60);
-
-            string key = ip?.ToString() ?? "unknown";
-            int perMinute = System.Threading.Volatile.Read(ref _perMinute);
-            int uploadsPerMinute = System.Threading.Volatile.Read(ref _uploadsPerMinute);
-            int appendsPerMinute = System.Threading.Volatile.Read(ref _appendsPerMinute);
-
-            Counter counter = Map.GetOrAdd(key, _ => new Counter { Minute = minute });
-            lock (counter)
-            {
-                if (counter.Minute != minute)
-                {
-                    counter.Minute = minute;
-                    counter.Requests = 0;
-                    counter.UploadStarts = 0;
-                    counter.Appends = 0;
-                }
-
-                if (kind == RateLimitKind.Append) return ++counter.Appends <= appendsPerMinute;
-                if (++counter.Requests > perMinute) return false;
-                if (kind == RateLimitKind.UploadStart && ++counter.UploadStarts > uploadsPerMinute) return false;
-                return true;
-            }
-        }
-
-        internal static void ResetForTests(int perMinute, int uploadsPerMinute, int appendsPerMinute, long? clockMs)
-        {
-            Map.Clear();
-            System.Threading.Volatile.Write(ref _perMinute, Math.Max(1, perMinute));
-            System.Threading.Volatile.Write(ref _uploadsPerMinute, Math.Max(1, uploadsPerMinute));
-            System.Threading.Volatile.Write(ref _appendsPerMinute, Math.Max(1, appendsPerMinute));
-            SetClockForTests(clockMs);
-        }
-
-        internal static void SetClockForTests(long? clockMs)
-        {
-            System.Threading.Volatile.Write(ref _clockOverrideMs, clockMs ?? long.MinValue);
-        }
-    }
 }

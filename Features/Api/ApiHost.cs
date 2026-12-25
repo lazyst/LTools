@@ -27,7 +27,7 @@ namespace LTools.Features.Api;
 /// </para>
 /// <para>
 /// 威胁模型：同用户的本地进程拿到令牌就能执行管理员动作；文件 ACL 只挡其他用户，**不宣称强隔离**。
-/// 所以默认关闭、<see cref="ApiSettings.AllowExec"/> 单独开、只绑环回、限流、校验 Host / Content-Type / 请求体。
+/// 所以默认关闭、<see cref="ApiSettings.AllowExec"/> 单独开、只绑环回、校验 Host / Content-Type / 请求体。
 /// </para>
 /// <para>
 /// 关停纪律与 MCP 相同：<see cref="Stop"/> 只把关停排后台，绝不在调用线程上等（UI 线程 / 链路 5 秒超时）。
@@ -37,10 +37,6 @@ internal static class ApiHost
 {
     private const long MaxBodyBytes = 1024 * 1024;
     private const int SseQueue = 256;
-
-    /// <summary>一个来源 10 秒内最多 120 次请求：够脚本正常用，也不给猜令牌留空间。</summary>
-    private const int RateLimit = 120;
-    private const int RateWindowSeconds = 10;
 
     private static readonly object Gate = new();
     private static readonly object ApplyGate = new();
@@ -110,7 +106,6 @@ internal static class ApiHost
         string url = $"http://127.0.0.1:{settings.Port}";
         string token = settings.Token;
         bool allowExec = settings.AllowExec;
-        ApiRateLimiter limiter = new(RateLimit, RateWindowSeconds * 1000L);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -151,15 +146,6 @@ internal static class ApiHost
             if (ctx.Request.ContentLength is > MaxBodyBytes)
             {
                 ctx.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                return;
-            }
-
-            string client = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            long now = Environment.TickCount64;
-            if (!limiter.TryAcquire(client, now))
-            {
-                ctx.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(client, now).ToString();
-                ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 return;
             }
 

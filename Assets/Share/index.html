@@ -1226,7 +1226,6 @@
       busy: '主机正忙，请稍后重试',
       unapproved: '本次发送未获主机允许，请重新发送',
       too_large: '文件超过主机单文件上限' + (limit ? '（' + limit + '）' : ''),
-      rate_limited: '请求过于频繁，请稍后重试',
       offset: '断点位置不一致，请重新发送',
       cancelled: '主机已取消本次接收',
       size: '文件大小不符，请重新选择文件',
@@ -1242,7 +1241,6 @@
     };
     if (code && map[code]) return map[code];
     if (status === 413) return '文件超过主机单文件上限' + (limit ? '（' + limit + '）' : '');
-    if (status === 429) return '请求过于频繁，请稍后重试';
     if (status === 507) return '主机磁盘空间不足，无法保存本次内容';
     if (status === 401) return '链接已更新，请重新扫码';
     if (status === 403) return '主机拒绝了本次发送';
@@ -1268,7 +1266,6 @@
     err.status = r.status;
     err.code = info.code || '';
     err.limit = info.limit || '';
-    if (r.status === 429) err.retryAfter = parseRetryAfter(r.headers.get('Retry-After'));
     return err;
   }
 
@@ -1308,7 +1305,6 @@
           err.status = xhr.status;
           err.code = info.code || '';
           err.limit = info.limit || '';
-          if (xhr.status === 429) err.retryAfter = parseRetryAfter(xhr.getResponseHeader('Retry-After'));
           reject(err);
         }
       };
@@ -1328,47 +1324,6 @@
     const e = new Error('已取消');
     e.name = 'AbortError';
     return e;
-  }
-
-  function parseRetryAfter(raw) {
-    const n = Number(raw);
-    if (!isFinite(n) || n <= 0) return 2;
-    return Math.min(60, Math.max(1, Math.ceil(n)));
-  }
-
-  function waitRetry(ms) {
-    return new Promise(function (resolve, reject) {
-      const signal = abort ? abort.signal : null;
-      if (signal && signal.aborted) { reject(abortError()); return; }
-      let timer = 0;
-      function done() {
-        if (signal) signal.removeEventListener('abort', onAbort);
-        resolve();
-      }
-      function onAbort() {
-        clearTimeout(timer);
-        reject(abortError());
-      }
-      if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      timer = setTimeout(done, ms);
-    });
-  }
-
-  // 追加分片若仍被限流（异常 / 共享 IP），按 Retry-After 自动等待并重发当前分片；有上限且可取消。
-  const MAX_APPEND_RETRIES = 5;
-  async function appendWithRetry(path, blob) {
-    let retries = 0;
-    for (;;) {
-      try {
-        return await xhrAppend(path, blob);
-      } catch (e) {
-        if (!e || e.status !== 429 || retries >= MAX_APPEND_RETRIES) throw e;
-        retries++;
-        const wait = e.retryAfter || 2;
-        setProgressPhase('主机繁忙，' + wait + ' 秒后自动重试…');
-        await waitRetry(wait * 1000);
-      }
-    }
   }
 
   // ---------- 发送（文本 + 待发送的文件，按顺序逐项发送） ----------
@@ -1399,7 +1354,7 @@
     while (offset < file.size) {
       const end = Math.min(offset + CHUNK, file.size);
       progress.baseDone = offset;
-      const res = await appendWithRetry(
+      const res = await xhrAppend(
         '/api/upload/append?uploadId=' + encodeURIComponent(init.uploadId) + '&offset=' + offset,
         file.slice(offset, end));
       offset = typeof res.offset === 'number' ? res.offset : end;
