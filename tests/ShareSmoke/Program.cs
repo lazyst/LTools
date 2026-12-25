@@ -8,6 +8,7 @@ using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LTools.Core.Share;
 using ShareSmoke;
 
@@ -32,6 +33,14 @@ void Check(bool condition, string message)
 {
     if (condition) { passed++; Console.WriteLine("  ✓ " + message); }
     else { failed++; Console.WriteLine("  ✗ " + message); }
+}
+
+static List<string> JsArray(string page, string name)
+{
+    Match match = Regex.Match(page, @"const\s+" + Regex.Escape(name) + @"\s*=\s*\[(.*?)\];", RegexOptions.Singleline);
+    return match.Success
+        ? Regex.Matches(match.Groups[1].Value, @"'([^']*)'").Select(m => m.Groups[1].Value).ToList()
+        : new List<string>();
 }
 
 string repo = FindRepoRoot();
@@ -216,6 +225,43 @@ try
           && page.Contains("已取消修改本端昵称", StringComparison.Ordinal)
           && page.Contains("保存失败", StringComparison.Ordinal),
         "本端昵称改为页面内弹层（保存 / 取消 / 失败 / Esc / 遮罩），不再使用原生 prompt");
+    List<string> adjectives = JsArray(page, "ALIAS_ADJECTIVES");
+    List<string> nouns = JsArray(page, "ALIAS_NOUNS");
+    Check(adjectives.Count == 48 && adjectives.Distinct().Count() == 48
+          && nouns.Count == 40 && nouns.Distinct().Count() == 40
+          && adjectives.Concat(nouns).All(w => w.Length >= 1 && w.Length <= 4 && !w.Contains('的')),
+        "随机昵称词表为 48 个形容词 × 40 个名词，全部去重且不含「的」字符");
+    Check(!page.Contains("guessDevice", StringComparison.Ordinal)
+          && page.Contains("function randomIndex(n)", StringComparison.Ordinal)
+          && page.Contains("c.getRandomValues(buf);", StringComparison.Ordinal)
+          && page.Contains("Math.floor(Math.random() * n)", StringComparison.Ordinal)
+          && page.Contains("function randomAlias()", StringComparison.Ordinal)
+          && page.Contains("+ '的'", StringComparison.Ordinal)
+          && page.Contains("let nickCache = '';", StringComparison.Ordinal)
+          && page.Contains("nickCache || cleanNick(storageGet('ltools.share.device'))", StringComparison.Ordinal)
+          && page.Contains("storageGet('ltools.share.deviceAuto') === '1'", StringComparison.Ordinal)
+          && page.Contains("storageSet('ltools.share.deviceAuto', '1')", StringComparison.Ordinal)
+          && page.Contains("storageRemove('ltools.share.deviceAuto')", StringComparison.Ordinal),
+        "连接端默认昵称改为随机「形容词 + 的 + 名词」，带内存与 localStorage 兜底及自动标记，不再按 UA 猜测、不迁移旧昵称");
+    Check(page.Contains("id=\"nickSwap\"", StringComparison.Ordinal)
+          && page.Contains("aria-label=\"随机换一个新昵称\"", StringComparison.Ordinal)
+          && page.Contains(">换一个</button>", StringComparison.Ordinal)
+          && page.Contains("function swapNickname()", StringComparison.Ordinal)
+          && page.Contains("$('nickInput').value = randomAliasDraft($('nickInput').value);", StringComparison.Ordinal)
+          && page.Contains("$('nickSwap').addEventListener('click', swapNickname);", StringComparison.Ordinal)
+          && page.Contains("首次打开会自动生成「形容词 + 的 + 名词」", StringComparison.Ordinal)
+          && page.Contains("输入本端昵称，或点「换一个」", StringComparison.Ordinal)
+          && page.Contains(".modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap}", StringComparison.Ordinal)
+          && page.Contains(".modal-actions .btn{min-height:42px;min-width:88px}", StringComparison.Ordinal),
+        "昵称弹层新增「换一个」草稿按钮与书面说明，按钮触控 ≥40px 且窄屏可换行");
+    Check(page.Contains("function reconcileAutoNick()", StringComparison.Ordinal)
+          && page.Contains("const renamed = reconcileAutoNick();", StringComparison.Ordinal)
+          && page.Contains("p.clientId === selfId", StringComparison.Ordinal)
+          && page.Contains("for (let i = 0; i < 8; i++) {", StringComparison.Ordinal)
+          && page.Contains("if (renamed) setTimeout(function () { if (!authLost) poll(); }, 0);", StringComparison.Ordinal)
+          && page.Contains("applyDevice(next, false);", StringComparison.Ordinal)
+          && page.Contains("setNickAuto(false);", StringComparison.Ordinal),
+        "首次同步用现有 peers 对自动昵称避重（其它 clientId、最多 8 次），改名后再 poll，手动保存清除自动标记");
     Check(page.Contains("id=\"batchResult\"", StringComparison.Ordinal)
           && page.Contains("本次发送结果", StringComparison.Ordinal)
           && page.Contains("已保存为 ", StringComparison.Ordinal)

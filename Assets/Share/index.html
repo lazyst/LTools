@@ -219,8 +219,9 @@
   }
   .modal input[type="text"]:focus{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
   .modal-err{min-height:18px;color:var(--danger);font-size:12px;margin-top:6px}
-  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap}
   .modal-actions .btn{min-height:42px;min-width:88px}
+  .modal-actions #nickSwap{margin-right:auto}
   .oversize-list{margin:8px 0 6px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--alt);font-size:12.5px}
   .oversize-item{display:flex;justify-content:space-between;gap:12px;padding:3px 0;min-width:0}
   .oversize-item + .oversize-item{border-top:1px solid var(--border)}
@@ -368,11 +369,12 @@
 <div class="modal-backdrop" id="nickModal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="nickTitle" aria-describedby="nickDesc">
     <h2 id="nickTitle">修改本端昵称</h2>
-    <p class="hint" id="nickDesc">仅用于主机显示「来自 …」，最长 40 个字符；不会作为身份认证依据。</p>
+    <p class="hint" id="nickDesc">首次打开会自动生成「形容词 + 的 + 名词」的随机昵称；可自行修改或点「换一个」，最长 40 个字符。仅用于主机显示「来自 …」，不会作为身份认证依据。</p>
     <label class="field-label" for="nickInput">本端昵称</label>
-    <input type="text" id="nickInput" maxlength="40" autocomplete="off" placeholder="输入本端昵称">
+    <input type="text" id="nickInput" maxlength="40" autocomplete="off" placeholder="输入本端昵称，或点「换一个」">
     <div class="modal-err" id="nickErr" role="alert"></div>
     <div class="modal-actions">
+      <button type="button" class="btn" id="nickSwap" aria-label="随机换一个新昵称">换一个</button>
       <button type="button" class="btn" id="nickCancel">取消</button>
       <button type="button" class="btn primary" id="nickSave">保存</button>
     </div>
@@ -440,14 +442,69 @@
   }
 
   // ---------- 连接端身份（持久 clientId + 临时昵称；仅用于显示来源，不作为身份认证） ----------
-  function guessDevice() {
-    const ua = navigator.userAgent || '';
-    if (/iPhone/.test(ua)) return 'iPhone';
-    if (/iPad/.test(ua)) return 'iPad';
-    if (/Android/.test(ua)) return 'Android';
-    if (/Windows/.test(ua)) return 'Windows';
-    if (/Macintosh|Mac OS/.test(ua)) return 'Mac';
-    return '浏览器';
+  // 随机昵称词表：48 个形容词 × 40 个名词 = 1920 种组合，固定「形容词的名词」。
+  // 词表自写、全部不重复；已有本地昵称保持原样，不迁移。
+  const ALIAS_ADJECTIVES = [
+    '倔强', '机灵', '沉稳', '悠哉', '认真', '好奇', '温柔', '勇敢',
+    '安静', '乐观', '清爽', '俏皮', '踏实', '从容', '明亮', '轻快',
+    '机敏', '诚恳', '大方', '专注', '自在', '神气', '勤快', '憨厚',
+    '灵动', '惬意', '爽朗', '细致', '热情', '淡定', '利落', '温和',
+    '爽快', '坦然', '活泼', '机智', '谦虚', '朴实', '体贴', '开朗',
+    '细心', '果敢', '潇洒', '恬静', '敏捷', '诚挚', '精神', '轻巧'
+  ];
+  const ALIAS_NOUNS = [
+    '苹果', '香蕉', '橙子', '草莓', '葡萄', '西瓜', '柠檬', '芒果',
+    '桃子', '梨', '樱桃', '椰子', '菠萝', '猕猴桃', '石榴', '柚子',
+    '蓝莓', '覆盆子', '番茄', '南瓜', '玉米', '土豆', '胡萝卜', '蘑菇',
+    '西兰花', '青豆', '哈密瓜', '火龙果', '荔枝', '柿子', '山楂', '桑葚',
+    '杏子', '李子', '甘蔗', '莲藕', '冬瓜', '黄瓜', '茄子', '甜椒'
+  ];
+  let nickCache = '';
+  let nickAutoCache = null;
+  function randomIndex(n) {
+    if (!(n > 0)) return 0;
+    const c = window.crypto || null;
+    if (c && typeof c.getRandomValues === 'function' && typeof Uint32Array === 'function') {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / n) * n;
+      for (let i = 0; i < 32; i++) {
+        c.getRandomValues(buf);
+        if (buf[0] < limit) return buf[0] % n;
+      }
+    }
+    return Math.floor(Math.random() * n);
+  }
+  function randomAlias() {
+    return ALIAS_ADJECTIVES[randomIndex(ALIAS_ADJECTIVES.length)]
+      + '的'
+      + ALIAS_NOUNS[randomIndex(ALIAS_NOUNS.length)];
+  }
+  function randomAliasDraft(current) {
+    const cur = cleanNick(current);
+    for (let i = 0; i < 8; i++) {
+      const next = randomAlias();
+      if (next !== cur) return next;
+    }
+    return randomAlias();
+  }
+  function storageRemove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* 无痕模式等 */ }
+  }
+  function nickIsAuto() {
+    if (nickAutoCache === null) nickAutoCache = storageGet('ltools.share.deviceAuto') === '1' ? '1' : '';
+    return nickAutoCache === '1';
+  }
+  function setNickAuto(auto) {
+    nickAutoCache = auto ? '1' : '';
+    if (auto) storageSet('ltools.share.deviceAuto', '1');
+    else storageRemove('ltools.share.deviceAuto');
+  }
+  function applyDevice(next, auto) {
+    const value = cleanNick(next);
+    nickCache = value;
+    storageSet('ltools.share.device', value);
+    setNickAuto(auto);
+    return value;
   }
   function storageGet(key) {
     try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
@@ -470,11 +527,9 @@
     return v;
   }
   function device() {
-    let v = cleanNick(storageGet('ltools.share.device'));
-    if (!v) {
-      v = guessDevice();
-      storageSet('ltools.share.device', v);
-    }
+    let v = nickCache || cleanNick(storageGet('ltools.share.device'));
+    if (!v) v = applyDevice(randomAlias(), true);
+    else nickCache = v;
     return v;
   }
   function headers(extra) {
@@ -487,6 +542,40 @@
   }
   function renderDevice() {
     $('device').textContent = '本端昵称：' + device();
+  }
+  function otherPeerNames() {
+    const selfId = clientId();
+    const names = Object.create(null);
+    (data.peers || []).forEach(function (p) {
+      if (!p || p.clientId === selfId) return;
+      const name = cleanNick(p.name);
+      if (name) names[name] = true;
+    });
+    return names;
+  }
+  function pickAliasAvoiding(cur, taken) {
+    let last = '';
+    for (let i = 0; i < 8; i++) {
+      const next = randomAlias();
+      if (next === cur) continue;
+      last = next;
+      if (!taken[next]) return next;
+    }
+    return last;
+  }
+  // 仅对首次自动生成的默认昵称避让同房间重名；手动保存后不再自动改名。
+  function reconcileAutoNick() {
+    if (!nickIsAuto()) return false;
+    const cur = device();
+    const taken = otherPeerNames();
+    if (!taken[cur]) {
+      setNickAuto(false);
+      return false;
+    }
+    const next = pickAliasAvoiding(cur, taken);
+    if (next && !taken[next]) applyDevice(next, true);
+    else applyDevice(next || randomAlias(), false);
+    return true;
   }
 
   // ---------- 本端昵称弹层 ----------
@@ -513,10 +602,15 @@
     }
     if (showCancel) toast('已取消修改本端昵称');
   }
+  function swapNickname() {
+    $('nickInput').value = randomAliasDraft($('nickInput').value);
+    showNickError('');
+  }
   async function saveNickname() {
     const next = cleanNick($('nickInput').value);
     if (!next) { showNickError('本端昵称不能为空，请输入昵称。'); return; }
     if (next === device()) {
+      setNickAuto(false);
       closeNickModal(false);
       toast('本端昵称未更改');
       return;
@@ -524,7 +618,7 @@
     const saveBtn = $('nickSave');
     saveBtn.disabled = true;
     saveBtn.textContent = '保存中…';
-    storageSet('ltools.share.device', next);
+    applyDevice(next, false);
     renderDevice();
     let ok = false;
     try {
@@ -545,6 +639,7 @@
     }
   }
   $('device').addEventListener('click', openNickModal);
+  $('nickSwap').addEventListener('click', swapNickname);
   $('nickCancel').addEventListener('click', function () { closeNickModal(true); });
   $('nickSave').addEventListener('click', saveNickname);
   $('nickInput').addEventListener('input', function () { showNickError(''); });
@@ -1092,10 +1187,12 @@
       data = await r.json();
       connected = true;
       authLost = false;
+      const renamed = reconcileAutoNick();
       setConn(true, '已连接');
       hideBanner();
       render();
       if (!sending) checkPending();
+      if (renamed) setTimeout(function () { if (!authLost) poll(); }, 0);
       return true;
     } catch (e) {
       connected = false;
