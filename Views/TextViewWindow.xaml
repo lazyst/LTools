@@ -30,6 +30,8 @@
         <!-- 正文：只读模式不可编辑（仍可选中复制），读写模式可编辑。
              底色也跟着变：只读偏灰（不像输入框），可编辑纯白。
              正文用 SyntaxEditor（AvalonEdit）：按内容格式高亮 + 行号；纯文本不着色。
+             字号默认 16、只在正文缩放（源码与 Markdown 预览共用 ui.json 的 TextWindowFontSize）；
+             窗口 FontSize 留给标题栏 / 底栏 / 查找条，不跟着缩放。
              Markdown 格式可把同一份源码渲染成只读文档，底部「预览」开关来回切。
              可编辑 Markdown 时额外给一行工具栏、查找 / 替换条与书写辅助（与速记共用一套逻辑）。 -->
         <Border x:Name="BodyHost" Grid.Row="1" Margin="12,6,12,0"
@@ -54,7 +56,7 @@
                                  SelectionBrush="{StaticResource EditorSelectionBrush}" SelectionOpacity="0.4"
                                  AcceptsTab="False" BorderThickness="0" Background="Transparent"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                 FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
+                                 FontFamily="{StaticResource UiFont}"
                                  Padding="12,10,12,10" SpellCheck.IsEnabled="False"
                                  ToolTip="只读预览 · 双击选中文本"
                                  ScrollViewer.ScrollChanged="MarkdownView_ScrollChanged"

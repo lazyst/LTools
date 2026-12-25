@@ -59,6 +59,7 @@ internal static class TextWindowService
             else
             {
                 // 用户在窗口里手动换过格式就尊重他；没换过则跟随这次动作参数。
+                existing.ApplySavedFontSize();
                 existing.ApplyLanguage(language);
                 if (append) existing.AppendContent(text, baseDirectory);
                 else existing.SetContent(text, baseDirectory);

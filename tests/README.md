@@ -296,12 +296,16 @@ dotnet run                                # 14 条，约 2 秒
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 216 条，约 35 秒
+dotnet run                                # 227 条，约 35 秒
 ```
 
 真开一扇 `TextViewWindow`（窗口行为本身不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
 置顶并发出事件（图钉图标跟着变）；真最小化后用 `GetWindowRect` 判断屏幕上**没有**留下
 「小 + 靠左」的矩形（旧实现无任务栏按钮时是 `0,986 199×34` 那种小标题栏），还原后窗口还在。
+配置路径指到临时目录（`%TEMP%\opencode\textwindow-smoke\config`），窗口偏好写盘不碰用户数据根。
+正字段（`Program.Markdown.cs`）验默认字号 16、Ctrl+滚轮（`ZoomBy`）放大到 18 并写进临时 `ui.json`、
+预览共用同一字号且窗口其它 UI 不缩放、已打开的兄弟窗口同步、重开 / `TextViewWindow.ForEditor` 沿用 18、
+Ctrl+0 回 16 并写回默认值。
 拿不到 DIP/物理像素的换算时别看 `SystemParameters.WorkArea`（它是 DIP，125% 缩放会差一截），
 按物理窗口矩形直接判。
 

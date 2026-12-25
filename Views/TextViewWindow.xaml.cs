@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Features;
 
 namespace LTools.Views;
 
@@ -31,6 +32,8 @@ namespace LTools.Views;
 /// **是一扇普通窗口**：默认不置顶（标题栏图钉可钉，偏好记 <c>ui.json</c>），并在任务栏里有按钮
 /// ——无边框窗口若没有任务栏按钮，最小化后 Windows 会把「最小化的窗口」摆在屏幕左下角，
 /// 看起来就是露出一条小标题栏（踩过）。所以 <c>ShowInTaskbar</c> 保持 true，别再改回去。
+/// 正文（源码与 Markdown 预览共用一个字号）默认 16，<c>Ctrl+滚轮</c> / <c>Ctrl+±0</c> 缩放并记在
+/// <c>ui.json</c> 的 <c>TextWindowFontSize</c>（见 <see cref="TextWindowFont"/>），窗口其它 UI 不跟着缩放。
 /// </para>
 /// </remarks>
 public partial class TextViewWindow : Window
@@ -147,7 +150,11 @@ public partial class TextViewWindow : Window
             Body.CaretIndex = Body.Text.Length;
             Body.ScrollToEnd();
         };
-        Closed += (_, _) => IsClosed = true;
+        Closed += (_, _) =>
+        {
+            IsClosed = true;
+            TextWindowFont.Changed -= OnSharedFontChanged;
+        };
         SizeChanged += (_, _) => UpdateFooterDensity();
         Loaded += (_, _) => UpdateFooterDensity();
         PreviewKeyDown += OnPreviewKeyDown;
@@ -211,7 +218,7 @@ public partial class TextViewWindow : Window
     private void RenderMarkdown()
     {
         if (!IsMarkdown) return;
-        MarkdownView.Document = MarkdownRender.Build(Body.Text, _baseDirectory, this);
+        MarkdownView.Document = MarkdownRender.Build(Body.Text, _baseDirectory, this, bodySize: _fontSize);
     }
 
     /// <summary>按当前「预览」开关切正文 / 渲染视图。</summary>

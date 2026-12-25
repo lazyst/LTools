@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -196,14 +197,66 @@ internal static partial class Program
 
         double before = editor.FontSize;
         double beforePreview = view.FontSize;
-        Call(window, "ZoomBy", 2d);
-        Pump(40);
-        Check("Ctrl+滚轮放大源码", editor.FontSize > before, $"{before} → {editor.FontSize}");
-        Check("预览字号跟着放大", view.FontSize > beforePreview, $"{beforePreview} → {view.FontSize}");
+        double chromeFont = window.FontSize;
+        Check("默认正文字号 16", Math.Abs(before - 16) < 0.01 && Math.Abs(beforePreview - 16) < 0.01,
+            $"源码 {before} · 预览 {beforePreview}");
+
+        // 同时再开一扇：改字号时已打开的窗口要同步。
+        var sibling = new TextViewWindow("冒烟 · 字号同步", "兄弟窗口", editable: false, monospace: false,
+            wrap: true, activate: false);
+        sibling.Show();
+        Pump(120);
+        var siblingEditor = Editor(sibling);
+        Check("兄弟窗口默认也是 16", Math.Abs(siblingEditor.FontSize - 16) < 0.01, siblingEditor.FontSize.ToString());
+
+        // Ctrl+滚轮 / Ctrl+加号都走 ZoomBy：16 → 18，并写入临时 ui.json。
+        Call(window, "ZoomBy", 1);
+        Pump(80);
+        Check("Ctrl+滚轮放大源码", Math.Abs(editor.FontSize - 18) < 0.01, $"16 → {editor.FontSize}");
+        Check("Markdown 预览共用同一字号", Math.Abs(view.FontSize - 18) < 0.01, view.FontSize.ToString());
+        Check("预览文档字号也放大", view.Document != null && Math.Abs(view.Document.FontSize - 18) < 0.01,
+            view.Document?.FontSize.ToString() ?? "null");
+        Check("窗口其它 UI 不跟着缩放", Math.Abs(window.FontSize - chromeFont) < 0.01,
+            $"{chromeFont} → {window.FontSize}");
+        Check("已打开的兄弟窗口同步放大", Math.Abs(siblingEditor.FontSize - 18) < 0.01,
+            siblingEditor.FontSize.ToString());
+        Check("放大写入 ui.json", Math.Abs(SavedTextWindowFontSize() - 18) < 0.01,
+            SavedTextWindowFontSize().ToString("0.##"));
+
+        // 重开窗口沿用保存的字号；动作编辑器参数入口（ForEditor）同样读保存值。
+        var reopened = new TextViewWindow("冒烟 · 字号沿用", "", editable: false, monospace: false,
+            wrap: true, activate: false, language: CodeLanguage.markdown);
+        reopened.Show();
+        Pump(120);
+        Check("重开窗口沿用保存字号 18",
+            Math.Abs(Editor(reopened).FontSize - 18) < 0.01
+            && Math.Abs(((RichTextBox)Field(reopened, "MarkdownView")).FontSize - 18) < 0.01,
+            $"{Editor(reopened).FontSize} / {((RichTextBox)Field(reopened, "MarkdownView")).FontSize}");
+        reopened.Close();
+        Pump(80);
+
+        double modalFont = 0;
+        TextViewWindow modal = TextViewWindow.ForEditor(null, "冒烟 · 字号", "x", CodeLanguage.text);
+        modal.Loaded += (_, _) =>
+        {
+            modalFont = Editor(modal).FontSize;
+            modal.CloseWithResult(false);
+        };
+        modal.ShowEditorDialog();
+        Check("参数编辑器（ForEditor）也沿用保存字号 18", Math.Abs(modalFont - 18) < 0.01, modalFont.ToString());
+
+        // Ctrl+0：回到默认 16 并写回配置，兄弟窗口同步回 16。
         Call(window, "ResetZoom");
-        Pump(40);
-        Check("Ctrl+0 恢复字号", Math.Abs(editor.FontSize - before) < 0.01,
-            $"{before} → {editor.FontSize}");
+        Pump(80);
+        Check("Ctrl+0 恢复默认 16", Math.Abs(editor.FontSize - 16) < 0.01 && Math.Abs(view.FontSize - 16) < 0.01,
+            $"{editor.FontSize} / {view.FontSize}");
+        Check("Ctrl+0 写回默认 16", Math.Abs(SavedTextWindowFontSize() - 16) < 0.01,
+            SavedTextWindowFontSize().ToString("0.##"));
+        Check("重置也同步到兄弟窗口", Math.Abs(siblingEditor.FontSize - 16) < 0.01,
+            siblingEditor.FontSize.ToString());
+        sibling.Close();
+        Pump(80);
+        Check("默认 16 下再次复位仍保持 16", Math.Abs(editor.FontSize - 16) < 0.01, editor.FontSize.ToString());
 
         Check("可编辑时露出「配对」开关", autoPair.Visibility == Visibility.Visible);
         Check("源码编辑器仍显示行号", body.ShowLineNumbers);
@@ -219,6 +272,17 @@ internal static partial class Program
 
         window.Close();
         Pump(150);
+    }
+
+    private static double SavedTextWindowFontSize()
+    {
+        string path = Path.Combine(_configRoot, "configs", "ui.json");
+        if (!File.Exists(path)) return 0;
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        if (!doc.RootElement.TryGetProperty("TextWindowFontSize", out JsonElement size)
+            && !doc.RootElement.TryGetProperty("textWindowFontSize", out size))
+            return 0;
+        return size.TryGetDouble(out double value) ? value : 0;
     }
 
     private static void SaveShot(Window window, string name)

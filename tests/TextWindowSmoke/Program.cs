@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -20,6 +21,7 @@ internal static partial class Program
 {
     private static int _pass;
     private static int _fail;
+    private static string _configRoot = "";
 
     [STAThread]
     private static int Main(string[] args)
@@ -59,6 +61,27 @@ internal static partial class Program
         var comboAssist = typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.ComboBoxAssist")!;
         comboAssist.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
 
+        // 窗口偏好（置顶 / 正文字号）写 ui.json：本段指到自己的临时目录，绝不碰用户数据根。
+        var configStoreType = typeof(TextViewWindow).Assembly.GetType("LTools.Features.ConfigStore")!;
+        var configPathProp = configStoreType.GetProperty("ConfigPath")!;
+        var setConfigPath = configPathProp.GetSetMethod(true)!;
+        string oldConfigPath = (string)configPathProp.GetValue(null)!;
+        _configRoot = Path.Combine(Path.GetTempPath(), "opencode", "textwindow-smoke", "config");
+        if (Directory.Exists(_configRoot)) Directory.Delete(_configRoot, true);
+        Directory.CreateDirectory(Path.Combine(_configRoot, "configs"));
+        setConfigPath.Invoke(null, new object[] { Path.Combine(_configRoot, "LTools.json") });
+        try
+        {
+            return RunSections();
+        }
+        finally
+        {
+            setConfigPath.Invoke(null, new object[] { oldConfigPath });
+        }
+    }
+
+    private static int RunSections()
+    {
         var window = new TextViewWindow("冒烟 · 文本编辑器", "第一行\n第二行", editable: false,
             monospace: false, wrap: true, activate: false);
         window.Show();

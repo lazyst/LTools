@@ -207,6 +207,9 @@ public sealed class UiStateFile
     /// <summary>文本编辑器是否置顶（标题栏图钉；默认不置顶，改了记住，下一扇文本编辑器沿用）。</summary>
     public bool TextWindowTopmost { get; set; }
 
+    /// <summary>文本编辑器正文字号（12–32 的阶梯，0 / 缺省 = 默认 16；源码与 Markdown 预览共用一个值）。</summary>
+    public double TextWindowFontSize { get; set; }
+
     /// <summary>
     /// 截图工具栏的格子布局：一行一格、格内逗号分隔工具键（如 <c>pen,highlighter</c>）；
     /// null = 全新安装（按 <c>ToolCatalog</c> 默认，每个工具一格）。

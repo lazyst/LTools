@@ -1003,6 +1003,7 @@ internal static class ConfigPatchSuite
                   {"op":"replace","path":"/editorDrawerWidth","value":520},
                   {"op":"replace","path":"/editorRunPanelRatio","value":0.4},
                   {"op":"replace","path":"/scriptEditorFontSize","value":14},
+                  {"op":"replace","path":"/textWindowFontSize","value":20},
                   {"op":"replace","path":"/pinPageSize","value":50},
                   {"op":"replace","path":"/captureHistoryPageSize","value":10},
                   {"op":"replace","path":"/captureToolGroups","value":["Pen,Highlighter"]},
@@ -1022,6 +1023,7 @@ internal static class ConfigPatchSuite
             Check.Equal(520d, disk.EditorDrawerWidth, "抽屉宽度写入");
             Check.Equal(0.4, disk.EditorRunPanelRatio, "试运行比例写入");
             Check.Equal(14d, disk.ScriptEditorFontSize, "脚本字号写入");
+            Check.Equal(20d, disk.TextWindowFontSize, "文本编辑器正文字号写入");
             Check.Equal(50, disk.PinPageSize, "贴图页大小写入");
             Check.Equal(10, disk.CaptureHistoryPageSize, "采集历史页大小写入");
             Check.Equal("pen-highlight", disk.CaptureLastTool, "上次工具键写入");
@@ -1054,6 +1056,7 @@ internal static class ConfigPatchSuite
             Fails("""[{"op":"replace","path":"/editorDrawerWidth","value":800}]""");
             Fails("""[{"op":"replace","path":"/editorRunPanelRatio","value":1.5}]""");
             Fails("""[{"op":"replace","path":"/scriptEditorFontSize","value":30}]""");
+            Fails("""[{"op":"replace","path":"/textWindowFontSize","value":40}]""");
             Fails("""[{"op":"replace","path":"/pinPageSize","value":25}]""");
             Fails("""[{"op":"replace","path":"/captureHistoryPageSize","value":15}]""");
             Fails("""[{"op":"replace","path":"/captureToolGroups","value":["Pen,bogus"]}]""");

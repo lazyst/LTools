@@ -151,6 +151,7 @@ internal static class ConfigBundle
         cfg.QuickNoteTopmost = ui.QuickNoteTopmost;
         cfg.QuickNoteCategory = ui.QuickNoteCategory ?? "";
         cfg.TextWindowTopmost = ui.TextWindowTopmost;
+        cfg.TextWindowFontSize = ui.TextWindowFontSize;
         cfg.CaptureToolGroups = ui.CaptureToolGroups ?? new();
         cfg.CaptureToolHidden = ui.CaptureToolHidden ?? new();
         cfg.CaptureActionGroups = ui.CaptureActionGroups ?? new();
@@ -569,6 +570,7 @@ internal static class ConfigBundle
         QuickNoteTopmost = cfg.QuickNoteTopmost,
         QuickNoteCategory = cfg.QuickNoteCategory ?? "",
         TextWindowTopmost = cfg.TextWindowTopmost,
+        TextWindowFontSize = cfg.TextWindowFontSize,
         CaptureToolGroups = cfg.CaptureToolGroups ?? new(),
         CaptureToolHidden = cfg.CaptureToolHidden ?? new(),
         CaptureActionGroups = cfg.CaptureActionGroups ?? new(),

@@ -274,6 +274,12 @@ public sealed class AppConfig
     public bool TextWindowTopmost { get; set; }
 
     /// <summary>
+    /// 文本编辑器正文字号（12–32 的阶梯；0 = 默认 16）。源码与 Markdown 预览共用这一个值，
+    /// <c>Ctrl+滚轮</c>、<c>Ctrl+加号/减号</c>、<c>Ctrl+0</c> 都读写它；只在 <c>configs/ui.json</c> 里。
+    /// </summary>
+    public double TextWindowFontSize { get; set; }
+
+    /// <summary>
     /// 截图工具栏的格子布局（一行一格、格内逗号分隔工具键，如 <c>pen,highlighter</c>）；
     /// 空 = 按 <c>ToolCatalog</c> 默认（每个工具一格）。见 <c>Features/CapturePro/ToolLayout</c>。
     /// </summary>

@@ -49,10 +49,11 @@ internal static class MarkdownRender
         .Build();
 
     /// <summary>把 Markdown 源码渲染成一份只读文档。<paramref name="baseDirectory"/> 是图片相对路径的根。</summary>
+    /// <param name="bodySize">正文基准字号；0 / 不传 = 跟主题（<c>FontSizeBody</c>），文本编辑器按自己的字号传。</param>
     public static FlowDocument Build(string? markdown, string baseDirectory, FrameworkElement theme,
-        double maxImageWidth = 760)
+        double maxImageWidth = 760, double bodySize = 0)
     {
-        var ctx = new Ctx(theme, baseDirectory, maxImageWidth);
+        var ctx = new Ctx(theme, baseDirectory, maxImageWidth, bodySize);
         var document = new FlowDocument
         {
             FontFamily = ctx.Ui,
@@ -489,12 +490,14 @@ internal static class MarkdownRender
     /// <summary>一次渲染用到的主题色与尺寸（不在每个元素上重复查资源）。</summary>
     private sealed class Ctx
     {
-        public Ctx(FrameworkElement theme, string baseDirectory, double maxImageWidth)
+        public Ctx(FrameworkElement theme, string baseDirectory, double maxImageWidth, double bodySize = 0)
         {
             BaseDirectory = baseDirectory;
             MaxImageWidth = maxImageWidth;
             Ui = theme.TryFindResource("UiFont") as FontFamily ?? new FontFamily("Microsoft YaHei UI");
-            BodySize = theme.TryFindResource("FontSizeBody") is double size ? size : 13;
+            BodySize = bodySize > 0
+                ? bodySize
+                : theme.TryFindResource("FontSizeBody") is double size ? size : 13;
             Mono = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI");
             Text = Brush(theme, "TextBrush", 0x1B, 0x1F, 0x27);
             Secondary = Brush(theme, "SecondaryTextBrush", 0x6B, 0x72, 0x80);

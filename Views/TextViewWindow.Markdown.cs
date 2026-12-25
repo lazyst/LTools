@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using LTools.Features;
 using LTools.Views.Controls;
 
 namespace LTools.Views;
@@ -13,16 +14,15 @@ namespace LTools.Views;
 /// </summary>
 public partial class TextViewWindow
 {
-    private double _editorFontSize;
-    private double _previewFontSize;
+    private double _fontSize = TextWindowFont.Default;
 
     private void InitializeMarkdownEditing()
     {
         LTools.Views.Controls.MarkdownToolbar.Build(MarkdownToolbar,
             key => LTools.Views.Controls.MarkdownToolbar.Command(Body.Editor, key));
 
-        _editorFontSize = Body.Editor.FontSize;
-        _previewFontSize = MarkdownView.FontSize;
+        TextWindowFont.Changed += OnSharedFontChanged;
+        ApplyFontSize(TextWindowFont.Read(), persist: false);
 
         Body.Editor.PreviewKeyDown += OnEditorPreviewKeyDown;
         Body.Editor.TextArea.TextEntering += OnEditorTextEntering;
@@ -111,22 +111,29 @@ public partial class TextViewWindow
         e.Handled = true;
     }
 
-    private void ZoomBy(double delta)
-    {
-        _editorFontSize = Math.Clamp(_editorFontSize + delta, 9, 32);
-        _previewFontSize = Math.Clamp(_previewFontSize + delta, 9, 32);
-        Body.Editor.FontSize = _editorFontSize;
-        MarkdownView.FontSize = _previewFontSize;
-    }
+    private void ZoomBy(int steps) =>
+        ApplyFontSize(TextWindowFont.Step(_fontSize, steps), persist: true);
 
-    private void ResetZoom()
+    private void ResetZoom() => ApplyFontSize(TextWindowFont.Default, persist: true);
+
+    /// <summary>打开 / 复用窗口时按 <c>ui.json</c> 里记住的字号重新应用（不写盘）。</summary>
+    internal void ApplySavedFontSize() => ApplyFontSize(TextWindowFont.Read(), persist: false);
+
+    private void OnSharedFontChanged(double size) => ApplyFontSize(size, persist: false);
+
+    /// <summary>源码与 Markdown 预览共用同一个字号；只有正文缩放，窗口其它 UI 不动。</summary>
+    private void ApplyFontSize(double size, bool persist)
     {
-        double editorBase = FindResource("FontSizeSecondary") is double editorSize ? editorSize : 13;
-        double previewBase = FindResource("FontSizeBody") is double previewSize ? previewSize : 13;
-        _editorFontSize = editorBase;
-        _previewFontSize = previewBase;
-        Body.Editor.FontSize = _editorFontSize;
-        MarkdownView.FontSize = _previewFontSize;
+        double normalized = TextWindowFont.Normalize(size);
+        bool changed = Math.Abs(normalized - _fontSize) > 0.01;
+        _fontSize = normalized;
+        Body.EditorFontSize = normalized;
+        MarkdownView.FontSize = normalized;
+        if (changed && IsMarkdown) RenderMarkdown();
+        if (!persist) return;
+
+        TextWindowFont.Save(normalized);
+        TextWindowFont.Publish(normalized);
     }
 
     /// <summary>跳到源码的指定行（Ctrl+G 跳行）；会先切回源码。</summary>

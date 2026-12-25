@@ -850,6 +850,7 @@ internal static partial class ConfigPatch
         dst.QuickNoteTopmost = src.QuickNoteTopmost;
         dst.QuickNoteCategory = src.QuickNoteCategory;
         dst.TextWindowTopmost = src.TextWindowTopmost;
+        dst.TextWindowFontSize = src.TextWindowFontSize;
         dst.CaptureToolGroups = src.CaptureToolGroups;
         dst.CaptureToolHidden = src.CaptureToolHidden;
         dst.CaptureActionGroups = src.CaptureActionGroups;

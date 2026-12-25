@@ -820,6 +820,8 @@ internal static class ConfigFieldRules
             Add(issues, "/editorRunPanelRatio", "editorRunPanelRatio 必须是 0（默认）或 (0, 1]。");
         if (!(file.ScriptEditorFontSize == 0 || Range(file.ScriptEditorFontSize, ScriptEditorFont.Min, ScriptEditorFont.Max)))
             Add(issues, "/scriptEditorFontSize", $"scriptEditorFontSize 必须是 0 或 {ScriptEditorFont.Min}–{ScriptEditorFont.Max}。");
+        if (!(file.TextWindowFontSize == 0 || Range(file.TextWindowFontSize, TextWindowFont.Min, TextWindowFont.Max)))
+            Add(issues, "/textWindowFontSize", $"textWindowFontSize 必须是 0 或 {TextWindowFont.Min}–{TextWindowFont.Max}。");
         if (!(file.PinPageSize is 0 or 10 or 20 or 50))
             Add(issues, "/pinPageSize", "pinPageSize 只能是 0 / 10 / 20 / 50。");
         if (!(file.CaptureHistoryPageSize is 0 or 10 or 20 or 50))
@@ -866,6 +868,7 @@ internal static class ConfigFieldRules
     {
         file.LastNavPage = string.IsNullOrWhiteSpace(file.LastNavPage) ? "actions" : file.LastNavPage.Trim();
         if (file.ScriptEditorFontSize != 0) file.ScriptEditorFontSize = ScriptEditorFont.Normalize(file.ScriptEditorFontSize);
+        if (file.TextWindowFontSize != 0) file.TextWindowFontSize = TextWindowFont.Normalize(file.TextWindowFontSize);
         if (file.CaptureToolGroups != null)
             file.CaptureToolGroups = file.CaptureToolGroups.Select(line => (line ?? "").Trim()).ToList();
         if (file.CaptureToolHidden != null)
