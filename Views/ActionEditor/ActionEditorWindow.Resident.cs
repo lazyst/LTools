@@ -305,7 +305,7 @@ public partial class ActionEditorWindow
         _frame?.Form.UpdateActionDefaults(defaults);
     }
 
-    /// <summary>输入框变动时：按容错规则更新模型，并同步步骤页继承提示、行 chips 与问题标记。</summary>
+    /// <summary>输入框变动时：按容错规则更新模型，并同步步骤页占位 / 默认提示、行 chips 与问题标记。</summary>
     private void StepDefault_Changed(object sender, RoutedEventArgs e)
     {
         if (_syncingRunSettings || _program == null || _isSubAction) return;

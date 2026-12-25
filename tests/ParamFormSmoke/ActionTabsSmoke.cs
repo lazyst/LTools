@@ -202,7 +202,7 @@ internal static partial class Program
         LeaveIcon(editor, delayHelp);
         Check(!delayHelp.IsTipOpen, "鼠标移开帮助提示立即消失");
 
-        // 步骤参数页：打开步骤自动切到参数页，四项跟随动作 + 继承提示随运行页实时更新。
+        // 步骤参数页：打开步骤自动切到参数页；没有「跟随动作」复选框，留空 / 第一项 = 跟随动作默认。
         Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
         PumpFor(editor, 120);
@@ -213,35 +213,57 @@ internal static partial class Program
         Check(form != null, "参数页显示 StepFormView");
         if (form == null) { editor.Close(); return; }
 
-        var failFollow = (CheckBox)Field(form, "FailFollow")!;
-        var delayFollow = (CheckBox)Field(form, "DelayFollow")!;
-        var retryFollow = (CheckBox)Field(form, "RetryFollow")!;
-        var retryDelayFollow = (CheckBox)Field(form, "RetryDelayFollow")!;
-        var failHint = (TextBlock)Field(form, "FailFollowHint")!;
-        var delayHint = (TextBlock)Field(form, "DelayFollowHint")!;
-        var retryHint = (TextBlock)Field(form, "RetryFollowHint")!;
-        var retryDelayHint = (TextBlock)Field(form, "RetryDelayFollowHint")!;
-        Check(failFollow.IsChecked == true && delayFollow.IsChecked == true
-              && retryFollow.IsChecked == true && retryDelayFollow.IsChecked == true,
-            "未显式设置的步骤四项都勾选「跟随动作」");
-        Check(failHint.Visibility == Visibility.Visible && failHint.Text.Contains("跟随动作默认", StringComparison.Ordinal),
-            $"失败时显示继承提示（{failHint.Text}）");
-        Check(delayHint.Visibility == Visibility.Visible && delayHint.Text == "跟随动作默认：180 毫秒",
-            $"执行后等待显示继承到的动作默认（{delayHint.Text}）");
-        Check(retryHint.Visibility == Visibility.Visible && retryHint.Text == "跟随动作默认：2 次",
-            $"失败时重试显示继承到的动作默认（{retryHint.Text}）");
-        Check(retryDelayHint.Visibility == Visibility.Visible && retryDelayHint.Text == "跟随动作默认：700 毫秒",
-            $"重试间隔显示继承到的动作默认（{retryDelayHint.Text}）");
+        Check(Field(form, "FailFollow") == null && Field(form, "DelayFollow") == null
+              && Field(form, "RetryFollow") == null && Field(form, "RetryDelayFollow") == null,
+            "步骤选项不再有「跟随动作」复选框");
+        var failBox = (ComboBox)Field(form, "FailBox")!;
+        var delayBox = (TextBox)Field(form, "DelayBox")!;
+        var retryBox = (TextBox)Field(form, "RetryBox")!;
+        var retryDelayBox = (TextBox)Field(form, "RetryDelayBox")!;
+        var failHint = (TextBlock)Field(form, "FailDefaultHint")!;
+        var delayHint = (TextBlock)Field(form, "DelayDefaultHint")!;
+        var retryHint = (TextBlock)Field(form, "RetryDefaultHint")!;
+        var retryDelayHint = (TextBlock)Field(form, "RetryDelayDefaultHint")!;
+        var retryOnRow = (Grid)Field(form, "RetryOnRow")!;
+        Check(failBox.SelectedIndex == 0, "未显式设置的失败时选中「跟随动作默认」（第一项）");
+        Check(delayBox.Text == "" && retryBox.Text == "" && retryDelayBox.Text == "",
+            "未显式设置的三个数字项输入为空（跟随动作默认）");
+        Check(TextBoxPlaceholder.GetText(delayBox) == "180"
+              && TextBoxPlaceholder.GetText(retryBox) == "2"
+              && TextBoxPlaceholder.GetText(retryDelayBox) == "700",
+            "空输入框占位显示动作级默认值（180 / 2 / 700）");
+        Check(failHint.Visibility == Visibility.Visible
+              && failHint.Text.Contains("记录错误后继续下一步", StringComparison.Ordinal),
+            $"失败时提示写明第一项跟随的动作默认（{failHint.Text}）");
+        Check(delayHint.Visibility == Visibility.Visible
+              && delayHint.Text == "留空跟随动作默认：180 毫秒（填了即覆盖）",
+            $"执行后等待提示写明留空跟随的动作默认（{delayHint.Text}）");
+        Check(retryHint.Visibility == Visibility.Visible
+              && retryHint.Text == "留空跟随动作默认：2 次（填了即覆盖）",
+            $"失败时重试提示写明留空跟随的动作默认（{retryHint.Text}）");
+        Check(retryDelayHint.Visibility == Visibility.Visible
+              && retryDelayHint.Text == "留空跟随动作默认：700 毫秒（填了即覆盖）",
+            $"重试间隔提示写明留空跟随的动作默认（{retryDelayHint.Text}）");
+        Check(retryOnRow.Visibility == Visibility.Visible,
+            "重试次数留空但动作默认重试 2 次时，「只重试」行仍显示");
+        retryBox.Text = "0";
+        PumpFor(editor, 40);
+        Check(retryOnRow.Visibility == Visibility.Collapsed, "显式填重试次数 0 时收起「只重试」行");
+        retryBox.Text = "";
+        PumpFor(editor, 40);
+        Check(retryOnRow.Visibility == Visibility.Visible, "清空重试次数回到跟随默认后「只重试」行重新显示");
+
         var formIcons = FindAll<HelpIcon>(form);
         Check(formIcons.Count >= 5, $"步骤选项与有继承关系的项都带帮助图标（{formIcons.Count} 个）");
         Check(formIcons.Any(i => i.Tip.Contains("步骤级「执行后等待」", StringComparison.Ordinal)
+                                 && i.Tip.Contains("留空跟随动作默认", StringComparison.Ordinal)
                                  && i.Tip.Contains("覆盖动作默认", StringComparison.Ordinal)),
-            "步骤执行后等待帮助与运行页默认语义一致（跟随 / 覆盖）");
+            "步骤执行后等待帮助写清留空跟随 / 填了覆盖");
         Check(formIcons.Any(i => i.Tip.Contains("只重试", StringComparison.Ordinal) || i.Tip.Contains("留空", StringComparison.Ordinal)),
             "只重试有说明");
         SaveEvidence(editor, "06-params-follow.png");
 
-        // 运行页改动作默认 → 已打开表单继承提示 / 占位实时刷新，且不丢表单。
+        // 运行页改动作默认 → 已打开表单的占位 / 提示实时刷新，且不丢输入、不丢表单。
         runTab.IsChecked = true;
         editor.UpdateLayout();
         var defaultDelayBox = (TextBox)Field(editor, "DefaultDelayBox")!;
@@ -249,30 +271,32 @@ internal static partial class Program
         editor.UpdateLayout();
         PumpFor(editor, 60);
         Check(live.StepDefaults.DelayMs == 350, $"运行页改执行后等待写入动作默认（{live.StepDefaults.DelayMs}）");
-        Check(delayHint.Text == "跟随动作默认：350 毫秒", $"已打开表单继承提示实时更新（{delayHint.Text}）");
-        Check(TextBoxPlaceholder.GetText((TextBox)Field(form, "DelayBox")!) == "350",
-            "已打开表单占位值同步成 350");
+        Check(delayHint.Text == "留空跟随动作默认：350 毫秒（填了即覆盖）",
+            $"已打开表单默认提示实时更新（{delayHint.Text}）");
+        Check(TextBoxPlaceholder.GetText(delayBox) == "350", "已打开表单占位值同步成 350");
         Check((Field(editor, "DrawerHost") as ContentControl)?.Content is StepFormView f && ReferenceEquals(f, form),
             "改运行页默认不丢已打开的参数表单");
 
         paramsTab.IsChecked = true;
         editor.UpdateLayout();
-        delayFollow.IsChecked = false;
-        PumpFor(editor, 60);
-        var delayBox = (TextBox)Field(form, "DelayBox")!;
-        Check(delayBox.IsEnabled && delayBox.Text == "350",
-            $"取消跟随动作即显式覆盖并带入当前默认值（{delayBox.Text}）");
-        Check(delayHint.Visibility == Visibility.Collapsed, "显式覆盖后隐藏跟随提示");
         delayBox.Text = "0";
-        var step = live.Steps[0];
+        PumpFor(editor, 60);
         Call(form, "Ok_Click", form, new RoutedEventArgs());
         editor.UpdateLayout();
         PumpFor(editor, 60);
         Step savedStep = live.Steps[0];
         Check(savedStep.DelayMs == 0, $"显式设置 0 覆盖动作默认并落回步骤（实际 {savedStep.DelayMs}）");
         Check(savedStep.OnFail == null && savedStep.Retry == null && savedStep.RetryDelayMs == null,
-            "未取消跟随的字段仍为 null（跟随动作）");
+            "留空 / 第一项的字段仍为 null（跟随动作）");
         SaveEvidence(editor, "07-params-override.png");
+
+        // 再清空执行后等待并保存：留空 = 回到跟随动作默认（null）。
+        delayBox.Text = "";
+        PumpFor(editor, 40);
+        Call(form, "Ok_Click", form, new RoutedEventArgs());
+        editor.UpdateLayout();
+        PumpFor(editor, 60);
+        Check(live.Steps[0].DelayMs == null, $"清空执行后等待再保存 = 跟随动作默认（实际 {live.Steps[0].DelayMs}）");
 
         // 步骤帮助图标悬停截图。
         var stepDelayHelp = formIcons.First(i => i.Tip.Contains("步骤级「执行后等待」", StringComparison.Ordinal));

@@ -142,8 +142,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   按 `WhenWritingNull` 省略它们。
 - 校验：动作级默认的 `delayMs` / `retryDelayMs` 不能为负、`retry` 在 0–10，问题路径 `/stepDefaults/...`；
   步骤显式覆盖同样校验负值与越界；块步骤重试提醒 / `retryOn` 无次数提醒用生效的重试次数（跟随动作默认或显式覆盖）。
-- 编辑器「运行」页编辑动作级默认，步骤页四项带「跟随动作」复选框并显示继承到的动作默认值；详见
-  [action-editor.md](action-editor.md)。
+- 编辑器「运行」页编辑动作级默认；步骤页四项没有「跟随动作」复选框，输入留空（失败时选第一项「跟随动作默认」）
+  即跟随动作默认并显示当前继承值，填了 / 选了具体值即显式覆盖；详见 [action-editor.md](action-editor.md)。
 
 ## 3. 失败语义
 

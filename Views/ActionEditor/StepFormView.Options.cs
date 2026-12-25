@@ -14,8 +14,8 @@ namespace LTools.Views;
 
 /// <summary>
 /// 步骤选项（失败策略 / 执行后等待 / 重试 / 只重试 / 跳过 / 备注）与打开表单时的初始焦点。
-/// 四项继承型选项（失败时 / 执行后等待 / 重试次数 / 重试间隔）可勾「跟随动作」使用运行页的动作级默认，
-/// 取消勾选即显式覆盖。
+/// 四项继承型选项（失败时 / 执行后等待 / 重试次数 / 重试间隔）留空（失败时选第一项「跟随动作默认」）
+/// 即跟随运行页的动作级默认，填了 / 选了具体值即显式覆盖。
 /// </summary>
 public partial class StepFormView
 {
@@ -24,7 +24,7 @@ public partial class StepFormView
     /// <summary>当前动作级默认步骤选项（由动作编辑器在「运行」页改动时实时更新）。</summary>
     private ActionStepDefaults _actionDefaults = new();
 
-    /// <summary>运行页改了动作级默认值时同步这里：只更新继承提示 / 占位 / 显隐，不标脏。</summary>
+    /// <summary>运行页改了动作级默认值时同步这里：只更新占位 / 提示 / 显隐，不改输入、不标脏。</summary>
     internal void UpdateActionDefaults(ActionStepDefaults defaults)
     {
         _actionDefaults = defaults?.Clone() ?? new ActionStepDefaults();
@@ -38,21 +38,16 @@ public partial class StepFormView
         _syncing = true;
         try
         {
-            FailFollow.IsChecked = _step.OnFail == null;
-            DelayFollow.IsChecked = _step.DelayMs == null;
-            RetryFollow.IsChecked = _step.Retry == null;
-            RetryDelayFollow.IsChecked = _step.RetryDelayMs == null;
+            FailBox.SelectedIndex = _step.OnFail switch
+            {
+                FailMode.stop => 1,
+                FailMode.@continue => 2,
+                _ => 0,   // 跟随动作默认
+            };
 
-            FailMode effectiveFail = _step.OnFail ?? _actionDefaults.OnFail;
-            FailBox.SelectedIndex = effectiveFail == FailMode.@continue ? 1 : 0;
-
-            DelayBox.Text = _step.DelayMs is int delay && delay > 0
-                ? delay.ToString(CultureInfo.InvariantCulture) : "";
-            RetryBox.Text = _step.Retry is int retry && retry > 0
-                ? retry.ToString(CultureInfo.InvariantCulture) : "";
-            RetryDelayBox.Text = _step.RetryDelayMs is int retryDelay
-                                 && retryDelay != Step.DefaultRetryDelayMs
-                ? retryDelay.ToString(CultureInfo.InvariantCulture) : "";
+            DelayBox.Text = _step.DelayMs?.ToString(CultureInfo.InvariantCulture) ?? "";
+            RetryBox.Text = _step.Retry?.ToString(CultureInfo.InvariantCulture) ?? "";
+            RetryDelayBox.Text = _step.RetryDelayMs?.ToString(CultureInfo.InvariantCulture) ?? "";
 
             // 「只重试」是可编辑下拉：常用组合一点就有，特殊的组合（precondition,unknown）可以直接写。
             RetryOnBox.Items.Clear();
@@ -71,70 +66,33 @@ public partial class StepFormView
         }
     }
 
-    /// <summary>跟随动作时：禁用控件、占位显示继承值、灰字说明「跟随动作默认：…」；显式时恢复可编辑。</summary>
+    /// <summary>
+    /// 留空 = 跟随动作默认：占位与下方灰字都显示当前继承到的动作默认值；
+    /// 输入框保持可编辑，填了数字即显式覆盖动作默认。
+    /// </summary>
     private void SyncOptionControls()
     {
         bool wasSyncing = _syncing;
         _syncing = true;
         try
         {
-            bool failFollow = FailFollow.IsChecked == true;
-            bool delayFollow = DelayFollow.IsChecked == true;
-            bool retryFollow = RetryFollow.IsChecked == true;
-            bool retryDelayFollow = RetryDelayFollow.IsChecked == true;
             ActionStepDefaults defaults = _actionDefaults;
+            string failDefault = defaults.OnFail == FailMode.@continue
+                ? "记录错误后继续下一步" : "停止整个动作";
 
-            FailBox.IsEnabled = !failFollow;
-            DelayBox.IsEnabled = !delayFollow;
-            RetryBox.IsEnabled = !retryFollow;
-            RetryDelayBox.IsEnabled = !retryDelayFollow;
+            FailDefaultHint.Text = $"选「跟随动作默认」即使用动作默认：{failDefault}（选具体值即覆盖）";
+            FailDefaultHint.Visibility = Visibility.Visible;
 
-            if (failFollow)
-                FailBox.SelectedIndex = defaults.OnFail == FailMode.@continue ? 1 : 0;
+            TextBoxPlaceholder.SetText(DelayBox, defaults.DelayMs.ToString(CultureInfo.InvariantCulture));
+            TextBoxPlaceholder.SetText(RetryBox, defaults.Retry.ToString(CultureInfo.InvariantCulture));
+            TextBoxPlaceholder.SetText(RetryDelayBox, defaults.RetryDelayMs.ToString(CultureInfo.InvariantCulture));
 
-            if (delayFollow)
-            {
-                DelayBox.Text = "";
-                TextBoxPlaceholder.SetText(DelayBox, defaults.DelayMs.ToString(CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                TextBoxPlaceholder.SetText(DelayBox, "0");
-            }
-
-            if (retryFollow)
-            {
-                RetryBox.Text = "";
-                TextBoxPlaceholder.SetText(RetryBox, defaults.Retry.ToString(CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                TextBoxPlaceholder.SetText(RetryBox, "0");
-            }
-
-            if (retryDelayFollow)
-            {
-                RetryDelayBox.Text = "";
-                TextBoxPlaceholder.SetText(RetryDelayBox,
-                    defaults.RetryDelayMs.ToString(CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                TextBoxPlaceholder.SetText(RetryDelayBox, Step.DefaultRetryDelayMs.ToString(CultureInfo.InvariantCulture));
-            }
-
-            FailFollowHint.Text = "跟随动作默认：" +
-                (defaults.OnFail == FailMode.@continue ? "记录错误后继续下一步" : "停止整个动作");
-            FailFollowHint.Visibility = failFollow ? Visibility.Visible : Visibility.Collapsed;
-
-            DelayFollowHint.Text = $"跟随动作默认：{defaults.DelayMs} 毫秒";
-            DelayFollowHint.Visibility = delayFollow ? Visibility.Visible : Visibility.Collapsed;
-
-            RetryFollowHint.Text = $"跟随动作默认：{defaults.Retry} 次";
-            RetryFollowHint.Visibility = retryFollow ? Visibility.Visible : Visibility.Collapsed;
-
-            RetryDelayFollowHint.Text = $"跟随动作默认：{defaults.RetryDelayMs} 毫秒";
-            RetryDelayFollowHint.Visibility = retryDelayFollow ? Visibility.Visible : Visibility.Collapsed;
+            DelayDefaultHint.Text = $"留空跟随动作默认：{defaults.DelayMs} 毫秒（填了即覆盖）";
+            DelayDefaultHint.Visibility = Visibility.Visible;
+            RetryDefaultHint.Text = $"留空跟随动作默认：{defaults.Retry} 次（填了即覆盖）";
+            RetryDefaultHint.Visibility = Visibility.Visible;
+            RetryDelayDefaultHint.Text = $"留空跟随动作默认：{defaults.RetryDelayMs} 毫秒（填了即覆盖）";
+            RetryDelayDefaultHint.Visibility = Visibility.Visible;
         }
         finally
         {
@@ -151,28 +109,6 @@ public partial class StepFormView
         HasEdits = true;
     }
 
-    /// <summary>「跟随动作」勾选变化：切到显式时把继承值带进输入框，切到跟随时清空占位显示继承值。</summary>
-    private void Follow_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_syncing) return;
-
-        ActionStepDefaults defaults = _actionDefaults;
-        if (ReferenceEquals(sender, DelayFollow) && DelayFollow.IsChecked != true && DelayBox.Text.Trim().Length == 0)
-            DelayBox.Text = defaults.DelayMs > 0 ? defaults.DelayMs.ToString(CultureInfo.InvariantCulture) : "";
-        else if (ReferenceEquals(sender, RetryFollow) && RetryFollow.IsChecked != true && RetryBox.Text.Trim().Length == 0)
-            RetryBox.Text = defaults.Retry > 0 ? defaults.Retry.ToString(CultureInfo.InvariantCulture) : "";
-        else if (ReferenceEquals(sender, RetryDelayFollow) && RetryDelayFollow.IsChecked != true
-                 && RetryDelayBox.Text.Trim().Length == 0)
-        {
-            RetryDelayBox.Text = defaults.RetryDelayMs != Step.DefaultRetryDelayMs
-                ? defaults.RetryDelayMs.ToString(CultureInfo.InvariantCulture) : "";
-        }
-
-        SyncOptionControls();
-        SyncRetryOnRow();
-        OptionChanged();
-    }
-
     /// <summary>
     /// 「只重试」是 <c>IsEditable</c> 的 ComboBox：手打文本不会发 <c>SelectionChanged</c>，
     /// 要挂模板里那个输入框冒上来的 <c>TextChanged</c> 才知道用户改了。
@@ -186,15 +122,16 @@ public partial class StepFormView
     /// <summary>
     /// 「只重试」只在真的会重试时才显示：次数留空 / 0 时这一组没有意义，
     /// 也省得那一行把「步骤选项」撑成两行（窄抽屉里最容易变形的地方）。
-    /// 跟随动作时按动作级默认的重试次数判断。
+    /// 次数留空时按动作级默认的重试次数判断。
     /// </summary>
     private void SyncRetryOnRow()
         => RetryOnRow.Visibility = EffectiveRetryCount() > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>当前生效的重试次数（跟随动作 = 动作默认，否则读输入框）。</summary>
+    /// <summary>当前生效的重试次数（留空 = 动作默认，否则读输入框）。</summary>
     private int EffectiveRetryCount()
     {
-        if (RetryFollow.IsChecked == true) return Math.Max(0, _actionDefaults.Retry);
+        string text = (RetryBox.Text ?? "").Trim();
+        if (text.Length == 0) return Math.Max(0, _actionDefaults.Retry);
         return RetryCount();
     }
 

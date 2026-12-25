@@ -72,10 +72,10 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionLabel}" Text="步骤选项" Margin="0,0,0,3"/>
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="带「跟随动作」的项默认使用「运行」页的动作级默认；取消勾选即单独覆盖这一步。"/>
+                                   Text="留空（或选「跟随动作默认」）即使用「运行」页的动作级默认；填了 / 选了具体值即单独覆盖这一步。"/>
                         <!-- 每条语义选项独占一行：标签 + 问号帮助提示在左列；
-                             右列是控件 +「跟随动作」勾选（窄抽屉里自动换行，不溢出），
-                             跟随动作时在下方灰字显示当前继承到的动作默认值。 -->
+                             右列是控件（窄抽屉里自动换行，不溢出），
+                             下方灰字始终写清留空时继承到的动作默认值。 -->
                         <StackPanel Grid.IsSharedSizeScope="True">
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
@@ -86,22 +86,17 @@
                                     <TextBlock Text="失败时" VerticalAlignment="Center"
                                                Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
-                                                       Tip="步骤级「失败时」：失败后停止整个动作还是记录错误后继续下一步。勾选「跟随动作」时使用动作级默认；取消勾选即显式设置并覆盖动作默认。"/>
+                                                       Tip="步骤级「失败时」：失败后停止整个动作还是记录错误后继续下一步。选「跟随动作默认」使用动作级默认；选具体值即显式设置并覆盖动作默认。"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
-                                    <WrapPanel>
-                                        <ComboBox x:Name="FailBox" MinWidth="104" MinHeight="28"
-                                                  Margin="0,0,6,0" SelectionChanged="Option_Changed">
-                                            <ComboBoxItem Content="停止整个动作"/>
-                                            <ComboBoxItem Content="记录后继续"/>
-                                        </ComboBox>
-                                        <CheckBox x:Name="FailFollow" Content="跟随动作"
-                                                  VerticalAlignment="Center"
-                                                  Checked="Follow_Changed" Unchecked="Follow_Changed"
-                                                  ToolTip="勾选 = 跟随「运行」页的动作级默认；取消勾选 = 单独覆盖这一步"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="FailFollowHint" Style="{StaticResource HintLabel}"
-                                               TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    <ComboBox x:Name="FailBox" MinWidth="104" MinHeight="28"
+                                              SelectionChanged="Option_Changed">
+                                        <ComboBoxItem Content="跟随动作默认"/>
+                                        <ComboBoxItem Content="停止整个动作"/>
+                                        <ComboBoxItem Content="记录后继续"/>
+                                    </ComboBox>
+                                    <TextBlock x:Name="FailDefaultHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Grid>
 
@@ -115,23 +110,19 @@
                                                Foreground="{StaticResource SecondaryTextBrush}"
                                                ToolTip="这一步成功跑完之后等这么久再执行下一步；失败不会走这里（失败后等的是重试间隔）。循环要「每轮歇一下」用循环步骤自己的「每轮间隔」，这里填的仍是整段循环跑完后等一次"/>
                                     <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
-                                                       Tip="步骤级「执行后等待」：这一步成功执行完后等待的毫秒数。勾选「跟随动作」时使用动作级默认；取消勾选即显式设置并覆盖动作默认。"/>
+                                                       Tip="步骤级「执行后等待」：这一步成功执行完后等待的毫秒数。留空跟随动作默认；填数字即显式设置并覆盖动作默认。"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
-                                    <WrapPanel>
+                                    <StackPanel Orientation="Horizontal">
                                         <TextBox x:Name="DelayBox" Width="64" MinHeight="28"
                                                  controls:TextBoxClear.Attach="False"
                                                  controls:TextBoxPlaceholder.Text="0"
                                                  TextChanged="Option_Changed"/>
-                                        <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,6,0"
+                                        <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
                                                    Foreground="{StaticResource HintTextBrush}"/>
-                                        <CheckBox x:Name="DelayFollow" Content="跟随动作"
-                                                  VerticalAlignment="Center"
-                                                  Checked="Follow_Changed" Unchecked="Follow_Changed"
-                                                  ToolTip="勾选 = 跟随「运行」页的动作级默认；取消勾选 = 单独覆盖这一步"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="DelayFollowHint" Style="{StaticResource HintLabel}"
-                                               TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="DelayDefaultHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Grid>
 
@@ -144,23 +135,19 @@
                                     <TextBlock Text="失败时重试" VerticalAlignment="Center"
                                                Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
-                                                       Tip="步骤级「失败时重试」：失败后最多再试的次数。勾选「跟随动作」时使用动作级默认；取消勾选即显式设置并覆盖动作默认。"/>
+                                                       Tip="步骤级「失败时重试」：失败后最多再试的次数。留空跟随动作默认；填数字即显式设置并覆盖动作默认。"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
-                                    <WrapPanel>
+                                    <StackPanel Orientation="Horizontal">
                                         <TextBox x:Name="RetryBox" Width="64" MinHeight="28"
                                                  controls:TextBoxClear.Attach="False"
                                                  controls:TextBoxPlaceholder.Text="0"
                                                  TextChanged="RetryBox_TextChanged"/>
-                                        <TextBlock Text="次" VerticalAlignment="Center" Margin="6,0,6,0"
+                                        <TextBlock Text="次" VerticalAlignment="Center" Margin="6,0,0,0"
                                                    Foreground="{StaticResource HintTextBrush}"/>
-                                        <CheckBox x:Name="RetryFollow" Content="跟随动作"
-                                                  VerticalAlignment="Center"
-                                                  Checked="Follow_Changed" Unchecked="Follow_Changed"
-                                                  ToolTip="勾选 = 跟随「运行」页的动作级默认；取消勾选 = 单独覆盖这一步"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="RetryFollowHint" Style="{StaticResource HintLabel}"
-                                               TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="RetryDefaultHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Grid>
 
@@ -173,23 +160,19 @@
                                     <TextBlock Text="重试间隔" VerticalAlignment="Center"
                                                Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
-                                                       Tip="步骤级「重试间隔」：两次重试之间等待的毫秒数。勾选「跟随动作」时使用动作级默认；取消勾选即显式设置并覆盖动作默认。"/>
+                                                       Tip="步骤级「重试间隔」：两次重试之间等待的毫秒数。留空跟随动作默认；填数字即显式设置并覆盖动作默认。"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
-                                    <WrapPanel>
+                                    <StackPanel Orientation="Horizontal">
                                         <TextBox x:Name="RetryDelayBox" Width="72" MinHeight="28"
                                                  controls:TextBoxClear.Attach="False"
                                                  controls:TextBoxPlaceholder.Text="500"
                                                  TextChanged="Option_Changed"/>
-                                        <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,6,0"
+                                        <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
                                                    Foreground="{StaticResource HintTextBrush}"/>
-                                        <CheckBox x:Name="RetryDelayFollow" Content="跟随动作"
-                                                  VerticalAlignment="Center"
-                                                  Checked="Follow_Changed" Unchecked="Follow_Changed"
-                                                  ToolTip="勾选 = 跟随「运行」页的动作级默认；取消勾选 = 单独覆盖这一步"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="RetryDelayFollowHint" Style="{StaticResource HintLabel}"
-                                               TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="RetryDelayDefaultHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Grid>
 

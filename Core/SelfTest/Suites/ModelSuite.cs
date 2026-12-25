@@ -269,6 +269,11 @@ internal static class ModelSuite
         Check.Equal(2, retryDelayOnly.Retry, "覆盖重试间隔不影响重试次数");
         Check.Equal(50, retryDelayOnly.RetryDelayMs, "显式覆盖重试间隔");
 
+        Step overrideRetryDelayDefault = Step.Of("test.echo");
+        overrideRetryDelayDefault.RetryDelayMs = Step.DefaultRetryDelayMs;
+        Check.Equal(Step.DefaultRetryDelayMs, program.ResolveStepOptions(overrideRetryDelayDefault).RetryDelayMs,
+            "显式重试间隔 500 也覆盖动作默认 700（留空才跟随）");
+
         // 克隆带上动作级默认，且互不影响。
         ActionProgram copy = program.Clone();
         Check.Equal(2, copy.StepDefaults.Retry, "克隆带动作级默认重试");

@@ -32,16 +32,23 @@ public partial class StepFormView
         foreach (var row in _rows) row.Editor.MarkMissing(false);
         ProblemText.Visibility = Visibility.Collapsed;
 
-        bool failFollow = FailFollow.IsChecked == true;
-        bool delayFollow = DelayFollow.IsChecked == true;
-        bool retryFollow = RetryFollow.IsChecked == true;
-        bool retryDelayFollow = RetryDelayFollow.IsChecked == true;
+        // 执行后等待 / 重试次数 / 间隔：留空 = 跟随动作默认（不校验空）；填了就按显式覆盖校验，
+        // 填错就地拦下（否则存进 JSON 只能靠校验器报）。
+        string delayText = (DelayBox.Text ?? "").Trim();
+        int delay = 0;
+        if (delayText.Length > 0 &&
+            (!int.TryParse(delayText, NumberStyles.Integer, CultureInfo.InvariantCulture, out delay)
+             || delay < 0))
+        {
+            ProblemText.Text = $"执行后等待要写非负整数毫秒（填的是「{delayText}」）";
+            ProblemText.ToolTip = ProblemText.Text;
+            ProblemText.Visibility = Visibility.Visible;
+            return false;
+        }
 
-        // 重试次数 / 间隔（显式覆盖时）：填错了就地拦下（否则存进 JSON 只能靠校验器报）；
-        // 跟随动作时读的是动作级默认、不校验这里的禁用输入框。
         string retryText = (RetryBox.Text ?? "").Trim();
         int retry = 0;
-        if (!retryFollow && retryText.Length > 0 &&
+        if (retryText.Length > 0 &&
             (!int.TryParse(retryText, NumberStyles.Integer, CultureInfo.InvariantCulture, out retry)
              || retry < 0 || retry > Step.MaxRetry))
         {
@@ -52,8 +59,8 @@ public partial class StepFormView
         }
 
         string retryDelayText = (RetryDelayBox.Text ?? "").Trim();
-        int retryDelay = Step.DefaultRetryDelayMs;
-        if (!retryDelayFollow && retryDelayText.Length > 0 &&
+        int retryDelay = 0;
+        if (retryDelayText.Length > 0 &&
             (!int.TryParse(retryDelayText, NumberStyles.Integer, CultureInfo.InvariantCulture, out retryDelay)
              || retryDelay < 0))
         {
@@ -71,18 +78,19 @@ public partial class StepFormView
             if (name.Length > 0) _step.Out[row.Key] = name;
         }
 
-        _step.OnFail = failFollow
-            ? null
-            : FailBox.SelectedIndex == 1 ? FailMode.@continue : FailMode.stop;
-        _step.DelayMs = delayFollow
-            ? null
-            : int.TryParse((DelayBox.Text ?? "").Trim(),
-                NumberStyles.Integer, CultureInfo.InvariantCulture, out int delay)
-                ? Math.Max(0, delay) : 0;
-        _step.Retry = retryFollow ? null : retry;
-        _step.RetryDelayMs = retryDelayFollow ? null : retryDelay;
+        // 失败时：第一项「跟随动作默认」= null；具体项 = 显式覆盖。
+        _step.OnFail = FailBox.SelectedIndex switch
+        {
+            1 => FailMode.stop,
+            2 => FailMode.@continue,
+            _ => null,
+        };
 
-        // 重试条件：只认 ActionErrors.Keys，写错就地拦下（等于让用户在这里看懂有哪些类）。
+        _step.DelayMs = delayText.Length == 0 ? null : delay;
+        _step.Retry = retryText.Length == 0 ? null : retry;
+        _step.RetryDelayMs = retryDelayText.Length == 0 ? null : retryDelay;
+
+        // 重试条件：只认 ActionErrors.Keys，写错就地拦下（等于让用户在这里看懂有哪些类）；留空 = 任何失败都重试。
         string retryOnText = (RetryOnBox.Text ?? "").Trim();
         if (!ActionErrors.TryParse(retryOnText, out var retryKinds))
         {
@@ -94,11 +102,11 @@ public partial class StepFormView
         }
 
         _step.RetryOn = retryKinds.Count == 0 ? null : ActionErrors.Normalize(retryOnText);
-        int effectiveRetry = retryFollow ? Math.Max(0, _actionDefaults.Retry) : retry;
+        int effectiveRetry = retryText.Length == 0 ? Math.Max(0, _actionDefaults.Retry) : retry;
         if (retryKinds.Count > 0 && effectiveRetry <= 0)
         {
-            ProblemText.Text = retryFollow
-                ? "设了「只重试」的条件，但动作级默认的重试次数是 0（不会重试）；请改重试次数或取消「跟随动作」"
+            ProblemText.Text = retryText.Length == 0
+                ? "设了「只重试」的条件，但动作级默认的重试次数是 0（不会重试）；请填写重试次数覆盖，或改「运行」页的动作级默认"
                 : "设了「只重试」的条件，但重试次数是 0（不会重试）";
             ProblemText.ToolTip = ProblemText.Text;
             ProblemText.Visibility = Visibility.Visible;
