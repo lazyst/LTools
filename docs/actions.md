@@ -119,12 +119,29 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 ### 2.3.1 步骤组（`flow.group`）
 
-- **模型**：`Step.Body`，`BodyKind.group`；可选组名在 `in.title`（纯文本、`Raw`，原样保存、不求值 `${…}`）。
+- **模型**：`Step.Body`，`BodyKind.group`；可选组名在 `in.title`（纯文本、`Raw`，原样保存、不求值 `${…}`）；
+  开关 `in.async`（布尔，界面「异步运行」，默认 `false`；旧步骤缺字段即 `false`，不做迁移 / 别名）。
   只认 `body`，其它子列表校验报 error；不是循环，不新增存储字段。
-- **执行**：透明容器——子步骤按顺序原样执行，不分作用域、不捕获 `break / continue / return / stop`、不改变失败语义；
+- **默认（`async=false`）**：透明容器——子步骤按顺序原样执行，不分作用域、不捕获 `break / continue / return / stop`、不改变失败语义；
   组本身占 1 个执行步数与 1 条轨迹（与如果 / 循环一致）；组 `disabled` 跳过整组。
-- **选项**：`onFail` / `retry` 作用于整组；空组允许运行（什么都不做）但校验给 warning 提醒；嵌套超过 8 层照常 warning。
-- **限制**：`lt.Actions.RunStep` / `RunUnit` 不能单步调用带 `body` 的单元（`flow.group` 一并被拦）。
+- **异步运行（`async=true`）**：
+  - 组体复制成一个 `RunSource.Child` 子运行：父变量全量快照（全部 local）、组步骤副本、动作内子动作、资源根、光标、
+    父剩余预算（常驻父传 `Unlimited`）、路径前缀 `/steps/{i}/body`、轨迹回流父运行；父 `RunId` / 祖先链照传。
+  - 启动成功后本步立即返回，外层继续后面的步骤；组步骤只记 1 步、1 条轨迹（子步骤轨迹回流，步号与编辑器一致）。
+  - **汇合**：外层动作正常收尾（包括 `flow.stop` 与允许 `return` 的出口）时等待本次运行发起的全部异步组完成；
+    在子动作 / `RunInline` 里开的组归外层运行，直到整次运行收尾才汇合。等待期间仍受父预算 / 停止令牌约束。
+  - **失败**：启动被拒（试运行 / 非并发档 / 并发或子运行槽位满 / 层数超限）属于当前步骤失败，可走步骤 `onFail` / `retry`；
+    子运行启动后失败（`failed / stopped / cancelled`）不受组步骤 `onFail` / `retry` 降级：父在下一个步骤边界或收尾汇合时失败，
+    失败位置记到该组步骤，取消其余待汇合组。子运行只有 `done` 才算成功。
+  - **变量 / 输出**：子运行只拿启动时快照，写自己的局部变量，不回写父变量；不提供 `out` 合并。
+  - **控制信号**：组体整棵子树禁用 `flow.break / continue / return / stop`（静态校验 error + 运行期 precondition）；
+    `async=false` 时照旧穿透。
+  - **限制与生命周期**：只在「并发运行」档可用、永不排队；与 `run.start` / 并行分支共享同父 8 个同时存活、
+    累计 256 个、深度 2 层。父被停止 / 失败 / 预算耗尽 / 应用退出时运行族一起取消；父正常结束前必须汇合或取消，
+    不留孤儿后台运行。试运行（编辑器 / MCP `staging_run`）里不能开异步组。空异步组不启动子运行（仍给 warning）。
+  - 组步骤的 `retry` / `onFail=continue` 只覆盖启动失败，校验会给对应 warning。
+- **限制**：`lt.Actions.RunStep` / `RunUnit` 不能单步调用带 `body` 的单元（`flow.group` 一并被拦）；空组允许运行但校验给 warning；
+  嵌套超过 8 层照常 warning。
 
 ### 2.4 动作级默认步骤选项
 
@@ -278,6 +295,11 @@ flow.parallel wait=all timeoutMs=0
         flow.set name=token value="abc"
     branch "等待"
         flow.delay ms=1000
+```
+
+```text
+flow.group title="后台" async=true
+    flow.delay ms=1000
 ```
 
 - 参数按 `InputSpec` 顺序写；声明外的键按名字排序；输出按键排序 → 同一份动作每次写出来完全一样。

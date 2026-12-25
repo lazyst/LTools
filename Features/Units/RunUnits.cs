@@ -274,11 +274,6 @@ internal static class RunUnits
     /// </remarks>
     public sealed class RunParallelUnit : IStepUnit, IValidatingUnit
     {
-        private static readonly string[] ControlUnits =
-        {
-            "flow.break", "flow.continue", "flow.return", "flow.stop",
-        };
-
         void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
             ActionValidator.ValidateParallelStep(ctx.Step, ctx.Path, ctx.Label, ctx.Issues);
 
@@ -349,7 +344,7 @@ internal static class RunUnits
             {
                 string name = BranchName(branches[i], i);
                 int slot = i;
-                ActionProgram program = BuildProgram(ctx, branches[i], name, snapshot);
+                ActionProgram program = BuildChildProgram(ctx, branches[i].Steps, name, snapshot);
                 var job = new RunJob
                 {
                     Program = program,
@@ -371,7 +366,7 @@ internal static class RunUnits
                     StepPositions = positions,
                     PathPrefix = $"{ctx.Path}/branches/{i + 1}",
                     Budget = ctx.State.RemainingBudget(),
-                    Trace = trace => ForwardTrace(ctx, trace),
+                    Trace = trace => RunUnits.ForwardTrace(ctx, trace),
                     Completed = result => results[slot] = result,
                 };
 
@@ -482,59 +477,14 @@ internal static class RunUnits
             }
         }
 
-        /// <summary>合成一支的程序：父变量全量快照（全部 local）+ 分支步骤副本 + 父动作的局部子动作。</summary>
-        private static ActionProgram BuildProgram(StepContext ctx, ParallelBranch branch, string name,
-            IReadOnlyDictionary<string, Value> snapshot)
-        {
-            var program = new ActionProgram { Name = $"{ctx.State.Program.Name} · {name}" };
-
-            foreach (var pair in snapshot)
-            {
-                string key = (pair.Key ?? "").Trim();
-                if (key.Length == 0
-                    || string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(key, ActionVariables.Resources, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                program.Variables.Add(new VariableDef
-                {
-                    Key = key,
-                    Type = pair.Value.Kind,
-                    Default = pair.Value,
-                    Direction = VariableDirection.local,
-                });
-            }
-
-            foreach (Step step in branch.Steps) program.Steps.Add(step.Clone());
-            foreach (SubActionDef sub in ctx.State.Program.SubActions) program.SubActions.Add(sub.Clone());
-            return program;
-        }
-
-        /// <summary>子运行的轨迹回流父运行：路径已经带 <c>/branches/N</c>，只把层级改成父视角。</summary>
-        private static void ForwardTrace(StepContext parent, StepTrace trace)
-        {
-            Action<StepTrace>? callback = parent.State.Options.StepTrace;
-            if (callback == null) return;
-
-            try { callback(trace with { Depth = parent.Depth + trace.Depth }); }
-            catch
-            {
-                /* 订阅者出错不影响动作 */
-            }
-        }
-
         private static void EnsureNoControlSignals(ParallelBranch branch, int index)
         {
             string name = BranchName(branch, index);
-            foreach (Step step in branch.Steps.SelectMany(step => step.SelfAndDescendants()))
+            Step? bad = ControlSignalRules.Find(branch.Steps);
+            if (bad != null)
             {
-                if (!ControlUnits.Contains(step.Unit, StringComparer.OrdinalIgnoreCase)) continue;
-
-                string label = StepRegistry.Default.TryGet(step.Unit, out IStepUnit? unit)
-                    ? unit.Spec.Name
-                    : step.Unit;
-                throw ActionErrors.Precondition(
-                    $"并行分支「{name}」里不能用「{label}」：分支是独立运行，不会作用到父运行");
+                throw ActionErrors.Precondition(ControlSignalRules.Report(
+                    $"并行分支「{name}」", bad.Unit, "分支是独立运行，不会作用到父运行"));
             }
         }
 
@@ -543,13 +493,54 @@ internal static class RunUnits
             string name = (branch.Name ?? "").Trim();
             return name.Length == 0 ? $"分支 {index + 1}" : name;
         }
-
-        private static string StatusText(RunHandle handle) => handle.Status switch
-        {
-            RunStatus.stopped => "被停止",
-            RunStatus.failed => "失败",
-            RunStatus.cancelled => "已取消",
-            _ => "没有正常结束",
-        };
     }
+
+    /// <summary>把父变量当前值 + 一段步骤副本 + 父动作的局部子动作合成子运行程序（并行分支 / 异步组共用）。</summary>
+    internal static ActionProgram BuildChildProgram(StepContext ctx, IReadOnlyList<Step> steps, string name,
+        IReadOnlyDictionary<string, Value> snapshot)
+    {
+        var program = new ActionProgram { Name = $"{ctx.State.Program.Name} · {name}" };
+
+        foreach (var pair in snapshot)
+        {
+            string key = (pair.Key ?? "").Trim();
+            if (key.Length == 0
+                || string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(key, ActionVariables.Resources, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            program.Variables.Add(new VariableDef
+            {
+                Key = key,
+                Type = pair.Value.Kind,
+                Default = pair.Value,
+                Direction = VariableDirection.local,
+            });
+        }
+
+        foreach (Step step in steps) program.Steps.Add(step.Clone());
+        foreach (SubActionDef sub in ctx.State.Program.SubActions) program.SubActions.Add(sub.Clone());
+        return program;
+    }
+
+    /// <summary>子运行的轨迹回流父运行：路径已带父路径前缀，只把层级换成父视角。</summary>
+    internal static void ForwardTrace(StepContext parent, StepTrace trace)
+    {
+        Action<StepTrace>? callback = parent.State.Options.StepTrace;
+        if (callback == null) return;
+
+        try { callback(trace with { Depth = parent.Depth + trace.Depth }); }
+        catch
+        {
+            /* 订阅者出错不影响动作 */
+        }
+    }
+
+    internal static string StatusText(RunHandle handle) => handle.Status switch
+    {
+        RunStatus.stopped => "被停止",
+        RunStatus.failed => "失败",
+        RunStatus.cancelled => "已取消",
+        _ => "没有正常结束",
+    };
 }

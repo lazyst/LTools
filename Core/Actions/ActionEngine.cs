@@ -2,6 +2,7 @@ using System.Diagnostics;
 using LTools.Core;
 using LTools.Core.Ai;
 using LTools.Core.Running;
+using LTools.Features.Units;
 
 namespace LTools.Core.Actions;
 
@@ -38,6 +39,38 @@ public sealed class ActionEngine
             StepDefaults = program.StepDefaults,
         };
 
+        // 正常收尾（含 flow.stop / 子动作试跑返回）先汇合异步步骤组；所有异常都收成结果，
+        // 不把异常从 catch 块里再抛出去。调用本身也可能被停止 / 预算打断。
+        ActionRunResult FinishNormal(bool stopped, RunStopReason stopReason)
+        {
+            try
+            {
+                AsyncGroupFailure? failure = AsyncGroupRuns.Join(ctx);
+                if (failure != null)
+                {
+                    state.FailedStepLabel = failure.StepLabel;
+                    return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
+                        failure.Message, failure.Exception, stopped: false,
+                        state.FailedStepLabel, failure.Kind, stopReason: RunStopReason.failed);
+                }
+
+                return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed,
+                    stopped: stopped, stopReason: stopReason);
+            }
+            catch (ActionAbortedException ex)
+            {
+                return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
+                    ex.Message, ex, stopped: true, kind: ActionErrorKind.aborted,
+                    stopReason: ex.Reason == RunStopReason.none ? RunStopReason.user : ex.Reason);
+            }
+            catch (Exception ex)
+            {
+                return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
+                    $"等待异步步骤组失败：{ex.Message}", ex, stopped: false, state.FailedStepLabel,
+                    ActionErrors.KindOf(ex));
+            }
+        }
+
         try
         {
             ValidateProgram(program);
@@ -56,13 +89,12 @@ public sealed class ActionEngine
             if (!string.IsNullOrEmpty(opt.StopBeforePath) && !state.StopBeforeHit)
                 throw new ActionException($"找不到停止点步骤：{opt.StopBeforePath}（或它在起点之前）");
 
-            return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed);
+            return FinishNormal(stopped: false, RunStopReason.none);
         }
         catch (StopSignal)
         {
             // 分步真跑的停止点属于正常收尾（不是用户按了停止）：结果照常算成功。
-            return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed,
-                stopped: !state.StopBeforeHit, stopReason: RunStopReason.flowStop);
+            return FinishNormal(stopped: !state.StopBeforeHit, RunStopReason.flowStop);
         }
         catch (ActionAbortedException ex)
         {
@@ -83,7 +115,7 @@ public sealed class ActionEngine
         catch (ReturnSignal)
         {
             if (opt.AllowReturn)
-                return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed);
+                return FinishNormal(stopped: false, RunStopReason.none);
 
             return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
                 "「返回」只能出现在子动作里", null, stopped: false);
@@ -105,6 +137,8 @@ public sealed class ActionEngine
         }
         finally
         {
+            // 失败 / 停止 / 预算 / 异常退出都不留下待汇合的异步组；正常汇合完成后这里是空操作。
+            state.CancelAsyncGroups(RunStopReason.parent);
             // show 模式的 ui.xaml 窗口在这之后才能执行事件子动作（见 ActionRunState.Finished）。
             state.MarkFinished();
         }
@@ -209,6 +243,9 @@ public sealed class ActionEngine
     {
         for (int i = 0; i < steps.Count; i++)
         {
+            // 同一运行的异步步骤组已在后台失败：在下一个步骤边界就把父运行停掉。
+            AsyncGroupRuns.ThrowIfFailed(parent);
+
             var step = steps[i];
             if (step.Disabled) continue;
 

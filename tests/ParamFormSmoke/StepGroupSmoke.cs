@@ -327,6 +327,85 @@ internal static partial class Program
         editor.Close();
     }
 
+    /// <summary>步骤组参数抽屉：异步开关默认不勾、帮助文案、保存 / 取消勾选不落盘、摘要带异步。</summary>
+    private static void StepGroupAsyncSwitchSection()
+    {
+        var oldStep = Step.Of("flow.group").WithText("title", "旧组");
+        oldStep.Body.Add(Step.Of("flow.delay").With("ms", StepArg.FromNumber(5)));
+
+        var dialog = new StepEditorDialog(oldStep);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        object? form = Field(dialog, "_form");
+        Check(form is StepFormView, "步骤组表单可用");
+        if (form is not StepFormView view)
+        {
+            dialog.Close();
+            return;
+        }
+
+        object? asyncRow = null;
+        var rows = (System.Collections.IList?)Field(view, "_rows");
+        if (rows != null)
+        {
+            foreach (object? row in rows)
+            {
+                var spec = row == null ? null : Prop(row, "Spec") as InputSpec;
+                if (spec?.Key != "async") continue;
+                asyncRow = row;
+                break;
+            }
+        }
+
+        Check(asyncRow != null, "步骤组表单有「异步运行」参数行");
+        FrameworkElement? host = asyncRow == null ? null : Prop(asyncRow, "Host") as FrameworkElement;
+        CheckBox? box = host == null ? null : FindFirst<CheckBox>(host);
+        Check(box != null && box.IsChecked == false, "旧步骤组打开表单时异步开关默认不勾");
+        List<string> hints = host == null
+            ? new List<string>()
+            : FindAll<TextBlock>(host).Select(t => t.Text ?? "").ToList();
+        Check(hints.Any(t => t.Contains("外层动作收尾", StringComparison.Ordinal) &&
+                             t.Contains("不回写", StringComparison.Ordinal)),
+            "异步开关下方有帮助文案：" + string.Join(" / ", hints));
+
+        // 不勾直接保存：旧步骤文本不因为多了默认参数而变化。
+        bool saved = (bool?)CallResult(view, "TrySaveStep") == true;
+        Step? savedStep = view.Result;
+        Check(saved && savedStep != null && !savedStep.In.ContainsKey("async"),
+            "不勾异步直接保存不写 async");
+        Check(savedStep != null &&
+              StepText.Write(new[] { savedStep }).StartsWith("flow.group title=\"旧组\"   # 步骤组\n", StringComparison.Ordinal),
+            "不勾异步保存后步骤文本仍是旧写法");
+        Check(!oldStep.In.ContainsKey("async"), "保存不改原步骤，结果写进独立克隆");
+
+        // 勾选但不保存：原步骤不被表单直接改动（取消可丢弃）。
+        if (box != null) box.IsChecked = true;
+        view.UpdateLayout();
+        Check(!oldStep.In.ContainsKey("async"), "表单勾选不直接改原步骤（取消可丢弃）");
+
+        saved = (bool?)CallResult(view, "TrySaveStep") == true;
+        savedStep = view.Result;
+        Check(saved && savedStep != null && savedStep.In.TryGetValue("async", out StepArg? onArg) &&
+              onArg.Kind == StepArgKind.literal && onArg.Literal.AsBool(),
+            "勾选后保存写入 async=true");
+        Check(savedStep != null &&
+              StepText.Write(new[] { savedStep }).Contains("async=true", StringComparison.Ordinal),
+            "保存后步骤文本含 async=true");
+        Check(savedStep != null && StepSummary.Segments(savedStep).Any(s => s.Text == "异步"),
+            "保存后步骤行摘要带异步标记");
+
+        if (box != null) box.IsChecked = false;
+        saved = (bool?)CallResult(view, "TrySaveStep") == true;
+        savedStep = view.Result;
+        Check(saved && savedStep != null && !savedStep.In.ContainsKey("async"),
+            "取消勾选保存后不落盘 false");
+        Check(savedStep != null &&
+              StepText.Write(new[] { savedStep }).StartsWith("flow.group title=\"旧组\"   # 步骤组\n", StringComparison.Ordinal),
+            "取消勾选后步骤文本回到旧写法");
+        dialog.Close();
+    }
+
     private static void SaveGroupEvidence(Window window, string name)
     {
         if (window.Content is not FrameworkElement content) return;

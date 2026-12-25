@@ -769,7 +769,10 @@ internal static class KnowledgePack
         if (spec.Body == BodyKind.body)
             pitfalls.Add("循环体放 body；每轮走执行器的等待 / 迭代检查，停止热键能打断。");
         if (spec.Body == BodyKind.group)
-            pitfalls.Add("步骤组是纯可读分组：子步骤放 body，按顺序原样执行；不是循环、不用等迭代，不分作用域也不改变控制流。");
+        {
+            pitfalls.Add("步骤组默认是纯可读分组：子步骤放 body，按顺序原样执行；不是循环、不用等迭代，不分作用域也不改变控制流。");
+            pitfalls.Add("开启 async 后组体在子运行里后台执行：本步立即继续、动作收尾等待汇合；变量拿快照不回写；组内不能用 break/continue/return/stop；试运行和非并发档拒绝。");
+        }
         if (spec.Body == BodyKind.branches)
             pitfalls.Add("分支 out 写成父变量 = 分支变量（DSL out.父变量=分支变量）；同一父变量只能被一支写。");
         if (spec.Conditioned)

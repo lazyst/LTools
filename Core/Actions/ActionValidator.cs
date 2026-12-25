@@ -67,12 +67,6 @@ internal static class ActionValidator
     internal static string UnknownInputMessage(UnitSpec spec, string key) =>
         $"「{spec.Name}」没有参数「{key}」（检查拼写）";
 
-    /// <summary>并行分支里不允许的控制信号（独立运行，作用不到父运行）。</summary>
-    private static readonly string[] ParallelForbiddenUnits =
-    {
-        "flow.break", "flow.continue", "flow.return", "flow.stop",
-    };
-
     /// <summary>
     /// 校验一个动作体。
     /// </summary>
@@ -687,8 +681,12 @@ internal static class ActionValidator
         ResolvedStepOptions effective = program.ResolveStepOptions(step);
         if (effective.Retry > 0 && spec.Body != BodyKind.none)
         {
+            bool asyncGroup = string.Equals(step.Unit, "flow.group", StringComparison.OrdinalIgnoreCase)
+                              && ProgramWalker.LiteralBool(step, "async") == true;
             issues.Add(new ActionIssue(path, label, step.Unit, "retry",
-                "在「如果 / 循环 / 步骤组」这一步上重试会把整个子步骤再跑一遍；要重试里面的某一步，把重试设在那一行上",
+                asyncGroup
+                    ? "异步步骤组的重试只重试启动，组内子步骤已经跑起来后失败不会重跑；子组失败会使外层动作失败"
+                    : "在「如果 / 循环 / 步骤组」这一步上重试会把整个子步骤再跑一遍；要重试里面的某一步，把重试设在那一行上",
                 IssueSeverity.warning));
         }
 
@@ -844,14 +842,10 @@ internal static class ActionValidator
 
             foreach (Step child in branch.Steps.SelectMany(child => child.SelfAndDescendants()))
             {
-                if (!ParallelForbiddenUnits.Contains(child.Unit, StringComparer.OrdinalIgnoreCase))
-                    continue;
+                if (!ControlSignalRules.IsControlSignal(child.Unit)) continue;
 
-                string unitName = StepRegistry.Default.TryGet(child.Unit, out var unit)
-                    ? unit.Spec.Name
-                    : child.Unit;
                 issues.Add(new ActionIssue(branchPath, where, child.Unit, "",
-                    $"并行分支里不能用「{unitName}」：分支是独立运行，不会作用到父运行",
+                    $"并行分支里不能用「{ControlSignalRules.LabelOf(child.Unit)}」：分支是独立运行，不会作用到父运行",
                     IssueSeverity.error));
             }
         }

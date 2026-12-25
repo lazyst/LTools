@@ -444,6 +444,39 @@ internal static class StepTextSuite
         Check.True(StepText.TryParse(emptyText, out List<Step> emptyAgain, out string? emptyAgainError),
             "空步骤组写出后应能读回：" + emptyAgainError);
         Check.Equal(emptyText, StepText.Write(emptyAgain), "空步骤组写 → 读 → 写一致");
+
+        // 旧步骤组文本保持逐字不变；异步开关按普通布尔参数往返。
+        var oldPlain = new[] { Step.Of("flow.group").WithText("title", "准备") };
+        Check.Equal("flow.group title=\"准备\"   # 步骤组\n", StepText.Write(oldPlain),
+            "旧步骤组写出的文本逐字不变");
+        Check.True(StepText.TryParse("flow.group title=\"后台\" async=true\n  flow.delay ms=1",
+                out List<Step> asyncSteps, out string? asyncError), "异步步骤组应能解析：" + asyncError);
+        Check.True(ProgramWalker.LiteralBool(asyncSteps[0], "async") == true, "async=true 读成字面量 true");
+        string asyncText = StepText.Write(asyncSteps);
+        Check.Contains(asyncText, "flow.group title=\"后台\" async=true", "async 写在组名后");
+        Check.True(StepText.TryParse(asyncText, out List<Step> asyncBack, out string? asyncBackError),
+            "异步步骤组写 → 读：" + asyncBackError);
+        Check.Equal(asyncText, StepText.Write(asyncBack), "异步步骤组写 → 读 → 写一致");
+        Check.True(StepText.TryParse("flow.group async=false", out List<Step> falseSteps, out string? falseError),
+            "async=false 应能解析：" + falseError);
+        Check.True(ProgramWalker.LiteralBool(falseSteps[0], "async") == false, "async=false 读成字面量 false");
+        Check.Equal("flow.group async=false   # 步骤组\n", StepText.Write(falseSteps),
+            "显式 false 原样保留");
+
+        // 嵌套异步组保持缩进与往返一致。
+        Check.True(StepText.TryParse(
+                "flow.group title=\"外\" async=true\n  flow.group title=\"内\" async=true\n    flow.delay ms=1",
+                out List<Step> nestedAsync, out string? nestedAsyncError),
+            "嵌套异步步骤组应能解析：" + nestedAsyncError);
+        Check.Equal(1, nestedAsync[0].Body.Count, "外层一条子步骤");
+        Check.True(ProgramWalker.LiteralBool(nestedAsync[0], "async") == true
+                   && ProgramWalker.LiteralBool(nestedAsync[0].Body[0], "async") == true,
+            "内外两层都读成 async=true");
+        string nestedAsyncText = StepText.Write(nestedAsync);
+        Check.Contains(nestedAsyncText, "  flow.group title=\"内\" async=true", "嵌套内层缩进两格");
+        Check.True(StepText.TryParse(nestedAsyncText, out List<Step> nestedAsyncBack, out string? nestedBackError),
+            "嵌套异步组写 → 读：" + nestedBackError);
+        Check.Equal(nestedAsyncText, StepText.Write(nestedAsyncBack), "嵌套异步组写 → 读 → 写一致");
     }
 
     /// <summary>并行分支 out：写成 out.父变量=分支变量，读回按新方向，旧箭头 / 多等号拒绝。</summary>

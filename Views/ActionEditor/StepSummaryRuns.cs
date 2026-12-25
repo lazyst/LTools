@@ -49,6 +49,13 @@ internal static partial class StepSummary
         bool flow = string.Equals(spec.Category, "流程", StringComparison.Ordinal);
         parts.Add(new(spec.Name, flow ? StepTone.Keyword : StepTone.Name));
 
+        bool asyncGroup = IsLiteralAsyncGroup(step);
+        if (asyncGroup)
+        {
+            parts.Add(new(" ", StepTone.Label));
+            parts.Add(new("异步", StepTone.Label));
+        }
+
         if (spec.Conditioned)
         {
             List<StepSegment> condition = ConditionSegments(step.When);
@@ -80,6 +87,7 @@ internal static partial class StepSummary
         int shown = 0;
         foreach (var input in spec.Inputs)
         {
+            if (asyncGroup && input.Key == "async") continue;
             if (!IsVisible(input, step, spec)) continue;
             if (!step.In.TryGetValue(input.Key, out var arg)) continue;
             if (IsEmpty(arg)) continue;

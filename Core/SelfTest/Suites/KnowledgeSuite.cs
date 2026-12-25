@@ -149,8 +149,11 @@ internal static class KnowledgeSuite
                    groupCard.Pitfalls.Any(pitfall => pitfall.Contains("纯可读分组", StringComparison.Ordinal) &&
                                                      pitfall.Contains("不是循环", StringComparison.Ordinal) &&
                                                      pitfall.Contains("body", StringComparison.Ordinal)) &&
+                   groupCard.Pitfalls.Any(pitfall => pitfall.Contains("async", StringComparison.Ordinal) &&
+                                                     pitfall.Contains("收尾", StringComparison.Ordinal) &&
+                                                     pitfall.Contains("不回写", StringComparison.Ordinal)) &&
                    groupCard.KnowledgeRefs.Contains("skills/flows", StringComparer.OrdinalIgnoreCase),
-            "flow.group 卡应写明纯可读分组 / 子步骤放 body / 不是循环，并引用 skills/flows");
+            "flow.group 卡应写明默认可读分组与 async 异步语义，并引用 skills/flows");
         Check.True(KnowledgePack.Cards.TryGetValue("flow.parallel", out var parallelCard) &&
                    parallelCard.Pitfalls.Any(pitfall => pitfall.Contains("父变量 = 分支变量", StringComparison.Ordinal)) &&
                    parallelCard.Example?.ToJsonString().Contains("\"activeTitle\":\"branchTitle\"",

@@ -184,7 +184,25 @@ internal static class StructureSuite
             InputSpec title = spec.Inputs.Single(i => i.Key == "title");
             Check.False(title.Required, "组名可选");
             Check.True(title.Raw, "组名原样保存、不求值 ${…}");
+
+            InputSpec async = spec.Inputs.Single(i => i.Key == "async");
+            Check.Equal("异步运行", async.Label, "异步开关标签");
+            Check.Equal(ValueKind.@bool, async.Type, "异步开关是布尔");
+            Check.Equal(InputEditor.boolean, async.Editor, "异步开关用勾选框");
+            Check.False(async.Required, "异步开关非必填");
+            Check.True(async.Default != null && !async.Default.AsBool(), "异步开关默认关");
+            Check.Equal("title", spec.Inputs[0].Key, "组名仍是第一个参数");
+            Check.Equal("async", spec.Inputs[1].Key, "异步开关排在组名后");
+            Step built = StepDefaults.Build("flow.group");
+            Check.True(built.In.TryGetValue("async", out StepArg? builtAsync)
+                       && builtAsync.Kind == StepArgKind.literal && !builtAsync.Literal.AsBool(),
+                "新建步骤套上默认 false（保存时由表单省略）");
         }
+
+        Step oldGroup = Step.Of("flow.group");
+        Check.False(ProgramWalker.LiteralBool(oldGroup, "async") ?? false, "旧步骤缺 async 按 false");
+        Check.Equal(true, ProgramWalker.LiteralBool(Step.Of("flow.group").With("async", StepArg.FromBool(true)), "async"),
+            "字面量 true 可静态识别");
 
         var group = Step.Of("flow.group");
         Check.True(StepBody.Problem(group) == null, "步骤组可空");

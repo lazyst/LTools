@@ -177,6 +177,19 @@ internal static class StepRowSuite
         Check.Equal(StepTone.Keyword, groupParts[0].Tone, "步骤组名用流程关键字语气");
         Check.True(groupParts.Any(p => p.Text.Contains("准备阶段", StringComparison.Ordinal)),
             "组名进到行内容里");
+        Check.False(groupParts.Any(p => p.Text == "异步"), "同步步骤组不显示异步标记");
+        Check.Equal("组名 准备阶段", StepSummary.Describe(group), "同步步骤组摘要保持旧文案");
+
+        var asyncGroup = Step.Of("flow.group").WithText("title", "准备阶段")
+            .With("async", StepArg.FromBool(true));
+        List<StepSegment> asyncParts = StepSummary.Segments(asyncGroup);
+        Check.Equal("步骤组", asyncParts[0].Text, "异步组块头仍是步骤组");
+        Check.True(asyncParts.Any(p => p.Text == "异步"), "异步组块头带异步标记");
+        Check.True(asyncParts.Any(p => p.Text.Contains("准备阶段", StringComparison.Ordinal)),
+            "异步组仍显示组名");
+        Check.False(asyncParts.Any(p => p.Text == "是" || p.Text.Contains("异步运行", StringComparison.Ordinal)),
+            "异步开关不重复显示成通用布尔参数");
+        Check.Equal("异步 · 组名 准备阶段", StepSummary.Describe(asyncGroup), "异步组摘要写异步标记");
     }
 
     private static void NoteText()

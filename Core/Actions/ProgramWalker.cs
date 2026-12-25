@@ -49,6 +49,14 @@ internal static class ProgramWalker
             ? arg.Literal.AsText()
             : null;
 
+    /// <summary>步骤的某个字面量布尔参数；没写、是变量或不是合法布尔值时返回 null。</summary>
+    public static bool? LiteralBool(Step step, string key)
+    {
+        if (!step.In.TryGetValue(key, out var arg) || arg.Kind != StepArgKind.literal) return null;
+        try { return arg.Literal.AsBool(); }
+        catch (ActionException) { return null; }
+    }
+
     private static IEnumerable<Step> Walk(IEnumerable<Step> roots)
     {
         foreach (var root in roots)

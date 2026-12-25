@@ -19,6 +19,48 @@ internal sealed class ActionRunState
     /// <summary>本次运行已经发过的「只报一次」诊断；键由调用方定（子动作名 + 变量名）。</summary>
     private readonly HashSet<string> _loggedOnce = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly object _asyncGroupGate = new();
+    private readonly List<PendingAsyncGroup> _asyncGroups = new();
+
+    /// <summary>登记一个异步步骤组子运行；归本次运行所有，子动作共享同一份。</summary>
+    public void RegisterAsyncGroup(PendingAsyncGroup group)
+    {
+        lock (_asyncGroupGate) _asyncGroups.Add(group);
+    }
+
+    /// <summary>本次运行发起的异步组快照（按启动顺序）。</summary>
+    public IReadOnlyList<PendingAsyncGroup> AsyncGroups()
+    {
+        lock (_asyncGroupGate) return _asyncGroups.ToArray();
+    }
+
+    /// <summary>第一个已经结束但状态不是 done 的异步组；没有返回 null。</summary>
+    public PendingAsyncGroup? FindFailedAsyncGroup()
+    {
+        lock (_asyncGroupGate)
+        {
+            foreach (PendingAsyncGroup group in _asyncGroups)
+                if (group.Failed) return group;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 取消还没结束的异步组子运行（可留下指定的那一项）。收尾失败、停止、预算耗尽、退出都走这里；
+    /// 取消本身出错不影响已经决定的结果。
+    /// </summary>
+    public void CancelAsyncGroups(RunStopReason reason, PendingAsyncGroup? except = null)
+    {
+        PendingAsyncGroup[] snapshot;
+        lock (_asyncGroupGate) snapshot = _asyncGroups.ToArray();
+        foreach (PendingAsyncGroup group in snapshot)
+        {
+            if (ReferenceEquals(group, except) || group.IsFinished) continue;
+            try { group.Cancel(reason); }
+            catch { /* 取消失败不改变已经决定的结果 */ }
+        }
+    }
+
     private readonly IReadOnlyDictionary<string, StepPosition> _positions;
 
     private readonly int _maxSteps;

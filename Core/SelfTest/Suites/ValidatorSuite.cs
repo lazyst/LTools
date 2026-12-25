@@ -515,6 +515,62 @@ internal static class ValidatorSuite
         Check.False(strayResult.Ok, "步骤组带 then 是错误");
         Check.True(Has(strayResult, IssueSeverity.error, "/steps/0"), "错误挂在步骤组上：" + Describe(strayResult));
 
+        // 同步步骤组仍允许控制信号穿透。
+        Step syncStop = Step.Of("flow.group");
+        syncStop.Body.Add(Step.Of("flow.stop"));
+        ActionValidationResult syncStopResult = Validate(Program(syncStop));
+        Check.Equal(0, syncStopResult.Errors, "同步步骤组里的控制信号不该报 error：" + Describe(syncStopResult));
+
+        // 异步步骤组：普通组体合法；控制信号在整棵子树里都拦。
+        Step asyncOk = Step.Of("flow.group").WithText("title", "后台").With("async", StepArg.FromBool(true));
+        asyncOk.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionValidationResult asyncOkResult = Validate(Program(Var("v", ValueKind.text), asyncOk));
+        Check.True(asyncOkResult.Ok && asyncOkResult.Issues.Count == 0,
+            "普通异步步骤组零问题：" + Describe(asyncOkResult));
+
+        foreach (string control in new[] { "flow.break", "flow.continue", "flow.return", "flow.stop" })
+        {
+            Step asyncBad = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+            Step inner = Step.Of("flow.group");
+            inner.Body.Add(Step.Of(control));
+            asyncBad.Body.Add(inner);
+            ActionValidationResult badResult = Validate(Program(asyncBad));
+            Check.True(badResult.Issues.Any(i => i.Severity == IssueSeverity.error
+                                                 && i.Path == "/steps/0"
+                                                 && i.Message.Contains("异步步骤组", StringComparison.Ordinal)),
+                $"异步组后代里的 {control} 应报 error：" + Describe(badResult));
+        }
+
+        Step asyncRetry = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        asyncRetry.Retry = 1;
+        asyncRetry.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionValidationResult asyncRetryResult = Validate(Program(Var("v", ValueKind.text), asyncRetry));
+        Check.True(asyncRetryResult.Ok, "异步组重试只是提醒：" + Describe(asyncRetryResult));
+        Check.True(asyncRetryResult.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                                    && i.Path == "/steps/0"
+                                                    && i.Key == "retry"
+                                                    && i.Message.Contains("只重试启动", StringComparison.Ordinal)),
+            "异步组重试提醒说明只重试启动：" + Describe(asyncRetryResult));
+
+        Step asyncContinue = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        asyncContinue.OnFail = FailMode.@continue;
+        asyncContinue.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionValidationResult asyncContinueResult = Validate(Program(Var("v", ValueKind.text), asyncContinue));
+        Check.True(asyncContinueResult.Ok, "异步组失败继续只是提醒：" + Describe(asyncContinueResult));
+        Check.True(asyncContinueResult.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                                       && i.Path == "/steps/0"
+                                                       && i.Message.Contains("只忽略启动失败", StringComparison.Ordinal)),
+            "异步组失败继续提醒说明只忽略启动失败：" + Describe(asyncContinueResult));
+
+        Step asyncVar = Step.Of("flow.group").WithVar("async", "flag");
+        asyncVar.Body.Add(Step.Of("flow.stop"));
+        ActionValidationResult asyncVarResult = Validate(Program(Var("flag", ValueKind.@bool), asyncVar));
+        Check.True(asyncVarResult.Ok, "变量开关不做静态 control 错误：" + Describe(asyncVarResult));
+        Check.True(asyncVarResult.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                                  && i.Path == "/steps/0"
+                                                  && i.Message.Contains("变量", StringComparison.Ordinal)),
+            "变量开关 + 控制信号给保守提醒：" + Describe(asyncVarResult));
+
         Step badOut = Step.Of("flow.group");
         badOut.Body.Add(Step.Of("flow.delay"));
         badOut.Output("bogus", "v");
@@ -560,6 +616,32 @@ internal static class ValidatorSuite
                                              && i.Path.StartsWith("/steps/0/branches/1", StringComparison.Ordinal)
                                              && i.Message.Contains("继续下一次", StringComparison.Ordinal)),
             "组内控制信号按后代扫描仍被并行分支规则拦住：" + Describe(branchBad));
+
+        // 并行分支里的异步组：普通组体合法；带控制信号时并行与异步两条规则都报。
+        Step parallelAsync = Step.Of("flow.parallel");
+        var asyncBranch = new ParallelBranch { Name = "异步组" };
+        Step asyncInBranch = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        asyncInBranch.Body.Add(Step.Of("flow.delay"));
+        asyncBranch.Steps.Add(asyncInBranch);
+        parallelAsync.Branches.Add(asyncBranch);
+        ActionValidationResult branchAsyncOk = Validate(Program(parallelAsync));
+        Check.Equal(0, branchAsyncOk.Errors, "并行分支内可用普通异步步骤组：" + Describe(branchAsyncOk));
+
+        Step parallelAsyncBad = Step.Of("flow.parallel");
+        var asyncBadBranch = new ParallelBranch { Name = "异步组" };
+        Step asyncBadInBranch = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        asyncBadInBranch.Body.Add(Step.Of("flow.break"));
+        asyncBadBranch.Steps.Add(asyncBadInBranch);
+        parallelAsyncBad.Branches.Add(asyncBadBranch);
+        ActionValidationResult branchAsyncBad = Validate(Program(parallelAsyncBad));
+        Check.True(branchAsyncBad.Issues.Any(i => i.Severity == IssueSeverity.error
+                                                  && i.Path.StartsWith("/steps/0/branches/1", StringComparison.Ordinal)
+                                                  && i.Message.Contains("跳出循环", StringComparison.Ordinal)),
+            "并行分支仍按后代扫描拦住异步组里的控制信号：" + Describe(branchAsyncBad));
+        Check.True(branchAsyncBad.Issues.Any(i => i.Severity == IssueSeverity.error
+                                                  && i.Path == "/steps/0/branches/1/0"
+                                                  && i.Message.Contains("异步步骤组", StringComparison.Ordinal)),
+            "异步组自身也报控制信号 error：" + Describe(branchAsyncBad));
     }
 
     /// <summary>并行分支输出：键 = 父变量、值 = 分支变量；错误与警告都挂在父变量路径并写明方向。</summary>

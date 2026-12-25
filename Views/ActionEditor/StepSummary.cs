@@ -39,9 +39,12 @@ internal static partial class StepSummary
         if (step.Unit == MacroAction.UnitKey) return MacroText(step);
         if (step.Unit == "input.sendKeys") return KeyText(step);
 
+        bool asyncGroup = IsLiteralAsyncGroup(step);
         var parts = new List<string>();
+        if (asyncGroup) parts.Add("异步");
         foreach (var input in unit.Spec.Inputs)
         {
+            if (asyncGroup && input.Key == "async") continue;
             if (!IsVisible(input, step, unit.Spec)) continue;
             if (!step.In.TryGetValue(input.Key, out var arg)) continue;
             if (IsEmpty(arg)) continue;
@@ -61,6 +64,11 @@ internal static partial class StepSummary
 
         return string.Join(" · ", parts);
     }
+
+    /// <summary>步骤组是否显式开启了异步运行（字面量 true）；开关是变量时按普通参数显示。</summary>
+    internal static bool IsLiteralAsyncGroup(Step step) =>
+        string.Equals(step.Unit, "flow.group", StringComparison.OrdinalIgnoreCase)
+        && ProgramWalker.LiteralBool(step, "async") == true;
 
     /// <summary>编辑器专用步骤（注释）的摘要：正文压成一行直接显示，不套「内容 …」。</summary>
     private static string FirstArgText(Step step, UnitSpec spec)

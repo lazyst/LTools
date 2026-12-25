@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LTools.Features.Units;
 
 namespace LTools.Core.Actions;
 
@@ -460,8 +461,9 @@ internal static class FlowUnits
     }
 
     /// <summary>
-    /// 可读性分组：<c>flow.group</c>。子步骤放 <c>body</c>，按顺序原样执行；
-    /// 不分作用域、不捕获控制信号、不改变流程，只用于阅读 / 折叠 / 整组移动。
+    /// 步骤组：<c>flow.group</c>。子步骤放 <c>body</c>。
+    /// 默认是纯可读分组：按顺序原样执行，不分作用域、不捕获控制信号、不改变流程；
+    /// 开启 <c>async</c> 后把组体作为子运行异步启动、外层继续，动作收尾时汇合。
     /// </summary>
     private sealed class GroupUnit : IStepUnit, IValidatingUnit
     {
@@ -471,13 +473,16 @@ internal static class FlowUnits
             Name = "步骤组",
             Category = "流程",
             Icon = "folder",
-            Description = "把一组步骤包在一起，方便阅读 / 折叠 / 整组移动；按顺序原样执行子步骤，不分作用域、不改变流程",
+            Description = "把一组步骤包在一起；关闭「异步运行」时按顺序原样执行、只用于阅读 / 折叠 / 整组移动，开启后放进子运行后台执行，外层继续、动作收尾时汇合",
             Body = BodyKind.group,
             Inputs = new[]
             {
                 new InputSpec("title", "组名", ValueKind.text, InputEditor.text,
                     Raw: true,
                     Description: "可选的分组说明，只用于阅读；原样保存，不解析 ${变量}"),
+                new InputSpec("async", "异步运行", ValueKind.@bool, InputEditor.boolean,
+                    Default: Value.FromBool(false),
+                    Description: "开启后组内步骤作为子运行立即启动，本步继续往下走；外层动作收尾时等待它完成。子运行拿变量快照、不回写，失败会让外层动作失败；只在并发档可用、不排队；试运行不可用。"),
             },
         };
 
@@ -485,9 +490,45 @@ internal static class FlowUnits
         {
             if (ctx.Step.Body.Count == 0)
                 ctx.Warning("", "步骤组是空的：空组只占位，运行时什么都不做");
+
+            bool? literal = ProgramWalker.LiteralBool(ctx.Step, "async");
+            if (literal == true)
+            {
+                Step? bad = ControlSignalRules.Find(ctx.Step.Body);
+                if (bad != null)
+                {
+                    ctx.Error("", ControlSignalRules.Report(
+                        "异步步骤组", bad.Unit, "子组是独立运行，不会作用到外层的跳出 / 继续 / 返回 / 停止"));
+                }
+
+                ResolvedStepOptions options = ctx.Step.ResolveOptions(ctx.Program.StepDefaults);
+                if (options.OnFail == FailMode.@continue)
+                {
+                    ctx.Warning("",
+                        "异步步骤组的「失败继续」只忽略启动失败；子组运行后失败仍会使外层动作失败");
+                }
+            }
+            else if (literal == null
+                     && ctx.Step.In.TryGetValue("async", out StepArg? arg)
+                     && arg.Kind == StepArgKind.variable
+                     && ControlSignalRules.Find(ctx.Step.Body) != null)
+            {
+                ctx.Warning("",
+                    "「异步运行」写成了变量：是否异步要运行期才知道；组内控制信号在异步生效时会报 precondition");
+            }
         }
 
-        public void Execute(StepContext ctx, StepArgs args) => ctx.RunBody(ctx.Step.Body);
+        public void Execute(StepContext ctx, StepArgs args)
+        {
+            if (!args.Bool("async"))
+            {
+                ctx.RunBody(ctx.Step.Body);
+                return;
+            }
+
+            string title = args.Text("title").Trim();
+            AsyncGroupRuns.Launch(ctx, title.Length == 0 ? "步骤组" : title);
+        }
     }
 
     /// <summary>调用一个全局子动作：按输入变量名传值，输出按 out 映射写回。</summary>

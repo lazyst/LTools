@@ -27,6 +27,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "跳过的步骤不执行", DisabledStep));
         cases.Add(new("engine", "步骤组：顺序执行 / 步数与轨迹 / Raw 组名", GroupExecution));
         cases.Add(new("engine", "步骤组：控制信号传播 / 跳过 / 失败与重试 / RunUnit 拒绝", GroupSemantics));
+        cases.Add(new("engine", "步骤组：异步开关的试运行 / 空组 / 控制信号拦截", GroupAsyncRules));
         cases.Add(new("engine", "失败继续与上一步错误", FailContinue));
         cases.Add(new("engine", "失败中止带位置", FailLabel));
         cases.Add(new("engine", "嵌套失败不重复前缀", NestedLabel));
@@ -511,6 +512,46 @@ internal static class EngineSuite
             () => engine.RunUnit(caller, "flow.group", new Dictionary<string, Value>()),
             "RunUnit 不能单步调用步骤组");
         Check.Contains(ex.Message, "带子步骤");
+    }
+
+    private static void GroupAsyncRules()
+    {
+        // 试运行：异步组直接 precondition 失败。
+        Step trialGroup = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        trialGroup.Body.Add(Step.Of("flow.delay").WithText("ms", "1"));
+        ActionRunResult trial = Run(Program(trialGroup), null,
+            new ActionRunOptions { IsTrial = true });
+        Check.False(trial.Ok, "试运行里不能开异步步骤组");
+        Check.Contains(trial.Error, "试运行里不能开异步步骤组", trial.Error ?? "");
+
+        // 空异步组：不启动子运行，仍占 1 步 / 1 条轨迹。
+        var emptyTraces = new List<StepTrace>();
+        Step emptyGroup = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        ActionRunResult empty = Run(Program(emptyGroup), null,
+            new ActionRunOptions { StepTrace = t => { lock (emptyTraces) emptyTraces.Add(t); } });
+        Check.True(empty.Ok, "空异步组应正常跳过：" + empty.Error);
+        Check.Equal(1, empty.Steps, "空异步组仍占 1 步");
+        Check.Equal(1, emptyTraces.Count, "空异步组仍发 1 条轨迹");
+
+        // 控制信号：运行期兜底，先于启动子运行被拦。
+        foreach (string control in new[] { "flow.break", "flow.continue", "flow.return", "flow.stop" })
+        {
+            Step badGroup = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+            Step inner = Step.Of("flow.group");
+            inner.Body.Add(Step.Of(control));
+            badGroup.Body.Add(inner);
+            ActionRunResult bad = Run(Program(badGroup));
+            Check.False(bad.Ok, $"异步组内 {control} 应被运行期拦下");
+            Check.Contains(bad.Error, "不能用", bad.Error ?? "");
+            Check.Contains(bad.Error, "异步步骤组", bad.Error ?? "");
+        }
+
+        // 没有正式父运行会话时，真实子运行无法启动，明确 precondition 失败。
+        Step unhosted = Step.Of("flow.group").With("async", StepArg.FromBool(true));
+        unhosted.Body.Add(Step.Of("flow.delay").WithText("ms", "1"));
+        ActionRunResult rejected = Run(Program(unhosted));
+        Check.False(rejected.Ok, "脱离运行器直接跑异步组应明确失败");
+        Check.Contains(rejected.Error, "没能启动", rejected.Error ?? "");
     }
 
     private static void FailContinue()
