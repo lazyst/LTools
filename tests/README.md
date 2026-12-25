@@ -141,19 +141,21 @@ dotnet run --no-build                     # 29 条
 取单元真实输出，逐字段核对 `LtNoteSummary` / `LtNoteContent` 的记录字段。数据根是冒烟自己的 `bin`，
 结束删掉 `速记/`，不碰用户数据根。
 
-### `PanelClipboardSmoke`（复制引用 / 复制为副本 / 粘贴）
+### `PanelCopySmoke`（复制引用 / 复制为副本 / 粘贴 / 复制引用到 / 复制副本到）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
-cd tests\PanelClipboardSmoke
+cd tests\PanelCopySmoke
 dotnet build -v q
-dotnet run --no-build                     # 27 条，约 2 秒
+dotnet run --no-build                     # 38 条，约 2 秒
 ```
 
-用临时数据根（`%TEMP%\ltools-panel-clip-*` 下的 `configs/` + `actions/`，跑完删掉）驱动真实的
-`ConfigStore` / `PanelLibrary` / `PanelActionOps`，断言：复制引用后粘到另一个分组「是同一个动作、不新建」/
-空剪贴板什么都不粘 / 复制为副本后粘到指定位置「新 Id + 名字加『副本』+ 自己的 `files/`」/
-跨场景（上下文场景）粘贴 / 空剪贴板不挂「粘贴」而菜单树里能选到每个分组 / 源动作被删后粘不了并清空剪贴板。
+用临时数据根（`%TEMP%\ltools-panel-copy-*` 下的 `configs/` + `actions/`，跑完删掉）驱动真实的
+`ConfigStore` / `PanelLibrary` / `PanelActionOps` / `ActionClipboard`，断言：原子复制引用 → 粘贴另一个分组
+「是同一个动作、不新建」/ 空剪贴板不粘也不挂粘贴项 / 原子复制为副本 → 粘贴到指定位置「新 Id + 名字加『副本』+
+自己的 `files/`」/ 直接复制引用到与复制副本到（含跨上下文场景、同组不重复加）/
+「复制」级联菜单（复制引用 / 复制为副本 / 复制引用到 / 复制副本到 / 复制名称 / 复制 Id）与目标分组树 /
+粘贴是顶级项 / 内置功能只有复制引用与复制引用到 / 源动作被删后剪贴板清空且直接复制失败不新建。
 
 ### `HotkeyScopeSmoke`（快捷键：组生效范围 + 生效范围编辑器）
 
@@ -391,7 +393,7 @@ dotnet run -- --label "P4 收口 实测"       # 15 条 golden task；先启动 
   export / preview → restore → run / run_stop，含 revision 冲突与错误包形状；配置读写（临时锚点走 `config_get / config_patch`，
   校验 / 冲突 / 保留热键，结束恢复现场）；采纳 / 删除（`staging_adopt` 的 new 新建 + 落位 / 复用 / 编辑后另存 / replace 与素材替换 /
   来源已改 / 未保存 / 校验失败 / 子动作 new·replace + callers / pending 守卫 / 非法分组零副作用；`staging_delete` 任意草稿、
-  CAS 冲突与被引用拒删，临时锚点与暂存区目录结束恢复）；另守 `tools/list` == 全部工具名（38 个）
+  CAS 冲突与被引用拒删，临时锚点与暂存区目录结束恢复）；另守 `tools/list` == 全部工具名（43 个）
   （含 screenshot / windows_list / process_list / staging_list / staging_delete / ui_preview / probe / health）；
   结束时删除草稿。冒烟会在自己的数据根里临时打开真跑开关，结束恢复原文件。
 - `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 15 条 golden task
@@ -490,7 +492,7 @@ dotnet run                                # 180 条，约 15 秒
 ⑥ 进 `常用功能 › 分类 › 功能` 三层，断言「三级里停 700ms」「三级回二级」「二级回一级」整份菜单与
 各级子菜单都不许收——守的是 `MenuCone.Arm` 不接受祖先降级的守卫，去掉它这三条会红
 （`top.sub=False`、`mid.sub=False`）。
-⑦ 复刻用户报的精确路径：指针停在二级的「剪贴板」上（三级开着），往**根菜单的「新建分组」**斜着走
+⑦ 复刻用户报的精确路径：指针停在二级的「剪贴板」上（三级开着），往**根菜单的「新建组合动作」**斜着走
 （左下，穿过二级菜单左边缘与两个 popup 之间的空隙）——整份菜单不许关。守的是 `MenuCone.HandOff`
 里的 `owner.Focus()`：去掉它，子菜单关闭时焦点掉到面板搜索框（`Keyboard.FocusedElement` 变成
 `TextBox`），WPF 因 `IsKeyboardFocusWithin` 变 false 直接把菜单关掉。

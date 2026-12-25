@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace LTools.Core.Actions;
 
 /// <summary>
-/// 「复制为副本」/「导入」的命名：<c>X 副本</c> / <c>X 副本 2</c> / <c>X 副本 3</c>…
+/// 「复制副本到」/「导入」的命名：<c>X 副本</c> / <c>X 副本 2</c> / <c>X 副本 3</c>…
 /// </summary>
 /// <remarks>
 /// <para>

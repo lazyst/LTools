@@ -210,7 +210,7 @@ internal static class ConfigHelper
     }
 
     /// <summary>
-    /// 打开设置并切到指定导航页（面板磁贴「在设置中管理」用；tag 取自 <see cref="SettingsNav"/>）。
+    /// 打开设置并切到指定导航页（面板分组菜单的「在设置中管理」用；tag 取自 <see cref="SettingsNav"/>）。
     /// </summary>
     public static void OpenSettingsPage(string tag)
     {

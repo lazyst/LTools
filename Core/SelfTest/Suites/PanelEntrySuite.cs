@@ -11,7 +11,7 @@ using LTools.Native;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 面板磁贴右键「绑定热键 / 自动触发」这一段的纯逻辑：菜单项与顺序、末项「在设置中管理」的去向、
+/// 面板磁贴右键「绑定热键 / 自动触发」这一段的纯逻辑：菜单项与顺序、
 /// 新绑定落哪个组、已有绑定改哪一条、同键冲突的确认与取消、触发规则的窗口条件门槛与前台进程预填。
 /// </summary>
 /// <remarks>
@@ -22,7 +22,7 @@ internal static class PanelEntrySuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("panelEntry", "磁贴菜单「唤起方式」段：项、顺序、末项「在设置中管理」的目标页", MenuSegment));
+        cases.Add(new("panelEntry", "磁贴菜单「唤起方式」段：两项与顺序，不含设置页管理", MenuSegment));
         cases.Add(new("hotkeys", "面板绑热键：组不存在时建「我的热键」，新绑定落在里面", DefaultGroupCreated));
         cases.Add(new("hotkeys", "面板绑热键：「我的热键」已存在时新绑定进同一个组", DefaultGroupReused));
         cases.Add(new("hotkeys", "面板绑热键：动作已有绑定就改那一条（条数不增）", EditExistingBinding));
@@ -40,30 +40,21 @@ internal static class PanelEntrySuite
 
     // ============ 菜单 ============
 
-    /// <summary>段里有什么项、什么顺序、末项「在设置中管理」指向哪一页；面板不做排序 / 启停 / 删除。</summary>
+    /// <summary>段里有什么项、什么顺序；面板不做排序 / 启停 / 删除，动作菜单不再给「在设置中管理」。</summary>
     private static void MenuSegment()
     {
         var items = PanelEntryMenu.Items();
-        Check.Equal(3, items.Count, "这一段三项");
+        Check.Equal(2, items.Count, "这一段两项");
         Check.Equal(PanelEntryMenu.BindHotkeyHeader, items[0].Header, "第一项：绑定热键");
         Check.Equal(PanelEntryAction.BindHotkey, items[0].Action, "第一项就地绑热键");
         Check.Equal(PanelEntryMenu.AutoTriggerHeader, items[1].Header, "第二项：自动触发");
         Check.Equal(PanelEntryAction.AutoTrigger, items[1].Action, "第二项就地建触发规则");
-        Check.Equal(PanelEntryMenu.ManageHeader, items[^1].Header, "末项固定「在设置中管理」");
-        Check.Equal(PanelEntryAction.ManageInSettings, items[^1].Action, "末项回设置页管理");
 
-        var targets = PanelEntryMenu.ManageTargets();
-        Check.Equal(2, targets.Count, "「在设置中管理」下两个权威页各一条");
-        Check.Equal(SettingsNav.TagOf(SettingsNav.FamilyHotkeys, "groups"), targets[0].Tag, "热键 → 热键页");
-        Check.Equal(SettingsNav.TriggersTag, targets[1].Tag, "触发 → 触发页");
-        Check.Equal("groups", SettingsNav.PageOf(targets[0].Tag)?.SubPage, "热键页是「预设组」");
-        Check.Equal("自动触发", SettingsNav.PageOf(targets[1].Tag)?.Label, "触发 tag 落在「自动触发」页");
-
-        // 面板只提供「为这个动作建 / 改一条」：排序、启停、删除都在两页上。
-        string[] forbidden = { "排序", "上移", "下移", "启用", "停用", "删除", "移除" };
-        foreach (string header in items.Select(i => i.Header).Concat(targets.Select(t => t.Header)))
+        // 面板只提供「为这个动作建 / 改一条」：排序、启停、删除都在两页上；不再放设置页管理入口。
+        string[] forbidden = { "排序", "上移", "下移", "启用", "停用", "删除", "移除", "在设置中管理" };
+        foreach (PanelEntryItem item in items)
             foreach (string word in forbidden)
-                Check.False(header.Contains(word, StringComparison.Ordinal), $"菜单里不该有「{word}」：{header}");
+                Check.False(item.Header.Contains(word, StringComparison.Ordinal), $"菜单里不该有「{word}」：{item.Header}");
     }
 
     // ============ 热键 ============

@@ -48,8 +48,8 @@ internal sealed record PanelAreaTargets(string Key, string Title, IReadOnlyList<
 internal sealed record PanelGroupTarget(PanelSceneTarget Scene, PanelGroupDto Group);
 
 /// <summary>
-/// 面板分组移动 / 合并的目标枚举：按「全局场景 / 上下文场景 / 通用」统一遍历，
-/// 「粘贴到」菜单与分组移动 / 合并菜单共用这一份顺序，避免两处树遍历漂移。
+/// 面板分组移动 / 合并 / 复制到的目标枚举：按「全局场景 / 上下文场景 / 通用」统一遍历，
+/// 「复制引用到 / 复制副本到」菜单与分组移动 / 合并菜单共用这一份顺序，避免几处树遍历漂移。
 /// </summary>
 internal static class PanelGroupTargets
 {

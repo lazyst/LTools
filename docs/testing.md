@@ -15,7 +15,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
 - 主要分组：`engine` / `model` / `validator` / `steptext` / `structure` / `contract` / `declaration` /
   `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
   `capturePro` / `categoryNav` / `actionIcon` / `iconStore` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
-  `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
+  `panelCopy` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
   `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `editorEditing` / `link` /
   `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
   `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runHandle` / `runChild` / `runUnits` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
@@ -37,7 +37,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | 工程 | 覆盖 |
 | --- | --- |
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
-| `PanelDragSmoke` / `PanelClipboardSmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
+| `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
 | `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中 |

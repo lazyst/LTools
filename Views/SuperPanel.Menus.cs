@@ -52,9 +52,10 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, simple != null ? "编辑简单动作" : "编辑", () => EditAction(tref), icon: "edit");
         if (simple != null)
             AddMenuItem(menu, "转换为组合动作", () => ConvertAction(tref), icon: "combo");
-        // 两种复制：引用 = 同一个动作再放一处；副本 = 现复制一份新动作（各走各的）。
-        AddMenuItem(menu, "复制引用", () => PanelActionOps.CopyReference(id), icon: "copy");
-        AddMenuItem(menu, "复制为副本", () => PanelActionOps.CopyCopy(id), icon: "copy");
+        // 复制级联：直接选目标分组完成「复制引用到 / 复制副本到」；名称 / Id 仍写系统剪贴板。
+        PanelCopyMenu.AppendAction(menu, id, action?.Name ?? id, action != null,
+            target => InvokeAfterMenuClosed(menu, () => CopyReferenceToGroup(id, target)),
+            target => InvokeAfterMenuClosed(menu, () => CopyCopyToGroup(id, target)));
         PanelPasteMenu.Append(menu, tref.Group, PasteIntoGroup, tref.Index + 1);
         // 照 Quicker「以暂存区方式编辑」：正式动作只读，先复制一份到暂存区再改
         AddMenuItem(menu, "在暂存区编辑", () => EditInStash(id), icon: "stash");
@@ -65,10 +66,6 @@ public partial class SuperPanelWindow
             PanelActionOps.OpenDirectory(id);
         }, icon: "folder");
         AddMenuItem(menu, "另存为子动作", () => ToSubAction(tref), icon: "sub");
-        menu.Items.Add(new Separator());
-        // 名字与 Id 是「拿出去用」的两样东西（写文档 / 贴给 AI / 绑别的东西），复制完面板不关。
-        AddMenuItem(menu, "复制名称", () => ClipboardCopy.Text(action?.Name ?? id, "SuperPanel.CopyName"), icon: "copy");
-        AddMenuItem(menu, "复制 Id", () => ClipboardCopy.Text(id, "SuperPanel.CopyId"), icon: "copy");
         menu.Items.Add(new Separator());
         // 唤起方式：为这个动作绑一条热键 / 建一条触发规则，末项回设置页管理。
         // 改的是动作的全局配置（与场景 / 分组无关），面板里不做排序 / 启停 / 删除。
@@ -156,8 +153,9 @@ public partial class SuperPanelWindow
         menu.Items.Add(info);
         menu.Items.Add(new Separator());
 
-        // 内置功能没有本体可复制，只能「复制引用」（带参数的整串照原样带走）。
-        AddMenuItem(menu, "复制引用", () => PanelActionOps.CopyReference(id), icon: "copy");
+        // 内置功能没有本体可复制，只能「复制引用 / 复制引用到」（带参数的整串照原样带走）。
+        PanelCopyMenu.AppendFeature(menu, id,
+            target => InvokeAfterMenuClosed(menu, () => CopyReferenceToGroup(id, target)));
         PanelPasteMenu.Append(menu, tref.Group, PasteIntoGroup, tref.Index + 1);
         menu.Items.Add(new Separator());
 
@@ -174,48 +172,22 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 「唤起方式」一段：为这个动作绑一条热键 / 建一条触发规则，末项「在设置中管理」回对应页。
+    /// 「唤起方式」一段：为这个动作绑一条热键 / 建一条触发规则。
     /// 文案只写「绑定热键」「自动触发」——改的是动作的全局配置，不是「只对这个面板生效」。
     /// </summary>
     private void AppendEntryMenu(ContextMenu menu, string actionId)
     {
         foreach (PanelEntryItem entry in PanelEntryMenu.Items())
         {
-            string? icon = entry.Action switch
-            {
-                PanelEntryAction.BindHotkey => "keyboard",
-                PanelEntryAction.AutoTrigger => "trigger",
-                _ => "settings",
-            };
+            PanelEntryAction action = entry.Action;
+            string? icon = action == PanelEntryAction.BindHotkey ? "keyboard" : "trigger";
             var item = new MenuItem { Header = entry.Header, ToolTip = entry.Hint };
             MenuIcons.Apply(item, icon);
-            if (entry.Action == PanelEntryAction.ManageInSettings)
-            {
-                foreach (PanelSettingsTarget target in PanelEntryMenu.ManageTargets())
-                {
-                    string tag = target.Tag;
-                    var leaf = new MenuItem { Header = target.Header };
-                    MenuIcons.Apply(leaf, "settings");
-                    leaf.Click += (_, _) => InvokeAfterMenuClosed(menu, () => ManageEntryInSettings(tag));
-                    item.Items.Add(leaf);
-                }
-                menu.Items.Add(item);
-                continue;
-            }
-
-            PanelEntryAction action = entry.Action;
             item.Click += (_, _) => InvokeAfterMenuClosed(menu, action == PanelEntryAction.BindHotkey
                 ? () => BindHotkeyFor(actionId)
                 : () => AddTriggerFor(actionId));
             menu.Items.Add(item);
         }
-    }
-
-    /// <summary>「在设置中管理」：未钉住先收起面板，再打开设置并定位到那一页；钉住时保留面板。</summary>
-    private void ManageEntryInSettings(string tag)
-    {
-        Features.SuperPanel.CloseForFeature();
-        ConfigHelper.OpenSettingsPage(tag);
     }
 
     /// <summary>
@@ -532,8 +504,8 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 面板空白处菜单（照 Quicker）：新建动作 / 新建分组 / 管理场景（分组内空白处另有分组管理项）。
-    /// 光标在某个分组里时，新建动作直接落到那个分组。
+    /// 面板空白处菜单（照 Quicker）：新建动作 / 导入 / 功能（分组内空白处另有分组管理项）。
+    /// 光标在某个分组里时，新建动作直接落到那个分组。末尾不再放「新建分组 / 在设置中管理」。
     /// </summary>
     private void ShowZoneMenu(bool global, PanelGroupDto? group)
     {
@@ -549,22 +521,19 @@ public partial class SuperPanelWindow
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
             menu.Items.Add(new Separator());
             AddFeatureMenus(menu, target);
-            menu.Items.Add(new Separator());
         }
 
         if (group != null)
         {
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
             AddFloatGroupItem(menu, group);
             menu.Items.Add(new Separator());
             AddGroupTransferMenus(menu, group, global);
             AddMenuItem(menu, "重命名分组", () => RenameGroupFromPanel(group), icon: "edit");
             AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true, icon: "delete");
-            menu.Items.Add(new Separator());
         }
 
-        AddMenuItem(menu, "新建分组", () => AddGroupToZone(global), icon: "add");
-        AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global), icon: "settings");
-
+        if (menu.Items.Count == 0) return;
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
     }
@@ -949,6 +918,18 @@ public partial class SuperPanelWindow
     private void PasteIntoGroup(PanelGroupDto group, int index)
     {
         if (PanelActionOps.Paste(group, index)) RebuildAll();
+    }
+
+    /// <summary>复制引用到目标分组；面板不关，复制完就地重建。</summary>
+    private void CopyReferenceToGroup(string reference, PanelGroupDto group)
+    {
+        if (PanelActionOps.CopyReferenceTo(group, reference)) RebuildAll();
+    }
+
+    /// <summary>复制副本到目标分组：新建独立动作并追加到目标分组；面板不关，复制完就地重建。</summary>
+    private void CopyCopyToGroup(string actionId, PanelGroupDto group)
+    {
+        if (PanelActionOps.CopyCopyTo(group, actionId)) RebuildAll();
     }
 
     private void RemoveFromGroup(PanelTileRef tref)

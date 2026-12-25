@@ -361,7 +361,7 @@ public sealed partial class StashPane : UserControl
 
     /// <summary>
     /// 「采纳到场景」：全局 › 场景（可嵌套子场景）› 分组。
-    /// **只列全局场景**——上下文场景换了窗口就看不见，会让人以为采纳失败；放进上下文请用磁贴右键的「粘贴到」。
+    /// **只列全局场景**——上下文场景换了窗口就看不见，会让人以为采纳失败；放进上下文请用磁贴右键的「复制引用到」。
     /// </summary>
     private void AddAdoptToScene(ContextMenu menu, DraftMeta meta)
     {

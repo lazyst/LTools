@@ -179,41 +179,44 @@ internal static class Program
             panelType.GetMethod("ApplyRunState", Any)!.Invoke(panel, new object?[] { emptyRuns });
             Check("运行结束：角标灭掉", RunBadgeOf(panel, ids[0])?.Visibility != Visibility.Visible);
 
-            // ---- ②c 磁贴右键「唤起方式」段：绑定热键 / 自动触发 / 在设置中管理（2026-12-14）----
+            // ---- ②c 磁贴右键：复制级联（复制引用到 / 复制副本到 / 名称 / Id）与唤起方式两项 ----
             {
                 var contextMenu = EnsureMenuOf(panel, TileButtonOf(panel, ids[2]));
                 var items = contextMenu?.Items.OfType<MenuItem>()
                     .Where(item => item.Visibility == Visibility.Visible).ToList() ?? new List<MenuItem>();
-                int copyId = items.FindIndex(item => item.Header as string == "复制 Id");
-                Check("②c 磁贴菜单有「复制 Id」", copyId >= 0);
-                if (copyId >= 0)
+                var copyRoot = items.FirstOrDefault(item => item.Header as string == "复制");
+                var copyHeads = copyRoot?.Items.OfType<MenuItem>().Select(item => item.Header as string).ToList()
+                    ?? new List<string?>();
+                Check("②c 磁贴菜单有「复制」级联", copyRoot != null);
+                Check("②c「复制」含原子复制 / 引用到 / 副本到 / 名称 / Id",
+                    copyHeads.SequenceEqual(new[]
+                    {
+                        "复制引用", "复制为副本", "复制引用到", "复制副本到", "复制名称", "复制 Id",
+                    }),
+                    string.Join(" / ", copyHeads));
+                Check("②c 磁贴菜单没有独立的复制项或粘贴项",
+                    !items.Any(item => item.Header as string is "复制引用" or "复制为副本" or "复制名称" or "复制 Id" or "粘贴到")
+                    && !items.Any(item => (item.Header as string ?? "").StartsWith("粘贴", StringComparison.Ordinal)));
+
+                int bindAt = items.FindIndex(item => item.Header as string == "绑定热键");
+                Check("②c 磁贴菜单有「绑定热键」", bindAt >= 0);
+                if (bindAt >= 0)
                 {
                     string Header(int at) => items[at].Header as string ?? "";
-                    Check("②c「复制 Id」之后是「绑定热键」", copyId + 1 < items.Count && Header(copyId + 1) == "绑定热键",
-                        copyId + 1 < items.Count ? Header(copyId + 1) : "（没有）");
-                    Check("②c 接着是「自动触发」", copyId + 2 < items.Count && Header(copyId + 2) == "自动触发",
-                        copyId + 2 < items.Count ? Header(copyId + 2) : "（没有）");
-                    Check("②c 这一段末项是「在设置中管理」",
-                        copyId + 3 < items.Count && Header(copyId + 3) == "在设置中管理",
-                        copyId + 3 < items.Count ? Header(copyId + 3) : "（没有）");
+                    Check("②c「绑定热键」之后是「自动触发」", bindAt + 1 < items.Count && Header(bindAt + 1) == "自动触发",
+                        bindAt + 1 < items.Count ? Header(bindAt + 1) : "（没有）");
                     Check("②c 之后是「悬浮此动作」（唤起方式连在一起）",
-                        copyId + 4 < items.Count && Header(copyId + 4).StartsWith("悬浮", StringComparison.Ordinal),
-                        copyId + 4 < items.Count ? Header(copyId + 4) : "（没有）");
-
-                    var manage = items.FirstOrDefault(item => item.Header as string == "在设置中管理");
-                    var targets = manage?.Items.OfType<MenuItem>().Select(item => item.Header as string).ToList()
-                        ?? new List<string?>();
-                    Check("②c「在设置中管理」下是「热键 / 自动触发」两页",
-                        string.Join(",", targets) == "热键,自动触发", string.Join(" / ", targets));
+                        bindAt + 2 < items.Count && Header(bindAt + 2).StartsWith("悬浮", StringComparison.Ordinal),
+                        bindAt + 2 < items.Count ? Header(bindAt + 2) : "（没有）");
+                    Check("②c 动作菜单没有「在设置中管理」",
+                        !items.Any(item => item.Header as string == "在设置中管理"));
                     Check("②c 两项的悬停说明写明是全局配置",
                         items.Where(item => item.Header as string is "绑定热键" or "自动触发")
                             .All(item => (item.ToolTip as string ?? "").Contains("全局", StringComparison.Ordinal)),
                         string.Join(" / ", items.Select(item => item.ToolTip as string ?? "(空)")));
 
-                    // 面板只做「为这个动作建 / 改一条」：排序、启停、删除都在两页上。
-                    var segment = items.Skip(copyId + 1).Take(3).Select(item => item.Header as string ?? "").ToList();
-                    if (manage != null)
-                        segment.AddRange(manage.Items.OfType<MenuItem>().Select(item => item.Header as string ?? ""));
+                    // 面板只做「为这个动作建 / 改一条」：排序、启停、删除都在设置页。
+                    var segment = items.Skip(bindAt).Take(2).Select(item => item.Header as string ?? "").ToList();
                     foreach (string word in new[] { "排序", "上移", "下移", "启用", "停用", "删除" })
                         Check($"②c 这一段没有「{word}」项",
                             segment.All(header => !header.Contains(word, StringComparison.Ordinal)),
@@ -477,12 +480,12 @@ internal static class Program
                         }
 
                         // ⑦ 用户 2026-11-26 报的精确路径：指针停在二级「剪贴板」上（开着三级），
-                        //    往根菜单里的「新建分组」斜着走（左下，会穿过二级菜单左边缘与两个 popup
+                        //    往根菜单里的「新建组合动作」斜着走（左下，会穿过二级菜单左边缘与两个 popup
                         //    之间的空隙），整个右键菜单不许关。
                         var clip = top.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "剪贴板");
-                        var newGroup = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "新建分组");
-                        Check("⑦ 菜单里有「剪贴板」与「新建分组」", clip != null && newGroup != null);
-                        if (clip != null && newGroup != null)
+                        var newAction = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "新建组合动作");
+                        Check("⑦ 菜单里有「剪贴板」与「新建组合动作」", clip != null && newAction != null);
+                        if (clip != null && newAction != null)
                         {
                             MoveTo(Center(Rect(top)));
                             Pump(panel, 350);
@@ -491,7 +494,7 @@ internal static class Program
                             Check("⑦ 前置：剪贴板的三级开着", clip.IsSubmenuOpen,
                                 $"clip.sub={clip.IsSubmenuOpen} top.sub={top.IsSubmenuOpen}");
 
-                            Point a = Center(Rect(clip)), b = Center(Rect(newGroup));
+                            Point a = Center(Rect(clip)), b = Center(Rect(newAction));
                             for (int i = 1; i <= 14; i++)
                             {
                                 MoveTo(new Point(a.X + (b.X - a.X) * i / 14.0,
@@ -504,7 +507,7 @@ internal static class Program
                                 }
                             }
                             Pump(panel, 350);
-                            Check("⑦ 剪贴板 → 新建分组：整份菜单仍在", menu.IsOpen,
+                            Check("⑦ 剪贴板 → 新建组合动作：整份菜单仍在", menu.IsOpen,
                                 $"menu.IsOpen={menu.IsOpen} top.sub={top.IsSubmenuOpen} clip.sub={clip.IsSubmenuOpen}");
                         }
                     }
@@ -525,9 +528,8 @@ internal static class Program
                         string.Join(" / ", blankZoneMenu.Items.OfType<MenuItem>().Select(m => m.Header)));
                     Check("⑧ 空白处菜单末项不是多余分隔线",
                         blankZoneMenu.Items.Count > 0 && blankZoneMenu.Items[^1] is not Separator);
-                    Check("⑧ 空白处菜单保留新建分组 / 在设置中管理",
-                        blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "新建分组")
-                        && blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "在设置中管理"));
+                    Check("⑧ 空白处菜单不再有新建分组 / 在设置中管理",
+                        !blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string is "新建分组" or "在设置中管理"));
                     blankZoneMenu.IsOpen = false;
                     Pump(panel, 180);
                 }

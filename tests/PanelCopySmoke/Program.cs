@@ -3,14 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Windows;
 using System.Windows.Controls;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 
 /// <summary>
-/// 面板「复制引用 / 复制为副本 / 粘贴」冒烟：临时数据根 + 反射驱动 internal 类型，
-/// 断言分组里的引用、动作清单、副本的 <c>files/</c> 与菜单文案。
+/// 面板「复制引用 / 复制为副本 / 粘贴」与「复制引用到 / 复制副本到」冒烟：
+/// 临时数据根 + 反射驱动 internal 类型，断言剪贴板原子操作、目标分组里的引用、
+/// 动作清单、副本的 <c>files/</c> 与复制级联菜单。
 /// </summary>
 internal static class Program
 {
@@ -20,12 +22,13 @@ internal static class Program
     private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
 
     private static int _pass, _fail;
-    private static Type _ops = null!, _clip = null!, _pasteMenu = null!, _registry = null!, _panel = null!;
+    private static Type _ops = null!, _clip = null!, _copyMenu = null!, _pasteMenu = null!;
+    private static Type _registry = null!, _panel = null!;
 
     [STAThread]
     private static int Main()
     {
-        string root = Path.Combine(Path.GetTempPath(), "ltools-panel-clip-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ltools-panel-copy-" + Guid.NewGuid().ToString("N")[..8]);
         string configPath = Path.Combine(root, "configs", "LTools.json");
         Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
 
@@ -34,6 +37,7 @@ internal static class Program
         _panel = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
         _ops = Lt.GetType("LTools.Features.Panel.PanelActionOps", true)!;
         _clip = Lt.GetType("LTools.Features.Panel.ActionClipboard", true)!;
+        _copyMenu = Lt.GetType("LTools.Views.Controls.PanelCopyMenu", true)!;
         _pasteMenu = Lt.GetType("LTools.Views.Controls.PanelPasteMenu", true)!;
         _registry = Lt.GetType("LTools.Features.ActionRegistry", true)!;
 
@@ -66,13 +70,16 @@ internal static class Program
 
     private static void Run(string root, string configPath)
     {
-        // ---- 夹具：一个全局场景、两个分组 ----
+        // ---- 夹具：一个全局场景、两个分组；一个上下文场景、一个分组 ----
         var panel = (PanelConfig)Get(_panel, "Current")!;
         if (panel.Global.Scenes.Count == 0)
             panel.Global.Scenes.Add(new PanelSceneDto { Id = NewId(), Name = "全局" });
         var scene = panel.Global.Scenes[0];
         var a = Group(scene, "A");
         var b = Group(scene, "B");
+        var ctxScene = new PanelSceneDto { Id = NewId(), Name = "浏览器" };
+        var c = Group(ctxScene, "C");
+        panel.Context.Scenes.Add(ctxScene);
 
         // 源动作 + 它自己的模板图
         string src = NewAction("复制源");
@@ -80,19 +87,23 @@ internal static class Program
         Directory.CreateDirectory(srcFiles);
         File.WriteAllBytes(Path.Combine(srcFiles, "tpl.png"), new byte[] { 0x89, 0x50, 1, 2, 3 });
 
-        // ---- ① 复制引用 → 粘到另一个分组：同一个动作、不新建 ----
-        Call(_clip, "CopyReference", src);
+        // ---- ① 原子复制引用 → 粘贴到另一个分组：同一个动作、不新建 ----
+        Call(_ops, "CopyReference", src);
+        Check("复制引用后剪贴板有内容", (bool)Get(_clip, "Has")!);
         Check("粘贴（引用）返回 true", (bool)Call(_ops, "Paste", b, -1)!);
-        Check("粘的是同一个动作 Id", b.Actions.Count == 1 && b.Actions[0] == src,
+        Check("B 拿到同一个动作 Id", b.Actions.Count == 1 && b.Actions[0] == src,
             $"B=[{string.Join(",", b.Actions)}]");
         Check("引用不新建动作", Actions().Count == 1, $"动作数={Actions().Count}");
 
-        // ---- ② 剪贴板为空：什么都不粘 ----
+        // ---- ② 剪贴板为空：什么都粘不了，菜单也不加粘贴项 ----
         Call(_clip, "Clear");
         Check("剪贴板空时不粘", !(bool)Call(_ops, "Paste", b, -1)! && b.Actions.Count == 1);
+        var emptyMenu = new ContextMenu();
+        Check("空剪贴板不挂粘贴项",
+            !(bool)Call(_pasteMenu, "Append", emptyMenu, b, Noop, -1)! && emptyMenu.Items.Count == 0);
 
-        // ---- ③ 复制为副本 → 粘到指定位置：新动作 + files/ ----
-        Call(_clip, "CopyCopy", src);
+        // ---- ③ 原子复制为副本 → 粘到指定位置：新动作 + files/ ----
+        Call(_ops, "CopyCopy", src);
         Check("粘贴（副本）返回 true", (bool)Call(_ops, "Paste", a, 0)!);
         Check("副本插到第 0 位", a.Actions.Count == 1 && a.Actions[0] != src,
             $"A=[{string.Join(",", a.Actions)}]");
@@ -110,41 +121,63 @@ internal static class Program
                 File.Exists(Path.Combine(root, "configs", "actions", copy.Id, "action.json")));
         }
 
-        // ---- ④ 跨场景：引用粘到上下文场景的分组 ----
-        var ctxScene = new PanelSceneDto { Id = NewId(), Name = "浏览器" };
-        var c = Group(ctxScene, "C");
-        panel.Context.Scenes.Add(ctxScene);
-        Call(_clip, "CopyReference", src);
-        Check("粘到上下文场景返回 true", (bool)Call(_ops, "Paste", c, -1)!);
-        Check("上下文分组拿到引用", c.Actions.Count == 1 && c.Actions[0] == src);
+        // ---- ④ 直接复制到：引用跨场景；副本直接落目标分组 ----
+        Check("复制引用到 C 返回 true", (bool)Call(_ops, "CopyReferenceTo", c, src)!);
+        Check("C 拿到引用", c.Actions.Count == 1 && c.Actions[0] == src);
+        Check("复制引用到已有分组返回 false 且不重复", !(bool)Call(_ops, "CopyReferenceTo", c, src)! && c.Actions.Count == 1);
+        Check("复制副本到 C 返回 true", (bool)Call(_ops, "CopyCopyTo", c, src)!);
+        Check("C 追加了第二个副本", c.Actions.Count == 2 && c.Actions[1] != src && Actions().Count == 3,
+            $"C=[{string.Join(",", c.Actions)}] 动作数={Actions().Count}");
+        var second = Actions().FirstOrDefault(x => x.Id == c.Actions[1]);
+        Check("第二个副本名字编到 2", second?.Name == "复制源 副本 2", $"实际「{second?.Name}」");
 
-        // ---- ⑤ 菜单：空剪贴板不挂「粘贴」，有内容时挂标题 + 「粘贴到…」树 ----
-        Call(_clip, "Clear");
-        var empty = new ContextMenu();
-        Check("空剪贴板不挂粘贴项",
-            !(bool)Call(_pasteMenu, "Append", empty, b, Noop, -1)! && empty.Items.Count == 0);
-
-        Call(_clip, "CopyReference", src);
+        // ---- ⑤ 菜单：复制级联含原子复制与直接复制，粘贴在顶级 ----
+        var picked = new List<PanelGroupDto>();
+        Action<PanelGroupDto> pick = g => picked.Add(g);
         var menu = new ContextMenu();
-        Check("有内容时挂上粘贴项", (bool)Call(_pasteMenu, "Append", menu, b, Noop, -1)!);
-        var here = menu.Items.OfType<MenuItem>().FirstOrDefault();
-        Check("粘贴项标题带动作名", here?.Header as string == "粘贴「复制源」", $"实际「{here?.Header}」");
+        Call(_copyMenu, "AppendAction", menu, src, "复制源", true, pick, pick);
+        var copyRoot = menu.Items.OfType<MenuItem>().SingleOrDefault();
+        Check("动作菜单有「复制」级联", copyRoot?.Header as string == "复制", $"实际「{copyRoot?.Header}」");
+        var heads = copyRoot?.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? new List<string?>();
+        Check("「复制」含复制引用 / 复制为副本 / 引用到 / 副本到 / 名称 / Id",
+            heads.SequenceEqual(new[] { "复制引用", "复制为副本", "复制引用到", "复制副本到", "复制名称", "复制 Id" }),
+            string.Join(" / ", heads));
 
-        var to = menu.Items.OfType<MenuItem>().LastOrDefault();
-        Check("有「粘贴到」", to?.Header as string == "粘贴到", $"实际「{to?.Header}」");
-        if (to != null)
-        {
-            var heads = Descendants(to).Select(m => m.Header as string).ToList();
-            Check("「粘贴到…」里能选到别的分组", heads.Contains("B") && heads.Contains("A"),
-                string.Join(" / ", heads));
-            Check("「粘贴到…」里有上下文场景", heads.Contains("浏览器"), string.Join(" / ", heads));
-        }
+        var referenceTo = copyRoot?.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "复制引用到");
+        var targets = referenceTo?.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? new List<string?>();
+        string aLabel = $"{scene.Name} · A", bLabel = $"{scene.Name} · B", cLabel = $"{ctxScene.Name} · C";
+        Check("复制引用到的目标含全局 A / B", targets.Contains(aLabel) && targets.Contains(bLabel),
+            string.Join(" / ", targets));
+        Check("复制引用到的目标含上下文 C", targets.Contains(cLabel), string.Join(" / ", targets));
 
-        // ---- ⑥ 源被删：粘不了，剪贴板清空 ----
-        Call(_clip, "CopyReference", src);
+        var leaf = referenceTo?.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == bLabel);
+        leaf?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check("点目标项回传目标分组", picked.Count == 1 && ReferenceEquals(picked[0], b));
+
+        // 有剪贴板时，粘贴是顶级项（不在「复制」里），标题带动作名。
+        Call(_ops, "CopyReference", src);
+        var pasteHost = new ContextMenu();
+        Check("有内容时挂上粘贴项", (bool)Call(_pasteMenu, "Append", pasteHost, b, Noop, -1)!);
+        var pasteItem = pasteHost.Items.OfType<MenuItem>().SingleOrDefault();
+        Check("粘贴项标题带动作名", pasteItem?.Header as string == "粘贴「复制源」", $"实际「{pasteItem?.Header}」");
+        Check("复制级联里没有粘贴项", heads.All(h => h == null || !h.StartsWith("粘贴", StringComparison.Ordinal)));
+
+        // 内置功能只有原子复制引用 + 直接复制引用到。
+        var featureMenu = new ContextMenu();
+        Call(_copyMenu, "AppendFeature", featureMenu, "common.capture", pick);
+        var featureRoot = featureMenu.Items.OfType<MenuItem>().SingleOrDefault();
+        var featureHeads = featureRoot?.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? new List<string?>();
+        Check("内置功能「复制」含复制引用 / 复制引用到", featureHeads.SequenceEqual(new[] { "复制引用", "复制引用到" }),
+            string.Join(" / ", featureHeads));
+
+        // ---- ⑥ 源被删：粘不了、清空剪贴板；直接复制也失败且不新建 ----
+        Call(_ops, "CopyReference", src);
         _registry.GetMethod("Remove", Any)!.Invoke(null, new object[] { src });
         Check("源被删后粘不了", !(bool)Call(_ops, "Paste", b, -1)!);
         Check("源被删后剪贴板清空", !(bool)Get(_clip, "Has")!);
+        int actionsBefore = Actions().Count;
+        Check("源被删后复制引用到失败", !(bool)Call(_ops, "CopyReferenceTo", b, src)!);
+        Check("源被删后复制副本失败且不新建", !(bool)Call(_ops, "CopyCopyTo", c, src)! && Actions().Count == actionsBefore);
 
         // ---- ⑦ 从文件 / 文件夹建动作：落进分组、落盘、Id 对齐 ----
         var drop = Lt.GetType("LTools.Features.Panel.PanelDrop", true)!;
@@ -212,15 +245,6 @@ internal static class Program
         (string)_registry.GetMethod("NextId", Any)!.Invoke(null, null)!;
 
     private static readonly Action<PanelGroupDto, int> Noop = (_, _) => { };
-
-    private static IEnumerable<MenuItem> Descendants(ItemsControl root)
-    {
-        foreach (var item in root.Items.OfType<MenuItem>())
-        {
-            yield return item;
-            foreach (var child in Descendants(item)) yield return child;
-        }
-    }
 
     // ============ 反射小工具 ============
 

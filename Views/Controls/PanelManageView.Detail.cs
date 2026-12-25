@@ -691,13 +691,15 @@ public partial class PanelManageView : UserControl
             menu.Items.Add(convert);
         }
 
-        var copyRef = MenuBuild.Item("复制引用", () => PanelActionOps.CopyReference(id), icon: "copy");
-        menu.Items.Add(copyRef);
-        if (a != null)
-        {
-            var copyCopy = MenuBuild.Item("复制为副本", () => PanelActionOps.CopyCopy(id), icon: "copy");
-            menu.Items.Add(copyCopy);
-        }
+        PanelCopyMenu.AppendAction(menu, id, a?.Name ?? id, a != null,
+            target => Dispatcher.InvokeAsync(() =>
+            {
+                if (PanelActionOps.CopyReferenceTo(target, id)) RefreshAll();
+            }),
+            target => Dispatcher.InvokeAsync(() =>
+            {
+                if (PanelActionOps.CopyCopyTo(target, id)) RefreshAll();
+            }));
         PanelPasteMenu.Append(menu, group, PasteIntoGroup, index + 1);
 
         if (a != null)

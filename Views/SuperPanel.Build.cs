@@ -332,7 +332,7 @@ public partial class SuperPanelWindow
         var scene = PanelLibrary.ActiveGlobalScene();
         if (scene == null)
         {
-            // 没有全局场景时右键「新建分组」：顺手建一个默认场景，别让操作静默失败
+            // 没有全局场景时新建分组：顺手建一个默认场景，别让操作静默失败
             scene = PanelLibrary.NewScene("默认");
             PanelLibrary.Current.Global.Scenes.Add(scene);
             PanelLibrary.Current.Global.ActiveSceneId = scene.Id;
@@ -346,7 +346,7 @@ public partial class SuperPanelWindow
         var add = new Button
         {
             Style = (Style)FindResource("GroupAddBtn"),
-            ToolTip = "新建分组（右键空白处也有菜单）",
+            ToolTip = "新建分组",
         };
         AutomationProperties.SetName(add, "新建分组");
         return add;

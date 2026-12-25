@@ -134,6 +134,48 @@ internal static class PanelActionOps
         return true;
     }
 
+    /// <summary>
+    /// 复制引用到目标分组：把同一个动作 / 内置功能的引用追加到目标分组末尾（已有则不重复加）。
+    /// 动作本体只有一份，两边编辑处处生效。
+    /// </summary>
+    public static bool CopyReferenceTo(PanelGroupDto group, string reference)
+    {
+        if (group == null || string.IsNullOrEmpty(reference)) return false;
+
+        if (!BindingRef.Exists(reference))
+        {
+            ToastService.Show($"「{BindingRef.Name(reference)}」已经不存在了", "复制引用到", 4000, ToastKind.error);
+            return false;
+        }
+
+        if (group.Actions.Contains(reference)) return false;
+        group.Actions.Add(reference);
+        PanelLibrary.Save();
+        ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
+        return true;
+    }
+
+    /// <summary>
+    /// 复制副本到目标分组：立即复制一份独立新动作（新 Id / 名字加「副本」/ <c>files/</c> 一并带走），
+    /// 再追加到目标分组末尾。
+    /// </summary>
+    public static bool CopyCopyTo(PanelGroupDto group, string actionId)
+    {
+        if (group == null || string.IsNullOrEmpty(actionId)) return false;
+
+        var copyDto = ActionWrites.Duplicate(actionId, out string? error);
+        if (copyDto == null)
+        {
+            ToastService.Show(error ?? "原动作已经不存在了", "复制副本到", 4000, ToastKind.error);
+            return false;
+        }
+
+        group.Actions.Add(copyDto.Id);
+        PanelLibrary.Save();
+        ConfigStore.NotifyChanged();
+        return true;
+    }
+
     /// <summary>复制引用：剪贴板里放「同一个动作再放一处」，粘到别的分组 / 场景后两边永远是同一个动作。</summary>
     public static void CopyReference(string reference)
     {

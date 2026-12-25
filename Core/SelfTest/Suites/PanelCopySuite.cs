@@ -10,27 +10,27 @@ using LTools.Features.Panel;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 面板的「复制引用 / 复制为副本 / 粘贴」里能纯逻辑化的部分：
-/// 副本命名、剪贴板条目文案、以及「副本把 files/ 一起带走」。
+/// 面板的「复制引用到 / 复制副本到」里能纯逻辑化的部分：
+/// 副本命名，以及「副本把 files/ 一起带走」。
 /// </summary>
 /// <remarks>
-/// 真机行为（菜单项、粘到哪个分组、跨场景粘贴）靠仓库内的 <c>tests/PanelClipboardSmoke</c>。
+/// 真机行为（菜单项、复制到哪个分组、跨场景复制）靠仓库内的 <c>tests/PanelCopySmoke</c>。
 /// </remarks>
-internal static class PanelClipboardSuite
+internal static class PanelCopySuite
 {
     /// <summary>自测用的源动作 Id：不用随机 ULID，失败信息里好认。</summary>
     private const string SourceId = "01j0panelselftestsource";
 
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("panelClipboard", "副本命名：X 副本 / X 副本 2 / 已有重名继续往后编", CopyNames));
-        cases.Add(new("panelClipboard", "副本命名：剥掉结尾的「副本 / 副本 N」再编号", CopyTrim));
-        cases.Add(new("panelClipboard", "导入命名：没重名保留原名，重名才加「副本」", UniqueNames));
-        cases.Add(new("panelClipboard", "剪贴板条目：引用 / 副本的菜单标题与说明", ClipLabels));
-        cases.Add(new("panelClipboard", "剪贴板状态：放进去 / 清空", ClipState));
-        cases.Add(new("panelClipboard", "复制为副本：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
-        cases.Add(new("panelClipboard", "编辑期资源根：没 files/ 也给路径；空壳目录进 trash", EditorRootAndShellSweep));
-        cases.Add(new("panelClipboard", "孤儿图：只搬一天前的未引用图，可中止（含贴图 path）", OrphanAgeAndAbort));
+        cases.Add(new("panelCopy", "副本命名：X 副本 / X 副本 2 / 已有重名继续往后编", CopyNames));
+        cases.Add(new("panelCopy", "副本命名：剥掉结尾的「副本 / 副本 N」再编号", CopyTrim));
+        cases.Add(new("panelCopy", "导入命名：没重名保留原名，重名才加「副本」", UniqueNames));
+        cases.Add(new("panelCopy", "剪贴板条目：引用 / 副本的菜单标题与说明", ClipLabels));
+        cases.Add(new("panelCopy", "剪贴板状态：放进去 / 清空", ClipState));
+        cases.Add(new("panelCopy", "复制副本到：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
+        cases.Add(new("panelCopy", "编辑期资源根：没 files/ 也给路径；空壳目录进 trash", EditorRootAndShellSweep));
+        cases.Add(new("panelCopy", "孤儿图：只搬一天前的未引用图，可中止（含贴图 path）", OrphanAgeAndAbort));
     }
 
     private static void CopyNames()
@@ -155,7 +155,7 @@ internal static class PanelClipboardSuite
         }
         catch (Exception ex)
         {
-            Check.True(false, "复制为副本抛异常：" + ex.Message);
+            Check.True(false, "复制副本到抛异常：" + ex.Message);
         }
         finally
         {

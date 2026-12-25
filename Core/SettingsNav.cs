@@ -42,7 +42,7 @@ internal static class SettingsNav
     public const string FamilyLink = "link";
     public const string FamilyLogs = "logs";
 
-    /// <summary>单项页「自动触发」的导航 tag（面板磁贴「在设置中管理」也指向它）。</summary>
+    /// <summary>单项页「自动触发」的导航 tag。</summary>
     public const string TriggersTag = "triggers";
 
     public static IReadOnlyList<SettingsNavGroup> Groups { get; } = new[]

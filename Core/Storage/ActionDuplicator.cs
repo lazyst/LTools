@@ -9,7 +9,7 @@ using LTools.Features.Panel;
 namespace LTools.Core.Storage;
 
 /// <summary>
-/// 「复制为副本」：把一个动作克隆成新动作（新 Id、新名字、<c>files/</c> 一并带走）。
+/// 「复制副本到」：把一个动作克隆成新动作（新 Id、新名字、<c>files/</c> 一并带走）。
 /// </summary>
 /// <remarks>
 /// <para>
