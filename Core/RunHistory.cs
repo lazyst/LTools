@@ -31,7 +31,7 @@ public enum RunSource
     /// <summary>动作编辑器试运行。</summary>
     Editor,
 
-    /// <summary>AI 工具面（MCP <c>ltools_staging_run</c>）。</summary>
+    /// <summary>AI 工具面（MCP <c>ltools_staging_run</c> / <c>ltools_actions_run</c>）。</summary>
     Mcp,
 
     /// <summary>子动作库试运行。</summary>

@@ -5027,5 +5027,460 @@
       "| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |"
     ],
     "Leaked": 15
+  },
+  {
+    "Label": "MCP 扩展 实测",
+    "Time": "2026-12-25 16:13:55",
+    "ToolCount": 43,
+    "ToolChars": 50842,
+    "ToolTokens": 12502,
+    "AllowRealRun": true,
+    "Tools": [
+      "ltools_health",
+      "ltools_guide",
+      "ltools_knowledge",
+      "ltools_config_get",
+      "ltools_config_patch",
+      "ltools_units",
+      "ltools_screenshot",
+      "ltools_uia_tree",
+      "ltools_windows_list",
+      "ltools_process_list",
+      "ltools_browser_inspect",
+      "ltools_browser_open",
+      "ltools_browser_tabs",
+      "ltools_probe",
+      "ltools_http",
+      "ltools_actions_list",
+      "ltools_actions_get",
+      "ltools_subactions_list",
+      "ltools_subactions_get",
+      "ltools_ui_preview",
+      "ltools_staging_list",
+      "ltools_staging_create",
+      "ltools_staging_read",
+      "ltools_staging_write",
+      "ltools_staging_edit",
+      "ltools_staging_check",
+      "ltools_staging_save",
+      "ltools_staging_adopt",
+      "ltools_staging_delete",
+      "ltools_staging_history",
+      "ltools_staging_restore",
+      "ltools_staging_diff",
+      "ltools_staging_export",
+      "ltools_staging_adoption_preview",
+      "ltools_apps_search",
+      "ltools_staging_run",
+      "ltools_run_output",
+      "ltools_run_stop",
+      "ltools_actions_run",
+      "ltools_runs_list",
+      "ltools_run_get",
+      "ltools_runs_history",
+      "ltools_audit_query"
+    ],
+    "Tasks": [
+      {
+        "Name": "等窗口出现并提示",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 704,
+        "ReceiptChars": 1957,
+        "InputChars": 155783,
+        "KnowledgeChars": 418,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "剪贴板去空格写回",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 710,
+        "ReceiptChars": 1975,
+        "InputChars": 155824,
+        "KnowledgeChars": 435,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "截前台窗口并识字",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 662,
+        "ReceiptChars": 1957,
+        "InputChars": 155693,
+        "KnowledgeChars": 418,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "打开网页读标题",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 726,
+        "ReceiptChars": 1916,
+        "InputChars": 155740,
+        "KnowledgeChars": 378,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "抓网页列表前 5 条",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 1102,
+        "ReceiptChars": 1920,
+        "InputChars": 156496,
+        "KnowledgeChars": 378,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "解析 JSON 取字段",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 668,
+        "ReceiptChars": 1944,
+        "InputChars": 155673,
+        "KnowledgeChars": 399,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "剪贴板百分比求和",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 865,
+        "ReceiptChars": 1975,
+        "InputChars": 156134,
+        "KnowledgeChars": 435,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "选中文件运行命令",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 903,
+        "ReceiptChars": 1975,
+        "InputChars": 156210,
+        "KnowledgeChars": 435,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "激活窗口并按控件名点击",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 617,
+        "ReceiptChars": 1961,
+        "InputChars": 155607,
+        "KnowledgeChars": 418,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "用 ui.xaml 显示信息卡",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 903,
+        "ReceiptChars": 1912,
+        "InputChars": 156080,
+        "KnowledgeChars": 368,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=steps shapeWhy=组合：需单步或界面；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "列表去重排序显示",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 810,
+        "ReceiptChars": 1939,
+        "InputChars": 155952,
+        "KnowledgeChars": 399,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "复制正式动作并最小改动",
+        "Calls": 7,
+        "KnowledgeCalls": 0,
+        "RequestChars": 897,
+        "ReceiptChars": 5042,
+        "InputChars": 372566,
+        "KnowledgeChars": 437,
+        "Checks": 1,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save"
+      },
+      {
+        "Name": "脚本动作写选区记录",
+        "Calls": 3,
+        "KnowledgeCalls": 0,
+        "RequestChars": 963,
+        "ReceiptChars": 2160,
+        "InputChars": 156654,
+        "KnowledgeChars": 551,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "未知单元冷启动（二维码生成）",
+        "Calls": 5,
+        "KnowledgeCalls": 0,
+        "RequestChars": 811,
+        "ReceiptChars": 3113,
+        "InputChars": 261104,
+        "KnowledgeChars": 1569,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+      },
+      {
+        "Name": "带界面的小工具（自绘窗口）",
+        "Calls": 4,
+        "KnowledgeCalls": 0,
+        "RequestChars": 1751,
+        "ReceiptChars": 2957,
+        "InputChars": 213005,
+        "KnowledgeChars": 524,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save"
+      }
+    ],
+    "Probes": [
+      {
+        "Name": "guide 默认",
+        "Detail": "回执 225 字符（预算 500）",
+        "Chars": 225,
+        "Ok": true
+      },
+      {
+        "Name": "guide 任务",
+        "Detail": "回执 435 字符（预算 600）",
+        "Chars": 435,
+        "Ok": true
+      },
+      {
+        "Name": "knowledge 大纲",
+        "Detail": "449 字符；sections=7",
+        "Chars": 449,
+        "Ok": true
+      },
+      {
+        "Name": "knowledge 单节",
+        "Detail": "350 字符；section=find",
+        "Chars": 350,
+        "Ok": true
+      },
+      {
+        "Name": "units 索引",
+        "Detail": "2912 字符；units=30",
+        "Chars": 2912,
+        "Ok": true
+      },
+      {
+        "Name": "干净 check",
+        "Detail": "434 字符（ok=True）",
+        "Chars": 434,
+        "Ok": true
+      },
+      {
+        "Name": "错误 check",
+        "Detail": "662 字符，blocking=1",
+        "Chars": 662,
+        "Ok": true
+      },
+      {
+        "Name": "StepText 2 步",
+        "Detail": "238 字符（含注释与变量声明）",
+        "Chars": 238,
+        "Ok": true
+      },
+      {
+        "Name": "StepText 写回",
+        "Detail": "一字不差",
+        "Chars": 238,
+        "Ok": true
+      },
+      {
+        "Name": "形态探针·默认脚本",
+        "Detail": "guide shape=script why=默认脚本：文本数据用代码（435 字符）；create shape=script why=默认脚本：文本数据用代码（1099 字符）runnable=True",
+        "Chars": 1534,
+        "Ok": true
+      },
+      {
+        "Name": "形态探针·组合步骤",
+        "Detail": "guide shape=steps why=组合：需单步或界面（389 字符）；create shape=steps why=组合：需单步或界面（1081 字符）runnable=True",
+        "Chars": 1470,
+        "Ok": true
+      },
+      {
+        "Name": "配置 / 采纳探针",
+        "Detail": "guide→skills/config·config_get；config_get panel/superPanel rev=64位；config_patch 缺路径 code=not_found 零落盘=True；未保存 adopt code=draft_not_saved（2049 字符）",
+        "Chars": 2049,
+        "Ok": true
+      },
+      {
+        "Name": "改动作复用同源草稿",
+        "Detail": "guide shape=either next=staging_list；copy next=ltools_staging_read；staging_list baseActionId 命中；原地 edit 后同源草稿数 11→11（未新建）",
+        "Chars": 115602,
+        "Ok": true
+      }
+    ],
+    "ToolBreakdown": [
+      {
+        "Tool": "ltools_staging_list",
+        "Calls": 3,
+        "RequestChars": 34,
+        "ReceiptChars": 162730
+      },
+      {
+        "Tool": "ltools_staging_read",
+        "Calls": 14,
+        "RequestChars": 560,
+        "ReceiptChars": 116900
+      },
+      {
+        "Tool": "ltools_staging_create",
+        "Calls": 27,
+        "RequestChars": 11010,
+        "ReceiptChars": 25573
+      },
+      {
+        "Tool": "ltools_guide",
+        "Calls": 21,
+        "RequestChars": 1049,
+        "ReceiptChars": 8653
+      },
+      {
+        "Tool": "ltools_staging_save",
+        "Calls": 15,
+        "RequestChars": 2287,
+        "ReceiptChars": 6270
+      },
+      {
+        "Tool": "ltools_staging_write",
+        "Calls": 10,
+        "RequestChars": 71984,
+        "ReceiptChars": 5707
+      },
+      {
+        "Tool": "ltools_units",
+        "Calls": 3,
+        "RequestChars": 68,
+        "ReceiptChars": 4268
+      },
+      {
+        "Tool": "ltools_staging_delete",
+        "Calls": 27,
+        "RequestChars": 1080,
+        "ReceiptChars": 3861
+      },
+      {
+        "Tool": "ltools_staging_check",
+        "Calls": 3,
+        "RequestChars": 134,
+        "ReceiptChars": 2761
+      },
+      {
+        "Tool": "ltools_actions_list",
+        "Calls": 3,
+        "RequestChars": 36,
+        "ReceiptChars": 2340
+      },
+      {
+        "Tool": "ltools_staging_run",
+        "Calls": 2,
+        "RequestChars": 251,
+        "ReceiptChars": 1728
+      },
+      {
+        "Tool": "ltools_staging_edit",
+        "Calls": 2,
+        "RequestChars": 845,
+        "ReceiptChars": 808
+      },
+      {
+        "Tool": "ltools_knowledge",
+        "Calls": 2,
+        "RequestChars": 59,
+        "ReceiptChars": 799
+      },
+      {
+        "Tool": "ltools_staging_adopt",
+        "Calls": 1,
+        "RequestChars": 40,
+        "ReceiptChars": 325
+      },
+      {
+        "Tool": "ltools_config_get",
+        "Calls": 2,
+        "RequestChars": 78,
+        "ReceiptChars": 316
+      },
+      {
+        "Tool": "ltools_config_patch",
+        "Calls": 1,
+        "RequestChars": 129,
+        "ReceiptChars": 242
+      }
+    ],
+    "RunOk": true,
+    "RunDetail": "wait=true runId=run_293a8f2d state=ok traces=2/2 outputs=y:3 finished=True",
+    "RoundTripOk": true,
+    "RoundTripDetail": "真实动作库 5 份逐份往返一致",
+    "RoundTripRows": [
+      "| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 332 | ✅ |",
+      "| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 494 | ✅ |",
+      "| 01m9xkq7yskzdmr464tx43z9gj | 64 | 35968 | ✅ |",
+      "| sample-image-print | 64 | 16018 | ✅ |",
+      "| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |"
+    ],
+    "Leaked": 0
   }
 ]

@@ -1140,6 +1140,8 @@ internal static class Program
             string delAgain = AiToolHandlers.RenderReceipt(
                 AiToolHandlers.StagingDelete(freshSub.Id, null, "smoke-del-r1"));
             Ok(delOnce == delAgain, "staging_delete 同 requestId 回放同一回执");
+
+            FormalActionSmoke();
         }
         catch (Exception ex)
         {
@@ -1154,6 +1156,167 @@ internal static class Program
             SetStaticField(typeof(PanelLibrary), "<Revision>k__BackingField", savedPanelRevision);
             SetStaticField(typeof(PanelLibrary), "_path", savedPanelPath);
             try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// 正式动作执行 / 运行查询 / 停止 / 运行历史 / 审计查询（在 AdoptSmoke 的临时动作库锚点里跑）。
+    /// </summary>
+    private static void FormalActionSmoke()
+    {
+        string historyPath = RunHistory.FilePath;
+        string? historyBackup = File.Exists(historyPath) ? File.ReadAllText(historyPath) : null;
+        var draftIds = new List<string>();
+
+        string CreateAction(string title, string text, out string actionId)
+        {
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate(title, "formal run smoke", null, text: text);
+            string draftId = (string)created["draftId"]!;
+            draftIds.Add(draftId);
+            AiToolHandlers.StagingSave(draftId, DraftStore.Read(draftId).Revision!);
+            Dictionary<string, object?> adopted = AiToolHandlers.StagingAdopt(draftId, "new");
+            actionId = (string)adopted["actionId"]!;
+            return draftId;
+        }
+
+        static void ExpectCode(string code, Action action, string what)
+        {
+            try
+            {
+                action();
+                Ok(false, what + $"（应失败 {code}，实际没抛错）");
+            }
+            catch (AiToolException ex)
+            {
+                Ok(ex.Code == code, what + $"（{ex.Code}）");
+            }
+            catch (Exception ex)
+            {
+                Ok(false, what + $"（异常类型不对：{ex.GetType().Name}：{ex.Message}）");
+            }
+        }
+
+        try
+        {
+            CreateAction("冒烟执行正式动作", """
+                [action] name="冒烟执行正式动作"
+                [variables]
+                var input: text = "默认" @direction=input
+                var output: text = "" @direction=output
+                [steps]
+                flow.set name="output" value=${input}
+                """, out string actionId);
+
+            string requestId = "smoke-formal-" + Guid.NewGuid().ToString("N")[..8];
+            Dictionary<string, object?> run = AiToolHandlers.ActionsRun(actionId,
+                JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["input"] = "hello" }),
+                wait: true, timeoutMs: 5000, requestId: requestId);
+            string runId = (string)run["runId"]!;
+            Ok((string?)run["state"] == "ok" && run["finished"] is true,
+                $"actions_run 正式动作应跑成功（state={(run.TryGetValue("state", out object? s) ? s : "?")} " +
+                $"error={(run.TryGetValue("error", out object? e) ? e : "-")}）");
+            Ok((string?)run["actionId"] == actionId && run["outputs"] is Dictionary<string, Value> outputs
+               && outputs.TryGetValue("output", out Value? outputValue) && outputValue.AsText() == "hello",
+                "actions_run 传入 input 并返回声明的 output 变量");
+
+            Dictionary<string, object?> replay = AiToolHandlers.ActionsRun(actionId,
+                JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["input"] = "again" }),
+                wait: false, timeoutMs: 1000, requestId: requestId);
+            Ok((string?)replay["runId"] == runId, "actions_run 同一 requestId 复用 runId");
+
+            ExpectCode("invalid_inputs",
+                () => AiToolHandlers.ActionsRun(actionId,
+                    JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["nope"] = 1 }),
+                    wait: true, timeoutMs: 1000),
+                "actions_run 未知输入变量应拒");
+
+            Dictionary<string, object?> get = AiToolHandlers.RunGet(runId);
+            Ok((string?)get["kind"] == "action" && (string?)get["state"] == "ok"
+               && get["outputs"] is Dictionary<string, Value> getOutputs
+               && getOutputs.TryGetValue("output", out Value? getOutput) && getOutput.AsText() == "hello",
+                "run_get 读正式运行状态与输出");
+            Dictionary<string, object?> list = AiToolHandlers.RunsList(20, false, actionId);
+            Ok(list["runs"] is List<Dictionary<string, object?>> rows
+               && rows.Any(row => (string?)row["runId"] == runId),
+                "runs_list 列出正式运行");
+
+            bool historyFound = false;
+            for (int i = 0; i < 30 && !historyFound; i++)
+            {
+                Dictionary<string, object?> hist = AiToolHandlers.RunsHistory(20, 0, null, null, null, runId, true);
+                if ((int)hist["total"]! > 0)
+                {
+                    historyFound = true;
+                    Ok(hist["runs"] is List<Dictionary<string, object?>> historyRows
+                       && historyRows.Any(row => (string?)row["runId"] == runId
+                                                 && (string?)row["action"] == "冒烟执行正式动作"
+                                                 && (string?)row["source"] == "mcp"
+                                                 && (string?)row["status"] == "ok"),
+                        "runs_history 按 runId 查到正式运行记录（来源 mcp）");
+                    Ok(hist["summary"] is Dictionary<string, object?> summary
+                       && (int)summary["total"]! >= 1 && (int)summary["ok"]! >= 1,
+                        "runs_history stats=true 回统计摘要");
+                }
+                if (!historyFound) Thread.Sleep(100);
+            }
+            Ok(historyFound, "正式运行结束后写入运行历史");
+            ExpectCode("invalid_inputs",
+                () => AiToolHandlers.RunsHistory(20, 0, null, "bogus"),
+                "runs_history 非法 status 应拒");
+
+            CreateAction("冒烟等待正式动作", """
+                [action] name="冒烟等待正式动作"
+                [steps]
+                flow.delay ms=5000
+                """, out string longActionId);
+            Dictionary<string, object?> started = AiToolHandlers.ActionsRun(longActionId, null,
+                wait: true, timeoutMs: 200);
+            string longRunId = (string)started["runId"]!;
+            Ok(started["finished"] is false && started["timedOut"] is true
+               && started["next"] is Dictionary<string, object?> next
+               && (string?)next["tool"] == "ltools_run_get",
+                "actions_run wait=true 超时回 finished=false + next=run_get");
+            Dictionary<string, object?> stopped = AiToolHandlers.RunStop(longRunId);
+            Ok(stopped["stopped"] is true && (string?)stopped["kind"] == "action"
+               && (string?)stopped["state"] == "stopped",
+                $"run_stop 可停正式运行（state={(stopped.TryGetValue("state", out object? ss) ? ss : "?")}）");
+
+            CreateAction("冒烟常驻动作", """
+                [action] name="冒烟常驻动作" resident=true
+                [steps]
+                flow.delay ms=1
+                """, out string residentActionId);
+            ExpectCode("resident_action",
+                () => AiToolHandlers.ActionsRun(residentActionId, null, wait: false),
+                "actions_run 拒绝常驻动作");
+
+            AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
+            Dictionary<string, object?> audit = AiToolHandlers.AuditQuery("mcp", 50, 0, "ltools_health", "ok");
+            Ok((int)audit["total"]! >= 1 && audit["entries"] is List<Dictionary<string, object?>> auditRows
+               && auditRows.Any(row => (string?)row["kind"] == "mcp"
+                                       && (string?)row["tool"] == "ltools_health"
+                                       && (string?)row["result"] == "ok"),
+                "audit_query 查询 MCP 审计并过滤 query / result");
+            Dictionary<string, object?> apiAudit = AiToolHandlers.AuditQuery("all", 5);
+            Ok((string?)apiAudit["source"] == "all", "audit_query source=all 可调用");
+            ExpectCode("invalid_inputs",
+                () => AiToolHandlers.AuditQuery("bogus", 5),
+                "audit_query 非法 source 应拒");
+        }
+        catch (Exception ex)
+        {
+            Ok(false, "正式动作执行冒烟失败：" + ex.Message);
+        }
+        finally
+        {
+            foreach (string draftId in draftIds)
+                try { DraftStore.Delete(draftId); } catch { /* 临时目录由外层清理 */ }
+            try
+            {
+                if (historyBackup == null) File.Delete(historyPath);
+                else File.WriteAllText(historyPath, historyBackup);
+            }
+            catch { /* 历史恢复失败不影响结论 */ }
         }
     }
 

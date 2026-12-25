@@ -72,9 +72,9 @@ dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
   临时草稿清理）、改动作复用同源草稿（guide `next=staging_list`、copy `next=staging_read`、
   `staging_list` 带 `baseActionId` 命中、原地 edit 后同源草稿数不变）。
 - **任务明细**：每条同时记录 `guide.shape`、`guide.shapeWhy`、工具调用序列与结果。
-- **`tools/list` 预算**：≤11,000 token。P0 起工具全暴露，描述与参数 schema 都保留；
-  现行 38 个工具实测 10,889 token = `EstimateTokens` 对 44,284 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍），
-  仍在 11,000 内（余 111 token）。参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
+- **`tools/list` 预算**：≤13,000 token。P0 起工具全暴露，描述与参数 schema 都保留；
+  现行 43 个工具实测 12,502 token = `EstimateTokens` 对 50,842 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍），
+  仍在 13,000 内（余 498 token）。参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 

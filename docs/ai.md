@@ -1,15 +1,15 @@
 # 连接 · AI 助手（MCP）
 
-一句话：**agent 能读正式动作库、写草稿、经 `staging_adopt`（先 `staging_save`）或用户点采纳写入正式动作、读写八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`）、在用户允许后真实执行；没有直接改正式动作内容的文本 / JSON 写工具，设置写入经域校验、失败不落盘。**
+一句话：**agent 能读正式动作库、写草稿、经 `staging_adopt`（先 `staging_save`）或用户点采纳写入正式动作、读写八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`）、在用户允许后执行正式动作或试运行、查询运行历史与审计；没有直接改正式动作内容的文本 / JSON 写工具，设置写入经域校验、失败不落盘。**
 
 ## 1. 配置
 
 `ai/mcp.json`（`Core/Ai/AiSettings.cs`，不进 `configs/`）：
 
 - `Enabled`（默认关）：打开后 AI 客户端才能连上；关掉 = 连不上。
-- `AllowRealRun`（默认关）：关着时 `ltools_staging_run`、`ltools_browser_inspect`、`ltools_browser_open`、
+- `AllowRealRun`（默认关）：关着时 `ltools_staging_run`、`ltools_actions_run`、`ltools_browser_inspect`、`ltools_browser_open`、
   `ltools_browser_tabs`、`ltools_probe`、`ltools_http` 都返回 `real_run_disabled`；打开后 agent 可在真实环境执行
-  （键鼠 / 浏览器 / 只读执行 / HTTP 试探 / 命令 / 脚本）。
+  （正式动作 / 草稿试运行 / 键鼠 / 浏览器 / 只读执行 / HTTP 试探 / 命令 / 脚本）。
 - `Port`（默认 18766，避开 Quicker 的 18765）。
 - `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
 - 只有这两个开关，没有「审批模式」：边界是「没有直接改正式动作内容的文本 / JSON 写工具；草稿经 `staging_adopt`（先 save；replace 需来源未改）或用户点采纳写入；设置写入经域校验、失败不落盘」，草稿可丢弃；真实执行必须由用户显式允许。
@@ -29,10 +29,10 @@
 
 ## 3. 工具
 
-38 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
+43 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`（需要时附 `issues[]` / `referencing[]` / `actionId` / `placed` 等）。
 
-**工具面只有一层**：`tools/list` 列出全部 38 个工具，`tools/call` 按同一个集合的名字调用；没有「常驻 / 隐藏」之分，
+**工具面只有一层**：`tools/list` 列出全部 43 个工具，`tools/call` 按同一个集合的名字调用；没有「常驻 / 隐藏」之分，
 也没有第二份工具名录。会话里用到的探索工具（`health` / `windows_list` / `process_list` / `uia_tree` / `screenshot` /
 `ui_preview` / `probe`）与草稿维护工具（`staging_list` / `staging_delete` / `run_output` / `run_stop`）都直接可见。
 
@@ -46,6 +46,9 @@
 
 **读正式库（只读）**：`ltools_actions_list`、`ltools_actions_get`（`view=summary` 给每步一行）、
 `ltools_subactions_list`、`ltools_subactions_get`。
+
+**正式执行与运行 / 审计查询**：`ltools_actions_run`、`ltools_runs_list`、`ltools_run_get`、`ltools_runs_history`、
+`ltools_audit_query`；`ltools_run_stop` 同时停止正式动作运行与 AI 试运行。
 
 **配置读写（八个设置域）**：`ltools_config_get(domain, path?)`、`ltools_config_patch(domain, ops, expectedRevision?, requestId?)`。
 `domain` 取 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；按域读规范化 JSON 快照 / 子树并给 `revision`；补丁 1–100 项（`add / replace / remove / move`），路径为 JSON Pointer + 数组 `-` / `@id`；
@@ -152,9 +155,32 @@
   回执 `finished=false`（含 `wait=false`）时 `next` 指向 `run_output`（看已完成步骤），并写明用 `run_stop`
   停下、不要用外部进程杀 `LTools.ScriptHost`；回执始终带 `runId`。
   完整轨迹用 `run_output` 分页：`view=traces / overview / events`（结果变量在 `staging_run.outputs`，分页游标回 `cursor`）。
-  `run_stop` 停这次试运行（与停止热键同一条路径），等运行收尾后回 `stopped` / `state` / `finished`。
+  `run_stop` 停这次试运行（与停止热键同一条路径；同一工具也停正式运行），等运行收尾后回 `stopped` / `state` / `finished`。
   `wait=true` 已拿终态时回执直接给 `next`（workingCopy 且 state=ok → `staging_save`，saved → `run_output`，
   失败 → `staging_edit`），不用再补一次 `run_output`。
+- `ltools_actions_run(actionId, inputs?, wait?, timeoutMs?, requestId?)`：**执行正式动作**（需 `AllowRealRun`）。
+  先校验动作存在且非空、不是常驻动作（`resident_action`）、`inputs` 只接受动作声明的 `direction=input` 变量；
+  经 `RunCoordinator` 走与本地接口相同的准入 / 排队 / 并发规则（来源 `mcp`），不是试运行、不独占输入。
+  `wait=true` 阻塞到终态或超时（`timeoutMs` 夹到 1–120000），超时不取消；回执带 `kind=action`、`runId`、
+  `actionId`、`state`（`queued / running / ok / failed / stopped / cancelled`）、`finished`、`steps`、`elapsedMs`、
+  声明的 `outputs`、`error` / `stopReason` / `parentRunId`（有才写）；`requestId` 幂等复用 `runId`，不重复执行。
+  未结束或超时时 `next` 指向 `ltools_run_get`；常驻动作与未知变量直接拒绝。
+- `ltools_runs_list(limit?, activeOnly?, actionId?)`：**正式运行快照**（内存 `RunRegistry` 的活跃 + 最近结束），
+  按开始时间倒序，可按动作 id 精确过滤；字段为 `runId / actionId / name / state / finished / source / steps / elapsedMs`，
+  有则附 `parentRunId / resident / error`。只读。
+- `ltools_run_get(runId)`：读一次运行的状态与输出；正式运行返回与 `actions_run` 同形的快照（含 `outputs`），
+  AI 试运行返回 `kind=trial` 的摘要（轨迹仍用 `ltools_run_output` 分页）；找不到返回 `not_found`。只读。
+- `ltools_runs_history(limit?, offset?, action?, status?, source?, runId?, stats?)`：查询持久化的
+  `state/run-history.jsonl`（最多保留 500 条）。`action` 按动作名包含匹配，`status` 只认 `ok / failed / stopped`，
+  `source` 接受来源键（`mcp / panel / api / …`）或中文名，`runId` 精确匹配；最新在前，`limit` 默认 20 上限 100，
+  `offset` 分页；每行给 `time / runId / action / source / status / elapsedMs / steps` 与有则写的
+  `step / path / unit / attempts / error`。`stats=true` 附 `summary`（ok / failed / stopped / averageMs /
+  slowestMs 与失败步骤分布 `failures`）。只读。
+- `ltools_audit_query(source?, limit?, offset?, query?, result?)`：查询审计日志。`source=mcp`（默认）读
+  `ai/audit.log`（AI 工具调用：时间 / 工具 / 目标 / 结果 / 耗时），`api` 读 `api/audit.jsonl`（本地接口：
+  时间 / op / 目标 / 结果 / 耗时 / 远端），`all` 合并按时间倒序；`query` 对所有字段模糊匹配，`result` 精确匹配
+  （如 `ok / unauthorized / not_found`），`limit` 默认 20 上限 100，`offset` 分页。只返回元数据，不含令牌 /
+  程序内容；只读。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
@@ -302,8 +328,8 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 
 | 项 | 目标 | P4 收口后 |
 | --- | ---: | ---: |
-| 工具面 / 全暴露 | 38 / 38 | **38 / 38** |
-| `tools/list`（仓库口径） | ≤11,000 token | **10,889 token**（44,284 字符 / 38 工具） |
+| 工具面 / 全暴露 | 43 / 43 | **43 / 43** |
+| `tools/list`（仓库口径） | ≤13,000 token | **12,502 token**（50,842 字符 / 43 工具） |
 | `ServerInstructions` | ≤300 字符 | **275 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
 | 知识页数 / 知识目录字符 | 41 / ≤150,000 | **41 / 121,201** |
 | 手写正文（不含 `api` 与卡片） | ≤37,000 | **36,214**（`rules` + 12 技能 + 9 字段，LF） |
@@ -327,10 +353,11 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
 
-`tools/list` 预算从 2,200 提到 11,000：P0 起工具全暴露，隐藏工具对标准客户端不可达，只能全列。
-现行 38 个工具（新增 3 个：配置读写两工具 + `staging_adopt`）在 P4 收口后实测 10,889 token（44,284 字符），
-仍在 11,000 内（余 111 token）；**参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
-后续再增工具或必须补的描述超出 11,000 时，再统一调整门禁与文档。
+`tools/list` 预算从 2,200 提到 11,000，再随 MCP 扩展提到 13,000：P0 起工具全暴露，隐藏工具对标准客户端不可达，只能全列。
+现行 43 个工具（在 38 个基础上新增 5 个：正式动作执行 `ltools_actions_run`，运行查询 `ltools_runs_list` /
+`ltools_run_get`，运行历史 `ltools_runs_history`，审计查询 `ltools_audit_query`）实测 12,502 token（50,842 字符），
+仍在 13,000 内（余 498 token）；**参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
+后续再增工具或必须补的描述超出 13,000 时，再统一调整门禁与文档。
 
 ## 5. 草稿
 
@@ -400,7 +427,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 
 ## 6. 真实执行
 
-- **没有干跑**：`ltools_staging_run` 直接作用在用户真实环境里；`AllowRealRun` 是唯一的硬开关。
+- **没有干跑**：`ltools_staging_run` 与 `ltools_actions_run` 直接作用在用户真实环境里；`AllowRealRun` 是唯一的硬开关。
+  正式动作用 `ltools_actions_run`（走正常运行准入 / 队列与运行历史，来源记 `mcp`）；只有待写 / 待改的草稿才用
+  `ltools_staging_run`（试运行独占输入、不写运行历史）。
 - 含 `run.start` / `run.wait` / `run.stop` 的草稿**不能由 agent 试运行**（`run_in_trial_disabled`）：
   试运行整段独占输入，子运行会等父运行持有的输入闸而互锁。草稿可以保存，由用户手动运行。
 - **读环境先探**：窗口 / 进程看 `ltools_windows_list` / `ltools_process_list`，控件看 `ltools_uia_tree`（可按 `exe` / `handle`），
@@ -420,6 +449,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
     脚本里调 `lt.Ui.Ask` 这类单元同样算）。
 - `ltools_run_output(runId, cursor?, limit?, view?)`：`view=traces`（默认）/ `overview`（状态 / 步数 / 耗时）/
   `events`（每步状态与输出）；分页游标回 `cursor`。轨迹里的 `inputs` 是变量展开后的真实参数。
+- 运行 / 审计查询：`ltools_runs_list` / `ltools_run_get` 读当前与最近正式运行（含 `outputs`），
+  `ltools_runs_history` 读 `state/run-history.jsonl`（支持 action / status / source / runId 过滤与 `stats`），
+  `ltools_audit_query` 读 MCP 与本地接口审计（`source=mcp|api|all`，`query` / `result` 过滤）。全部只读，不返回令牌或程序内容。
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
 - 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
@@ -446,6 +478,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   仍须域校验、失败不落盘、写后刷新；密钥字段脱敏且拒绝掩码写回。
 - 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
   stdio 命令用 `AiSettings.StdioExePath`。
+- 正式执行仍受 `AllowRealRun` 把关：`ltools_actions_run` 拒绝常驻动作，只接受声明的 `input` 变量；正式动作内容仍无直接
+  文本 / JSON 写入口。`ltools_runs_list / run_get / run_stop / runs_history / audit_query` 只读运行状态与审计元数据，
+  不返回令牌或程序内容。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
 - 验证：`--selftest --filter knowledge`（卡片 / 示例 / 别名 / 体积 / manifest / 挂载 / 工具面）、`--filter config`（八域补丁引擎 / 域校验 / 面板级联 / 脱敏掩码 / 写后刷新 / `StagingAdoptSuite` 采纳与删除全状态矩阵）、`--filter mcp`（只读执行），
   以及 `tests/AiSmoke` 的写作闭环与配置 / 采纳冒烟（guide → units → create(text) → read → edit → check → save →

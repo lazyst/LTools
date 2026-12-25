@@ -404,11 +404,64 @@ public sealed class AiTools
             () => AiToolHandlers.RunOutput(runId, cursor, limit, view));
 
     [McpServerTool(Name = "ltools_run_stop"), Description(
-        "停止一次还在跑的试运行，等它收尾后回 state；窗口 / 菜单类动作不会自己结束，用它停（停止热键不变），" +
-        "不要杀 LTools.ScriptHost。")]
+        "停止一次还在跑的运行（正式动作或 AI 试运行），等它收尾后回 state；窗口 / 菜单类动作不会自己结束，" +
+        "用它停（停止热键不变），不要杀 LTools.ScriptHost。")]
     public static string RunStop(
         [Description("runId")] string runId) =>
         AiToolHandlers.Call("ltools_run_stop", null, () => AiToolHandlers.RunStop(runId));
+
+    [McpServerTool(Name = "ltools_actions_run"), Description(
+        "执行正式动作（需真跑开关）：按 actionId 与 inputs 走正常运行准入 / 队列；wait=true 阻塞到终态或超时；" +
+        "常驻动作拒绝；返回 runId / state / outputs 摘要，完整轨迹看运行历史。")]
+    public static string ActionsRun(
+        [Description("正式动作 id（ltools_actions_list 的 id）")] string actionId,
+        [Description("可选：输入变量 JSON 对象 {\"变量名\": 值}，只接受 direction=input 的变量")] JsonElement? inputs = null,
+        [Description("是否阻塞到终态或超时，默认 false")] bool wait = false,
+        [Description("wait=true 的等待毫秒数，默认 30000，范围 1–120000")] int timeoutMs = 30000,
+        string? requestId = null) =>
+        AiToolHandlers.Call("ltools_actions_run", actionId,
+            () => AiToolHandlers.ActionsRun(actionId, inputs, wait, timeoutMs, requestId));
+
+    [McpServerTool(Name = "ltools_runs_list"), Description(
+        "列出正式动作的运行：默认活跃 + 最近结束，按开始时间倒序；可按 actionId 过滤；只读。")]
+    public static string RunsList(
+        [Description("最多返回多少条，默认 20，上限 200")] int limit = 20,
+        [Description("只列还在进行的运行，默认 false")] bool activeOnly = false,
+        [Description("可选：按动作 id 精确过滤")] string? actionId = null) =>
+        AiToolHandlers.Call("ltools_runs_list", null,
+            () => AiToolHandlers.RunsList(limit, activeOnly, actionId));
+
+    [McpServerTool(Name = "ltools_run_get"), Description(
+        "读一次运行的状态与输出（正式运行或 AI 试运行）；正式运行含 stopReason / error / outputs；只读。")]
+    public static string RunGet(
+        [Description("runId")] string runId) =>
+        AiToolHandlers.Call("ltools_run_get", null, () => AiToolHandlers.RunGet(runId));
+
+    [McpServerTool(Name = "ltools_runs_history"), Description(
+        "查询运行历史（state/run-history.jsonl，最多最近 500 条）：按 action / status / source / runId 过滤；" +
+        "最新在前，limit + offset 分页；stats=true 附统计与失败分布。只读。")]
+    public static string RunsHistory(
+        [Description("每页条数，默认 20，上限 100")] int limit = 20,
+        [Description("跳过的条数，默认 0")] int offset = 0,
+        [Description("可选：动作名包含")] string? action = null,
+        [Description("可选：ok / failed / stopped")] string? status = null,
+        [Description("可选：来源键或中文名（如 mcp / panel / api / 本地接口）")] string? source = null,
+        [Description("可选：runId 精确匹配")] string? runId = null,
+        [Description("是否附统计与失败步骤分布，默认 false")] bool stats = false) =>
+        AiToolHandlers.Call("ltools_runs_history", null,
+            () => AiToolHandlers.RunsHistory(limit, offset, action, status, source, runId, stats));
+
+    [McpServerTool(Name = "ltools_audit_query"), Description(
+        "查询审计日志：source=mcp 读 AI 工具审计（ai/audit.log），api 读本地接口审计（api/audit.jsonl），all 合并；" +
+        "最新在前，query 模糊匹配、result 精确匹配，limit + offset 分页。只读。")]
+    public static string AuditQuery(
+        [Description("mcp / api / all，默认 mcp")] string? source = null,
+        [Description("每页条数，默认 20，上限 100")] int limit = 20,
+        [Description("跳过的条数，默认 0")] int offset = 0,
+        [Description("可选：在时间 / 工具 / 目标 / 结果等字段中模糊匹配")] string? query = null,
+        [Description("可选：结果精确匹配（如 ok / unauthorized / not_found）")] string? result = null) =>
+        AiToolHandlers.Call("ltools_audit_query", null,
+            () => AiToolHandlers.AuditQuery(source, limit, offset, query, result));
 }
 
 /// <summary>工具层的可预期错误：<see cref="Code"/> 直接进回执；配置校验问题可带字段级 <see cref="Issues"/>，附加字段进 <see cref="Extra"/>。</summary>

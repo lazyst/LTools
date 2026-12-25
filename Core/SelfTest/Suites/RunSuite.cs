@@ -127,10 +127,13 @@ internal static class RunSuite
             "试运行忙碌直接拒");
         Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Editor),
             "试运行空闲照跑");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Mcp),
-            "MCP 试运行也不排队");
         Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.SubAction),
             "子动作试运行也不排队");
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Mcp),
+            "MCP 正式动作走并发准入：有空位就开");
+        var queueCfg = new ActionRunConfig(ActionRunMode.queue, MaxQueued: 2);
+        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(queueCfg, 1, 0, false, RunSource.Mcp),
+            "MCP 正式动作在排队档按普通规则排队");
     }
 
     private static void ConfigClamp()

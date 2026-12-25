@@ -43,8 +43,9 @@ internal static class RunAdmission
                 : AdmissionOutcome.RefuseFull;
         }
 
-        // 调试态（编辑器 / MCP / 子动作试运行）忙时直接拒：不挤掉用户正在跑的动作，也不排队。
-        if (source is RunSource.Editor or RunSource.Mcp or RunSource.SubAction)
+        // 调试态（编辑器 / 子动作试运行）忙时直接拒：不挤掉用户正在跑的动作，也不排队。
+        // MCP 正式动作执行（ltools_actions_run）走普通准入与队列；它的试运行走 SubmitTrial，不经这里。
+        if (source is RunSource.Editor or RunSource.SubAction)
             return runningCount > 0 ? AdmissionOutcome.RefuseFull : AdmissionOutcome.Start;
 
         // 自动触发不排队：后台联动连环触发只会更难排查（见 docs/triggers.md）。

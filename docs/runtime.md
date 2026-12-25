@@ -75,6 +75,14 @@
 - 接口启动的是**顶层运行**，不是试运行：试运行那一套 `run.*` 禁用与它无关。接口与 SSE 的地址 / 令牌见
   [api.md](api.md)。
 
+### 2.3.1 MCP 提交的正式动作
+
+- `ltools_actions_run`（需「允许 AI 真跑」）走同一套 `RunCoordinator.SubmitCore` 准入：按 `ActionRun.Mode`
+  直接开 / 排队 / 拒，来源 `RunSource.Mcp`，运行历史来源「AI」；被拒时回 `busy` 且不弹桌面提示。
+- 固定 `NeedsAsk=false`、`Notify=false`；`inputs` 只接受声明的 `input` 变量；常驻动作拒绝（`resident_action`）。
+- 正式运行与试运行分开：`ltools_staging_run` 仍走整段独占输入的 `AiRuns`，不写运行历史；`ltools_actions_run`
+  是真正的顶层运行，可被 `run_stop`（`ltools_run_stop`）、停止热键、运行列表一起停。
+
 ## 2.4 并行分支
 
 - `flow.parallel` 的每一支都按**子运行**提交（`RunSource.Child`）：父变量全量快照、分支步骤副本、

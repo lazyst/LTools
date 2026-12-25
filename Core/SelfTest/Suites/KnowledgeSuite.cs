@@ -1691,7 +1691,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 工具面守卫：正式动作内容没有直接文本 / JSON 写入口；采纳经 <c>staging_adopt</c>（或用户点）走同一份校验与来源哈希。
+    /// 工具面守卫：正式动作内容没有直接文本 / JSON 写入口（但可以经 ltools_actions_run 正式执行）；
+    /// 采纳经 <c>staging_adopt</c>（或用户点）走同一份校验与来源哈希。
     /// </summary>
     private static void ToolSurface()
     {
@@ -1718,6 +1719,12 @@ internal static class KnowledgeSuite
             "八个设置域经 config_get / config_patch 读写");
         Check.True(names.Contains("ltools_staging_adopt"), "采纳经 staging_adopt（需先 save；同 DraftPromoter / SubActionAdoption）");
         Check.True(names.Contains("ltools_staging_delete"), "删草稿经 staging_delete（任意草稿，受引用守卫）");
+        foreach (string runTool in new[]
+                 {
+                     "ltools_actions_run", "ltools_runs_list", "ltools_run_get",
+                     "ltools_runs_history", "ltools_audit_query",
+                 })
+            Check.True(names.Contains(runTool), $"正式执行 / 运行历史 / 审计查询工具应存在：{runTool}");
 
         static string Desc(MemberInfo member) =>
             member.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";

@@ -89,7 +89,7 @@ internal static partial class AiToolHandlers
     {
         "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit", "ltools_staging_save",
         "ltools_staging_adopt", "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
-        "ltools_config_patch",
+        "ltools_actions_run", "ltools_config_patch",
     };
 
     /// <summary>错误码 → 下一步（hint / 该读的页 / 能不能重试）。</summary>
@@ -115,7 +115,8 @@ internal static partial class AiToolHandlers
             new[] { "skills/author" }, false),
         "needs_human" => ("这一步要人操作：把它留给用户，或改成可自动化的输入。",
             new[] { "skills/desktop" }, false),
-        "busy" => ("已有自动化在跑：等结束或 run_stop，不排队。", new[] { "rules" }, true),
+        "busy" => ("当前没有可用运行槽位或同一动作已在队列：等结束或 run_stop；并发与排队按当前运行模式。", new[] { "rules" }, true),
+        "resident_action" => ("常驻动作不能由 MCP 启动：请用户从面板 / 托盘手动运行。", new[] { "rules" }, false),
         "check_failed" => ("先 staging_check 修 error（看 issues.path 与每条的 hint）。",
             new[] { "skills/author", "rules" }, true),
         "invalid_program" => ("动作文本形状不对：先 staging_read 重读当前文本。",

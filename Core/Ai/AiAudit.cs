@@ -103,6 +103,7 @@ internal static class AiAudit
             Draft = m.Groups["draft"].Value,
             Result = m.Groups["result"].Value,
             Elapsed = m.Groups["ms"].Value + " ms",
+            ElapsedMs = long.TryParse(m.Groups["ms"].Value, out long ms) ? ms : -1,
             Raw = raw,
         };
     }
@@ -116,5 +117,6 @@ internal sealed class AuditEntry
     public string Draft { get; init; } = "";
     public string Result { get; init; } = "";
     public string Elapsed { get; init; } = "";
+    public long ElapsedMs { get; init; } = -1;
     public string Raw { get; init; } = "";
 }

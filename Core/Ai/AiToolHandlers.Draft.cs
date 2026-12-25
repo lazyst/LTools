@@ -2,9 +2,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core.Actions;
+using LTools.Core.Running;
 using LTools.Core.Scripting;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Running;
 using LTools.Features.Script;
 using LTools.Native;
 using Microsoft.CodeAnalysis;
@@ -1426,23 +1428,56 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> RunStop(string runId)
     {
-        bool stopped = AiRuns.Stop(runId);
-        var run = AiRuns.Find(runId) ?? throw new AiToolException("not_found", $"试运行记录不存在：{runId}");
+        runId = (runId ?? "").Trim();
+        if (runId.Length == 0)
+            throw new AiToolException("invalid_inputs", "runId 不能为空。");
 
-        // 停是发信号，运行线程收尾要一会儿：等它落地，回执才说得清状态。
-        if (stopped) AiRuns.WaitFinished(run, 3000);
-
-        var payload = new Dictionary<string, object?>
+        AiRun? trial = AiRuns.Find(runId);
+        if (trial != null)
         {
-            ["runId"] = run.Id,
-            ["stopped"] = stopped,
-            ["finished"] = run.Finished,
-            ["state"] = run.State,
-            ["error"] = run.Error,
-        };
-        OmitEmpty(payload, "error");
-        if (stopped && !run.Finished)
-            payload["note"] = "停止已发出，运行还没退出：用 run_output 再看一眼。";
-        return payload;
+            bool stoppedTrial = AiRuns.Stop(runId);
+
+            // 停是发信号，运行线程收尾要一会儿：等它落地，回执才说得清状态。
+            if (stoppedTrial) AiRuns.WaitFinished(trial, 3000);
+
+            var trialPayload = new Dictionary<string, object?>
+            {
+                ["kind"] = "trial",
+                ["runId"] = trial.Id,
+                ["stopped"] = stoppedTrial,
+                ["finished"] = trial.Finished,
+                ["state"] = trial.State,
+                ["error"] = trial.Error,
+            };
+            OmitEmpty(trialPayload, "error");
+            if (stoppedTrial && !trial.Finished)
+                trialPayload["note"] = "停止已发出，运行还没退出：用 run_output 再看一眼。";
+            return trialPayload;
+        }
+
+        if (RunRegistry.TryGet(runId, out RunHandle? handle) && handle != null)
+        {
+            bool stoppedAction = !handle.IsFinished && RunCoordinator.Cancel(runId, RunStopReason.user);
+            if (stoppedAction) RunCoordinator.CancelFamily(runId);
+            if (stoppedAction) handle.Wait(TimeSpan.FromMilliseconds(3000), CancellationToken.None);
+
+            var actionPayload = new Dictionary<string, object?>
+            {
+                ["kind"] = "action",
+                ["runId"] = runId,
+                ["stopped"] = stoppedAction,
+                ["finished"] = handle.IsFinished,
+                ["state"] = StateOf(handle.Status),
+                ["error"] = handle.Error,
+            };
+            OmitEmpty(actionPayload, "error");
+            if (stoppedAction && !handle.IsFinished)
+                actionPayload["note"] = "停止已发出，运行还没退出：用 ltools_run_get 再看一眼。";
+            else if (!stoppedAction && handle.IsFinished)
+                actionPayload["note"] = "运行已经结束。";
+            return actionPayload;
+        }
+
+        throw new AiToolException("not_found", $"运行记录不存在：{runId}");
     }
 }

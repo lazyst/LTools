@@ -175,8 +175,8 @@ internal static class RunCoordinator
     /// </summary>
     private static bool ShouldNotifyBusy(RunJob job)
     {
-        // 接口 / 子运行 / 值守是「程序调用」，被拒时由调用方读返回值 / 抛 precondition，不弹桌面提示。
-        if (job.Source is RunSource.Api or RunSource.Child or RunSource.Supervisor) return false;
+        // 接口 / 子运行 / 值守 / MCP 是「程序调用」，被拒时由调用方读返回值 / 抛 precondition，不弹桌面提示。
+        if (job.Source is RunSource.Api or RunSource.Child or RunSource.Supervisor or RunSource.Mcp) return false;
         if (job.Source != RunSource.Hotkey) return true;
 
         long now = Environment.TickCount64;

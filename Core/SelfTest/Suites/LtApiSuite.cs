@@ -924,6 +924,8 @@ internal static class LtApiSuite
                      "ltools_screenshot", "ltools_windows_list", "ltools_process_list", "ltools_run_output",
                      "ltools_run_stop", "ltools_staging_list", "ltools_staging_delete", "ltools_ui_preview",
                      "ltools_uia_tree", "ltools_probe", "ltools_health",
+                     "ltools_actions_run", "ltools_runs_list", "ltools_run_get", "ltools_runs_history",
+                     "ltools_audit_query",
                  })
             Check.True(listed.Contains(name), $"普通客户端要能看见 {name}");
 

@@ -205,7 +205,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤11000t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，配置/采纳探针≤2200，StepText≤800）");
+                                  $"（tools≤13000t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，配置/采纳探针≤2200，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -1157,8 +1157,8 @@ internal static class Program
     private static bool Budgets(RunReport run, out string detail)
     {
         var parts = new List<string>();
-        bool ok = run.ToolTokens <= 11000;
-        parts.Add($"tools {run.ToolTokens}t/11000");
+        bool ok = run.ToolTokens <= 13000;
+        parts.Add($"tools {run.ToolTokens}t/13000");
 
         ProbeRow? clean = run.Probes.FirstOrDefault(probe => probe.Name == "干净 check");
         ProbeRow? bad = run.Probes.FirstOrDefault(probe => probe.Name == "错误 check");
@@ -1557,8 +1557,8 @@ internal static class Program
                     : $"| {name} | {target} | {before} | {after} | {status} |");
             }
 
-            Row("tools/list token", "≤11000", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
-                latest.ToolTokens <= 11000);
+            Row("tools/list token", "≤13000", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
+                latest.ToolTokens <= 13000);
 
             TaskRow? BaseTask(string name) => baseline.Tasks.FirstOrDefault(task => task.Name == name);
             TaskRow? LatestTask(string name) => latest.Tasks.FirstOrDefault(task => task.Name == name);

@@ -49,4 +49,57 @@ internal static class ApiAudit
             AppLog.Warn("Api", $"审计写入失败：{ex.Message}");
         }
     }
+
+    /// <summary>最近 <paramref name="count"/> 条结构化审计（<c>ltools_audit_query</c> 用；坏行跳过）。</summary>
+    public static IReadOnlyList<ApiAuditEntry> TailEntries(int count)
+    {
+        count = Math.Clamp(count, 1, 500);
+        try
+        {
+            string path = Path.Combine(AppPaths.ApiDir, "audit.jsonl");
+            if (!File.Exists(path)) return Array.Empty<ApiAuditEntry>();
+
+            var lines = new Queue<string>();
+            foreach (string line in File.ReadLines(path, Encoding.UTF8))
+            {
+                lines.Enqueue(line);
+                if (lines.Count > count) lines.Dequeue();
+            }
+
+            var entries = new List<ApiAuditEntry>();
+            foreach (string line in lines)
+            {
+                try
+                {
+                    ApiAuditEntry? entry = JsonSerializer.Deserialize<ApiAuditEntry>(line, ReadOptions);
+                    if (entry != null) entries.Add(entry);
+                }
+                catch
+                {
+                    // 单行损坏不影响其余审计记录。
+                }
+            }
+            return entries;
+        }
+        catch
+        {
+            return Array.Empty<ApiAuditEntry>();
+        }
+    }
+
+    private static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+}
+
+/// <summary>一行本地接口审计（<c>api/audit.jsonl</c>）。</summary>
+internal sealed class ApiAuditEntry
+{
+    public string Time { get; set; } = "";
+    public string Op { get; set; } = "";
+    public string Target { get; set; } = "";
+    public string Result { get; set; } = "";
+    public long ElapsedMs { get; set; }
+    public string Remote { get; set; } = "";
 }
