@@ -36,7 +36,7 @@ internal static class AiUi
     /// </summary>
     /// <remarks>
     /// MCP 回调线程经 <c>Run</c> 同步取结果，那一刻可能没有任何前台窗口：<see cref="ConfirmDialog"/>
-    /// 在无 Owner 时自己置顶（见 <c>ShouldTopmost</c>），所以这里固定传 null Owner——
+    /// 统一经 <c>WindowDialogs</c> 处理归属与前台（无 Owner 当普通窗口、不强制置顶），所以这里固定传 null Owner——
     /// 别拿隐藏的 Topmost 面板当 Owner，那样会闪黑并挡住长按右键手势。
     /// </remarks>
     public static bool Confirm(string title, string message, bool danger = false, string? okText = null,

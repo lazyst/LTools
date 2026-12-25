@@ -168,8 +168,8 @@ public partial class ConfigHelperWindow
         var cur = SelectedAction();
         if (cur == null) return;
 
-        var dlg = new ActionHistoryDialog(this, cur);
-        if (dlg.ShowDialog() != true || dlg.Result == null) return;
+        var dlg = new ActionHistoryDialog(cur);
+        if (WindowDialogs.ShowDialog(dlg, this) != true || dlg.Result == null) return;
 
         if (!ActionWrites.Update(dlg.Result, out string? restoreError))
         {

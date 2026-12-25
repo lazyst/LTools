@@ -40,17 +40,10 @@ public partial class AppPickerWindow : Window
     public string? SelectedTarget { get; private set; }
 
     internal AppPickerWindow(IReadOnlyList<AppEntry> entries, IReadOnlyList<string> recent,
-        Window? owner, string? current = null)
+        string? current = null)
     {
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
-        // 没宿主（以后可能有别的入口）时别让 CenterOwner 摆到屏幕左上角。
-        WindowSizing.CenterWhenNoOwner(this, owner);
-        if (owner != null)
-        {
-            Owner = owner;
-            Topmost = owner.Topmost;
-        }
 
         _all = new List<AppEntry>(entries);
         _recent = new List<string>(recent);
@@ -68,9 +61,9 @@ public partial class AppPickerWindow : Window
     {
         IReadOnlyList<AppEntry> entries = AppCatalog.Load();
         IReadOnlyList<string> recent = AppRecent.Read();
-        var dialog = new AppPickerWindow(entries, recent, owner, current);
+        var dialog = new AppPickerWindow(entries, recent, current);
         if (AppCatalog.NeedsRefresh) dialog.StartRefresh();
-        return dialog.ShowDialog() == true ? dialog.SelectedTarget : null;
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.SelectedTarget : null;
     }
 
     /// <summary>后台重扫应用目录（首次没有缓存 / 缓存过期 / 用户点「刷新」）。</summary>

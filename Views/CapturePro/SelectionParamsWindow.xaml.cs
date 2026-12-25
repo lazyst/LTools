@@ -84,11 +84,8 @@ public partial class SelectionParamsWindow : Window
         SelectionParams? previous, IReadOnlyList<SelectionPreset> presets,
         Int32Rect bounds, double scale, bool radiusApplicable)
     {
-        var dlg = new SelectionParamsWindow(current, previous, presets, bounds, scale, radiusApplicable)
-        {
-            Owner = owner,
-        };
-        return dlg.ShowDialog() == true ? dlg.Result : null;
+        var dlg = new SelectionParamsWindow(current, previous, presets, bounds, scale, radiusApplicable);
+        return WindowDialogs.ShowDialog(dlg, owner) == true ? dlg.Result : null;
     }
 
     // ============ 快速集 ============

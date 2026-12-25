@@ -262,12 +262,12 @@ public partial class ActionEditorWindow
     private void RepeatActionPick_Click(object sender, RoutedEventArgs e)
     {
         string selfId = SelfActionId();
-        var picker = new ActionPoolPicker(this, "选择再次运行时运行的动作", _repeatActionId,
+        string? picked = ActionPoolPicker.Show(this, "选择再次运行时运行的动作", _repeatActionId,
             action => action.Program != null
                       && !action.Program.Resident
                       && (selfId.Length == 0 || !string.Equals(action.Id, selfId, StringComparison.OrdinalIgnoreCase)));
-        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.Result)) return;
-        _repeatActionId = picker.Result!.Trim();
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        _repeatActionId = picked.Trim();
         RepeatActionBox.Text = DescribeRepeatAction(_repeatActionId);
     }
 

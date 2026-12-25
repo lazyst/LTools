@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows;
 using LTools.Core;
 using LTools.Native;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro;
@@ -31,7 +32,7 @@ internal static class RecordTrimSession
     public static void Open(CaptureEntry entry)
     {
         var window = new RecordTrimWindow(entry);
-        window.Show();
+        WindowFront.Show(window);
     }
 
     /// <summary>源记录的扩展名（小写、不含点；默认 mp4）。</summary>

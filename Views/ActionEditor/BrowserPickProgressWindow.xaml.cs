@@ -42,10 +42,6 @@ public partial class BrowserPickProgressWindow : Window
     {
         InitializeComponent();
         _editorHwnd = ResolveEditorHandle(owner);
-        if (owner != null) Owner = owner;
-        Topmost = owner?.Topmost ?? false;
-        ShowInTaskbar = owner == null;
-        WindowSizing.CenterWhenNoOwner(this, owner);
 
         _autoJump.Initialize(AppState.Browser.PickAutoJump);
         _syncingAutoJump = true;
@@ -81,7 +77,7 @@ public partial class BrowserPickProgressWindow : Window
         }
 
         var window = new BrowserPickProgressWindow(owner);
-        window.ShowDialog();
+        WindowDialogs.ShowDialog(window, owner);
         return window._picked;
     }
 

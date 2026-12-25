@@ -82,17 +82,7 @@ public partial class InputDialog : Window
         Func<string, string?>? validate = null)
     {
         var dlg = new InputDialog(title, prompt, defaultValue, variables, multiline, validate);
-        if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
-        if (topmost) dlg.Topmost = true;
-
-        // 没有宿主（流程 / 托盘）：普通窗口，任务栏有按钮、能切走；靠 WindowFront 抢一次前台。
-        // 居中到屏幕（CenterOwner 没 Owner 会落到左上角）。
-        dlg.ShowInTaskbar = owner == null;
-        WindowSizing.CenterWhenNoOwner(dlg, owner);
-
-        // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后再提到最前」。
-        WindowFront.Attach(dlg);
-        ConfirmDialog.ShowDialogTracked(dlg, owner);
+        WindowDialogs.ShowDialog(dlg, owner, topmost);
         return (dlg._ok, dlg.Value);
     }
 

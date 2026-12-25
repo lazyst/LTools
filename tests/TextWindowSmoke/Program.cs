@@ -398,9 +398,11 @@ internal static partial class Program
             }
 
             // 没 Owner 的确认框也不该强制置顶（用户可从任务栏切走 / 切回来）。
-            var confirmType = typeof(TextViewWindow).Assembly.GetType("LTools.Views.ConfirmDialog")!;
-            var should = confirmType.GetMethod("ShouldTopmost", BindingFlags.Static | BindingFlags.NonPublic)!;
-            Check("无 Owner 的确认框不置顶", should.Invoke(null, new object?[] { null }) is false);
+            var windowDialogsType = typeof(TextViewWindow).Assembly.GetType("LTools.Views.WindowDialogs")!;
+            var resolve = windowDialogsType.GetMethod("ResolveChrome", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object chrome = resolve.Invoke(null, new object?[] { false, false, false })!;
+            bool noOwnerTopmost = (bool)chrome.GetType().GetProperty("Topmost")!.GetValue(chrome)!;
+            Check("无 Owner 的确认框不置顶", !noOwnerTopmost);
 
             // 输入框（ui.input，宿主替流程弹的那扇）与确认框（ui.confirm / ui.select）同理：
             // 第一次就要在最前，不然用户不知道流程在等他。

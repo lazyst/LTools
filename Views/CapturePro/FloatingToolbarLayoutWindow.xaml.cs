@@ -34,14 +34,8 @@ public partial class FloatingToolbarLayoutWindow : Window
     /// <summary>打开编辑器；返回 null = 取消，否则是新的布局。</summary>
     internal static FloatingToolbarLayout? Show(Window? owner, FloatingToolbarLayout layout)
     {
-        var window = new FloatingToolbarLayoutWindow(layout)
-        {
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        return window.ShowDialog() == true ? window.Result : null;
+        var window = new FloatingToolbarLayoutWindow(layout);
+        return WindowDialogs.ShowDialog(window, owner) == true ? window.Result : null;
     }
 
     /// <summary>按下「保存」时的布局（<c>null</c> = 还没保存）。</summary>

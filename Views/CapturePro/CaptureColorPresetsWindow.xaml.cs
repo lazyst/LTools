@@ -36,17 +36,8 @@ public partial class CaptureColorPresetsWindow : Window
 
     internal static void Show(Window? owner)
     {
-        var window = new CaptureColorPresetsWindow
-        {
-            // 不强制置顶：跟随宿主（覆盖层是置顶的就置顶）；没有宿主就是普通窗口，任务栏有按钮。
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner is not { IsLoaded: true },
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        WindowFront.Attach(window);
-        window.ShowDialog();
+        var window = new CaptureColorPresetsWindow();
+        WindowDialogs.ShowDialog(window, owner);
     }
 
     private WrapPanel PanelOf(ColorPresetFamily family) => family switch

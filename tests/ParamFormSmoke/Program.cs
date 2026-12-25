@@ -1060,7 +1060,7 @@ internal static partial class Program
         };
         foreach (AppEntry entry in entries) AppCatalog.Prepare(entry);
 
-        var window = new AppPickerWindow(entries, new[] { @"C:\apps\wechat.exe" }, null);
+        var window = new AppPickerWindow(entries, new[] { @"C:\apps\wechat.exe" });
         window.Show();
         window.UpdateLayout();
 
@@ -1131,7 +1131,7 @@ internal static partial class Program
         window.Close();
 
         // 参数里已经有这个程序：打开选择器时直接选中它，回车不会换掉。
-        var reopened = new AppPickerWindow(entries, Array.Empty<string>(), null, @"C:\apps\code.exe");
+        var reopened = new AppPickerWindow(entries, Array.Empty<string>(), @"C:\apps\code.exe");
         reopened.Show();
         reopened.UpdateLayout();
         var reopenedList = (ListBox?)Field(reopened, "ItemList");

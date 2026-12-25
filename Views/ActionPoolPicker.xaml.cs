@@ -52,31 +52,15 @@ public partial class ActionPoolPicker : Window
     /// <summary>是否按过「确定」（双击 / Enter 也算）。取消时把 <see cref="Result"/> 清空，调用方只看它。</summary>
     private bool _accepted;
 
-    /// <param name="owner">可以为 null（超级面板先关面板再开选择器）；无 Owner 时是普通窗口（任务栏有按钮）。</param>
+    /// <param name="title">窗口标题。</param>
     /// <param name="actionFilter">非 null 时只列满足条件的动作，且不列内置功能（再次运行目标用）。</param>
-    public ActionPoolPicker(Window? owner, string title, string? preselectId = null,
+    private ActionPoolPicker(string title, string? preselectId = null,
         Func<ActionDto, bool>? actionFilter = null)
     {
         InitializeComponent();
         _actionFilter = actionFilter;
         WindowChromeHelper.FixMaximize(this);
         Title = title;
-        // 继承 owner 的 Topmost：从超级面板（Topmost）打开时盖住同时置顶的设置窗口，
-        // 避免被设置盖住 + 设置又被模态禁用的死锁（设置页 3 处调用点同此理）。
-        // **没有 owner 时不置顶**：当普通窗口显示（任务栏有按钮、能切走），
-        // 靠 WindowFront 抢一次前台保证看得见。
-        Topmost = owner?.Topmost ?? false;
-        WindowSizing.CenterWhenNoOwner(this, owner);
-
-        if (owner != null)
-        {
-            Owner = owner;
-        }
-        else
-        {
-            ShowInTaskbar = true;
-            WindowFront.Attach(this);
-        }
 
         _recent = LoadRecent();
         _searchDebounce = new SearchDebounce(150, ApplySearch);
@@ -104,6 +88,14 @@ public partial class ActionPoolPicker : Window
 
         Loaded += (_, _) => SearchBox.Focus();
         PreviewKeyDown += OnPreviewKeyDown;
+    }
+
+    /// <summary>打开动作选择器；确定返回选中的 Id（含内置功能引用），取消 / 关窗返回 null。</summary>
+    public static string? Show(Window? owner, string title, string? preselectId = null,
+        Func<ActionDto, bool>? actionFilter = null)
+    {
+        var picker = new ActionPoolPicker(title, preselectId, actionFilter);
+        return WindowDialogs.ShowDialog(picker, owner) == true ? picker.Result : null;
     }
 
     // ============ 数据 ============

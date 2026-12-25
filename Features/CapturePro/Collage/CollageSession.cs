@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Features.CapturePro.ImageEdit;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro.Collage;
@@ -34,15 +35,13 @@ internal static class CollageSession
 
         if (TakeWindow() is { } existing)
         {
-            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-            existing.Activate();
+            WindowFront.Bring(existing);
             return;
         }
 
         var window = Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentEmpty();
-        window.Activate();
     }
 
     /// <summary>按文件添加（拖放 / 关联打开）：不是图片的跳过，全部加进同一个拼接会话。</summary>
@@ -63,9 +62,8 @@ internal static class CollageSession
         }
 
         var window = TakeWindow() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentFiles(images);
-        window.Activate();
     }
 
     /// <summary>把内存里的一张图加进拼接（贴图右键 / 采集历史 / 复制到拼接）。</summary>
@@ -80,9 +78,8 @@ internal static class CollageSession
         }
 
         var window = TakeWindow() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentImage(image, name);
-        window.Activate();
         return true;
     }
 

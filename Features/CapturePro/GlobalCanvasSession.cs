@@ -33,7 +33,7 @@ internal static class GlobalCanvasSession
         if (_window is { } open)
         {
             open.ToggleClickThrough();
-            open.Activate();
+            Views.WindowFront.Bring(open);
             return;
         }
 
@@ -42,7 +42,7 @@ internal static class GlobalCanvasSession
 
         window.Closed += (_, _) => _window = null;
 
-        window.Show();
+        Views.WindowFront.Show(window);
     }
 
     /// <summary>再按一次「打开全屏画布」= 切点击穿透（钩子线程 / 任何线程）。</summary>

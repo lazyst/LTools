@@ -28,21 +28,49 @@
 - `Main` 默认尺寸 = 工作区 × 0.75，只放大不缩小，`SizeApplied` 保证只跑一次；`Manual` 豁免。
 - 状态切换必须幂等：`NormalBounds` 记正常态几何，`WasNonNormal` + `IsIconic` 期间整段跳过夹取，
   `RestoreNormalBounds` 原样恢复；`SaveNormalBounds` 拒绝小于 Min 尺寸。
-- `CenterOwner` 但没有 Owner 时必须自己居中：`WindowSizing.CenterWhenNoOwner(window, owner)`；
-  `Loaded` 里有全局兜底 `CenterIfOwnerMissing`（补 `ShowInTaskbar = true`）。
+- 没有可用宿主（null / 未加载 / 隐藏 / 最小化）时由 `WindowSizing.CenterWhenNoOwner(window, owner)` 改成屏幕居中并补
+  `ShowInTaskbar = true`；`Loaded` 里的全局兜底 `CenterIfOwnerMissing` 仍兜住漏写 `CenterWhenNoOwner` 的裸
+  `CenterOwner` 窗口（居中 + 补任务栏按钮）。普通模态弹窗一律走第 3 节的 `WindowDialogs.ShowDialog`；
+  带可选宿主的普通非模态窗口走第 3 节的 `WindowDialogs.ShowWindow`（同一套 `CenterWhenNoOwner` / 任务栏 / 归属决策）。
 - 改夹取前跑 `sizing-min-smoke` / `sizing-fix-smoke`（仓库外）与 `tests/TextWindowSmoke`。
 
 ## 3. 置前与置顶
 
 - 「第一次打开落在当前窗口后面」用 `Views/WindowFront`：`Show` / `Bring`（激活 → Background 再确认 →
   借 Topmost 抬一次再翻回原值 → `WindowAction.ActivateNoWait`）。判断「已在前面」只认 `GetForegroundWindow`。
-- 模态窗口用 `WindowFront.Attach(window)`（挂 `Loaded` / `ContentRendered`）。
+- **模态弹窗只走 `Views/WindowDialogs.ShowDialog(dialog, owner, topmost)`**（唯一入口）：
+  - 宿主判定 `CanOwn`：非空、非自己、已加载、可见、未最小化、同一 UI 线程；隐藏 / 未加载（例如 `StepAside`
+    让开的面板）视同无宿主。有可用宿主才挂 `Owner`、`Topmost = 请求置顶 || 宿主.Topmost`、
+    `ShowInTaskbar = false`、相对宿主居中；无宿主时 `Owner = null`、`Topmost` 只按显式请求、
+    `ShowInTaskbar = true`、屏幕居中。
+  - 统一 `WindowFront.Attach(dialog)`（挂 `Loaded` / `ContentRendered`，幂等）显示后激活 / 提到前台；
+    宿主是 `SuperPanelWindow` 时包一层 `panel.BeginModal()` 模态镜像（钩子不把点弹窗算点外部）。
+  - 各对话框的 `Show(...)` 不再手写 `Owner / Topmost / ShowInTaskbar / CenterWhenNoOwner / WindowFront.Attach`；
+    决策纯函数 `WindowDialogs.ResolveChrome / CanOwn` 进 `--selftest`。`WindowSizing.CenterIfOwnerMissing` 只是兜底。
+- **普通非模态窗口的用户可见入口统一置前与兜底**（新建 `WindowFront.Show`、复用 / 从最小化还原 `WindowFront.Bring`，
+  不得只写裸 `Show()` / `Activate()`）：
+  - 带可选宿主的普通非模态窗走 `WindowDialogs.ShowWindow(window, owner, topmost)`：与模态同一套 `CanOwn / ResolveChrome`
+    （有可用宿主 → 挂 Owner、跟随宿主置顶、`ShowInTaskbar = false`、相对宿主居中；无宿主 → 不置顶、`ShowInTaskbar = true`、
+    屏幕居中），再由 `WindowFront.Show` 显示后提到前台并取得焦点（如采集历史「查看大图」）。
+  - 无宿主参数的普通窗口（图片编辑 / 切图 / 拼图 / 全屏画布 / 采集历史 / 贴图管理 / 渲染进度 / 裁剪 / 速记 / 设置 /
+    指南 / 动作编辑器 / 用户 XAML 窗口等）保持自带 `CenterScreen` + `ShowInTaskbar = true`（`RecordRenderWindow` 按录制区域
+    所在屏手工居中，同样 `ShowInTaskbar = true`），新建走 `WindowFront.Show`，已有窗口重新唤起或从最小化还原走
+    `WindowFront.Bring`。
+  - 审计范围是用户可见的普通窗口；**遗留例外只有真正的覆盖层与非激活工具窗**，它们不套普通主窗的归属 / 任务栏 / 居中属性：
+    截图 / 贴图 / 录屏覆盖层与控制条（`CaptureOverlayWindow` / `CapturePinWindow` / `CaptureRecordWindow` /
+    `PinClickThroughBar` / `PinShadowWindow` / `PinHideHandleWindow` / `CaptureFloatingBarWindow` / `CaptureTextSelectWindow` /
+    `RecordBorderWindow` / `RecordRegionWindow` / `RecordAnnotationWindow` / `RecordAutoHideTab` / `RecordWebcamWindow` /
+    `RecordCountdownWindow` / `GlobalCanvasWindow`）、`FloatWindow`、`ToastWindow`、`MouseTipWindow`、`ProgressWindow`、
+    `GuidePill`、`RecordingIndicatorWindow`、`CaptureOriginalPreviewWindow`、`PinDragExport` 预览、`WindowPickOverlay` /
+    `ControlPickOverlay` / `ScreenPickerWindow`。隐藏预热窗与 `AiToolHandlers.UiPreview` 的屏幕外渲染窗从不出现在用户面前，
+    不在这份入口清单里。
+- 全项目除 `App.xaml.cs` 启动期单实例提示（WPF 还没起来）外不再调用 `MessageBox.Show`；确认 / 提示统一走 `ConfirmDialog`。
 - **长驻编辑窗口（动作编辑器 / 子动作编辑器）非模态**：`Show()` + `Closed` 回调保存结果。
   用 `ShowDialog` 会把同一 UI 线程上的窗口全禁用，用户就点不了设置页。确认框 / 选择器仍用模态。
 - 不抢焦点但要在最前：`ShowNoActivate()` / `RaiseNoActivate()`（TOPMOST → NOTOPMOST，不 `Activate`）；
   用户钉住的窗口（`Topmost=true`）直接返回。
 - **常驻 Topmost 只给工具层**：面板 / 悬浮 / 贴图 / 全屏覆盖层 / Toast / 运行指示器 / 鼠标提示 / 截图内部小窗。
-  普通弹窗 `Topmost = owner?.Topmost ?? false`，无 Owner 时 `ShowInTaskbar = true`，显示后抢一次前台。
+  普通弹窗只在有置顶宿主或显式 `topmost` 请求时置顶；无宿主时 `ShowInTaskbar = true`、不强制置顶、显示后抢一次前台。
 - 钉住的面板打开的二级窗口（设置 / 非模态动作编辑器）用 `SuperPanel.AdoptWindow` 挂成面板 Owner 并
   `Topmost = true` 跟随置顶；面板主动关闭时 `ReleaseAdoptedWindows` 摘掉 Owner、恢复非置顶（连同它自己开的子窗口）。
   跨进程发来的暂存区对话框（宿主设置页 → 执行器）由 `ActionOpRequest.Topmost` 透传强制置顶，默认仍为 `false`。
@@ -179,8 +207,8 @@
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
   `ComboBox` 的编辑框两个都关。
 - `InputDialog` 支持可选 `validate`：点确定前返回非空错误文案时留在对话框、显示错误提示并重新聚焦全选；
-  所有模态对话框统一经 `ConfirmDialog.ShowDialogTracked` 走面板的 `BeginModal` 模态镜像（供面板 Owner 的
-  `InputDialog` / 确认框复用）。
+  所有模态对话框统一经 `WindowDialogs.ShowDialog`（宿主是面板时走面板的 `BeginModal` 模态镜像，供面板 Owner 的
+  `InputDialog` / 确认框 / 录入框复用）。
 - 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
   不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
 - **行号与语言无关**：`SyntaxEditor.ShowLineNumbers` 默认开，纯文本多行、文本编辑器的纯文本模式
@@ -358,10 +386,16 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   Enter 确定（焦点在按钮上时按该按钮）、Esc 取消。列表内滚（`MaxHeight`），按钮栏在窗口底部不跟着滚。
 - 别把「确定 / 取消」放进滚动区；`HorizontalScrollBarVisibility="Disabled"`。
 - 普通弹窗别强制置顶（见第 3 节）。
+- 热键绑定 / 自动触发规则录入框底部：**当前动作已有对应配置**时才显示红色危险按钮（`BtnGhostDanger`，`DeleteBtn`），
+  点击先确认「删除该动作的全部 N 条…动作本身不受影响」，确认后删光该动作的全部对应绑定 / 规则并关窗；取消不动配置。
+  语义见 `docs/hotkeys.md` §3 与 `docs/triggers.md` §8。
 
 ## 7. 硬约束
 
-- 新增窗口：声明 `Mode`、设 `ShowInTaskbar` / `CenterWhenNoOwner`、想清楚是否置顶、是否接 `WindowFront`。
+- 新增窗口：声明 `Mode`、设 `ShowInTaskbar` / `CenterWhenNoOwner`、想清楚是否置顶；
+  **所有模态弹窗一律调用 `WindowDialogs.ShowDialog`**（不再自写 Owner / Topmost / ShowInTaskbar / CenterWhenNoOwner / Attach），
+  普通非模态窗口新建 / 复用 / 从最小化还原统一走 `WindowDialogs.ShowWindow` 或 `WindowFront.Show / Bring`；
+  覆盖层 / Toast / 贴图按 `WS_EX_NOACTIVATE` 语义走，不接 `WindowFront`。
 - 别改全局 `ListItemTemplate` 来修某个列表的高亮（画在卡片上）。
 - 别在 XAML 里手叠占位层 / 清除按钮，走附加属性。
 - 改主题模板前跑对应冒烟（`param-form` / `capture-overlay` / `panel-drag` / `menu-cone`）。

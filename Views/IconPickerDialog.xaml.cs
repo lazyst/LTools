@@ -29,14 +29,8 @@ public partial class IconPickerDialog : Window
     internal static string? Show(Window? owner, SimpleActions.Kind kind,
         IReadOnlyDictionary<string, string> values, string? currentIcon)
     {
-        var dialog = new IconPickerDialog(kind, values, currentIcon)
-        {
-            Owner = owner,
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner == null,
-        };
-        WindowFront.Attach(dialog);
-        return dialog.ShowDialog() == true ? dialog.Result : null;
+        var dialog = new IconPickerDialog(kind, values, currentIcon);
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.Result : null;
     }
 
     internal string? Result { get; private set; }

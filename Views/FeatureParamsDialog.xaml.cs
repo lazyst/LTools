@@ -49,16 +49,8 @@ public partial class FeatureParamsDialog : Window
         var def = FeatureCatalog.Find(FeatureRef.IdOf(reference));
         if (def == null || !def.HasParams) return null;
 
-        var dialog = new FeatureParamsDialog(def, reference)
-        {
-            Owner = owner,
-            // 只跟随宿主（面板 / 贴图是置顶的）；没有宿主就是普通窗口：
-            // 任务栏有按钮、能切走，靠 WindowFront 抢一次前台保证看得见。
-            Topmost = ConfirmDialog.ShouldTopmost(owner),
-            ShowInTaskbar = owner == null,
-        };
-        WindowFront.Attach(dialog);
-        return dialog.ShowDialog() == true ? dialog.Result : null;
+        var dialog = new FeatureParamsDialog(def, reference);
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.Result : null;
     }
 
     /// <summary>确定后的新引用（取消时为 null）。</summary>

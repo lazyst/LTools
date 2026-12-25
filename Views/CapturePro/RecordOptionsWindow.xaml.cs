@@ -72,14 +72,8 @@ public partial class RecordOptionsWindow : Window
     /// <summary>从工具条「更多 → 录屏选项…」打开（覆盖层在下面，对话框跟着它）。</summary>
     internal static void Show(Window? owner)
     {
-        var window = new RecordOptionsWindow(AppState.Record)
-        {
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        window.ShowDialog();
+        var window = new RecordOptionsWindow(AppState.Record);
+        WindowDialogs.ShowDialog(window, owner);
     }
 
     /// <summary>
@@ -88,15 +82,8 @@ public partial class RecordOptionsWindow : Window
     /// </summary>
     internal static bool Show(Window? owner, RecordOptions runtime)
     {
-        var window = new RecordOptionsWindow(runtime)
-        {
-            _runtime = runtime,
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        return window.ShowDialog() == true;
+        var window = new RecordOptionsWindow(runtime) { _runtime = runtime };
+        return WindowDialogs.ShowDialog(window, owner) == true;
     }
 
     private void FillMics(string? selected)

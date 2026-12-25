@@ -57,17 +57,8 @@ public partial class CaptureToolListWindow : Window
     /// <summary>打开清单（<paramref name="quickSelection"/> 决定编辑哪一份）。</summary>
     internal static void Show(Window? owner, bool quickSelection)
     {
-        var window = new CaptureToolListWindow(quickSelection)
-        {
-            // 不强制置顶：跟随宿主（覆盖层是置顶的就置顶）；没有宿主就是普通窗口，任务栏有按钮。
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner is not { IsLoaded: true },
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        WindowFront.Attach(window);
-        window.ShowDialog();
+        var window = new CaptureToolListWindow(quickSelection);
+        WindowDialogs.ShowDialog(window, owner);
     }
 
     private void Reset_Click(object sender, RoutedEventArgs e)

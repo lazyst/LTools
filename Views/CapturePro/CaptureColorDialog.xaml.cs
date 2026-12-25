@@ -59,17 +59,8 @@ public partial class CaptureColorDialog : Window
 
     internal static bool Show(Window? owner, Color color, out Color result)
     {
-        var window = new CaptureColorDialog(color)
-        {
-            // 不强制置顶：跟随宿主（覆盖层是置顶的就置顶）；没有宿主就是普通窗口，任务栏有按钮。
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner is not { IsLoaded: true },
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        WindowFront.Attach(window);
-        bool ok = window.ShowDialog() == true;
+        var window = new CaptureColorDialog(color);
+        bool ok = WindowDialogs.ShowDialog(window, owner) == true;
         result = window._color;
         return ok;
     }

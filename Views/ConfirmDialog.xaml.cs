@@ -6,7 +6,7 @@ namespace LTools.Views;
 /// 速记保存场景支持「保存 / 不保存 / 取消」三选。</summary>
 /// <remarks>
 /// **不强制置顶**：有 Owner 时跟随它（面板 / 贴图是置顶的），没有 Owner 时是普通窗口
-/// （任务栏有按钮、能切走）——靠 <see cref="WindowFront"/> 抢一次前台保证看得见，见 <see cref="ShouldTopmost"/>。
+/// （任务栏有按钮、能切走）——归属 / 置顶 / 显示后抢前台统一走 <see cref="WindowDialogs"/>。
 /// 全项目除启动期单实例提示（WPF 还没起来）外一律走这里，别再调 <c>MessageBox</c>。
 /// </remarks>
 public partial class ConfirmDialog : Window
@@ -55,28 +55,13 @@ public partial class ConfirmDialog : Window
         Loaded += (_, _) => OkBtn.Focus();
     }
 
-    /// <summary>
-    /// 显示模态对话框；Owner 是面板时标记模态交互态（钩子不把点对话框 / 面板外坐标算点外部）。
-    /// 确认框与输入框共用这一份口径。
-    /// </summary>
-    internal static void ShowDialogTracked(Window dialog, Window? owner)
-    {
-        if (owner is SuperPanelWindow panel)
-        {
-            using (panel.BeginModal()) dialog.ShowDialog();
-            return;
-        }
-        dialog.ShowDialog();
-    }
-
     /// <summary>是/否确认。danger=true 时确认按钮为红色。返回是否确认。</summary>
     /// <param name="topmost">跨进程宿主（钉住的置顶面板）传来时强制置顶，不让模态框被置顶面板盖住。</param>
     public static bool Confirm(Window? owner, string title, string message, bool danger = false,
                                string? okText = null, string? cancelText = null, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message, danger, false, false, okText, cancelText);
-        ApplyOwner(dlg, owner, topmost);
-        ShowDialogTracked(dlg, owner);
+        WindowDialogs.ShowDialog(dlg, owner, topmost);
         return dlg._ok;
     }
 
@@ -91,13 +76,12 @@ public partial class ConfirmDialog : Window
     internal static bool Confirm(Window? owner, string title, string message, string okText, CancellationToken cancel, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message, false, false, false, okText, null);
-        ApplyOwner(dlg, owner, topmost);
 
         // 取消可能正好发生在「框还没显示出来」的那一下（注册时 IsVisible 还是 false），
         // 所以显示出来后再补一次——否则这一扇会一直挂着。
         using var registration = cancel.Register(() => CloseFromAnyThread(dlg));
         dlg.Loaded += (_, _) => { if (cancel.IsCancellationRequested) CloseFromAnyThread(dlg); };
-        ShowDialogTracked(dlg, owner);
+        WindowDialogs.ShowDialog(dlg, owner, topmost);
         return dlg._ok;
     }
 
@@ -121,41 +105,17 @@ public partial class ConfirmDialog : Window
     public static void Info(Window? owner, string title, string? message, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null, null);
-        ApplyOwner(dlg, owner, topmost);
-        ShowDialogTracked(dlg, owner);
+        WindowDialogs.ShowDialog(dlg, owner, topmost);
     }
 
     /// <summary>三选：保存 / 不保存 / 取消（速记、动作编辑器关闭时共用）。</summary>
     public static SaveConfirmResult ConfirmDiscard(Window? owner, string title, string message)
     {
         var dlg = new ConfirmDialog(title, message, false, false, true, null, null);
-        ApplyOwner(dlg, owner);
-        ShowDialogTracked(dlg, owner);
+        WindowDialogs.ShowDialog(dlg, owner);
         if (dlg._ok) return SaveConfirmResult.Save;
         if (dlg._discard) return SaveConfirmResult.Discard;
         return SaveConfirmResult.Cancel;
-    }
-
-    /// <summary>
-    /// 确认框该不该置顶：只跟随有 Owner 的宿主窗口（面板 / 贴图是置顶的，别掉到它们后面）。
-    /// <b>没有 Owner</b> 时**不置顶**——像普通窗口一样出现在任务栏、能从任务栏切走 / 切回来，
-    /// 靠 <see cref="WindowFront"/> 抢一次前台保证看得见（以前无 Owner 就强制置顶，用户切到
-    /// 别的程序它一直压在上面）。
-    /// </summary>
-    internal static bool ShouldTopmost(Window? owner) => owner?.Topmost ?? false;
-
-    private static void ApplyOwner(ConfirmDialog dlg, Window? owner, bool topmost = false)
-    {
-        if (owner != null) dlg.Owner = owner;
-        dlg.Topmost = topmost || ShouldTopmost(owner);
-
-        // 没有宿主窗口（托盘 / MCP 回调 / 面板已关 / 流程运行）：给它任务栏按钮，
-        // 用户能像普通窗口一样从任务栏切回来；居中到屏幕（CenterOwner 没 Owner 会落到左上角）。
-        dlg.ShowInTaskbar = owner == null;
-        WindowSizing.CenterWhenNoOwner(dlg, owner);
-
-        // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后」这一步。
-        WindowFront.Attach(dlg);
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)

@@ -56,19 +56,11 @@ public partial class PinTextStyleWindow : Window
     }
 
     /// <summary>打开对话框；按「确定」保存并返回 <c>true</c>，取消返回 <c>false</c>。</summary>
-    /// <param name="owner">宿主窗口（无宿主时置顶，例如从贴图右键进来）。</param>
+    /// <param name="owner">宿主窗口（贴图是置顶的，跟随它；无宿主时是普通窗口）。</param>
     public static bool Show(Window? owner)
     {
-        var dlg = new PinTextStyleWindow(PinTextStore.Limits())
-        {
-            Owner = owner,
-        };
-        if (owner == null)
-        {
-            dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            dlg.Topmost = true;
-        }
-        return dlg.ShowDialog() == true;
+        var dlg = new PinTextStyleWindow(PinTextStore.Limits());
+        return WindowDialogs.ShowDialog(dlg, owner) == true;
     }
 
     // ============ 填 / 读 ============

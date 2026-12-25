@@ -44,10 +44,7 @@ internal static class CaptureSave
             return TrySaveSystem(owner, image, suggestedName, names);
 
         var dialog = new CaptureSaveWindow(image, suggestedName, names);
-        if (owner != null) dialog.Owner = owner;
-        WindowSizing.CenterWhenNoOwner(dialog, owner);
-
-        dialog.ShowDialog();
+        WindowDialogs.ShowDialog(dialog, owner);
         if (!dialog.Saved) return false;   // 取消 = 留在覆盖层继续改
 
         return true;

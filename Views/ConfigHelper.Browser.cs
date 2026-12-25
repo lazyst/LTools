@@ -194,11 +194,11 @@ public partial class ConfigHelperWindow
 
     private void BrowserUninstall_Click(object sender, RoutedEventArgs e)
     {
-        var answer = MessageBox.Show(
-            "卸载会删除 HKCU 里的 Native Host 注册和数据根里的扩展副本。\n" +
-            "浏览器里已经加载的扩展还要到扩展页自己移除。继续？",
-            "浏览器连接", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (answer != MessageBoxResult.OK) return;
+        if (!ConfirmDialog.Confirm(this, "卸载浏览器桥",
+                "卸载会删除 HKCU 里的 Native Host 注册和数据根里的扩展副本。\n" +
+                "浏览器里已经加载的扩展还要到扩展页自己移除。继续？",
+                danger: true, okText: "卸载"))
+            return;
 
         try
         {

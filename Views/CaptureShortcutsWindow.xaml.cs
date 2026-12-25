@@ -53,18 +53,8 @@ public partial class CaptureShortcutsWindow : Window
     }
 
     /// <summary>打开对话框（改动即时保存，返回值没有意义）。</summary>
-    public static void Show(Window? owner)
-    {
-        var window = new CaptureShortcutsWindow();
-        if (owner != null)
-        {
-            window.Owner = owner;
-            window.Topmost = owner.Topmost;
-        }
-
-        WindowSizing.CenterWhenNoOwner(window, owner);
-        window.ShowDialog();
-    }
+    public static void Show(Window? owner) =>
+        WindowDialogs.ShowDialog(new CaptureShortcutsWindow(), owner);
 
     // ============ 构建 ============
 

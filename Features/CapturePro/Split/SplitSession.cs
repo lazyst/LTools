@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Features.CapturePro.ImageEdit;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro.Split;
@@ -31,14 +32,13 @@ internal static class SplitSession
 
         if (TakeEmpty() is { } empty)
         {
-            empty.Activate();
+            WindowFront.Bring(empty);
             return;
         }
 
         var window = Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentEmpty();
-        window.Activate();
     }
 
     /// <summary>按文件打开（拖放 / 托盘 / 关联打开）：不是图片的跳过，每张图一个窗口。</summary>
@@ -60,9 +60,8 @@ internal static class SplitSession
         for (int i = 0; i < images.Count; i++)
         {
             var window = i == 0 ? TakeEmpty() ?? Create() : Create();
-            window.Show();
+            WindowFront.Show(window);
             window.PresentFile(images[i]);
-            window.Activate();
         }
     }
 
@@ -81,9 +80,8 @@ internal static class SplitSession
         }
 
         var window = TakeEmpty() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentImage(image, name, sourcePath);
-        window.Activate();
         return true;
     }
 

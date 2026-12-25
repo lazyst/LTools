@@ -259,7 +259,8 @@ public partial class TextViewWindow : Window
         };
 
     /// <summary>模态显示；确定返回新文本，取消 / 关闭返回 null。</summary>
-    public string? ShowEditorDialog() => _dialog && ShowDialog() == true ? Text : null;
+    public string? ShowEditorDialog() =>
+        _dialog && WindowDialogs.ShowDialog(this, Owner) == true ? Text : null;
 
     /// <summary>读写模式：拿当前内容并关窗（<see cref="Confirmed"/> 由调用方决定）。</summary>
     public void CloseWithResult(bool confirmed)

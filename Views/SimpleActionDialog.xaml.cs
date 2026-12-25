@@ -102,15 +102,8 @@ public partial class SimpleActionDialog : Window
     /// <summary>弹出表单；取消返回 null。</summary>
     internal static SimpleActionEdit? Show(Window? owner, SimpleActions.Kind kind, ActionDto? existing)
     {
-        var dialog = new SimpleActionDialog(kind, existing)
-        {
-            Owner = owner,
-            // 不强制置顶：有 owner 跟随它；没有 owner 就是普通窗口（任务栏有按钮、能切走）。
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner == null,
-        };
-        WindowFront.Attach(dialog);
-        return dialog.ShowDialog() == true ? dialog.Result : null;
+        var dialog = new SimpleActionDialog(kind, existing);
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.Result : null;
     }
 
     /// <summary>确定后的结果（取消时为 null）。</summary>

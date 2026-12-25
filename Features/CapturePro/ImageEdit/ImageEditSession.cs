@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Native;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro.ImageEdit;
@@ -31,12 +32,12 @@ internal static class ImageEditSession
 
         if (TakeEmpty() is { } empty)
         {
-            empty.Activate();
+            WindowFront.Bring(empty);
             return;
         }
 
         var window = Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentEmpty();
     }
 
@@ -59,9 +60,8 @@ internal static class ImageEditSession
         for (int i = 0; i < images.Count; i++)
         {
             var window = i == 0 ? TakeEmpty() ?? Create() : Create();
-            window.Show();
+            WindowFront.Show(window);
             window.PresentFile(images[i]);
-            window.Activate();
         }
     }
 
@@ -74,9 +74,8 @@ internal static class ImageEditSession
         if (image == null) return false;
 
         var window = TakeEmpty() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentImage(image, $"采集历史 {entry.TimeText}", null);
-        window.Activate();
         return true;
     }
 
@@ -92,9 +91,8 @@ internal static class ImageEditSession
         }
 
         var window = TakeEmpty() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentImage(image, name, sourcePath);
-        window.Activate();
         return true;
     }
 
@@ -110,9 +108,8 @@ internal static class ImageEditSession
         string name = record != null ? $"贴图 {record.TimeText}" : "贴图";
 
         var window = TakeEmpty() ?? Create();
-        window.Show();
+        WindowFront.Show(window);
         window.PresentImage(image, name, PinStore.AssetPath(pinId));
-        window.Activate();
         return true;
     }
 
@@ -128,9 +125,8 @@ internal static class ImageEditSession
         if (NativeClipboard.TryGetImage(out var image) && image != null)
         {
             var window = TakeEmpty() ?? Create();
-            window.Show();
+            WindowFront.Show(window);
             window.PresentImage(image, "剪贴板图片", null);
-            window.Activate();
             return;
         }
 

@@ -29,26 +29,12 @@ public partial class ActionHistoryDialog : Window
     /// <summary>用户选中并确认恢复的那份内容（<c>Id</c> 已对齐到当前动作）。</summary>
     public ActionDto? Result { get; private set; }
 
-    public ActionHistoryDialog(Window? owner, ActionDto current)
+    public ActionHistoryDialog(ActionDto current)
     {
         InitializeComponent();
 
         _current = current;
         Title = $"历史版本 · {current.Name}";
-
-        // 不强制置顶：有 owner 跟随它，没有 owner 就当普通窗口（任务栏有按钮、能切走），
-        // 靠 WindowFront 抢一次前台保证看得见。
-        Topmost = owner?.Topmost ?? false;
-        WindowSizing.CenterWhenNoOwner(this, owner);
-        if (owner != null)
-        {
-            Owner = owner;
-        }
-        else
-        {
-            ShowInTaskbar = true;
-            WindowFront.Attach(this);
-        }
 
         HeaderText.Text = $"动作「{current.Name}」最近 {ActionHistory.Keep} 次改动前的版本。";
         HintText.Text = "恢复会把这份内容写回动作（当前版本会自动进历史，恢复错了还能退回来）。"

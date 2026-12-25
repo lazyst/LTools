@@ -125,10 +125,9 @@ internal static class PanelActionOps
     /// <summary>从动作池选一个已有动作加入分组。</summary>
     public static bool AddExisting(Window? owner, PanelGroupDto group)
     {
-        var picker = new ActionPoolPicker(owner, "面板分组 — 选择动作", null);
-        picker.ShowDialog();
-        if (picker.Result == null) return false;
-        group.Actions.Add(picker.Result);
+        string? picked = ActionPoolPicker.Show(owner, "面板分组 — 选择动作");
+        if (picked == null) return false;
+        group.Actions.Add(picked);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
         return true;

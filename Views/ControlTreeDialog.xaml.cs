@@ -58,18 +58,8 @@ public partial class ControlTreeDialog : Window
     /// <summary>列出这个窗口的控件让用户挑；取消返回 null。</summary>
     public static PickedControl? Show(Window? owner, IntPtr hwnd, string windowTitle, string windowClass)
     {
-        var dialog = new ControlTreeDialog(hwnd, windowTitle, windowClass)
-        {
-            Owner = owner,
-            // 宿主是置顶的点选遮罩时跟随它（不置顶会被它整块盖住）；
-            // 没有宿主就不置顶——普通窗口（任务栏有按钮、能切走），靠 WindowFront 抢前台。
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner == null,
-        };
-        WindowSizing.CenterWhenNoOwner(dialog, owner);
-        WindowFront.Attach(dialog);
-
-        return dialog.ShowDialog() == true ? dialog.Result : null;
+        var dialog = new ControlTreeDialog(hwnd, windowTitle, windowClass);
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.Result : null;
     }
 
     // ============ 取树 ============

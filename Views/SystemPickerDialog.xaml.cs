@@ -34,20 +34,13 @@ public partial class SystemPickerDialog : Window
     /// <summary>取消时为 null。</summary>
     public PickerRow? SelectedRow { get; private set; }
 
-    private SystemPickerDialog(string title, string hint, string searchHint, List<PickerRow> rows, Window? owner)
+    private SystemPickerDialog(string title, string hint, string searchHint, List<PickerRow> rows)
     {
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
         Title = title;
         HintText.Text = hint;
         SearchBox.ToolTip = searchHint;
-        // 没宿主（流程 / 托盘打开的列表）时别让 CenterOwner 摆到屏幕左上角。
-        WindowSizing.CenterWhenNoOwner(this, owner);
-        if (owner != null)
-        {
-            Owner = owner;
-            Topmost = owner.Topmost;
-        }
 
         _all = rows;
         ApplyFilter("");
@@ -122,8 +115,8 @@ public partial class SystemPickerDialog : Window
             "选择窗口",
             "选中后按窗口标题填入（按「包含」匹配）；要更严格时可再填窗口类名。",
             "按窗口标题 / 进程 / 类名筛选",
-            rows, owner);
-        return dialog.ShowDialog() == true && dialog.SelectedRow is { } row
+            rows);
+        return WindowDialogs.ShowDialog(dialog, owner) == true && dialog.SelectedRow is { } row
             ? new WindowInfo(row.Value ?? "", row.Extra ?? "", row.ProcessName, row.Handle, row.ExePath)
             : null;
     }
@@ -189,8 +182,8 @@ public partial class SystemPickerDialog : Window
             "选择进程",
             "选中后把进程名（不含 .exe）填入条件；进程没在运行时可手改。",
             "按进程名 / 窗口标题筛选",
-            rows, owner);
-        return dialog.ShowDialog() == true ? dialog.SelectedRow?.Value : null;
+            rows);
+        return WindowDialogs.ShowDialog(dialog, owner) == true ? dialog.SelectedRow?.Value : null;
     }
 
     /// <summary>当前可见顶层窗口的标题（按进程 Id 取第一条）。</summary>

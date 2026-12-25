@@ -39,6 +39,8 @@ internal static partial class Program
 
         Check(Math.Abs(window.Width - 500) < 0.5, $"渲染进度窗宽 500（实际 {window.Width:0}）");
         Check(window.WindowStyle == WindowStyle.None, "没有系统标题栏（照上游的自绘面板）");
+        Check(window.ShowInTaskbar && !window.Topmost,
+            "渲染进度窗无宿主：任务栏有按钮、不强制置顶");
 
         var status = (TextBlock)Field(window, "StatusText");
         var details = (TextBox)Field(window, "DetailsText");

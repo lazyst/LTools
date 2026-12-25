@@ -84,7 +84,8 @@ public partial class CaptureViewerWindow : Window
     }
 
     /// <summary>
-    /// 打开 / 复用查看器看这一条（<paramref name="owner"/> 为空时居中到屏幕）。
+    /// 打开 / 复用查看器看这一条（有可用宿主就归宿主、跟随其置顶并相对宿主居中；
+    /// 否则屏幕居中、任务栏有按钮，并经 WindowFront 提到最前）。
     /// <paramref name="slideIndex"/> 是卡片上停在第几张预览（0 = 成品图）。
     /// </summary>
     internal static void Show(Window? owner, CaptureEntry entry, int slideIndex = 0)
@@ -93,14 +94,13 @@ public partial class CaptureViewerWindow : Window
         {
             var window = new CaptureViewerWindow();
             _current = window;
-            if (owner != null && owner.IsVisible) window.Owner = owner;
-            else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            window.Show();
+            window.Present(entry, slideIndex);
+            WindowDialogs.ShowWindow(window, owner);
+            return;
         }
 
         _current.Present(entry, slideIndex);
-        if (_current.WindowState == WindowState.Minimized) _current.WindowState = WindowState.Normal;
-        _current.Activate();
+        WindowFront.Bring(_current);
     }
 
     /// <summary>换成这一条（同一窗口复用）。</summary>

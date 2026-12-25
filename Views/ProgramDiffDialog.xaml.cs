@@ -12,27 +12,15 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ProgramDiffDialog : Window
 {
-    /// <param name="owner">宿主窗口；空 = 当普通窗口显示（任务栏有按钮、能切走），不强制置顶。</param>
     /// <param name="title">窗标题。</param>
     /// <param name="summary">一句话说明这次对比的是哪两份内容。</param>
     /// <param name="okText">确认按钮文案（「覆盖」/「恢复此版本」）。</param>
-    public ProgramDiffDialog(Window? owner, string title, string summary,
-        ActionProgram? before, ActionProgram? after, string okText, bool topmost = false)
+    public ProgramDiffDialog(string title, string summary,
+        ActionProgram? before, ActionProgram? after, string okText)
     {
         InitializeComponent();
 
         Title = title;
-        Topmost = topmost || (owner?.Topmost ?? false);
-        WindowSizing.CenterWhenNoOwner(this, owner);
-        if (owner != null)
-        {
-            Owner = owner;
-        }
-        else
-        {
-            ShowInTaskbar = true;
-            WindowFront.Attach(this);
-        }
 
         HeaderText.Text = summary;
         OkBtn.Content = okText;

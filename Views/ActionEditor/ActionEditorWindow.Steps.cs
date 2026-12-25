@@ -626,11 +626,8 @@ public partial class ActionEditorWindow
         draft.When.CopyFrom(branch.When);
 
         var dialog = new StepEditorDialog(draft, program: _program, variableNames: VariableNames,
-            resourceRoot: ResourceRoot, variableInfos: VariableInfos, conditionOnly: true)
-        {
-            Owner = this,
-        };
-        if (dialog.ShowDialog() != true || dialog.Result == null) return false;
+            resourceRoot: ResourceRoot, variableInfos: VariableInfos, conditionOnly: true);
+        if (WindowDialogs.ShowDialog(dialog, this) != true || dialog.Result == null) return false;
 
         if (undo) PushUndo("修改否则如果条件");
         branch.When.CopyFrom(dialog.Result.When);

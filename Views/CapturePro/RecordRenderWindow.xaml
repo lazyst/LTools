@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:LTools.Views"
         Title="正在渲染录屏" Width="500" SizeToContent="Height"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
-        ShowInTaskbar="False" Topmost="False" WindowStartupLocation="Manual"
+        ShowInTaskbar="True" Topmost="False" WindowStartupLocation="Manual"
         Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True"
         views:WindowSizing.Mode="Dialog">
     <!-- 渲染进度（照 Snow Shot 的 RecordingRenderDialog）：宽 500、无标题栏、没有标准按钮。

@@ -410,6 +410,8 @@ internal static partial class Program
 
             if (viewer != null)
             {
+                Check(viewer.ShowInTaskbar, "查看大图（无宿主）：任务栏有按钮");
+                Check(viewer.Owner == null && !viewer.Topmost, "查看大图（无宿主）：不挂宿主也不强制置顶");
                 Check(((Image)Field(viewer, "Picture")).Source != null, "查看器显示成品图");
                 Check(((Border)Field(viewer, "TextPanel")).Visibility == Visibility.Collapsed,
                     "截图没有识别文字面板");
@@ -439,6 +441,21 @@ internal static partial class Program
 
                 viewer.Close();
                 Pump(window);
+
+                // 有可用宿主（采集历史窗）：归宿主、不单独占任务栏按钮、宿主不置顶就不强制置顶。
+                show.Invoke(null, new object?[] { window, shotEntry, 0 });
+                Pump(window);
+                var ownedViewer = Application.Current.Windows.OfType<Window>()
+                    .FirstOrDefault(w => w.GetType() == viewerType);
+                Check(ownedViewer != null, "从可见宿主打开查看大图");
+                if (ownedViewer != null)
+                {
+                    Check(ReferenceEquals(ownedViewer.Owner, window), "查看大图（有宿主）：归宿主");
+                    Check(!ownedViewer.ShowInTaskbar, "查看大图（有宿主）：不单独占任务栏按钮");
+                    Check(!ownedViewer.Topmost, "查看大图（有宿主）：宿主不置顶时不强制置顶");
+                    ownedViewer.Close();
+                    Pump(window);
+                }
             }
 
             // ---- 每页条数落 ui.json ----

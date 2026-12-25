@@ -94,16 +94,25 @@ internal static class WindowFront
             Win32.SwpNomove | Win32.SwpNosize | Win32.SwpNoactivate);
     }
 
-    /// <summary>给模态窗口（<c>ShowDialog</c>）用：窗口真正显示后再提到最前。</summary>
+    /// <summary>模态窗口（<c>ShowDialog</c>）用：窗口真正显示后再提到最前。</summary>
     /// <remarks>
     /// 模态窗口在 <c>ShowDialog()</c> 里跑自己的消息循环，调用方没法在它显示之后再补一次
     /// 「提到最前」，所以挂在 <c>Loaded</c> / <c>ContentRendered</c> 上（两者都幂等）。
+    /// 同一个窗口调多次只挂一次。
     /// </remarks>
     public static void Attach(Window window)
     {
+        if (GetAttached(window)) return;
+        SetAttached(window, true);
         window.Loaded += (_, _) => Bring(window);
         window.ContentRendered += (_, _) => Bring(window);
     }
+
+    private static readonly DependencyProperty AttachedProperty = DependencyProperty.RegisterAttached(
+        "Attached", typeof(bool), typeof(WindowFront), new PropertyMetadata(false));
+
+    private static bool GetAttached(Window window) => (bool)window.GetValue(AttachedProperty);
+    private static void SetAttached(Window window, bool value) => window.SetValue(AttachedProperty, value);
 
     private static void Nudge(Window window)
     {

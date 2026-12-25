@@ -72,21 +72,7 @@ public partial class ParamInputDialog : Window
         if (!hasInput) return new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
 
         var dialog = new ParamInputDialog(title, list, initial, hint);
-        if (owner != null)
-        {
-            dialog.Owner = owner;
-        }
-        else
-        {
-            // 面板 / 快捷键 / 悬浮触发时没有宿主窗口：居中到屏幕（CenterOwner 没有 owner 不可靠），
-            // 并且像普通窗口一样给任务栏按钮——不强制置顶，靠 WindowFront 抢一次前台。
-            dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            dialog.ShowInTaskbar = true;
-        }
-
-        dialog.Topmost = topmost || ConfirmDialog.ShouldTopmost(owner);
-        WindowFront.Attach(dialog);
-        return dialog.ShowDialog() == true ? dialog.Values : null;
+        return WindowDialogs.ShowDialog(dialog, owner, topmost) == true ? dialog.Values : null;
     }
 
     private void Build(IEnumerable<VariableDef> variables, IReadOnlyDictionary<string, Value>? initial)

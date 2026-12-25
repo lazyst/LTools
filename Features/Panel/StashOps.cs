@@ -219,11 +219,11 @@ internal static class StashOps
                 return;
             }
 
-            var diff = new ProgramDiffDialog(null,
+            var diff = new ProgramDiffDialog(
                 "覆盖原动作",
                 $"用草稿「{title}」覆盖动作「{baseAction.Name}」：",
-                baseAction.Program, draft, "覆盖", topmost);
-            if (diff.ShowDialog() != true) return;
+                baseAction.Program, draft, "覆盖");
+            if (WindowDialogs.ShowDialog(diff, null, topmost) != true) return;
         }
 
         try

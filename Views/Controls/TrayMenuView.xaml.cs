@@ -71,10 +71,10 @@ public partial class TrayMenuView : UserControl
     private void AddFeature_Click(object sender, RoutedEventArgs e)
     {
         var owner = Window.GetWindow(this);
-        var picker = new ActionPoolPicker(owner, "添加到托盘菜单");
-        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.Result)) return;
+        string? picked = ActionPoolPicker.Show(owner, "添加到托盘菜单");
+        if (string.IsNullOrWhiteSpace(picked)) return;
 
-        string reference = picker.Result!;
+        string reference = picked;
         var items = CurrentItems();
         items.Add(new TrayMenuItemFile
         {

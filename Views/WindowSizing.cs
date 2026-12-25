@@ -151,13 +151,15 @@ public static class WindowSizing
     }
 
     /// <summary>
-    /// 没有宿主窗口时别用 <see cref="WindowStartupLocation.CenterOwner"/>：WPF 拿不到 <c>Owner</c>
-    /// 就把它当手动定位，窗口落到屏幕左上角（用户报过「面板右键删除动作，确认框出现在左上方」）。
-    /// 在 <c>Show()</c> / <c>ShowDialog()</c> 之前调这里，改成屏幕居中；有宿主时什么都不做。
+    /// 没有可用宿主窗口时：<see cref="WindowStartupLocation.CenterOwner"/> 会被 WPF 当手动定位摆到左上角
+    /// （用户报过「面板右键删除动作，确认框出现在左上方」），改成屏幕居中并作为普通窗口给任务栏按钮。
+    /// 有可见宿主时什么都不做（归 <see cref="WindowDialogs.ShowDialog"/> 统一设置归属）。
     /// </summary>
     public static void CenterWhenNoOwner(Window window, Window? owner)
     {
-        if (owner == null) window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (owner is { IsLoaded: true, IsVisible: true } && owner.WindowState != WindowState.Minimized) return;
+        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        window.ShowInTaskbar = true;
     }
 
     private static void OnLoaded(object sender, RoutedEventArgs e)

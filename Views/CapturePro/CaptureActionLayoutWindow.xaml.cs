@@ -57,17 +57,8 @@ public partial class CaptureActionLayoutWindow : Window
     /// <summary>打开编辑器；返回 <c>true</c> = 已保存。</summary>
     internal static bool Show(Window? owner)
     {
-        var window = new CaptureActionLayoutWindow
-        {
-            // 不强制置顶：跟随宿主（覆盖层是置顶的就置顶）；没有宿主就是普通窗口，任务栏有按钮。
-            Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? false,
-            ShowInTaskbar = owner is not { IsLoaded: true },
-        };
-
-        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
-        WindowFront.Attach(window);
-        return window.ShowDialog() == true;
+        var window = new CaptureActionLayoutWindow();
+        return WindowDialogs.ShowDialog(window, owner) == true;
     }
 
     /// <summary>当前草稿（冒烟直接断言，不用点按钮）。</summary>

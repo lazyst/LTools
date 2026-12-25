@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading;
 using System.Windows;
 using LTools.Core;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro;
@@ -270,7 +271,7 @@ internal static class RecordRenderRunner
             return app.Dispatcher.Invoke(() =>
             {
                 var window = new RecordRenderWindow(sourcePath, anchor);
-                window.Show();
+                WindowFront.Show(window);
                 return window;
             });
         }

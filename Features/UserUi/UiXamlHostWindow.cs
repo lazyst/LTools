@@ -13,6 +13,7 @@ using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Link;
+using LTools.Views;
 
 namespace LTools.Features.UserUi;
 
@@ -97,8 +98,7 @@ internal sealed class UiXamlHostWindow
     {
         try
         {
-            _window.Show();
-            _window.Activate();
+            WindowFront.Show(_window);
         }
         catch (Exception ex)
         {

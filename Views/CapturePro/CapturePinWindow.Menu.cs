@@ -372,7 +372,7 @@ public partial class CapturePinWindow
         textStyle.Click += (_, _) =>
         {
             _menu?.IsOpen = false;      // 模态框不能挂在开着的 popup 上
-            Dispatcher.BeginInvoke(new Action(() => PinTextStyleWindow.Show(null)),
+            Dispatcher.BeginInvoke(new Action(() => PinTextStyleWindow.Show(this)),
                 System.Windows.Threading.DispatcherPriority.Background);
         };
         menu.Items.Add(textStyle);
