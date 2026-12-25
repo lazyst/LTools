@@ -2,6 +2,17 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.79] - 2026-12-26
+
+### ✨ 新增
+
+- **文本编辑器正文字号默认 16 并记忆缩放**：正文默认字号由 13 调整为 16，12–32 阶梯；源码与 Markdown 预览共用同一个字号；Ctrl+滚轮、Ctrl+加号/减号缩放，Ctrl+0 恢复默认；字号保存在 `configs/ui.json` 的 `TextWindowFontSize`，并同步已打开窗口；标题栏、底栏、查找条不缩放。
+- **条件比较方式 15 项（保留显式否定）**：保留「不等于」`notEquals`、「不包含」`notContains`、「不为空」`isNotEmpty`、「为假」`isFalse` 四个显式否定；「取反」复选框仍可用；found、notFound、active、notActive 不再单设，统一用为真、为假判断（对象成员优先顺序 active、found、flag，再按非空；可用 `obj.active` 或 `obj.found` 成员路径单判）。
+
+### 🔧 兼容性与升级提示
+
+- 存储结构无迁移；使用已移除 found、notFound、active、notActive 比较方式的旧动作需改为为真/为假或成员路径；notEquals、notContains、isNotEmpty、isFalse 继续有效；未改用户数据根。
+
 ## [v2.6.78] - 2026-12-25
 
 ### 🐞 修复
