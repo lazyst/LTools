@@ -15,6 +15,11 @@ internal sealed record TriggerAddResult(bool Duplicate, bool MasterEnabled, stri
     public bool Written => Error == null && !Duplicate;
 }
 
+/// <summary>删除某个动作全部自动触发规则的结果。</summary>
+/// <param name="Removed">实际删掉的规则条数。</param>
+/// <param name="Error">失败原因；<c>null</c> = 正常。</param>
+internal sealed record TriggerDeleteResult(int Removed, string? Error);
+
 /// <summary>
 /// 自动触发的读 / 写入口（面板磁贴右键「自动触发」用；设置页保存仍整份写，见 <c>TriggersView.Save</c>）。
 /// </summary>
@@ -44,6 +49,50 @@ internal static class TriggerOps
             .Where(r => string.Equals(r.ActionRef, actionRef, StringComparison.Ordinal))
             .Select(r => r.Clone())
             .ToList();
+
+    /// <summary>一个动作当前有多少条自动触发规则（对话框据此决定删除按钮显隐）。</summary>
+    public static int CountForAction(string actionRef, TriggersFile? file = null)
+    {
+        if (string.IsNullOrWhiteSpace(actionRef)) return 0;
+        return (file ?? TriggerRegistry.File).Rules.Count(r =>
+            string.Equals(r.ActionRef, actionRef, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 删除一个动作的全部自动触发规则（动作本体不碰）。
+    /// 唯一删除入口：界面对话框与自测都走这里，写盘后立即刷新运行期规则表并广播配置变更。
+    /// </summary>
+    public static TriggerDeleteResult DeleteForAction(string path, string actionRef)
+    {
+        if (string.IsNullOrWhiteSpace(actionRef)) return new TriggerDeleteResult(0, null);
+
+        TriggersFile? written = null;
+        int removed = 0;
+        try
+        {
+            TriggerStore.Modify(path, file =>
+            {
+                removed = file.Rules.RemoveAll(r =>
+                    string.Equals(r.ActionRef, actionRef, StringComparison.Ordinal));
+                if (removed == 0) return;
+
+                file.Normalize();
+                written = file;
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Triggers", "删除动作的自动触发规则失败：" + ex.Message);
+            return new TriggerDeleteResult(0, ex.Message);
+        }
+
+        if (written != null)
+        {
+            TriggerService.Reload(written);   // 立即生效 + 重算排程
+            ConfigStore.NotifyChanged();      // 已打开的触发页 / 设置页同步刷新
+        }
+        return new TriggerDeleteResult(removed, null);
+    }
 
     /// <summary>
     /// 面板入口的硬门槛：至少一条**窗口条件**。返回拒绝原因（<c>null</c> = 可保存）。

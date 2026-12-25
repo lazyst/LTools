@@ -394,8 +394,10 @@ public partial class HotkeysView : UserControl
     {
         var group = EnsureGroup();
         var draft = new HotkeyBinding();
-        var result = HotkeyEditDialog.Show(Window.GetWindow(this), draft);
-        if (result == null) return;
+        var outcome = HotkeyEditDialog.Show(Window.GetWindow(this), draft);
+        if (outcome.Outcome == EditDialogOutcome.Deleted) { Reload(); return; }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
+        HotkeyBinding result = outcome.Value;
 
         result.Id = _file.NewId();
         group.Bindings.Add(result);
@@ -407,8 +409,10 @@ public partial class HotkeysView : UserControl
         var binding = SelectedBinding();
         if (binding == null || _group == null) return;
 
-        var result = HotkeyEditDialog.Show(Window.GetWindow(this), binding);
-        if (result == null) return;
+        var outcome = HotkeyEditDialog.Show(Window.GetWindow(this), binding);
+        if (outcome.Outcome == EditDialogOutcome.Deleted) { Reload(); return; }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
+        HotkeyBinding result = outcome.Value;
 
         result.Id = binding.Id;
         int index = _group.Bindings.IndexOf(binding);

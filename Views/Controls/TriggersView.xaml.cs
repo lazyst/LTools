@@ -232,8 +232,11 @@ public partial class TriggersView : UserControl
 
     private void AddRule_Click(object sender, RoutedEventArgs e)
     {
-        var result = TriggerRuleEditDialog.Show(Window.GetWindow(this), new TriggerRule());
-        if (result == null) return;
+        var outcome = TriggerRuleEditDialog.Show(Window.GetWindow(this), new TriggerRule());
+        if (outcome.Outcome == EditDialogOutcome.Deleted) { Reload(); return; }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
+
+        TriggerRule result = outcome.Value;
         result.Id = _file.NewId();
         _file.Rules.Add(result);
         Save(result.Id);
@@ -241,8 +244,11 @@ public partial class TriggersView : UserControl
 
     private void EditRule(RuleRow row)
     {
-        var result = TriggerRuleEditDialog.Show(Window.GetWindow(this), row.Source.Clone());
-        if (result == null) return;
+        var outcome = TriggerRuleEditDialog.Show(Window.GetWindow(this), row.Source.Clone());
+        if (outcome.Outcome == EditDialogOutcome.Deleted) { Reload(); return; }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
+
+        TriggerRule result = outcome.Value;
         result.Id = row.Source.Id;   // 编辑不换 Id
         int index = _file.Rules.IndexOf(row.Source);
         if (index < 0) return;

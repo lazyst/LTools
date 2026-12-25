@@ -19,6 +19,10 @@
   设置 →「动作 → 暂存区」是同一份草稿的列表视图。
   「内置功能」页只列会开窗口的那几条（目录见 `docs/builtin.md`），点一行就打开；
   它不另存清单，条目来自 `FeatureCatalog.OnFeaturesPage`，详见 §10。
+  从面板 / 内置功能页 / 托盘 / 链路打开的可见普通窗口统一经 `WindowFront.Show`（新建）或 `WindowFront.Bring`
+  （复用 / 从最小化还原）置前并取得焦点：图片编辑、切图、拼图、全屏画布、采集历史、贴图管理、渲染进度、裁剪、
+  速记、设置、指南等；无宿主时任务栏有按钮、屏幕居中、不强制置顶（规则见 `docs/wpf.md` §3）。覆盖层 / 贴图 / Toast /
+  非激活工具窗保持原语义，不强套普通主窗行为。
 
 ## 2. 结构
 
@@ -122,9 +126,11 @@
   必须至少一条窗口条件（进程 / 标题 / 类名），否则保存被拒、对话框不关：条件太宽等于每次切窗口都跑一遍。
   见 `Features/Triggers/TriggerPrefill`、`TriggerOps`；预填值照常可改。一个动作允许多条规则，
   条件完全相同的才不重复建。
-- 面板里**不做**排序、启停、删除——这些都在「设置 → 热键」「设置 → 自动触发」两页。
-- 写盘只经 `HotkeyOps` / `TriggerOps`（读磁盘 → 只改这一条 → 只写自己那个域）；
-  写完 `HotkeyRegistry.Load` / `TriggerService.Reload`，两侧页面按 Revision 在切回时重读。
+- 面板菜单本身**不做**排序、启停、单条删除——这些在「设置 → 热键」「设置 → 自动触发」两页；
+  录入框底部在动作已有绑定 / 规则时显示危险按钮，可一次删掉该动作的全部对应配置（确认框写明条数且
+  动作本身不受影响，取消不写盘；见 `docs/hotkeys.md` §3、`docs/triggers.md` §8）。
+- 写盘只经 `HotkeyOps` / `TriggerOps`（读磁盘 → 只改这一条 → 只写自己那个域；删除走两者的 `DeleteForAction`）；
+  写完 `HotkeyRegistry.Load` / `TriggerService.Reload` + `ConfigStore.NotifyChanged`，设置页与运行期同步刷新。
 - 对话框走 `StepAside`：没钉住时面板收起（正好把前台还给目标窗口，关掉后直接按键验证）；
   钉住时隐藏再回来。绑完给一句轻提示「已绑定 CapsLock+X」。
 - 内置功能磁贴（`BuildFeatureMenu`）不加这两项：功能没有动作编辑器，热键页 / 触发页本来就能绑。

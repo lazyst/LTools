@@ -36,6 +36,8 @@ internal static class PanelEntrySuite
         cases.Add(new("triggers", "面板建触发：桌面 / 任务栏 / 自己的窗口不预填，门槛仍在", TriggerPrefillSkipped));
         cases.Add(new("triggers", "面板建触发：预填的条件命中该进程、不命中别的进程", TriggerPrefillMatches));
         cases.Add(new("triggers", "面板建触发：前台被自己抢走时退回面板唤起时记的那份", TriggerPrefillFallback));
+        cases.Add(new("hotkeys", "删除动作全部热键绑定：跨组全删、组与其它动作保留、运行期与磁盘同步", DeleteHotkeysForAction));
+        cases.Add(new("triggers", "删除动作全部触发规则：多条全删、其它动作规则保留、运行期与磁盘同步", DeleteTriggersForAction));
     }
 
     // ============ 菜单 ============
@@ -308,6 +310,92 @@ internal static class PanelEntrySuite
         Check.True(TriggerPrefill.IsTarget(Notepad), "记事本可以当目标");
         Check.False(TriggerPrefill.IsTarget(Taskbar), "任务栏不能当目标");
         Check.False(TriggerPrefill.IsTarget(OwnHost), "宿主窗口不能当目标");
+    }
+
+    // ============ 删除该动作的全部绑定 / 规则 ============
+
+    /// <summary>
+    /// 一个动作可能有多条绑定（甚至分布在多个预设组）：删除按钮删的是该动作的全部绑定，
+    /// 其它动作和预设组本身保留；计数、磁盘、运行期热键表同步归零 / 更新。
+    /// </summary>
+    private static void DeleteHotkeysForAction()
+    {
+        string anchor = TempAnchor("entry-hotkeys-delete");
+        try
+        {
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+j"), groupId: null);
+            HotkeyOps.Save(anchor, Binding("act2", "capslock+k"), groupId: null);
+
+            // 再放一个只有 act1 绑定的独立预设组，验证删除跨组、且空组本身保留。
+            var seeded = LoadHotkeys(anchor);
+            seeded.Groups.Add(new HotkeyGroup
+            {
+                Id = "g-other",
+                Name = "另一组",
+                Enabled = true,
+                Bindings = { new HotkeyBinding { Id = "b-other", Chord = "capslock+l", ActionId = "act1" } },
+            });
+            HotkeyStore.Modify(anchor, file => file.Groups.Add(seeded.Groups[^1]));
+            HotkeyRegistry.Load(LoadHotkeys(anchor));
+
+            Check.Equal(3, HotkeyOps.CountForAction("act1"), "act1 跨两个组共 3 条绑定（界面据此显示删除按钮）");
+            Check.Equal(1, HotkeyOps.CountForAction("act2"), "act2 有 1 条绑定");
+
+            HotkeyDeleteResult deleted = HotkeyOps.DeleteForAction(anchor, "act1");
+            Check.True(deleted.Error == null, "删除成功：" + (deleted.Error ?? ""));
+            Check.Equal(3, deleted.Removed, "删掉了 act1 的全部 3 条绑定");
+
+            var file = LoadHotkeys(anchor);
+            Check.Equal(0, file.Groups.Sum(g => g.Bindings.Count(b => b.ActionId == "act1")),
+                "磁盘上不再有任何 act1 的绑定");
+            Check.Equal(1, file.Groups.Sum(g => g.Bindings.Count(b => b.ActionId == "act2")),
+                "其它动作的绑定原样保留");
+            Check.True(file.Groups.Any(g => g.Id == "g-other" && g.Bindings.Count == 0),
+                "只有目标动作绑定的预设组保留为空组，不留空绑定");
+            Check.Equal(0, HotkeyOps.CountForAction("act1"), "删除后计数归零，按钮应立即隐藏");
+            Check.True(HotkeyRegistry.Entries.All(e => e.Binding.ActionId != "act1"),
+                "运行期热键表也同步移除 act1");
+            Check.Equal(1, HotkeyOps.CountForAction("act2"), "act2 计数不变");
+
+            HotkeyDeleteResult again = HotkeyOps.DeleteForAction(anchor, "act1");
+            Check.Equal(0, again.Removed, "再删一次没有可删的；不重复写盘");
+            Check.True(again.Error == null, "空删不报错");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>多条规则全删、其它动作规则保留；删除后触发计数与运行期规则表同步更新。</summary>
+    private static void DeleteTriggersForAction()
+    {
+        string anchor = TempAnchor("entry-triggers-delete");
+        try
+        {
+            TriggerOps.Add(anchor, Draft(TriggerKind.@event, new() { ["process"] = "chrome.exe" }));
+            TriggerOps.Add(anchor, Draft(TriggerKind.@event, new() { ["process"] = "notepad.exe" }));
+            TriggerRule other = Draft(TriggerKind.@event, new() { ["process"] = "code.exe" });
+            other.ActionRef = "act2";
+            TriggerOps.Add(anchor, other);
+
+            Check.Equal(2, TriggerOps.CountForAction("act1"), "act1 有 2 条规则（界面据此显示删除按钮）");
+            Check.Equal(1, TriggerOps.CountForAction("act2"), "act2 有 1 条规则");
+
+            TriggerDeleteResult deleted = TriggerOps.DeleteForAction(anchor, "act1");
+            Check.True(deleted.Error == null, "删除成功：" + (deleted.Error ?? ""));
+            Check.Equal(2, deleted.Removed, "删掉了 act1 的全部 2 条规则");
+
+            var file = LoadTriggers(anchor);
+            Check.Equal(0, file.Rules.Count(r => r.ActionRef == "act1"), "磁盘上不再有 act1 的规则");
+            Check.Equal(1, file.Rules.Count(r => r.ActionRef == "act2"), "其它动作的规则原样保留");
+            Check.Equal(0, TriggerOps.CountForAction("act1"), "删除后计数归零，按钮应立即隐藏");
+            Check.Equal(0, TriggerOps.RulesOf("act1").Count, "运行期规则表里 act1 的规则也清了");
+            Check.Equal(1, TriggerOps.RulesOf("act2").Count, "运行期表里 act2 的规则还在");
+
+            TriggerDeleteResult again = TriggerOps.DeleteForAction(anchor, "act1");
+            Check.Equal(0, again.Removed, "再删一次没有可删的；不重复写盘");
+            Check.True(again.Error == null, "空删不报错");
+        }
+        finally { Cleanup(anchor); }
     }
 
     // ============ 造数据 ============

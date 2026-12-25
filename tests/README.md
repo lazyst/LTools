@@ -54,10 +54,10 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `toolbarui` | 工具条外观：拖动把手在最前 / 覆盖层「移动 + 选择元素」两格与竖线 / 移动模式进出 / 移动参数条 15 项与两条竖线（形状 4 + 单位 2、28 格）/ 加区武装与取消 / 紧凑落文档 / 单位切 px↔dp / 参数图标格 26（形状 / 描边 / 笔触 / 填充是图标）、色板 18 / 三条面板右对齐且末尾不留悬空竖线 / 蒙层上的十字是自绘准星 / 编辑窗两格 / 识别并翻译图标墨迹大小·居中·同排面积防回归 |
 | `actionlayout` | 完成动作布局：默认顺序（录屏 → 贴图 / 实时 → 识别 → 识别并翻译 → 长截图 → …）/ 三叠与悬停弹层 / 编辑器改顺序与收起 / 落盘往返 / 编辑窗按可用集过滤 / 恢复默认 / 上一版默认（识别叠在最左）读盘自动迁到当前顺序 |
 | `qr` | 二维码：移动参数条上的开关 / 后台识别两枚码 / 标记落点与气泡 / Esc 只关气泡 / 换工具收起 / 复制文本结束这次截图 |
-| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别（含 B4 贴图文字层 zoom 0.8 真鼠标单击 / 拖动命中）/ 剪贴板元数据 |
+| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别（含 B4 贴图文字层 zoom 0.8 真鼠标单击 / 拖动命中）/ 剪贴板元数据；查看大图无宿主 `ShowInTaskbar=true`·不置顶，有宿主归宿主·不单独占任务栏·不强制置顶 |
 | `pinmanager` | 贴图管理页：左栏分组（来自 pins.json，含已关闭）/ 日期快捷档 / 来源筛选 / 批量贴回与混组置灰 / 删除 / 分页 |
 | `pinmenu` | 贴图右键菜单的「点外关闭」：菜单开着时状态推给执行器 / 点菜单里不关 / 点贴图本体上关 / 菜单被别的窗口压住时也能关 |
-| `record` / `webcam` / `autohide` / `render` / `globalscreen`(`globalcanvas`) | 录屏：区域框 / 选项 / 画中画 / 自动收起 / 后期渲染 / 全屏画布；`record` 里的「裁剪 · 倍速」验轨道（抓手 / 游标把手 / 分割 / 选段 / 删除 / 撤销 / 倍速胶囊 / 导出弹层） |
+| `record` / `webcam` / `autohide` / `render` / `globalscreen`(`globalcanvas`) | 录屏：区域框 / 选项 / 画中画 / 自动收起 / 后期渲染（`RecordRenderWindow` 无宿主时任务栏有按钮、不强制置顶）/ 全屏画布；`record` 里的「裁剪 · 倍速」验轨道（抓手 / 游标把手 / 分割 / 选段 / 删除 / 撤销 / 倍速胶囊 / 导出弹层） |
 | `recordsettings` | 录屏设置：设置页回显 / 改动落 `settings.json` / 归一 / 全局默认值进计划 |
 | `wgc` | WGC 抓屏：建会话耗时 / 合成器推帧速度（60Hz 色块）/ 每帧成本与对照 GDI / 通道顺序与坐标 / 越界回退 / 真 WGC 录制 + ffmpeg 解码 / 1080p60 成品时长验收（开不起来时打印原因并跳过） |
 | `keys` / `shortcuts` / `export` / `sound` / `captureEntry` / `releaseAction` | 键名 / 全局快捷键 / 导出 / 快门音 / 采集入口 / 释放动作 |
@@ -348,6 +348,25 @@ Ctrl+P 预览段（`Program.Preview.cs` `PreviewCtrlPSection`）用真键盘注�
 只读 Markdown 默认预览，`Ctrl+P` 切到只读源码再切回预览；代码格式与纯文本格式不处理 `Ctrl+P`、不改勾选；
 同段先按真 `Ctrl+F` 确认查找条仍打开并聚焦（既有快捷键无回归），并断言 `Key.ImeProcessed` 不触发预览切换、
 `PreviewCheck.ToolTip` 注明 `Ctrl+P`。
+
+### `DialogChromeSmoke`（弹窗统一呈现 + 录入框底部删除按钮）
+
+```powershell
+cd tests\DialogChromeSmoke
+dotnet run                                # 2 段，约 15 秒
+```
+
+`chrome` 段先拉子进程挡板抢住前台（模拟用户正在用别的程序），再从公开入口真开 `HotkeyEditDialog`（传隐藏的
+「让开」面板当 Owner）、`TriggerRuleEditDialog`（无 Owner）、`ConfirmDialog`（隐藏 Owner）、`InputDialog`（无 Owner）：
+断言都可见、成为系统前台、中心点 `WindowFromPoint` 命中自己、无宿主时 `Owner = null` / `ShowInTaskbar = true` /
+不置顶 / 屏幕居中；再拿一扇可见且置顶的宿主窗口打开录入框，断言归宿主、跟随置顶、不单独占任务栏按钮、相对宿主居中。
+同一段还从公开入口 `OpenEmpty` 在挡板占前台时打开普通非模态窗（`ImageEditSession` 图片编辑 / `SplitSession` 切图 /
+`CollageSession` 拼图）：断言都可见、成为系统前台、中心点命中自己、`ShowInTaskbar = true`、不置顶、屏幕居中，
+以及图片编辑窗最小化后再次 `OpenEmpty` 会还原并回到前台。
+`delete` 段在临时配置里造 act1 的 2 条绑定 + 2 条规则和 act2 的 1 条：分别从录入框与 `HotkeysView` / `TriggersView`
+编辑入口驱动「删除热键绑定 / 删除自动触发规则」按钮，断言按钮存在、`BtnGhostDanger` 红字危险样式、有配置才显示、
+无配置隐藏、确认框写明全部 N 条且是危险按钮、取消不动磁盘 / 运行期 / 对话框、确认后删光 act1 的全部绑定 / 规则
+（act2 保留）、`Closed` 时按钮立即收起、磁盘与运行期表同步、视图 Reload 后不再列出 act1 行。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 

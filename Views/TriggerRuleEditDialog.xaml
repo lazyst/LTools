@@ -20,13 +20,18 @@
             <!-- 按钮栏常驻；错误提示也留在这里（不在滚动区里，出错时始终看得见） -->
             <Grid Margin="20,10,20,16">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="ErrorText" Grid.Column="0" Style="{StaticResource HintLabel}"
+                <Button x:Name="DeleteBtn" Grid.Column="0" Style="{StaticResource BtnGhostDanger}"
+                        Content="删除自动触发规则" MinWidth="120" Margin="0,0,12,0"
+                        Visibility="Collapsed" Click="Delete_Click"
+                        ToolTip="删除这个动作的全部自动触发规则（动作本身不受影响）"/>
+                <TextBlock x:Name="ErrorText" Grid.Column="1" Style="{StaticResource HintLabel}"
                            Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap"
                            VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"/>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Style="{StaticResource BtnGhost}" Content="取消" MinWidth="74"
                             IsCancel="True" Click="Cancel_Click"/>
                     <Button Style="{StaticResource BtnPrimary}" Content="确定" MinWidth="74"

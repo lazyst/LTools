@@ -21,6 +21,8 @@ public partial class HotkeyEditDialog : Window
     private string _chord = "";
     private string _beforeCapture = "";
     private string _actionId = "";
+    private EditDialogOutcome _outcome = EditDialogOutcome.Cancelled;
+    private int _removed;
 
     private HotkeyEditDialog(HotkeyBinding binding)
     {
@@ -32,6 +34,7 @@ public partial class HotkeyEditDialog : Window
         SetChord(_chord);
         ActionBox.Text = ActionName(_actionId);
         UpdateParamButton();
+        UpdateDeleteButton();
         NoteBox.Text = binding.Note;
 
         ScopeEditor.SetOptions("跟随组", "全部窗口（忽略默认名单）");
@@ -69,12 +72,16 @@ public partial class HotkeyEditDialog : Window
     /// 确定时的额外检查：返回 <c>null</c> = 直接保存；否则先弹「仍然保存 / 取消」确认框，
     /// 取消就留在对话框里继续改（面板入口用同键冲突确认，见 <see cref="Features.HotkeyOps.ConflictConfirmText"/>）。
     /// </param>
-    public static HotkeyBinding? Show(Window? owner, HotkeyBinding binding, Func<HotkeyBinding, string?>? warn = null)
+    public static EditDialogResult<HotkeyBinding> Show(Window? owner, HotkeyBinding binding,
+        Func<HotkeyBinding, string?>? warn = null)
     {
         var dlg = new HotkeyEditDialog(binding) { Warn = warn };
-        if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
-        WindowSizing.CenterWhenNoOwner(dlg, owner);
-        return dlg.ShowDialog() == true ? dlg.Result : null;
+        bool? ok = WindowDialogs.ShowDialog(dlg, owner);
+        if (dlg._outcome == EditDialogOutcome.Deleted)
+            return new(EditDialogOutcome.Deleted, null, dlg._removed);
+        return ok == true && dlg._outcome == EditDialogOutcome.Saved
+            ? new(EditDialogOutcome.Saved, dlg.Result)
+            : new(EditDialogOutcome.Cancelled, null);
     }
 
     /// <summary>确定时的额外检查（见 <see cref="Show"/>）。</summary>
@@ -205,11 +212,12 @@ public partial class HotkeyEditDialog : Window
 
     private void PickAction_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new ActionPoolPicker(this, "选择动作 / 功能", _actionId);
-        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.Result)) return;
-        _actionId = picker.Result!;
+        string? picked = ActionPoolPicker.Show(this, "选择动作 / 功能", _actionId);
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        _actionId = picked;
         ActionBox.Text = ActionName(_actionId);
         UpdateParamButton();
+        UpdateDeleteButton();
     }
 
     /// <summary>内置功能带参数时显示「参数…」：就地改这一条绑定的参数。</summary>
@@ -221,12 +229,54 @@ public partial class HotkeyEditDialog : Window
         _actionId = updated;
         ActionBox.Text = ActionName(_actionId);
         UpdateParamButton();
+        UpdateDeleteButton();
     }
 
     private void UpdateParamButton()
     {
         var def = FeatureCatalog.Find(FeatureRef.IdOf(_actionId));
         ParamBtn.Visibility = def is { HasParams: true } ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>当前动作已有热键绑定才显示底部删除按钮；切动作 / 参数 / 删除后立即刷新。</summary>
+    private void UpdateDeleteButton()
+    {
+        int count = HotkeyOps.CountForAction(_actionId);
+        DeleteBtn.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DeleteBtn.ToolTip = count > 0
+            ? $"删除这个动作的全部 {count} 条热键绑定（动作本身不受影响）"
+            : null;
+    }
+
+    /// <summary>删除当前动作的全部热键绑定；确认框明确说明是多条全删且不动动作本身。</summary>
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_actionId)) return;
+
+        int count = HotkeyOps.CountForAction(_actionId);
+        if (count <= 0) { UpdateDeleteButton(); return; }
+
+        string name = ActionName(_actionId);
+        if (!ConfirmDialog.Confirm(this, "删除热键绑定",
+                $"将删除「{name}」的全部 {count} 条热键绑定。\n\n" +
+                "动作本身、其它动作的绑定和预设组都会保留；删掉后这些组合键不再触发这个动作。",
+                danger: true, okText: "删除全部绑定"))
+            return;
+
+        HotkeyDeleteResult deleted = HotkeyOps.DeleteForAction(ConfigStore.Anchor, _actionId);
+        if (deleted.Error is { Length: > 0 } error)
+        {
+            ConfirmDialog.Info(this, "删除热键绑定", error);
+            UpdateDeleteButton();
+            return;
+        }
+
+        UpdateDeleteButton();
+        if (deleted.Removed == 0) return;
+
+        _removed = deleted.Removed;
+        _outcome = EditDialogOutcome.Deleted;
+        DialogResult = true;
     }
 
     /// <summary>动作名 / 内置功能名（功能再附上当前参数摘要）。</summary>
@@ -290,6 +340,7 @@ public partial class HotkeyEditDialog : Window
             return;
 
         Result = built;
+        _outcome = EditDialogOutcome.Saved;
         DialogResult = true;
     }
 

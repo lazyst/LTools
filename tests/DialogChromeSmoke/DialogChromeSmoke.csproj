@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    模态弹窗统一呈现 + 录入框「删除该动作全部绑定 / 规则」的真窗口冒烟（不进 CI）：
+    - 子进程挡板模拟「别的程序在前台」：无宿主 / 隐藏 Owner 的录入框、确认框、输入框要可见、抢到前台、
+      任务栏有按钮、不强制置顶、居中；有可见置顶宿主时归宿主、跟随置顶、相对宿主居中。
+    - 录入框底部危险按钮：有绑定 / 规则才显示、红字危险样式、确认文案说清「全部 N 条」、
+      取消不动配置、确认后删光该动作的全部绑定 / 规则（其它动作保留）、按钮隐藏、视图与运行期同步。
+    之前先构建产品：dotnet build -p:NoWin32Manifest=true
+        cd tests\DialogChromeSmoke，然后 dotnet run（可加 chrome 或 delete 只跑一段）
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DialogChromeSmoke</AssemblyName>
+    <RootNamespace>DialogChromeSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="ICSharpCode.AvalonEdit">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\ICSharpCode.AvalonEdit.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

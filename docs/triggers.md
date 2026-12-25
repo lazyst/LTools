@@ -90,6 +90,12 @@
 写完只 append 一条（`TriggerStore.Modify`），条件完全相同的才不重复建；总开关关着要在提示里说明暂不生效。
 管理（排序 / 启停 / 删除）只在触发页。
 
+录入框底部「删除自动触发规则」是红色危险按钮（`BtnGhostDanger`，只有当前动作已有规则才显示；动作切换 /
+删除后立即刷新显隐）：点击先确认「删除该动作的全部 N 条自动触发规则……动作本身和其它动作的规则都会保留」，
+确认后经 `TriggerOps.DeleteForAction` 删光该动作（同一 `ActionRef`）的规则并 `TriggerService.Reload` +
+`ConfigStore.NotifyChanged`，触发页立即 `Reload` 同步；取消一个字都不写；删除成功后对话框关闭
+（`TriggerRuleEditDialog.Show` 返回 `EditDialogOutcome.Deleted` 与实际删除条数）。
+
 ## 9. MCP 配置读写（`ltools_config_get / ltools_config_patch`）
 
 标签 `triggers`（只读 / 写整份 `triggers.json` 的规范化 camelCase 视图；写前严格读、带 `revision` 校验），写入口只走

@@ -51,6 +51,12 @@
 只写 `hotkeys.json`），写完 `HotkeyRegistry.Load`。同一组合键被占用时确认后两条并存：不替换、
 不删旧绑定。管理（排序 / 启停 / 删除 / 搬组）只在热键页。
 
+录入框底部「删除热键绑定」是红色危险按钮（`BtnGhostDanger`，只有当前动作已有绑定才显示；动作切换 /
+删除后立即刷新显隐）：点击先确认「删除该动作的全部 N 条热键绑定……动作本身、其它动作的绑定和预设组都会保留」，
+确认后经 `HotkeyOps.DeleteForAction` 跨所有预设组删光该动作的绑定（组本身保留，不留空绑定），
+`HotkeyRegistry.Load` + `ConfigStore.NotifyChanged`，已打开的热键页立即 `Reload` 同步；取消一个字都不写；
+删除成功后对话框关闭（`HotkeyEditDialog.Show` 返回 `EditDialogOutcome.Deleted` 与实际删除条数）。
+
 键鼠回放的三个全局热键（`MacroSettings`，存在 `configs/macros.json`）走同一套 `HotkeyChord` 解析，
 默认 `CapsLock+F2`（录制）/ `CapsLock+F3`（停普通动作 + 宏回放）/ `CapsLock+F4`（只停常驻动作）：
 

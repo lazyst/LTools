@@ -17,12 +17,22 @@
 
     <controls:DialogShell>
         <controls:DialogShell.Footer>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,10,20,16">
-                <Button Style="{StaticResource BtnGhost}" Content="取消" MinWidth="74"
-                        IsCancel="True" Click="Cancel_Click"/>
-                <Button Style="{StaticResource BtnPrimary}" Content="确定" MinWidth="74"
-                        Margin="8,0,0,0" IsDefault="True" Click="Ok_Click"/>
-            </StackPanel>
+            <Grid Margin="20,10,20,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="DeleteBtn" Grid.Column="0" Style="{StaticResource BtnGhostDanger}"
+                        Content="删除热键绑定" MinWidth="104" HorizontalAlignment="Left"
+                        Visibility="Collapsed" Click="Delete_Click"
+                        ToolTip="删除这个动作的全部热键绑定（动作本身不受影响）"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource BtnGhost}" Content="取消" MinWidth="74"
+                            IsCancel="True" Click="Cancel_Click"/>
+                    <Button Style="{StaticResource BtnPrimary}" Content="确定" MinWidth="74"
+                            Margin="8,0,0,0" IsDefault="True" Click="Ok_Click"/>
+                </StackPanel>
+            </Grid>
         </controls:DialogShell.Footer>
 
         <StackPanel Margin="20,12,20,16">

@@ -21,6 +21,11 @@ internal sealed record HotkeyMoveResult(int Count, string? Error);
 /// <param name="Error">失败原因；<c>null</c> = 已写盘。</param>
 internal sealed record HotkeySaveResult(string GroupName, bool GroupEnabled, string? Error);
 
+/// <summary>删除某个动作全部热键绑定的结果。</summary>
+/// <param name="Removed">实际删掉的绑定条数。</param>
+/// <param name="Error">失败原因；<c>null</c> = 正常。</param>
+internal sealed record HotkeyDeleteResult(int Removed, string? Error);
+
 /// <summary>
 /// 热键绑定的读 / 写入口（面板磁贴右键「绑定热键」用；设置页保存仍整份写，见 <c>HotkeysView.Save</c>）。
 /// </summary>
@@ -38,6 +43,55 @@ internal static class HotkeyOps
 {
     /// <summary>面板入口新建绑定固定落这个组；组不存在就建（与热键页「＋ 新建」同名）。</summary>
     public const string DefaultGroupName = "我的热键";
+
+    /// <summary>一个动作当前有多少条热键绑定（跨所有预设组；对话框据此决定删除按钮显隐）。</summary>
+    public static int CountForAction(string actionId, HotkeyFile? file = null)
+    {
+        if (string.IsNullOrWhiteSpace(actionId)) return 0;
+        return (file ?? HotkeyRegistry.File).Groups.Sum(g => g.Bindings.Count(b =>
+            string.Equals(b.ActionId, actionId, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// 删除一个动作的全部热键绑定（跨所有预设组；组本身保留，动作本体不碰）。
+    /// 唯一删除入口：界面对话框与自测都走这里，写盘后立即刷新运行期热键表并广播配置变更。
+    /// </summary>
+    public static HotkeyDeleteResult DeleteForAction(string path, string actionId)
+    {
+        if (string.IsNullOrWhiteSpace(actionId)) return new HotkeyDeleteResult(0, null);
+
+        HotkeyFile? written = null;
+        int removed = 0;
+        try
+        {
+            HotkeyStore.Modify(path, file =>
+            {
+                foreach (var group in file.Groups)
+                {
+                    int before = group.Bindings.Count;
+                    group.Bindings.RemoveAll(b =>
+                        string.Equals(b.ActionId, actionId, StringComparison.Ordinal));
+                    removed += before - group.Bindings.Count;
+                }
+                if (removed == 0) return;
+
+                file.Normalize();
+                written = file;
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Hotkeys", "删除动作的热键绑定失败：" + ex.Message);
+            return new HotkeyDeleteResult(0, ex.Message);
+        }
+
+        if (written != null)
+        {
+            HotkeyRegistry.Load(written);   // 钩子立即按新绑定表匹配
+            ConfigStore.NotifyChanged();    // 已打开的热键页 / 面板同步刷新
+        }
+        return new HotkeyDeleteResult(removed, null);
+    }
 
     /// <summary>
     /// 该动作已有的第一条绑定（按组顺序 → 组内顺序取第一条）；没有返回 null。

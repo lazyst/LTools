@@ -29,6 +29,8 @@ public partial class TriggerRuleEditDialog : Window
     private Border? _textBadge;
     private readonly TriggerRule _rule;
     private string _actionRef = "";
+    private EditDialogOutcome _outcome = EditDialogOutcome.Cancelled;
+    private int _removed;
 
     private TriggerRuleEditDialog(TriggerRule rule)
     {
@@ -51,6 +53,7 @@ public partial class TriggerRuleEditDialog : Window
         OnlyOnAutoStartBox.IsChecked = rule.OnlyOnAutoStart;
 
         ActionBox.Text = ActionName(_actionRef);
+        UpdateDeleteButton();
 
         var filter = rule.Scope ?? new AppFilter();
         ProcessBox.Text = string.Join(Environment.NewLine, filter.Processes);
@@ -78,12 +81,16 @@ public partial class TriggerRuleEditDialog : Window
     /// 确定时的额外检查：返回 <c>null</c> = 直接保存；否则把原因显示在底部错误行里、对话框不关
     /// （面板入口用「至少一条窗口条件」门槛，见 <see cref="Features.TriggerOps.WindowConditionError"/>）。
     /// </param>
-    public static TriggerRule? Show(Window? owner, TriggerRule rule, Func<TriggerRule, string?>? check = null)
+    public static EditDialogResult<TriggerRule> Show(Window? owner, TriggerRule rule,
+        Func<TriggerRule, string?>? check = null)
     {
         var dlg = new TriggerRuleEditDialog(rule) { Check = check };
-        if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
-        WindowSizing.CenterWhenNoOwner(dlg, owner);
-        return dlg.ShowDialog() == true ? dlg.Result : null;
+        bool? ok = WindowDialogs.ShowDialog(dlg, owner);
+        if (dlg._outcome == EditDialogOutcome.Deleted)
+            return new(EditDialogOutcome.Deleted, null, dlg._removed);
+        return ok == true
+            ? new(EditDialogOutcome.Saved, dlg.Result)
+            : new(EditDialogOutcome.Cancelled, null);
     }
 
     /// <summary>确定时的额外检查（见 <see cref="Show"/>）。</summary>
@@ -574,10 +581,52 @@ public partial class TriggerRuleEditDialog : Window
 
     private void PickAction_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new ActionPoolPicker(this, "选择动作 / 功能", _actionRef);
-        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.Result)) return;
-        _actionRef = picker.Result!;
+        string? picked = ActionPoolPicker.Show(this, "选择动作 / 功能", _actionRef);
+        if (string.IsNullOrWhiteSpace(picked)) return;
+        _actionRef = picked;
         ActionBox.Text = ActionName(_actionRef);
+        UpdateDeleteButton();
+    }
+
+    /// <summary>当前动作已有自动触发规则才显示底部删除按钮；切动作 / 删除后立即刷新。</summary>
+    private void UpdateDeleteButton()
+    {
+        int count = TriggerOps.CountForAction(_actionRef);
+        DeleteBtn.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DeleteBtn.ToolTip = count > 0
+            ? $"删除这个动作的全部 {count} 条自动触发规则（动作本身不受影响）"
+            : null;
+    }
+
+    /// <summary>删除当前动作的全部自动触发规则；确认框明确说明是多条全删且不动动作本身。</summary>
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_actionRef)) return;
+
+        int count = TriggerOps.CountForAction(_actionRef);
+        if (count <= 0) { UpdateDeleteButton(); return; }
+
+        string name = ActionName(_actionRef);
+        if (!ConfirmDialog.Confirm(this, "删除自动触发规则",
+                $"将删除「{name}」的全部 {count} 条自动触发规则。\n\n" +
+                "动作本身和其它动作的规则都会保留；删掉后这些规则不再触发。",
+                danger: true, okText: "删除全部规则"))
+            return;
+
+        TriggerDeleteResult deleted = TriggerOps.DeleteForAction(ConfigStore.Anchor, _actionRef);
+        if (deleted.Error is { Length: > 0 } error)
+        {
+            ConfirmDialog.Info(this, "删除自动触发规则", error);
+            UpdateDeleteButton();
+            return;
+        }
+
+        UpdateDeleteButton();
+        if (deleted.Removed == 0) return;
+
+        _removed = deleted.Removed;
+        _outcome = EditDialogOutcome.Deleted;
+        DialogResult = true;
     }
 
     private static string ActionName(string reference)
@@ -688,6 +737,7 @@ public partial class TriggerRuleEditDialog : Window
             return;
         }
 
+        _outcome = EditDialogOutcome.Saved;
         DialogResult = true;
     }
 

@@ -202,9 +202,16 @@ public partial class SuperPanelWindow
             : new HotkeyBinding { ActionId = actionId, Enabled = true };
 
         using var aside = Features.SuperPanel.StepAside();
-        var result = HotkeyEditDialog.Show(null, draft,
+        var outcome = HotkeyEditDialog.Show(null, draft,
             binding => HotkeyOps.ConflictConfirmText(binding.Chord, binding.Id));
-        if (result == null) return;   // 取消 / 冲突里选了「取消」：一个字都不写
+        if (outcome.Outcome == EditDialogOutcome.Deleted)
+        {
+            ToastService.Show($"已删除「{BindingRef.Describe(actionId)}」的全部 {outcome.Removed} 条热键绑定",
+                "热键", ToastService.LongMs);
+            return;
+        }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;   // 取消 / 冲突里选了「取消」：一个字都不写
+        HotkeyBinding result = outcome.Value;
 
         HotkeySaveResult saved = HotkeyOps.Save(ConfigStore.Anchor, result, existing?.Group.Id);
         if (saved.Error is { Length: > 0 } error)
@@ -232,8 +239,15 @@ public partial class SuperPanelWindow
             TriggerPrefill.Choose(ForegroundApp.Capture(), _foreground), actionId);
 
         using var aside = Features.SuperPanel.StepAside();
-        var rule = TriggerRuleEditDialog.Show(null, draft, TriggerOps.WindowConditionError);
-        if (rule == null) return;
+        var outcome = TriggerRuleEditDialog.Show(null, draft, TriggerOps.WindowConditionError);
+        if (outcome.Outcome == EditDialogOutcome.Deleted)
+        {
+            ToastService.Show($"已删除「{BindingRef.Describe(actionId)}」的全部 {outcome.Removed} 条自动触发规则",
+                "自动触发", ToastService.LongMs);
+            return;
+        }
+        if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
+        TriggerRule rule = outcome.Value;
 
         TriggerAddResult added = TriggerOps.Add(ConfigStore.Anchor, rule);
         if (added.Error is { Length: > 0 } error)
