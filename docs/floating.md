@@ -36,7 +36,9 @@
 - 按钮挂 `Preview*`、卡片底板挂冒泡事件（用 Preview 会吞掉按钮点击）。
 - 靠近就合并（`FindMergeTarget`：矩形最短间距 ≤ `Prefs.SnapDistance`，或重叠超过被拖项一半）；
   新项落点是「鼠标指针处、窗口左上角 = 指针 − 40 DIP」，被占就按格子错开；不做「一建出来就合并」。
-- 松手吸附按窗口中心所在显示器的 `rcWork`（物理像素 → 按窗口 DPI 换 DIP），阈值 `EdgeSnapDistance = 24`。
+- 落点 / 兜底 / 夹取全部走实时 `Screens`（光标所在显示器 `Screens.At` + `ScreenGeometry.WorkAreaDip / VirtualDesktopDip`）；
+  不读 `SystemParameters.WorkArea / VirtualScreen*`。`DisplayWatcher.Changed` 时把已显示悬浮项按实时虚拟桌面重夹，避免换屏 / 缩放后丢到屏外。
+- 松手吸附按窗口中心所在显示器的实时 `ScreenGeometry`（`rcWork` 物理像素 → 用**该显示器**有效 DPI 换 DIP），阈值 `EdgeSnapDistance = 24`。
   距离取有符号值（拖出屏幕按 0），贴边时让出 `CardInset = Shadow`，让可见卡片贴住屏幕。
 - 从面板悬浮后面板不关。
 

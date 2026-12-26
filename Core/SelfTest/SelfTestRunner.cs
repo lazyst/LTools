@@ -74,6 +74,7 @@ internal static class SelfTestRunner
         PanelHintSuite.Register(cases);
         PanelBlockedSuite.Register(cases);
         HintSuite.Register(cases);
+        ScreenSuite.Register(cases);
         PanelRunSuite.Register(cases);
         SimpleActionSuite.Register(cases);
         ActionParamSuite.Register(cases);

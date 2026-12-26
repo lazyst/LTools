@@ -368,6 +368,13 @@
 `LastPage` 只在关窗时写回（与尺寸 / 分割比例同一个 dirty + `PanelLibrary.Save()`），切页不落盘。
 未配置提示的 `HintDismissed` 也在关窗写回；设置里可「重新显示未配置提示」。
 
+- 宽高是 **DIP**（`Config/PanelConfig.cs` 注释为准），读回只做上下限钳制；不落物理像素、不新增字段、不做旧值迁移。
+  DPI / 缩放变化后同一 DIP 随所在显示器缩放渲染，不会因 DPI 历史累积变大。
+- 唤起定位按**唤起光标所在显示器**实时查询（`Screens.At` 的物理工作区 + 有效 DPI）：面板以光标为中心，
+  越界整体平移进工作区（`ScreenPlacement.PlacePanelCentered`）；`Show` 后用物理矩形钉位（`WindowPlacement`），
+  隐藏待命窗口（`Prewarm` 后 `Hide`）每次 `Adopt` 必重算，不读旧 `TransformFromDevice` / `SystemParameters.WorkArea`。
+- 显示期间 DPI / 显示设置变化（`DpiChanged` + `DisplayWatcher`）：保留用户位置，把整块夹回当前显示器工作区；钉住时同样只夹不重置。
+
 ## 12. 硬约束
 
 - 面板结构改动（拖磁贴 / 分组改名 / 增删场景）由宿主直接落 `panel.json`；执行器改的那份走 `data.write`，

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Controls.Primitives;
+using LTools.Native;
 
 namespace LTools.Views;
 
@@ -33,7 +34,9 @@ internal static class ImagePreview
     {
         Close();
 
-        Rect work = SystemParameters.WorkArea;
+        Rect work = owner != null ? WindowSizing.WorkAreaOf(owner) : Rect.Empty;
+        if (work.Width < 1 || work.Height < 1)
+            work = Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1280, 720);
         double maxW = Math.Max(240, work.Width * 0.8);
         double maxH = Math.Max(180, work.Height * 0.75);
         double scale = Math.Min(1.0, Math.Min(maxW / image.PixelWidth, maxH / image.PixelHeight));

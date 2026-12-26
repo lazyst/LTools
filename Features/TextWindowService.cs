@@ -4,6 +4,7 @@ using System.Windows;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Native;
 using LTools.Views;
 
 namespace LTools.Features;
@@ -162,10 +163,11 @@ internal static class TextWindowService
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.Width = bounds.Width;
         window.Height = bounds.Height;
-        window.Left = Clamp(bounds.Left, SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenWidth, bounds.Width);
-        window.Top = Clamp(bounds.Top, SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenHeight, bounds.Height);
+
+        Rect desktop = Screens.VirtualDesktopDip();
+        if (desktop.IsEmpty) return;
+        window.Left = Clamp(bounds.Left, desktop.Left, desktop.Width, bounds.Width);
+        window.Top = Clamp(bounds.Top, desktop.Top, desktop.Height, bounds.Height);
     }
 
     /// <summary>把窗口夹回可见区：拔掉显示器 / 改了分辨率后别把窗口丢到屏幕外。</summary>

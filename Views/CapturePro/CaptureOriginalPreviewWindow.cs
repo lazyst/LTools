@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using LTools.Native;
 
 namespace LTools.Views.CapturePro;
 
@@ -143,7 +144,8 @@ internal sealed class CaptureOriginalPreviewWindow : Window
             if (Math.Abs(Left - before.X) > 0.5 || Math.Abs(Top - before.Y) > 0.5) UserMoved = true;
         };
 
-        Size size = OriginalPreviewPlacement.DefaultSize(SystemParameters.WorkArea);
+        Size size = OriginalPreviewPlacement.DefaultSize(
+            Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1920, 1040));
         Width = size.Width + ShadowRoom * 2;
         Height = size.Height + ShadowRoom * 2;
 

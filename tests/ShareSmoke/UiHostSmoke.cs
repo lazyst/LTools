@@ -59,6 +59,11 @@ internal static class UiHostSmoke
 
             check(DragSmoke.ElevationOf(hwnd) == 0, "助手跑在普通权限下（拖放能成立的前提）");
 
+            // DPI 感知必须与执行器一致：面板 / 提示 / 悬浮都在宿主里渲染，System DPI Aware 会让缩放变化后整套界面用旧比例。
+            uint hostPid = 0;
+            GetWindowThreadProcessId(hwnd, out hostPid);
+            check(AwarenessOf((int)hostPid) == 2, "宿主进程是 PerMonitor DPI 感知（GetProcessDpiAwareness=2）");
+
             // 复制令牌那条路不该碰资源管理器的窗口（有一条走 explorer 时这条不成立，跳过）。
             if (viaToken)
             {
@@ -228,6 +233,27 @@ internal static class UiHostSmoke
     private static extern bool IsWindow(IntPtr hwnd);
 
     private const uint WmClose = 0x0010;
+
+    /// <summary>只读查询进程 DPI 感知：0 Unaware / 1 System / 2 PerMonitor；失败 -1。</summary>
+    private static int AwarenessOf(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == IntPtr.Zero) return -1;
+        try { return GetProcessDpiAwareness(h, out int v) == 0 ? v : -1; }
+        finally { CloseHandle(h); }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
 
     private static void WriteIntent(string path, string intent)
     {

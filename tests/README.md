@@ -353,6 +353,20 @@ Ctrl+P 预览段（`Program.Preview.cs` `PreviewCtrlPSection`）用真键盘注�
 同段先按真 `Ctrl+F` 确认查找条仍打开并聚焦（既有快捷键无回归），并断言 `Key.ImeProcessed` 不触发预览切换、
 `PreviewCheck.ToolTip` 注明 `Ctrl+P`。
 
+### `DpiSmoke`（DPI / 显示变化：清单、进程感知、隐藏面板重算、提示物理落点）
+
+```powershell
+cd tests\DpiSmoke
+dotnet run                                # 16 条，约 3 秒
+```
+
+断言 Release 的 `UiHost.exe` / `LTools.ScriptHost.exe` 清单为 `asInvoker` + `PerMonitorV2`、测试进程 DPI 感知为
+PerMonitor；在临时数据根真开 `SuperPanelWindow`，按实时主屏（含 96/120/144/192 任意缩放）断言首次显示物理尺寸 =
+偏好 DIP × 目标屏缩放、整块在工作区内；隐藏后模拟 `VisualTreeHelper.SetRootDpi` 1.5 / 1.25 / 1.0 / 2.0 再显示，
+断言物理尺寸不漂移、不随 DPI 历史放大。再触发一条 `ToastService` 提示，断言卡片物理右边距 / 下边距 ≈ `12 × 主屏缩放`。
+纯逻辑（96/120/144/192 换算、负坐标副屏、面板居中、Toast 六方向堆叠、窗口夹取、DPI 历史不累积）在
+`LTools.exe --selftest --filter screen`。
+
 ### `DialogChromeSmoke`（弹窗统一呈现 + 录入框底部删除按钮）
 
 ```powershell

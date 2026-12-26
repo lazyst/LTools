@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace LTools.ScriptHost;
 
@@ -10,6 +11,10 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        // 进程入口第一件事：WPF（PresentationCore）加载前设为 PerMonitorV2（Debug 剥清单时也生效）。
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
+        catch { /* pre-1703 系统无此导出，保持默认 */ }
+
         try
         {
             HostOptions? options = HostOptions.Parse(args);
@@ -41,6 +46,10 @@ internal static class Program
             return 1;
         }
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 }
 
 /// <summary>命令行参数：管道名与令牌由父进程生成。</summary>

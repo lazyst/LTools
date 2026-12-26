@@ -262,7 +262,13 @@ public partial class CaptureResultWindow : Window
         ScreenGeometry? screen = CaptureRecordWindow.ScreenOf(_area);
         double scale = screen?.Scale ?? _scale;
         if (scale <= 0) scale = 1;
-        if (screen == null) return SystemParameters.WorkArea;
+        if (screen == null)
+        {
+            ScreenGeometry? primary = Screens.Primary();
+            if (primary == null) return Rect.Empty;
+            return new Rect(primary.WorkLeft / scale, primary.WorkTop / scale,
+                primary.WorkWidth / scale, primary.WorkHeight / scale);
+        }
 
         return new Rect(screen.WorkLeft / scale, screen.WorkTop / scale,
             screen.WorkWidth / scale, screen.WorkHeight / scale);

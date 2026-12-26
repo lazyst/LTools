@@ -94,6 +94,7 @@ public partial class App : Application
         Views.Controls.SmoothScroll.Register();
         Views.Controls.EditContextMenu.Register();
         WindowCorners.Attach();
+        DisplayWatcher.Start(Dispatcher);
         WindowSizing.Attach();
 
         // 面板预热尽早排上（UI 空闲就做）：第一次长按右键不该替用户等 BAML / 模板 / 首帧。
@@ -112,7 +113,9 @@ public partial class App : Application
         _watch.Tick += (_, _) => Poll();
         _watch.Start();
 
-        AppLog.Info("UiHost", $"界面宿主已启动（{intent ?? "show"}，端口 {options.Port}，运行中 {options.Running}）");
+        AppLog.Info("UiHost",
+            $"界面宿主已启动（{intent ?? "show"}，端口 {options.Port}，运行中 {options.Running}，" +
+            $"DPI 感知 {DpiInitializer.ProcessAwareness()}）");
 
         // 起链路服务端（很快）+ 后台只读加载配置（重活，别拖住窗口首帧）。
         StartLink();
@@ -552,6 +555,7 @@ public partial class App : Application
         if (link != null) _ = link.DisposeAsync();
 
         ShareServer.Stop();
+        DisplayWatcher.Stop();
         AppLog.Shutdown();
         try { _mutex?.Dispose(); } catch { /* 已释放 */ }
         base.OnExit(e);

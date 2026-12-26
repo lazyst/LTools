@@ -101,9 +101,16 @@ DLL 不在也能构建 / 运行，长截图自动退回 C# 实现，只是快滚
 
 ## 5. 清单与 DPI
 
-- `app.manifest`：`requireAdministrator` + Win10/11 兼容 + `PerMonitorV2`。
-- Debug 构建剥掉清单后，由 `Core/DpiInitializer` 的 `[ModuleInitializer]` 在 Main 前
-  `SetProcessDpiAwarenessContext(-4)` 补设。
+- 所有会创建 WPF 窗口的进程统一 `PerMonitorV2`：
+  - `LTools.exe`：`app.manifest` = `requireAdministrator` + Win10/11 兼容 + `PerMonitorV2`。
+  - `UiHost.exe`：`UiHost/app.manifest` = `asInvoker`（保 Explorer 拖放）+ Win10/11 兼容 + `PerMonitorV2`；**不得**改成提权。
+  - `LTools.ScriptHost.exe`：`ScriptHost/app.manifest` = `asInvoker` + `PerMonitorV2`（脚本可能承载 WPF Application / 窗口）。
+  - `LTools.BrowserHost.exe` 无 WPF / 无窗口，不声明 DPI。
+- Debug 构建用 `-p:NoWin32Manifest=true` 剥掉清单时：
+  - `LTools.exe` 由 `Core/DpiInitializer` 的 `[ModuleInitializer]` 在 Main 前 `SetProcessDpiAwarenessContext(-4)` 补设；
+  - `UiHost.exe` 由入口程序集自己的 `UiHost/DpiBootstrap.cs` `[ModuleInitializer]` 在 Main / WPF 前补设（只靠被引用的 `LTools.dll` 会晚于 WPF，实测会退化成 System DPI Aware）；
+  - `ScriptHost` 在 `Program.Main` 第一行补设。
+- `UiHost` / `LTools` 启动日志记录 `DpiInitializer.ProcessAwareness()`（期望 `2`）；真机 / 冒烟用只读 `GetProcessDpiAwareness` 复核。
 - UIA 走 FlaUI 托管包；.NET Core 的 MSBuild 不支持 COM 引用，不要再加 `UIAutomationClient`。
 
 ## 6. 源码与仓库

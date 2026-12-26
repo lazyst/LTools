@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using LTools.Core;
 using LTools.Features;
 using LTools.Features.Running;
+using LTools.Native;
 
 namespace LTools.Views;
 
@@ -301,10 +302,14 @@ public partial class RecordingIndicatorWindow : Window
     {
         if (!IsVisible) return;
         UpdateLayout();
-        var wa = SystemParameters.WorkArea;
+        Rect wa = PrimaryWorkAreaDip();
         Left = wa.Left + (wa.Width - ActualWidth) / 2;
         Top = wa.Top + 12;
     }
+
+    /// <summary>主显示器实时工作区（DIP）；读不到用安全矩形，不读 <c>SystemParameters.WorkArea</c>。</summary>
+    private static Rect PrimaryWorkAreaDip() =>
+        Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1920, 1040);
 
     // ============ 基础设施 ============
 
@@ -355,7 +360,7 @@ public partial class RecordingIndicatorWindow : Window
         Show();
         UpdateLayout();
 
-        var wa = SystemParameters.WorkArea;
+        Rect wa = PrimaryWorkAreaDip();
         Left = wa.Left + (wa.Width - ActualWidth) / 2;
         Top = wa.Top + 12;
     }

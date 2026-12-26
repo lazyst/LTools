@@ -39,6 +39,8 @@ public partial class SuperPanelWindow : Window
 {
     private int _invokeX;
     private int _invokeY;
+    private bool _placementPending;
+    private bool _confirmQueued;
     private ForegroundApp? _foreground;
     private PanelResolveResult _resolved;
 
@@ -198,8 +200,14 @@ public partial class SuperPanelWindow : Window
     {
         InitializeComponent();
         _searchDebounce = new SearchDebounce(150, ApplyPanelSearch);
-        Closed += (_, _) => _searchDebounce.Cancel();
+        Closed += (_, _) =>
+        {
+            _searchDebounce.Cancel();
+            DisplayWatcher.Changed -= OnDisplayChanged;
+        };
         IsVisibleChanged += (_, _) => { if (!IsVisible) CancelTransientInteractions(); };
+        DpiChanged += (_, _) => OnDisplayChanged();
+        DisplayWatcher.Changed += OnDisplayChanged;
         _foreground = foreground;
         _invokeX = invokeX;
         _invokeY = invokeY;
@@ -710,51 +718,89 @@ public partial class SuperPanelWindow : Window
 
     // ============ 定位 ============
 
-    /// <summary>以光标为中心展开（鼠标落在面板正中）；越界时整体平移到工作区内。</summary>
+    /// <summary>
+    /// 以光标为中心展开（鼠标落在面板正中）；越界时整体平移到目标显示器工作区内。
+    /// 几何按**唤起光标所在显示器**实时查询（物理像素 + 该屏有效 DPI），不信任隐藏待命窗口的旧 DPI 变换。
+    /// </summary>
     private void PlaceAtCursor(int px, int py)
     {
-        double m11 = 1.0, m22 = 1.0;
-        var src = PresentationSource.FromVisual(this);
-        if (src != null)
-        {
-            var tfd = src.CompositionTarget.TransformFromDevice;
-            m11 = tfd.M11;
-            m22 = tfd.M22;
-        }
+        if (!TryPanelPhysicalRect(px, py, out Int32Rect rect, out ScreenGeometry screen)) return;
 
-        double cx = px * m11, cy = py * m22;
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : Height;
-
-        var wa = WorkArea(px, py);
-        double sLeft = wa.Left * m11, sTop = wa.Top * m22;
-        double sRight = wa.Right * m11, sBottom = wa.Bottom * m22;
-
-        double left = cx - w / 2;
-        double top = cy - h / 2;
-
-        if (left + w > sRight) left = Math.Max(sLeft, sRight - w);
-        if (left < sLeft) left = sLeft;
-        if (top + h > sBottom) top = Math.Max(sTop, sBottom - h);
-        if (top < sTop) top = sTop;
-
-        Left = left;
-        Top = top;
+        // 先写一份目标显示器比例的 DIP 初值（首次 Show 尽量落在光标附近）；
+        // Show 之后由 ConfirmPlacement 用物理矩形钉死，旧 HwndSource 比例不参与最终位置。
+        Left = rect.X / screen.Scale;
+        Top = rect.Y / screen.Scale;
+        _placementPending = true;
     }
 
-    private static Win32.Rect WorkArea(int x, int y)
+    private bool TryPanelPhysicalRect(int px, int py, out Int32Rect rect, out ScreenGeometry screen)
     {
-        var mon = Win32.MonitorFromPoint(new Win32.Point { X = x, Y = y }, Win32.MonitorDefaultToNearest);
-        var mi = new Win32.MonitorInfo { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MonitorInfo>() };
-        if (Win32.GetMonitorInfo(mon, ref mi)) return mi.rcWork;
-        var wa = SystemParameters.WorkArea;
-        return new Win32.Rect
+        rect = default;
+        screen = null!;
+
+        ScreenGeometry? target = Screens.At(px, py);
+        if (target == null) return false;
+
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : Height;
+        if (double.IsNaN(w) || w <= 0) w = 560;
+        if (double.IsNaN(h) || h <= 0) h = 620;
+
+        int wPx = Math.Max(1, (int)Math.Round(w * target.Scale));
+        int hPx = Math.Max(1, (int)Math.Round(h * target.Scale));
+        rect = ScreenPlacement.PlacePanelCentered(target.WorkBounds, px, py, wPx, hPx);
+        screen = target;
+        return true;
+    }
+
+    /// <summary>
+    /// Show 之后调用：把面板按目标显示器的物理工作区钉在光标处；再延后一帧吸收首次
+    /// <c>WM_DPICHANGED</c>（幂等，不改变 DIP 尺寸）。
+    /// </summary>
+    internal void ConfirmPlacement()
+    {
+        if (PrewarmOnly) return;
+        ApplyPendingPlacement();
+        if (_confirmQueued) return;
+
+        _confirmQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            Left = (int)wa.Left,
-            Top = (int)wa.Top,
-            Right = (int)wa.Right,
-            Bottom = (int)wa.Bottom,
-        };
+            _confirmQueued = false;
+            if (!IsVisible || PrewarmOnly) return;
+            if (_placementPending) ApplyPendingPlacement();
+            else ClampToWorkArea();
+        }));
+    }
+
+    private void ApplyPendingPlacement()
+    {
+        if (!TryPanelPhysicalRect(_invokeX, _invokeY, out Int32Rect rect, out _)) return;
+        WindowPlacement.ApplyPhysical(this, rect);
+        _placementPending = false;
+    }
+
+    /// <summary>显示期间 DPI / 显示设置变化：保留用户位置，只把整块夹回当前显示器工作区。</summary>
+    internal void ClampToWorkArea()
+    {
+        if (!IsVisible || PrewarmOnly) return;
+        Int32Rect? current = WindowPlacement.PhysicalRect(this);
+        if (current is not { } box) return;
+
+        ScreenGeometry? screen = Screens.At(box.X + box.Width / 2, box.Y + box.Height / 2);
+        if (screen == null) return;
+
+        Int32Rect work = screen.WorkBounds;
+        int x = Math.Clamp(box.X, work.X, Math.Max(work.X, work.X + work.Width - box.Width));
+        int y = Math.Clamp(box.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - box.Height));
+        if (x != box.X || y != box.Y) WindowPlacement.MovePhysical(this, x, y);
+    }
+
+    private void OnDisplayChanged()
+    {
+        // 唤起待确认期间由 ConfirmPlacement 统一钉位；其余（拖动后 DPI 变化 / 广播）只做可见性夹取。
+        if (_placementPending) return;
+        ClampToWorkArea();
     }
 
 }

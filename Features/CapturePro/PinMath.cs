@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using LTools.Native;
 
 namespace LTools.Features.CapturePro;
 
@@ -252,9 +253,8 @@ internal static class PinMath
     /// <summary>拖动 / 成组移动时至少留多少 DIP 在桌面里（拖出去就找不回来了）。</summary>
     public const double KeepVisible = 40;
 
-    /// <summary>虚拟桌面（DIP）：贴图拖动的边界（多屏时 <c>Left</c> / <c>Top</c> 可能为负）。</summary>
-    public static Rect VirtualDesktop => new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
-        SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+    /// <summary>虚拟桌面（DIP）：贴图拖动的边界（多屏时 <c>Left</c> / <c>Top</c> 可能为负）。实时按显示器枚举计算。</summary>
+    public static Rect VirtualDesktop => Screens.VirtualDesktopDip();
 
     /// <summary>
     /// 局部显示里内容的偏移夹紧：内容比取景框大就限制在「始终盖住取景框」的范围里（不露出空白），

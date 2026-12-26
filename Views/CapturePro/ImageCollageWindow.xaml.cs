@@ -626,7 +626,7 @@ public partial class ImageCollageWindow : Window
         preview.Show();
 
         // 工作区取窗口所在显示器（多屏时按窗口中心判），物理像素再按窗口 DPI 换 DIP。
-        Rect work = SystemParameters.WorkArea;
+        Rect work = Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1920, 1040);
         try
         {
             var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;

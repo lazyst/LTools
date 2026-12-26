@@ -34,6 +34,26 @@
   带可选宿主的普通非模态窗口走第 3 节的 `WindowDialogs.ShowWindow`（同一套 `CenterWhenNoOwner` / 任务栏 / 归属决策）。
 - 改夹取前跑 `sizing-min-smoke` / `sizing-fix-smoke`（仓库外）与 `tests/TextWindowSmoke`。
 
+### 2.1 屏幕几何与 DPI（唯一入口）
+
+- 所有窗口 / 提示定位统一走 `Native/Screens.cs`（`Screens.At` / `FromWindow` / `Primary` / `VirtualDesktopDip`）：
+  每次实时 `MonitorFromPoint／MonitorFromWindow → GetMonitorInfo → GetDpiForMonitor(EFFECTIVE)` 得物理矩形、工作区、有效 DPI；
+  `ScreenGeometry` 的 `WorkAreaDip / ToDip / ToPixels` 只用**该显示器自己的 Scale**，保留副屏负坐标。**不缓存屏幕矩形与比例**。
+- 纯落点算法只有一份：`Core/ScreenPlacement.cs`（面板居中夹取 `PlacePanelCentered`、Toast 六方向锚点与堆叠 `ToastStack`）
+  与既有 `Core/HintPlacement.cs`（跟随鼠标提示翻边）、`WindowSizing.ClampPosition / ClampMovedPosition`（窗口整块 / 宽松夹取）。
+- **业务代码不再用 `SystemParameters.WorkArea / VirtualScreenLeft|Top|Width|Height` 做几何**：它们是进程级静态缓存、只代表主屏，
+  DPI / 分辨率 / 任务栏变化或 System DPI Aware 进程下会和窗口实际标尺脱节（`--selftest --filter screen` 守纯逻辑；
+  真实几何改动前 grep 确认清零）。合并 `_busy` / 状态切换逻辑保留在 `WindowSizing`。
+- 变化重算：`Core/DisplayWatcher.cs` 订阅 `SystemEvents.DisplaySettingsChanged / UserPreferenceChanged` 在 UI 线程防抖广播
+  （系统线程回调必须投回 UI 线程；退出时 `Stop` 反订阅）；`WindowSizing` 另接 `Window.DpiChanged / IsVisibleChanged`，
+  面板 / Toast / MouseTip 接各自 `DpiChanged`。隐藏待命窗口（面板预热窗、提示）不假设收到 `WM_DPICHANGED`：
+  **每次 `Adopt / Show` 都按当前显示器强制重算**，显示后一帧物理钉位 / 重排（`WindowPlacement.ApplyPhysical`）幂等收敛。
+- 手动定位的覆盖层 / 提示 / 面板：用实时 `ScreenGeometry` 算**物理矩形**，`Show` 后经 `Views/WindowPlacement.cs`
+  （`SetWindowPos`，不改 Z 序、不抢焦点）钉位；不要再用隐藏窗口的 `TransformFromDevice` 换算光标 / 物理工作区。
+- 多进程边界：跨进程坐标保持物理像素（`panel.show` 的 X/Y 由提权侧 `GetCursorPos` 取得）；DIP 换算只在窗口所在进程内按目标显示器实时做。
+- 进程 DPI 感知：`LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` 都声明 `PerMonitorV2`（见 `docs/build.md` §5）；
+  新进程 / 新宿主必须带清单，不能靠被引用程序集的模块初始化器兜底。
+
 ## 3. 置前与置顶
 
 - 「第一次打开落在当前窗口后面」用 `Views/WindowFront`：`Show` / `Bring`（激活 → Background 再确认 →

@@ -33,6 +33,26 @@ internal static class FloatingManager
 
     private static readonly Dictionary<string, FloatWindow> Windows = new(StringComparer.Ordinal);
 
+    static FloatingManager() => DisplayWatcher.Changed += OnDisplayChanged;
+
+    /// <summary>显示器布局 / DPI / 工作区变化：已显示的悬浮项按实时虚拟桌面重夹，别丢到屏幕外。</summary>
+    private static void OnDisplayChanged()
+    {
+        foreach (FloatWindow window in Windows.Values.ToList())
+        {
+            try
+            {
+                if (!window.IsVisible) continue;
+                double w = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+                double h = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+                var (x, y) = ClampToScreen(window.Left, window.Top, w, h);
+                if (Math.Abs(x - window.Left) > 0.5) window.Left = x;
+                if (Math.Abs(y - window.Top) > 0.5) window.Top = y;
+            }
+            catch { /* 关闭中 / 已销毁的窗口 */ }
+        }
+    }
+
     /// <summary>启动时调用（悬浮项无状态，不恢复任何东西）。</summary>
     public static void Initialize()
     {
@@ -357,9 +377,10 @@ internal static class FloatingManager
         var cell = FloatWindow.Footprint(FloatingLibrary.Prefs.DefaultSize);
         var (cx, cy) = CursorInDip();
 
-        // 拿不到光标（极少数）时退回主屏右上角
-        double baseX = double.IsNaN(cx) ? SystemParameters.WorkArea.Right - 24 - cell.Width : cx - 40;
-        double baseY = double.IsNaN(cy) ? SystemParameters.WorkArea.Top + 24 : cy - 40;
+        // 拿不到光标（极少数）时退回主屏右上角（实时主屏工作区）
+        Rect primary = PrimaryWorkAreaDip();
+        double baseX = double.IsNaN(cx) ? primary.Right - 24 - cell.Width : cx - 40;
+        double baseY = double.IsNaN(cy) ? primary.Top + 24 : cy - 40;
 
         double stepX = cell.Width + 8;
         double stepY = cell.Height + 8;
@@ -372,23 +393,19 @@ internal static class FloatingManager
         return spot;
     }
 
-    /// <summary>光标位置换算成 WPF 的 DIP（GetCursorPos 给的是物理像素）。</summary>
+    /// <summary>光标位置换算成 WPF 的 DIP（GetCursorPos 给的是物理像素，按光标所在显示器实时 DPI 换算）。</summary>
     private static (double X, double Y) CursorInDip()
     {
         if (!Win32.GetCursorPos(out var pt)) return (double.NaN, double.NaN);
-
-        double scale = 1.0;
-        var monitor = Win32.MonitorFromPoint(
-            new Win32.Point { X = pt.X, Y = pt.Y }, Win32.MonitorDefaultToNearest);
-        if (monitor != IntPtr.Zero
-            && Win32.GetDpiForMonitor(monitor, Win32.MdtEffectiveDpi, out uint dpiX, out _) == 0
-            && dpiX > 0)
-        {
-            scale = dpiX / 96.0;
-        }
-
-        return (pt.X / scale, pt.Y / scale);
+        ScreenGeometry? screen = Screens.At(pt.X, pt.Y);
+        if (screen == null) return (double.NaN, double.NaN);
+        Point dip = screen.ToDip(pt.X, pt.Y);
+        return (dip.X, dip.Y);
     }
+
+    /// <summary>主显示器实时工作区（DIP）；读不到给一个安全矩形，绝不读 <c>SystemParameters</c>。</summary>
+    private static Rect PrimaryWorkAreaDip() =>
+        Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1920, 1040);
 
     /// <summary>这个落点会不会压住已有的悬浮项（只看内存里的项，新建项还没加进去）。</summary>
     private static bool Occupied(double x, double y, double width, double height)
@@ -405,22 +422,25 @@ internal static class FloatingManager
     /// <summary>整块都在屏幕外时的兜底落点（主屏右上角）。</summary>
     private static (double X, double Y) FallbackPosition()
     {
-        var wa = SystemParameters.WorkArea;
+        Rect wa = PrimaryWorkAreaDip();
         var cell = FloatWindow.Footprint(FloatingLibrary.Prefs.DefaultSize);
         return (wa.Right - 24 - cell.Width, wa.Top + 24);
     }
 
-    /// <summary>把位置夹回虚拟桌面；整块都在屏幕外（拔了显示器）时回到兜底落点。</summary>
+    /// <summary>把位置夹回实时虚拟桌面；整块都在屏幕外（拔了显示器）时回到兜底落点。</summary>
     internal static (double X, double Y) ClampToScreen(double x, double y, double width, double height)
     {
         var fallback = FloatWindow.Footprint(FloatingLibrary.Prefs.DefaultSize);
         if (width <= 0) width = fallback.Width;
         if (height <= 0) height = fallback.Height;
 
-        double vl = SystemParameters.VirtualScreenLeft;
-        double vt = SystemParameters.VirtualScreenTop;
-        double vr = vl + SystemParameters.VirtualScreenWidth;
-        double vb = vt + SystemParameters.VirtualScreenHeight;
+        Rect desktop = Screens.VirtualDesktopDip();
+        if (desktop.IsEmpty) return FallbackPosition();
+
+        double vl = desktop.Left;
+        double vt = desktop.Top;
+        double vr = desktop.Right;
+        double vb = desktop.Bottom;
 
         if (double.IsNaN(x) || double.IsNaN(y) || x + width < vl || x > vr || y + height < vt || y > vb)
             return FallbackPosition();
@@ -447,17 +467,18 @@ internal static class FloatingManager
     private static void SnapToEdges(FloatWindow window)
     {
         if (!FloatingLibrary.Prefs.SnapToEdges) return;
-        if (!TryMonitor(window, out Win32.Rect rect, out Win32.Rect work)) return;
+        if (!TryMonitor(window, out Win32.Rect rect, out ScreenGeometry screen)) return;
 
-        var dpi = VisualTreeHelper.GetDpi(window);
-        double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1;
-        double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1;
+        double scaleX = screen.Scale;
+        double scaleY = screen.Scale;
 
-        // GetWindowRect 与 rcWork 都是物理像素，换成窗口自己的 DIP 再和 Left / Top 比。
-        double left = window.Left + (work.Left - rect.Left) / scaleX;
-        double top = window.Top + (work.Top - rect.Top) / scaleY;
-        double right = window.Left + (work.Right - rect.Left) / scaleX - window.Width;
-        double bottom = window.Top + (work.Bottom - rect.Top) / scaleY - window.Height;
+        // GetWindowRect 与 rcWork 都是物理像素，按所在显示器有效 DPI 换成 DIP 再和 Left / Top 比。
+        int workRight = screen.WorkLeft + screen.WorkWidth;
+        int workBottom = screen.WorkTop + screen.WorkHeight;
+        double left = window.Left + (screen.WorkLeft - rect.Left) / scaleX;
+        double top = window.Top + (screen.WorkTop - rect.Top) / scaleY;
+        double right = window.Left + (workRight - rect.Left) / scaleX - window.Width;
+        double bottom = window.Top + (workBottom - rect.Top) / scaleY - window.Height;
 
         // 距离取**有符号**的：越过边缘（被拖出屏幕）也算「已经贴住」，负数一律吸回来。
         // 只比绝对值的话，把按钮推出屏幕就再也触发不了吸附（用户报过：图标挂在屏幕外不吸）。
@@ -473,23 +494,18 @@ internal static class FloatingManager
         else if (dBottom <= EdgeSnapDistance) window.Top = bottom + CardInset;
     }
 
-    /// <summary>窗口矩形与它所在显示器的工作区（都是物理像素）；拿不到返回 false（那就别乱吸）。</summary>
-    private static bool TryMonitor(FloatWindow window, out Win32.Rect rect, out Win32.Rect work)
+    /// <summary>窗口物理矩形与它所在显示器的实时几何；拿不到返回 false（那就别乱吸）。</summary>
+    private static bool TryMonitor(FloatWindow window, out Win32.Rect rect, out ScreenGeometry screen)
     {
         rect = default;
-        work = default;
+        screen = null!;
 
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero || !Win32.GetWindowRect(hwnd, out rect)) return false;
 
-        var center = new Win32.Point { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
-        IntPtr monitor = Win32.MonitorFromPoint(center, Win32.MonitorDefaultToNearest);
-        if (monitor == IntPtr.Zero) return false;
-
-        var info = new Win32.MonitorInfo { cbSize = Marshal.SizeOf<Win32.MonitorInfo>() };
-        if (!Win32.GetMonitorInfo(monitor, ref info)) return false;
-
-        work = info.rcWork;
+        ScreenGeometry? found = Screens.At((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+        if (found == null) return false;
+        screen = found;
         return true;
     }
 

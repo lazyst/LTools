@@ -1,0 +1,308 @@
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using LTools.Config;
+using LTools.Core;
+
+namespace DpiSmoke;
+
+/// <summary>DPI / 显示变化冒烟：清单、进程感知、隐藏待命面板显示重算、提示卡片物理落点。</summary>
+internal static class Program
+{
+    private const BindingFlags Any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
+    private static int _pass, _fail;
+
+    [STAThread]
+    private static int Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+
+        Console.WriteLine($"自身进程 DPI 感知 = {Awareness(GetCurrentProcessId())}（期望 2）");
+        _pass++;
+        if (Awareness(GetCurrentProcessId()) != 2) Fail("进程未进入 PerMonitor 感知");
+
+        CheckManifests();
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-dpi-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        string configPath = Path.Combine(root, "LTools.json");
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+        });
+        Lt.GetType("LTools.Core.Ui", true)!.GetMethod("Initialize", Any)!.Invoke(null, new object?[] { app.Dispatcher });
+
+        Window? panel = null;
+        try
+        {
+            SetupTempPanel(configPath);
+            panel = PanelSmoke();
+            ToastSmoke();
+            app.Shutdown(0);
+            return Finish();
+        }
+        catch (Exception ex)
+        {
+            Fail(ex.ToString());
+            return Finish();
+        }
+        finally
+        {
+            try { panel?.Close(); } catch { }
+        }
+    }
+
+    private static void SetupTempPanel(string configPath)
+    {
+        Type store = Lt.GetType("LTools.Features.ConfigStore", true)!;
+        Type panels = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+        Call(store, "Initialize", new object?[] { configPath });
+
+        var panel = (PanelConfig)Get(panels, "Current")!;
+        panel.Preferences.Width = 760;
+        panel.Preferences.Height = 560;
+        panel.Preferences.ShowGroupTitles = true;
+        Call(panels, "Save", Array.Empty<object?>());
+    }
+
+    private static Window PanelSmoke()
+    {
+        Type panelType = Lt.GetType("LTools.Views.SuperPanelWindow", true)!;
+        var screen = CurrentScreenAtCursor(out int cx, out int cy);
+        int pxW = (int)Math.Round(760 * screen.Scale);
+        int pxH = (int)Math.Round(560 * screen.Scale);
+
+        var window = (Window)Activator.CreateInstance(panelType, Any, null,
+            new object?[] { null, cx, cy }, null)!;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.ShowInTaskbar = false;
+        window.Show();
+        Invoke(window, "ConfirmPlacement");
+        Pump(160);
+
+        RectI rect = RectOf(window);
+        Check("面板首次显示：物理尺寸 = DIP×目标屏缩放", Near(rect.W, pxW, 2) && Near(rect.H, pxH, 2),
+            $"期望 {pxW}×{pxH}，实际 {rect.W}×{rect.H}（scale={screen.Scale:0.###}）");
+        Check("面板首次显示：整块在工作区内", Inside(rect, screen.Work));
+
+        // 隐藏待命 + 模拟 DPI 变化历史：再次显示仍按实时目标显示器物理工作区钉位，不累积放大。
+        foreach (double fakeDpi in new[] { 1.5, 1.25, 1.0, 2.0 })
+        {
+            window.Hide();
+            Pump(20);
+            VisualTreeHelper.SetRootDpi(window, new DpiScale(fakeDpi, fakeDpi));
+            window.UpdateLayout();
+            Pump(20);
+
+            Invoke(window, "PlaceAtCursor", cx, cy);
+            window.Show();
+            Invoke(window, "ConfirmPlacement");
+            Pump(80);
+
+            RectI again = RectOf(window);
+            Check($"隐藏后模拟 DPI {fakeDpi:0.00} 再显示：物理尺寸不漂移",
+                Near(again.W, pxW, 2) && Near(again.H, pxH, 2),
+                $"期望 {pxW}×{pxH}，实际 {again.W}×{again.H}");
+            Check($"隐藏后模拟 DPI {fakeDpi:0.00} 再显示：位置在工作区内", Inside(again, screen.Work));
+        }
+
+        return window;
+    }
+
+    private static void ToastSmoke()
+    {
+        Type toast = Lt.GetType("LTools.Core.ToastService", true)!;
+        Type kind = Lt.GetType("LTools.Core.ToastKind", true)!;
+        Type pos = Lt.GetType("LTools.Core.ToastPosition", true)!;
+        MethodInfo? show = toast.GetMethods(Any).FirstOrDefault(m => m.Name == "Show" && m.GetParameters().Length == 8);
+        if (show == null) { Fail("找不到 ToastService.Show"); return; }
+
+        show.Invoke(null, new object?[]
+        {
+            "DPI 冒烟提示", "提示", 2000,
+            Enum.Parse(kind, "info"), null, null, null, Enum.Parse(pos, "bottomRight"),
+        });
+        Pump(350);
+
+        Window? toastWindow = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.GetType().Name == "ToastWindow");
+        if (toastWindow == null) { Fail("提示卡片窗口没出现"); return; }
+
+        ScreenRect screen = PrimaryScreen();
+        RectI rect = RectOf(toastWindow);
+        int margin = (int)Math.Round(12 * (screen.Dpi / 96.0));
+        int rightGap = screen.Work.R - rect.R;
+        int bottomGap = screen.Work.B - rect.B;
+        Check("提示卡片：贴主屏工作区右下（物理边距 = 12×缩放）",
+            Math.Abs(rightGap - margin) <= 4 && Math.Abs(bottomGap - margin) <= 4,
+            $"右距 {rightGap} 下距 {bottomGap}，期望约 {margin}");
+        try { toastWindow.Close(); } catch { }
+    }
+
+    private static void CheckManifests()
+    {
+        string repo = FindRepo();
+        foreach (string name in new[] { "UiHost.exe", "LTools.ScriptHost.exe" })
+        {
+            string exe = Path.Combine(repo, "bin", "Release", "net10.0-windows10.0.19041.0", name);
+            if (!File.Exists(exe))
+            {
+                Console.WriteLine($"跳过（未构建 Release）：{name}");
+                continue;
+            }
+
+            string text = Encoding.ASCII.GetString(File.ReadAllBytes(exe));
+            Check($"{name} 清单：asInvoker", text.Contains("level=\"asInvoker\"", StringComparison.Ordinal)
+                && !text.Contains("level=\"requireAdministrator\"", StringComparison.Ordinal));
+            Check($"{name} 清单：PerMonitorV2", text.Contains("PerMonitorV2", StringComparison.Ordinal));
+        }
+
+        // UiHost 运行时 DPI 感知：由调用脚本另行用临时数据根拉起验证（这里只测清单与当前进程）。
+    }
+
+    private static ScreenRect CurrentScreenAtCursor(out int cx, out int cy)
+    {
+        ScreenRect primary = PrimaryScreen();
+        cx = primary.Work.L + primary.Work.W / 2;
+        cy = primary.Work.T + primary.Work.H / 2;
+
+        var pt = new POINT { X = cx, Y = cy };
+        IntPtr mon = MonitorFromPoint(pt, 2);
+        return ReadScreen(mon) ?? primary;
+    }
+
+    private static ScreenRect PrimaryScreen()
+    {
+        IntPtr mon = MonitorFromPoint(new POINT { X = 0, Y = 0 }, 2);
+        return ReadScreen(mon) ?? new ScreenRect(new RectI(0, 0, 1920, 1040), new RectI(0, 0, 1920, 1040), 96);
+    }
+
+    private static ScreenRect? ReadScreen(IntPtr mon)
+    {
+        if (mon == IntPtr.Zero) return null;
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(mon, ref mi)) return null;
+        uint dpi = 96;
+        try { if (GetDpiForMonitor(mon, 0, out uint x, out _) == 0 && x > 0) dpi = x; } catch { }
+        return new ScreenRect(
+            new RectI(mi.mon.Left, mi.mon.Top, mi.mon.Right - mi.mon.Left, mi.mon.Bottom - mi.mon.Top),
+            new RectI(mi.work.Left, mi.work.Top, mi.work.Right - mi.work.Left, mi.work.Bottom - mi.work.Top),
+            dpi);
+    }
+
+    private static RectI RectOf(Window w)
+    {
+        IntPtr hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT r)) return default;
+        return new RectI(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    private static bool Inside(RectI r, RectI work) =>
+        r.L >= work.L - 1 && r.T >= work.T - 1 && r.R <= work.R + 1 && r.B <= work.B + 1;
+
+    private static bool Near(int a, int b, int eps) => Math.Abs(a - b) <= eps;
+
+    private static void Invoke(object target, string method, params object?[] args)
+    {
+        MethodInfo? mi = target.GetType().GetMethods(Any)
+            .FirstOrDefault(m => m.Name == method && m.GetParameters().Length == args.Length);
+        if (mi == null) throw new MissingMethodException(target.GetType().Name, method);
+        mi.Invoke(target, args);
+    }
+
+    private static object? Call(Type type, string name, object?[] args) =>
+        type.GetMethod(name, Any)!.Invoke(null, args);
+
+    private static object? Get(Type type, string name) => type.GetProperty(name, Any)!.GetValue(null);
+
+    private static void Pump(int ms)
+    {
+        var frame = new DispatcherFrame();
+        var stop = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Background,
+            (_, _) => frame.Continue = false, Dispatcher.CurrentDispatcher);
+        stop.Start();
+        Dispatcher.PushFrame(frame);
+        stop.Stop();
+    }
+
+    private static string FindRepo()
+    {
+        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "LTools.example.json"))) return dir.FullName;
+            dir = dir.Parent;
+        }
+        return AppContext.BaseDirectory;
+    }
+
+    private static int Awareness(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h == IntPtr.Zero) return -1;
+        try { return GetProcessDpiAwareness(h, out int v) == 0 ? v : -1; }
+        finally { CloseHandle(h); }
+    }
+
+    private static void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) { _pass++; Console.WriteLine("ok   " + name); }
+        else { _fail++; Console.WriteLine("FAIL " + name + (detail == null ? "" : " · " + detail)); }
+    }
+
+    private static void Fail(string what) => Check(what, false);
+
+    private static int Finish()
+    {
+        Console.WriteLine($"结果：pass={_pass} fail={_fail}");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    private readonly record struct RectI(int L, int T, int W, int H)
+    {
+        public int R => L + W;
+        public int B => T + H;
+    }
+
+    private readonly record struct ScreenRect(RectI Mon, RectI Work, uint Dpi)
+    {
+        public double Scale => Dpi > 0 ? Dpi / 96.0 : 1.0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT mon;
+        public RECT work;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+    [DllImport("shcore.dll")] private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] private static extern int GetCurrentProcessId();
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+}

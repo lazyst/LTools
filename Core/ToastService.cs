@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Threading;
+using LTools.Native;
 using LTools.Views;
 
 namespace LTools.Core;
@@ -60,8 +62,10 @@ internal static class ToastService
     /// <summary>最多同时显示几条；超出时挤掉最旧的那条。</summary>
     private const int MaxVisible = 4;
 
-    private const double MarginPx = 12;
-    private const double GapPx = 8;
+    private const double MarginPx = ScreenPlacement.ToastMargin;
+    private const double GapPx = ScreenPlacement.ToastGap;
+
+    static ToastService() => DisplayWatcher.Changed += RequestReflow;
 
     private static readonly List<ToastWindow> Visible = new();
 
@@ -293,6 +297,8 @@ internal static class ToastService
         toast.Show();
         toast.UpdateLayout();   // SizeToContent=Height：先量出高度才能往上堆
         Reflow();
+        // 首次显示可能恰逢 WM_DPICHANGED：下一帧再排一次，保证用的是稳定后的 DPI 状态（幂等）。
+        toast.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RequestReflow));
         toast.StartCountdown(durationMs);
 
         // 截图 / 抓帧进行中新弹的提示：直接跟着藏起来，等收起结束再一起放回
@@ -304,42 +310,55 @@ internal static class ToastService
         }
     }
 
-    /// <summary>按位置分组重新排版：右下 / 左下 / 底部居中往上堆，右上 / 左上 / 顶部居中往下堆。</summary>
+    /// <summary>全屏拍摄 / 捕获恢复、DPI / 显示设置变化或窗口 DpiChanged 后，在 UI 线程重排一次。</summary>
+    internal static void RequestReflow()
+    {
+        var app = Application.Current;
+        if (app == null) return;
+        try
+        {
+            if (app.Dispatcher.CheckAccess()) Reflow();
+            else app.Dispatcher.BeginInvoke(new Action(Reflow));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Toast", $"提示重排失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 按位置分组重新排版：右下 / 左下 / 底部居中往上堆，右上 / 左上 / 顶部居中往下堆。
+    /// 工作区与 DPI **实时**取当前主显示器（<see cref="Screens.Primary"/>），不缓存、不读
+    /// <c>SystemParameters.WorkArea</c>：DPI / 分辨率 / 任务栏变化后重排都会落到当前工作区锚点。
+    /// </summary>
     private static void Reflow()
     {
-        var area = SystemParameters.WorkArea;
+        if (Visible.Count == 0) return;
+
+        ScreenGeometry? primary = Screens.Primary();
+        if (primary == null) return;
+        Rect area = primary.WorkAreaDip;
 
         foreach (var group in Visible.GroupBy(t => t.Position))
         {
-            bool top = group.Key is ToastPosition.topLeft or ToastPosition.topCenter or ToastPosition.topRight;
-            double edge = top ? area.Top + MarginPx : area.Bottom - MarginPx;
             var toasts = group.ToList();
 
             // 最新的贴边，旧的往外推（与原来的堆叠顺序一致）。
+            var sizes = new List<Size>(toasts.Count);
             for (int i = toasts.Count - 1; i >= 0; i--)
             {
-                var toast = toasts[i];
-                double width = toast.ActualWidth > 0 ? toast.ActualWidth : toast.Width;
-                double height = toast.ActualHeight > 0 ? toast.ActualHeight : 60;
+                ToastWindow toast = toasts[i];
+                sizes.Add(new Size(
+                    toast.ActualWidth > 0 ? toast.ActualWidth : toast.Width,
+                    toast.ActualHeight > 0 ? toast.ActualHeight : 60));
+            }
 
-                toast.Left = Math.Round(group.Key switch
-                {
-                    ToastPosition.bottomLeft or ToastPosition.topLeft => area.Left + MarginPx,
-                    ToastPosition.bottomCenter or ToastPosition.topCenter => area.Left + (area.Width - width) / 2,
-                    _ => area.Right - MarginPx - width,
-                });
-
-                if (top)
-                {
-                    toast.Top = Math.Round(edge);
-                    edge += height + GapPx;
-                }
-                else
-                {
-                    edge -= height;
-                    toast.Top = Math.Round(edge);
-                    edge -= GapPx;
-                }
+            List<Point> spots = ScreenPlacement.ToastStack(sizes, group.Key, area, MarginPx, GapPx);
+            for (int i = 0; i < toasts.Count; i++)
+            {
+                ToastWindow toast = toasts[toasts.Count - 1 - i];
+                toast.Left = spots[i].X;
+                toast.Top = spots[i].Y;
             }
         }
     }

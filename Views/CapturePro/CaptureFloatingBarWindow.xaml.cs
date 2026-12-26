@@ -266,7 +266,7 @@ public partial class CaptureFloatingBarWindow : Window
         try
         {
             var placement = FloatingToolbarStore.Placement;
-            var work = WorkArea();
+            Rect work = WorkArea();
 
             double left = placement?.Left ?? work.Left + (work.Width - ActualWidth) / 2;
             double top = placement?.Top ?? work.Bottom - ActualHeight - 48;
@@ -280,10 +280,13 @@ public partial class CaptureFloatingBarWindow : Window
     private static double Clamp(double value, double min, double max) =>
         max < min ? min : Math.Min(Math.Max(value, min), max);
 
-    private static Rect WorkArea()
+    private Rect WorkArea()
     {
-        // 主显示器工作区（DIP）：SystemParameters 给的已经是 DIP，和窗口的 Left/Top 同一套坐标
-        return SystemParameters.WorkArea;
+        // 窗口所在显示器的实时工作区（DIP）；句柄还没建时退回主显示器实时工作区，不读 SystemParameters。
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero && Screens.FromWindow(hwnd) is { } screen && screen.WorkWidth > 0 && screen.WorkHeight > 0)
+            return screen.WorkAreaDip;
+        return Screens.Primary()?.WorkAreaDip ?? new Rect(0, 0, 1920, 1040);
     }
 
     private void Chrome_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -300,7 +303,7 @@ public partial class CaptureFloatingBarWindow : Window
         }
 
         // 拖完夹回工作区并记落点
-        var work = WorkArea();
+        Rect work = WorkArea();
         Left = Clamp(Left, work.Left, work.Right - ActualWidth);
         Top = Clamp(Top, work.Top, work.Bottom - ActualHeight);
         FloatingToolbarStore.SavePlacement(Left, Top);

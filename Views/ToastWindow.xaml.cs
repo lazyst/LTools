@@ -88,6 +88,7 @@ public partial class ToastWindow : Window
 
         Loaded += (_, _) => PlayIntro();
         SourceInitialized += (_, _) => MakeNonActivating();
+        DpiChanged += (_, _) => ToastService.RequestReflow();
 
         // 模态窗口（动作编辑器 / 确认框…）会禁掉同进程其它窗口：卡片得自己救回来
         StayClickable.Attach(this, () => _closing || _captured);

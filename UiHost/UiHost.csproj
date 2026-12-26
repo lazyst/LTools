@@ -12,9 +12,11 @@
     <Version>2.6.9</Version>
     <AssemblyVersion>2.6.9.0</AssemblyVersion>
     <!--
-      普通权限（asInvoker）：这里**故意不写 ApplicationManifest**，SDK 默认就是 asInvoker。
-      Explorer 只会把文件拖给普通权限的窗口；把它改成 requireAdministrator，拖放立刻失效。
+      普通权限（asInvoker）+ PerMonitorV2：面板 / 提示 / 悬浮 / 设置都在这一进程渲染，
+      DPI 感知必须与执行器一致；清单里只声明 asInvoker，Explorer 的拖放不受影响。
+      Debug 用 -p:NoWin32Manifest=true 剥清单时，由 UiHost/DpiBootstrap.cs 的模块初始化器补设。
     -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

@@ -240,6 +240,7 @@ internal static class SuperPanel
         var w = _window;
         if (w == null) return;
         try { w.Show(); } catch { /* 恢复失败不影响编辑 */ }
+        w.ClampToWorkArea();
         FloatingManager.RaiseAllAbove();
     }
 
@@ -413,6 +414,7 @@ internal static class SuperPanel
             win.ApplyRunState(PanelRunState.Current);
 
             win.Show();
+            win.ConfirmPlacement();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
             else if (openOnPage != null) ApplyPage(win, openOnPage);
@@ -615,6 +617,7 @@ internal static class SuperPanel
             try { _win.RebuildIfStale(); } catch { /* 内容没变 / 已关，按原样显示 */ }
             try { _win.Show(); }
             catch { return; }
+            _win.ClampToWorkArea();
             _win.Activate();
             FloatingManager.RaiseAllAbove();
         }

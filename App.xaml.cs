@@ -152,6 +152,7 @@ public partial class App : Application
 
         // 统一窗口尺寸 / 位置约束：注册一次，按窗口分类（Dialog / Main / Overlay）
         // 动态夹回所在显示器工作区，切换内容 / 改缩放后都不会被任务栏挡住
+        DisplayWatcher.Start(Dispatcher);
         Views.WindowSizing.Attach();
 
         // 启动确保 CapsLock 灯灭
@@ -189,7 +190,8 @@ public partial class App : Application
         AppLog.Info("App", $"===== LTools {typeof(App).Assembly.GetName().Version} 启动 =====");
         AppLog.Info("App",
             $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription} · " +
-            $"管理员={Environment.IsPrivilegedProcess} · 进程 {Environment.ProcessId}");
+            $"管理员={Environment.IsPrivilegedProcess} · 进程 {Environment.ProcessId} · " +
+            $"DPI 感知 {DpiInitializer.ProcessAwareness()}");
         AppLog.Info("App", $"数据目录 {AppPaths.DataRoot}");
         AppLog.Info("App", $"配置文件 {LTools.Config.ConfigBundle.ConfigDir(cfgPath)}（锚点 {Path.GetFileName(cfgPath)}）");
 
@@ -463,6 +465,7 @@ public partial class App : Application
         FloatingManager.Shutdown();
         TriggerService.Stop();   // 幂等：托盘退出时已 Stop 过一次
         HookDispatcher.Stop();   // 幂等：系统注销 / 直接关进程时也得让钩子线程收尾卸载
+        DisplayWatcher.Stop();
         AppLog.Shutdown();
         base.OnExit(e);
     }

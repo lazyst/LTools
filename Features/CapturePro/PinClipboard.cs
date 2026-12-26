@@ -134,8 +134,13 @@ internal static class PinClipboard
             }
         }
 
-        return new Rect(0, 0,
-            Math.Max(1, SystemParameters.WorkArea.Width),
-            Math.Max(1, SystemParameters.WorkArea.Height));
+        ScreenGeometry? primary = Screens.Primary();
+        if (primary != null)
+        {
+            return new Rect(primary.WorkLeft / s, primary.WorkTop / s,
+                Math.Max(1, primary.WorkWidth / s), Math.Max(1, primary.WorkHeight / s));
+        }
+
+        return new Rect(0, 0, Math.Max(1, 1280 / s), Math.Max(1, 720 / s));
     }
 }

@@ -49,9 +49,10 @@ public enum WindowSizeMode
 /// 没声明的按 <c>AllowsTransparency / Topmost / Manual / SizeToContent</c> 推断。
 /// </para>
 /// <para>
-/// 工作区：<c>GetWindowRect → MonitorFromPoint → GetMonitorInfo(rcWork)</c> 全是物理像素，
-/// 用 <c>GetDpiForWindow</c>（优先）/ <c>GetDpiForMonitor</c> 换成 DIP——不再依赖
-/// <c>VisualTreeHelper.GetDpi</c>（Loaded 阶段 PerMonitorV2 下可能还没同步，算出的可用高度偏大）。
+/// 工作区：每窗口所在显示器用 <see cref="Screens"/> 实时查询（<c>GetWindowRect → MonitorFromPoint →
+/// GetMonitorInfo + GetDpiForMonitor</c>），用**该显示器自己的有效 DPI** 换成 DIP；不读
+/// <c>SystemParameters.WorkArea</c>、不读窗口旧 <c>GetDpiForWindow</c>。窗口 <c>DpiChanged</c> 与
+/// <see cref="DisplayWatcher"/> 广播都会触发重算；隐藏窗口再次显示前也会重新夹取。
 /// </para>
 /// </remarks>
 public static class WindowSizing
@@ -73,6 +74,9 @@ public static class WindowSizing
 
     /// <summary>夹取过程会改 Top/Left/Width/Height，触发 SizeChanged/LocationChanged，需防重入。</summary>
     private static bool _busy;
+
+    /// <summary>类处理器与显示变化订阅只挂一次。</summary>
+    private static bool _attached;
 
     public static readonly DependencyProperty ModeProperty = DependencyProperty.RegisterAttached(
         "Mode", typeof(WindowSizeMode), typeof(WindowSizing),
@@ -144,10 +148,30 @@ public static class WindowSizing
     /// <summary>在 <c>App.OnStartup</c> 里调用一次，之后新建的窗口自动生效。</summary>
     public static void Attach()
     {
+        if (_attached) return;
+        _attached = true;
+
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler(OnLoaded));
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.SizeChangedEvent,
             new RoutedEventHandler(OnSizeChanged));
+        DisplayWatcher.Changed += OnDisplayChanged;
+    }
+
+    private static void OnDisplayChanged()
+    {
+        var app = Application.Current;
+        if (app == null) return;
+
+        foreach (Window window in app.Windows)
+        {
+            try
+            {
+                if (!window.IsVisible) continue;
+                Apply(window, moving: Resolve(window) == WindowSizeMode.Main);
+            }
+            catch { /* 关闭中 / 已销毁的窗口 */ }
+        }
     }
 
     /// <summary>
@@ -172,6 +196,14 @@ public static class WindowSizing
             SetHandlersAttached(window, true);
             window.LocationChanged += (_, _) => Apply(window, moving: true);
             window.StateChanged += (_, _) => OnStateChanged(window);
+            window.DpiChanged += (_, _) =>
+            {
+                if (window.IsVisible) Apply(window, moving: Resolve(window) == WindowSizeMode.Main);
+            };
+            window.IsVisibleChanged += (_, _) =>
+            {
+                if (window.IsVisible) Apply(window, moving: Resolve(window) == WindowSizeMode.Main);
+            };
         }
         CenterIfOwnerMissing(window);
         Clamp(window);
@@ -299,8 +331,8 @@ public static class WindowSizing
         // 等 StateChanged 回到 Normal（那里先 RestoreNormalBounds 再 Clamp）才用真实几何。
         if (InStateTransition(window)) return;
 
-        Rect work = WorkArea(window);
-        if (work.Width < 240 || work.Height < 200) return;   // 拿不到 / 极小屏，别乱动
+        if (!TryWorkArea(window, out Rect work)) return;       // 拿不到显示器几何：不乱动
+        if (work.Width < 240 || work.Height < 200) return;   // 极小屏，别乱动
 
         _busy = true;
         try
@@ -462,44 +494,32 @@ public static class WindowSizing
             ? WindowSizeMode.Dialog : WindowSizeMode.Main;
     }
 
-    /// <summary>窗口所在显示器工作区（DIP）；拿不到才退回主屏。</summary>
-    private static Rect WorkArea(Window window)
+    /// <summary>窗口当前所在显示器的工作区（DIP）；拿不到返回空矩形。</summary>
+    private static Rect WorkArea(Window window) =>
+        TryWorkArea(window, out Rect work) ? work : Rect.Empty;
+
+    /// <summary>
+    /// 按窗口当前物理矩形中心实时查询所在显示器工作区，并用该显示器有效 DPI 换成 DIP。
+    /// 不用 <c>GetDpiForWindow</c>（System DPI Aware 进程 / 隐藏窗口会给旧值），不退回 <c>SystemParameters.WorkArea</c>。
+    /// </summary>
+    private static bool TryWorkArea(Window window, out Rect work)
     {
+        work = default;
         try
         {
             IntPtr hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd != IntPtr.Zero && Win32.GetWindowRect(hwnd, out var rect))
-            {
-                var center = new Win32.Point
-                {
-                    X = (rect.Left + rect.Right) / 2,
-                    Y = (rect.Top + rect.Bottom) / 2,
-                };
-                IntPtr monitor = Win32.MonitorFromPoint(center, Win32.MonitorDefaultToNearest);
-                if (monitor != IntPtr.Zero)
-                {
-                    var info = new Win32.MonitorInfo { cbSize = Marshal.SizeOf<Win32.MonitorInfo>() };
-                    if (Win32.GetMonitorInfo(monitor, ref info))
-                    {
-                        double scale = 1.0;
-                        uint dpi = Win32.GetDpiForWindow(hwnd);
-                        if (dpi > 0) scale = dpi / 96.0;
-                        else if (Win32.GetDpiForMonitor(monitor, Win32.MdtEffectiveDpi,
-                                     out uint _, out uint dy) == 0 && dy > 0)
-                            scale = dy / 96.0;
-                        if (scale <= 0) scale = 1.0;
+            if (hwnd == IntPtr.Zero || !Win32.GetWindowRect(hwnd, out var rect)) return false;
 
-                        var r = info.rcWork;
-                        return new Rect(r.Left / scale, r.Top / scale,
-                            (r.Right - r.Left) / scale, (r.Bottom - r.Top) / scale);
-                    }
-                }
-            }
+            ScreenGeometry? screen = Screens.At((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
+            if (screen == null) return false;
+
+            work = screen.WorkAreaDip;
+            return work.Width > 0 && work.Height > 0;
         }
         catch (Exception ex)
         {
-            AppLog.Warn("WindowSizing", "取显示器工作区失败，退回主屏：" + ex.Message);
+            AppLog.Warn("WindowSizing", "取显示器工作区失败：" + ex.Message);
+            return false;
         }
-        return SystemParameters.WorkArea;
     }
 }

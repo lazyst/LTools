@@ -12,7 +12,8 @@
     <ApplicationIcon>..\Icon\LTools.ico</ApplicationIcon>
     <Version>2.6.47</Version>
     <AssemblyVersion>2.6.47.0</AssemblyVersion>
-    <!-- 普通权限（asInvoker）：故意不写 ApplicationManifest，SDK 默认就是 asInvoker。 -->
+    <!-- 普通权限（asInvoker）+ PerMonitorV2：脚本可能承载 WPF Application / 窗口。 -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
