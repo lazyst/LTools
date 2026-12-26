@@ -739,8 +739,16 @@ _不要用_：动作、操作项
 ## 配置与数据
 
 **数据根**：
-配置 / 动作 / 资源所在的根目录：开发态是仓库根，正式运行是 exe 同级。
+配置 / 动作 / 资源所在的根目录：开发态是仓库根，发布态是程序目录 `app/` 的上级目录（由 `app/LTools.app.json` 标记显式认定，根部放入口启动器 `LTools.exe`）。
 _不要用_：配置目录、安装目录、工作目录
+
+**程序目录**：
+放 `LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` / `LTools.BrowserHost.exe`、dll 与随包资源（`runtime/`、`Assets/`、`licenses/`、`browser-extension/`）的目录：发布态是数据根下的 `app/`（带 `LTools.app.json`），开发态是 `bin/<Config>/<TFM>/`。
+_不要用_：安装目录、数据目录
+
+**入口启动器**：
+发布态数据根根部的单文件 `LTools.exe`：只负责拉起 `app\LTools.exe`、原样转发命令行参数并透传退出码，与主程序共用 `requireAdministrator` 清单（只弹一次 UAC）；方便双击、旧快捷方式与旧自启任务。
+_不要用_：引导程序、壳、stub
 
 **配置域**：
 `configs/*.json` 的七个文件之一（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers`），
@@ -1052,7 +1060,7 @@ _不要用_：窗口特效、窗口外观、置顶开关（置顶只是其中一
 ## 进程
 
 **界面宿主**：
-跑所有窗口与局域网共享服务的普通权限进程（`UiHost.exe`，与 `LTools.exe` 同目录）。
+跑所有窗口与局域网共享服务的普通权限进程（`UiHost.exe`，与 `LTools.exe` 同在程序目录 `app/`）。
 窗口之所以不在主程序里，是因为主程序提权后收不到 Explorer 的拖放（UIPI），
 面板 / 速记 / 设置 / 截图 Pro / 编辑器 / 共享窗口都归它。
 _不要用_：共享助手、子进程、服务端、daemon、worker
@@ -1141,7 +1149,8 @@ _不要用_：运行记录、执行日志、历史日志、执行历史
 | 运行期截图 / 辅助工具截图 | 前者是「截图」步骤的输出（下次运行即清空）；后者是辅助工具里手动截的 png（`cache/info-helper/`，留最近 30 张） |
 | 预设组 / 绑定 / 播种 | 组的容器 / 组里的一条组合键 / 按版本门写入默认组的行为 |
 | 暂存区 / 草稿 / 采纳 | 面板左栏那页与 设置 →「动作 → 暂存区」列表 / AI 写的候选动作 / 把草稿变成正式动作 |
-| LTools 目录 / 数据根 | 同一个地方的两种叫法：**界面上叫「LTools 目录」**（dev 是仓库根、安装版是 exe 同级，`configs/` `actions/` `resources/` `速记/` 都在这一层）；代码里叫数据根（`AppPaths.DataRoot`） |
+| LTools 目录 / 数据根 | 同一个地方的两种叫法：**界面上叫「LTools 目录」**（dev 是仓库根、发布版是 `app/` 程序的上级目录，`configs/` `actions/` `resources/` `速记/` 都在这一层；程序文件在数据根下的 `app/`）；代码里叫数据根（`AppPaths.DataRoot`） |
+| 程序目录 / 数据根 | 程序目录是发布态数据根下的 `app/`（exe、dll、随包资源，带 `LTools.app.json`）；数据根是它的上级（运行期数据、本机 `LTools.json` 锚点与根部入口启动器 `LTools.exe`） |
 | 配置域 | 里面那七个 `configs/*.json` |
 | 解析基准 | 相对工作目录按哪儿算：自动（先动作目录，再 LTools 目录）/ 动作目录 / LTools 目录；绝对路径不受影响 |
 | 动作目录 / 工作区 | 动作自己的目录（采纳后 `actions/<id>/`，草稿时 `staging/<id>/`）/ 其中 `files/`——脚本、素材与相对工作目录都落在这里，草稿与采纳后是同一个位置 |

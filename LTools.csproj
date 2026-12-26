@@ -98,6 +98,14 @@
     <None Remove="BrowserHost\**" />
     <Content Remove="BrowserHost\**" />
     <EmbeddedResource Remove="BrowserHost\**" />
+    <!-- Launcher 是数据根根部的入口启动器（独立 WinExe，发布到 publish 根），源码不要卷进主程序。 -->
+    <Compile Remove="Launcher\**" />
+    <Page Remove="Launcher\**" />
+    <ApplicationDefinition Remove="Launcher\**" />
+    <Resource Remove="Launcher\**" />
+    <None Remove="Launcher\**" />
+    <Content Remove="Launcher\**" />
+    <EmbeddedResource Remove="Launcher\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -199,6 +207,11 @@
          首次保存才在同级生成 configs/（见 Core/ConfigLocator + Config/ConfigBundle）。 -->
     <Content Include="LTools.example.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 发布布局标记：只进发布目录（发布包 app/LTools.app.json），不进开发 / 测试输出；
+         运行时 AppPaths 据此把 exe 所在 app/ 的上级目录认定为数据根（用户数据不得落进 app/）。 -->
+    <Content Include="LTools.app.json">
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
   </ItemGroup>
 
@@ -371,6 +384,12 @@
   <!-- 随包的 OCR 模型必须进发布目录：超小档（快速）与小档（默认）都靠它们开箱可用。
        少了小档不会报任何错，只会让「默认模型档」又变回要下载——用户看不出区别，
        只觉得设置页莫名其妙在要下载，所以在这里直接拦下。 -->
+  <!-- 发布布局标记必须随发布目录：少了它，运行时会把 app/ 当成数据根，用户数据会写进程序目录。 -->
+  <Target Name="AssertAppLayoutMarker" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
+    <Error Condition="!Exists('$(PublishDir)LTools.app.json')"
+           Text="发布目录里少了 LTools.app.json：运行时无法把 app/ 的上级目录认定为数据根。" />
+  </Target>
+
   <Target Name="AssertBundledOcrModels" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
     <ItemGroup>
       <_BundledOcr Include="det_tiny.onnx;rec_tiny.onnx;dict_tiny.txt" />

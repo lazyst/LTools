@@ -308,7 +308,7 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 
 `LTools.ScriptHost.exe`：
 
-- `asInvoker`，和 `LTools.exe` / `UiHost.exe` 同目录；开发构建由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，
+- `asInvoker`，和 `LTools.exe` / `UiHost.exe` 同在程序目录（发布态数据根下的 `app/`）；开发构建由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，
   发布由 `LTools.csproj` 的 `PublishScriptHost` 带上。
 - 由 `Native/ShellToken` 以 Explorer 令牌启动；找不到普通权限 Explorer 时报前置条件错误，
   **不会静默回退到提权**。

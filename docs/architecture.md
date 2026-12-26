@@ -17,11 +17,12 @@
   宿主 400ms 轮询、执行完删除）。**不要加第二套意图 IPC**。
   互斥体名带 `AppPaths.InstanceKey`（数据根路径哈希取 12 位）：开发版与发布版各用一套宿主，
   长期没退的旧目录宿主不会再把新版本的主程序挡在门外。
-- `UiHost.exe` 必须和 `LTools.exe` 同目录：开发构建由 `UiHost.csproj` 的 `CopyToAppFolder` 拷贝，
+- `UiHost.exe` 必须和 `LTools.exe` 同目录（发布态都在数据根下的 `app/`）：开发构建由 `UiHost.csproj` 的 `CopyToAppFolder` 拷贝，
   发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
 - `LTools.ScriptHost.exe` 同样必须同目录：开发由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，发布由
   `PublishScriptHost` 带上。它由 `Native/ShellToken` 用 Explorer 令牌启动，管道由宿主创建，
   父进程连接；句柄绑在 Job Object 上，LTools 退出时不留下孤儿。
+- `LTools.BrowserHost.exe` 同样从 `app/` 部署到 `%LOCALAPPDATA%\LTools\browser-host\<版本>\`（见 [browser.md](browser.md)）。
 - 宿主的 `ProjectReference` **不能加 `Private=false`**：主题按 `pack://application:,,,/LTools;component/Themes/Modern.xaml`
   加载，程序集不在 deps.json 里会启动即崩。
 
@@ -114,9 +115,20 @@
 
 ## 7. 数据根
 
-`AppPaths.DataRoot`：dev = 仓库根（含 `LTools.csproj`），prod = exe 同级。目录一律取 `AppPaths` 的属性，别现拼。
+`AppPaths.DataRoot`（界面上叫「LTools 目录」）的显式约定：
+
+- dev = 仓库根（含 `LTools.csproj`）；
+- 发布布局 = 程序目录 `<数据根>/app/` 的**上级目录**：数据根根部只放一个单文件入口启动器 `LTools.exe`（只拉起 `app\LTools.exe`、原样转发参数并透传退出码，与主程序共用 `requireAdministrator` 清单所以只弹一次 UAC）；实际程序文件全部在 `app/` 下并带 `app/LTools.app.json` 标记（只进发布物，不进开发 / 测试输出）：`LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` / `LTools.BrowserHost.exe`、dll、`runtime/`、`Assets/`、`Icon/`、`licenses/`、`browser-extension/`、`LTools.example.json` 全在 `app/` 下；
+- 无标记的测试工程 / 独立调试输出 = exe 所在目录（不是分发形态）；
+- `--selftest` 始终把数据根隔离到 `%TEMP%\ltools-selftest\data-*`（优先于以上规则）。
+
+`LTools.json` 只是配置锚点（文件可以不存在），不参与数据根定位；没有便携标记 / 环境变量 / 注册表第二套规则。目录一律取 `AppPaths` 的属性，别现拼；随包资源（`Assets/`、`runtime/`、`licenses/`、`browser-extension/`）取 `AppPaths.AppDirectory`，运行期数据取 `AppPaths.DataRoot`。
+
+旧布局（程序文件散落在数据根本身）不写迁移器、不静默删除用户文件：覆盖解压新版后旧根级 dll / `UiHost.exe` 等会留下（根部 `LTools.exe` 现在是合法启动器，不算旧布局残留），启动新版时只在日志写 WARN 提示手动清理旧程序文件（`configs/` `actions/` `resources/` `速记/` 等数据目录保留）。升级后可直接运行根部 `LTools.exe`（也可运行 `app\LTools.exe`）；旧快捷方式 / 旧自启任务指向根部 `LTools.exe` 仍能启动，首次运行后自启任务由 `AutoStartService.HealIfStale` 自动对齐到 `app\LTools.exe`。
 
 ```text
+LTools.exe           入口启动器（单文件；拉起 app\LTools.exe，转发参数并透传退出码）
+app/                 程序目录（LTools.exe / UiHost.exe / LTools.ScriptHost.exe / LTools.BrowserHost.exe、dll、运行时、随包资源、LTools.app.json）
 configs/            七个域文件
 actions/<id>/       action.json + files/ + history/
 subactions/<id>.json
@@ -178,7 +190,7 @@ Windows SDK 投影等带进启动路径）。
 - 别在链路读循环上同步等对端；处理器一律投线程池，回 UI 用 `Ui.Enqueue`。
 - 别在宿主里直接 `ConfigStore.AddAction` / `PanelLibrary.Save` 之类写动作结构（除面板结构本身就是宿主属主）。
 - 新增第八个配置域：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
-- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。
+- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行；运行期目录 / 根级文件同步 `tools/release-package.ps1` 的清单（否则打包校验会漏）。
 
 ## 11. 内存优化与待办
 

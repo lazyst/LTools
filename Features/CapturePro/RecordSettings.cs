@@ -37,7 +37,7 @@ internal static class RecordSettings
 
         try
         {
-            // 锚点跟 ConfigStore 走：开发时是仓库根、发布后是 exe 同级，
+            // 锚点跟 ConfigStore 走：开发时是仓库根、发布后是 app/ 的上级数据根，
             // 冒烟把 ConfigStore.ConfigPath 指到临时目录时也就写到那儿。
             string anchor = ConfigStore.ConfigPath;
             if (string.IsNullOrEmpty(anchor)) SettingsStore.Modify(file => file.Record = normalized);

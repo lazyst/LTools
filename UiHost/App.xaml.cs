@@ -116,6 +116,7 @@ public partial class App : Application
         AppLog.Info("UiHost",
             $"界面宿主已启动（{intent ?? "show"}，端口 {options.Port}，运行中 {options.Running}，" +
             $"DPI 感知 {DpiInitializer.ProcessAwareness()}）");
+        AppLog.Info("UiHost", $"数据目录 {AppPaths.DataRoot}，程序目录 {AppPaths.AppDirectory}");
 
         // 起链路服务端（很快）+ 后台只读加载配置（重活，别拖住窗口首帧）。
         StartLink();

@@ -19,6 +19,8 @@
     <!-- 协议只有一份：与主程序链接同一份源码，避免帧格式 / host 名漂移。 -->
     <Compile Include="..\Features\Browser\BrowserFrames.cs" Link="Shared\BrowserFrames.cs" />
     <Compile Include="..\Features\Browser\BrowserProtocol.cs" Link="Shared\BrowserProtocol.cs" />
+    <!-- 数据根布局规则只有一份：browser-host.json 缺失时与主程序 / 宿主用同一套 AppPaths.DataRoot。 -->
+    <Compile Include="..\Core\AppPaths.cs" Link="Shared\AppPaths.cs" />
   </ItemGroup>
 
   <!-- 开发构建：把 Host exe 也放到 LTools 的输出目录，扩展才能找到它。 -->

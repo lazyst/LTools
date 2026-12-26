@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\LTools.Version.props" />
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LTools</AssemblyName>
+    <RootNamespace>LTools.Launcher</RootNamespace>
+    <ApplicationManifest>..\app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Icon\LTools.ico</ApplicationIcon>
+    <Version>$(LToolsVersion)</Version>
+    <AssemblyVersion>$(LToolsVersion).0</AssemblyVersion>
+    <!-- 发布时单文件自包含 + 裁剪（实际发布还传 DebugType=none / DebugSymbols=false）：
+         数据根根部只留一个 LTools.exe，不再散落运行时 dll / json / pdb。 -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+</Project>

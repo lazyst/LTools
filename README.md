@@ -36,12 +36,14 @@
 
 到 [Releases](https://github.com/lazyst/LTools/releases) 下载 `LTools-<版本>-win-x64.zip` 或 `.7z`；`.7z` 更小，Windows 11 24H2+ 可直接解压，旧系统需 7-Zip。
 
-1. 解压到任意目录，不要放 `Program Files`；配置与数据写在程序目录。
-2. 双击 `LTools.exe`，会弹 UAC：全局钩子与注入需要管理员权限；窗口进程 `UiHost.exe` 以普通权限运行。
+1. 解压到任意目录，不要放 `Program Files`；解压出的目录是**数据根**，根部有入口启动器 `LTools.exe` 与程序目录 `app/`。
+2. 双击根部的 `LTools.exe`（也可运行 `app\LTools.exe`），会弹一次 UAC：全局钩子与注入需要管理员权限；窗口进程 `UiHost.exe` 以普通权限运行。
 3. 启动后托盘出现图标，`CapsLock+\` 打开设置。
 
-- **同目录**：`LTools.exe`、`UiHost.exe`、`LTools.ScriptHost.exe`、`LTools.BrowserHost.exe`；`browser-extension/`、`runtime/`（AutoHotkey、ffmpeg）、`snow_stitch_images_c.dll`、`licenses/`。
-- **数据目录**：`configs/`、`actions/`、`subactions/`、`staging/`、`速记/`、`captures/`、`pins/`、`guides/`、`state/`、`resources/`、`icons/`、`cache/`、`logs/`、`trash/`、`backups/`、`ai/`、`api/`、`share/`、`browser/`、`ocr-models/`、`ui-host/`。
+- **入口启动器**：根部 `LTools.exe` 是单文件启动器，只负责拉起 `app\LTools.exe` 并原样转发命令行参数 / 退出码；旧快捷方式、旧自启任务指向根部 `LTools.exe` 仍可直接启动。
+- **程序目录 `app/`**：`LTools.exe`、`UiHost.exe`、`LTools.ScriptHost.exe`、`LTools.BrowserHost.exe`、dll、`LTools.app.json`、`browser-extension/`、`runtime/`（AutoHotkey、ffmpeg）、`Assets/`、`Icon/`、`licenses/`、`snow_stitch_images_c.dll`。
+- **数据目录**（数据根下，与 `app/` 同级）：`configs/`、`actions/`、`subactions/`、`staging/`、`速记/`、`captures/`、`pins/`、`guides/`、`state/`、`resources/`、`icons/`、`cache/`、`logs/`、`trash/`、`backups/`、`ai/`、`api/`、`share/`、`browser/`、`ocr-models/`、`ui-host/`。
+- **从旧版升级**：解压覆盖后可直接运行根部 `LTools.exe`（也可运行 `app\LTools.exe`）；旧版散落在数据根根目录的 `UiHost.exe` / dll / `runtime/` / `Assets/` 等旧程序文件可手动清理，但保留 `configs/`、`actions/`、`resources/`、`速记/` 等数据目录。
 - **便携与平台**：自包含 .NET 10 运行时；升级覆盖不覆盖已有配置；支持 Windows 10（2004+）/ 11 x64。
 
 ## 快速上手
@@ -101,12 +103,13 @@
 dotnet build -p:NoWin32Manifest=true   # 开发构建（免 UAC）
 dotnet build -c Release                # Release 构建
 LTools.exe --selftest                  # 纯逻辑门禁
-dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish
-# 正式发版另加 ReadyToRun
-dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=false -o publish
+dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish/app
+dotnet publish Launcher\LTools.Launcher.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:DebugSymbols=false -o publish
+# 正式发版第一条另加 ReadyToRun；启动器命令不变
+dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:DebugSymbols=false -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=false -o publish/app
 ```
 
-- 目标框架 `net10.0-windows10.0.19041.0`，输出在 `bin/<配置>/net10.0-windows10.0.19041.0/`；构建会把三个宿主 exe 复制到输出目录。
+- 目标框架 `net10.0-windows10.0.19041.0`，输出在 `bin/<配置>/net10.0-windows10.0.19041.0/`；构建会把三个宿主 exe 复制到输出目录；根启动器项目 `Launcher/` 也在解决方案里，构建会一起产出。
 - 没有 `dotnet test`：纯逻辑进 `--selftest`；真窗口 / 注入 / 进程在 `tests/` 冒烟工程（`cd tests/<工程>; dotnet build -v q; dotnet run --no-build [段名]`），清单见 [tests/README.md](tests/README.md)。详见 [build.md](docs/build.md)、[testing.md](docs/testing.md)。
 
 ## 文档地图

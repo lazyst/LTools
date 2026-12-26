@@ -102,7 +102,8 @@
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
   （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。
-- 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
+- 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）；
+  `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们。
   `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌与审计）。这些文件受
   `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。

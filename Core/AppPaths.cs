@@ -18,11 +18,18 @@ internal enum WorkdirBase
 
 /// <summary>
 /// 应用自身的目录约定。
-/// <see cref="AppDirectory"/> 是 exe 所在目录；<see cref="DataRoot"/> 是用户数据（配置 / 资源目录 / 速记）的共同根：
-/// dev 为仓库根（与 <see cref="ConfigLocator"/> 一致），prod 为 exe 同级。界面上叫它「LTools 目录」。
+/// <see cref="AppDirectory"/> 是 exe 所在目录（开发态 bin/&lt;Config&gt;/&lt;TFM&gt;/，发布态数据根下的 <c>app/</c>）；
+/// <see cref="DataRoot"/> 是用户数据（配置 / 资源目录 / 速记）的共同根：
+/// dev 为仓库根（与 <see cref="ConfigLocator"/> 一致），发布态为 <c>app/</c> 的上级目录。界面上叫它「LTools 目录」。
 /// </summary>
 internal static class AppPaths
 {
+    /// <summary>发布布局标记：只随发布包放在程序目录（<c>app/LTools.app.json</c>），表示其上级目录是数据根。</summary>
+    public const string AppLayoutMarkerName = "LTools.app.json";
+
+    /// <summary>发布布局的程序目录名（数据根下的 <c>app/</c>）。</summary>
+    public const string AppLayoutDirName = "app";
+
     /// <summary>应用所在目录（exe 同级）。</summary>
     public static string AppDirectory => Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
 
@@ -33,8 +40,59 @@ internal static class AppPaths
     /// <summary>开发布局：仓库根含 LTools.csproj。</summary>
     public static bool IsDevLayout => File.Exists(Path.Combine(RepoRoot, "LTools.csproj"));
 
-    /// <summary>用户数据根：dev=仓库根，prod=exe 同级；自测时隔离到临时目录（见 <see cref="IsolateDataRoot"/>）。</summary>
-    public static string DataRoot => _isolatedRoot ?? (IsDevLayout ? RepoRoot : AppDirectory);
+    /// <summary>发布布局：程序目录里有 <see cref="AppLayoutMarkerName"/>（仅发布包携带），数据根取它的上级目录。</summary>
+    public static bool IsAppLayout =>
+        !IsDevLayout && File.Exists(Path.Combine(AppDirectory, AppLayoutMarkerName));
+
+    /// <summary>
+    /// 用户数据根：dev=仓库根；发布布局（exe 在 <c>&lt;数据根&gt;/app/</c> 且带 <c>LTools.app.json</c>）=上级目录；
+    /// 其它（测试工程输出 / 独立调试拷贝）=exe 同级；自测时隔离到临时目录（见 <see cref="IsolateDataRoot"/>）。
+    /// </summary>
+    public static string DataRoot => _isolatedRoot
+        ?? ResolveDataRoot(AppDirectory, RepoRoot, IsDevLayout,
+            File.Exists(Path.Combine(AppDirectory, AppLayoutMarkerName)));
+
+    /// <summary>
+    /// 数据根解析的唯一规则（纯函数，供自测直接断言）：
+    /// 开发布局优先（仓库根），其次发布标记（<c>app/</c> 的上级），无标记回退 exe 所在目录。
+    /// </summary>
+    internal static string ResolveDataRoot(string appDirectory, string repoRoot,
+        bool isDevLayout, bool hasAppLayoutMarker)
+    {
+        if (isDevLayout)
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoRoot));
+
+        string appDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDirectory));
+        if (hasAppLayoutMarker)
+        {
+            string? parent = Path.GetDirectoryName(appDir);
+            if (!string.IsNullOrEmpty(parent))
+                return Path.TrimEndingDirectorySeparator(parent);
+        }
+
+        return appDir;
+    }
+
+    /// <summary>
+    /// 旧布局残留检测：新布局下数据根根部若还留着旧的程序文件，只用于启动日志 WARN，绝不删除 / 移动用户文件。
+    /// </summary>
+    internal static List<string> FindLegacyRootResidue(string dataRoot)
+    {
+        // 根部的 LTools.exe 是合法入口启动器（只拉起 app\LTools.exe），不算旧布局残留。
+        string[] names =
+        {
+            "UiHost.exe", "LTools.ScriptHost.exe", "LTools.BrowserHost.exe",
+            "LTools.dll", "LTools.deps.json", "LTools.runtimeconfig.json",
+            "UiHost.dll", "LTools.ScriptHost.dll", "LTools.BrowserHost.dll", "LTools.example.json",
+        };
+        var found = new List<string>();
+        foreach (string name in names)
+        {
+            if (File.Exists(Path.Combine(dataRoot, name)))
+                found.Add(name);
+        }
+        return found;
+    }
 
     private static string? _isolatedRoot;
 

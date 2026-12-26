@@ -27,6 +27,9 @@ internal static class HelperSuite
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "自测数据根隔离到临时目录，不写 exe 目录", SelftestDataRootIsolated));
+        cases.Add(new("helpers", "数据根布局：发布 app/ 标记 / 开发仓库根 / 无标记回退", AppLayoutDataRootResolution));
+        cases.Add(new("helpers", "旧布局程序文件残留检测（只告警不删除）", LegacyRootResidueDetection));
+        cases.Add(new("helpers", "发布目录实测：app 布局标记与随包资源路径", PublishedLayoutPaths));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
         cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
@@ -253,6 +256,113 @@ internal static class HelperSuite
             "数据根不是 exe 所在目录");
         Check.False(root.StartsWith(appDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
             "数据根不在 exe 所在目录之下");
+    }
+
+    /// <summary>
+    /// 数据根解析的唯一规则：发布包 <c>&lt;数据根&gt;/app/</c> 带 <c>LTools.app.json</c> 时取上级目录；
+    /// 开发布局（仓库根含 LTools.csproj）优先；无标记的测试 / 调试输出退回 exe 目录。
+    /// </summary>
+    private static void AppLayoutDataRootResolution()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "layout-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string repo = Path.Combine(root, "repo");
+            string app = Path.Combine(repo, "app");
+            Directory.CreateDirectory(app);
+            File.WriteAllText(Path.Combine(app, AppPaths.AppLayoutMarkerName), "{\"layout\":\"data-root/app\"}");
+
+            string expectedRepo = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo));
+            Check.Equal(expectedRepo, AppPaths.ResolveDataRoot(app, repo, isDevLayout: false, hasAppLayoutMarker: true),
+                "发布布局：app/ 的上级是数据根");
+            Check.Equal(expectedRepo,
+                AppPaths.ResolveDataRoot(app + Path.DirectorySeparatorChar, repo, isDevLayout: false, hasAppLayoutMarker: true),
+                "尾随分隔符不影响数据根");
+            Check.Equal(expectedRepo, AppPaths.ResolveDataRoot(app, repo, isDevLayout: true, hasAppLayoutMarker: true),
+                "开发布局优先于发布标记");
+            Check.Equal(Path.TrimEndingDirectorySeparator(Path.GetFullPath(app)),
+                AppPaths.ResolveDataRoot(app, repo, isDevLayout: false, hasAppLayoutMarker: false),
+                "无发布标记：退回 exe 所在目录");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>旧布局残留检测只读文件名、不删除任何文件；新布局启动日志据此 WARN。</summary>
+    private static void LegacyRootResidueDetection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "legacy-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(root);
+            Check.Equal(0, AppPaths.FindLegacyRootResidue(root).Count, "干净数据根没有旧程序残留");
+
+            // 根部的 LTools.exe 是合法入口启动器，不再算旧布局残留。
+            File.WriteAllText(Path.Combine(root, "LTools.exe"), "");
+            File.WriteAllText(Path.Combine(root, "UiHost.exe"), "");
+            File.WriteAllText(Path.Combine(root, "LTools.dll"), "");
+            File.WriteAllText(Path.Combine(root, "LTools.ScriptHost.exe"), "");
+            File.WriteAllText(Path.Combine(root, "configs-marker.txt"), "");
+            var found = AppPaths.FindLegacyRootResidue(root);
+            Check.False(found.Contains("LTools.exe"), "根部 LTools.exe 是合法启动器，不报旧布局残留");
+            Check.True(found.Contains("UiHost.exe") && found.Contains("LTools.dll") && found.Contains("LTools.ScriptHost.exe"),
+                "识别数据根下的旧版散落程序文件");
+            Check.Equal(3, found.Count, "只报旧版程序文件，不误报启动器 / 其它文件");
+            Check.True(File.Exists(Path.Combine(root, "LTools.exe")), "检测不删除 / 不移动用户文件");
+            Check.Equal(0, AppPaths.FindLegacyRootResidue(Path.Combine(root, "app")).Count, "app/ 目录内不报旧布局残留");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// 在带 <c>LTools.app.json</c> 的发布目录运行时，确认实际布局识别为 <c>app/</c> 的上级，
+    /// 且随包资源（OCR / 扩展 / 许可证 / 运行时）仍从程序目录读取；开发构建跳过。
+    /// </summary>
+    private static void PublishedLayoutPaths()
+    {
+        string marker = Path.Combine(AppPaths.AppDirectory, AppPaths.AppLayoutMarkerName);
+        if (!File.Exists(marker))
+        {
+            Check.Note("当前不是带 LTools.app.json 的发布目录（开发构建 / 测试工程），跳过发布布局实测");
+            return;
+        }
+
+        Check.True(AppPaths.IsAppLayout, "带标记的程序目录识别为发布布局");
+        string expected = Path.GetFullPath(Path.Combine(AppPaths.AppDirectory, ".."));
+        Check.Equal(Path.TrimEndingDirectorySeparator(expected),
+            AppPaths.ResolveDataRoot(AppPaths.AppDirectory, AppPaths.RepoRoot, isDevLayout: false, hasAppLayoutMarker: true),
+            "发布布局数据根 = app/ 的上级目录");
+        string isolatedBase = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "ltools-selftest")) + Path.DirectorySeparatorChar;
+        Check.True(Path.GetFullPath(AppPaths.DataRoot).StartsWith(isolatedBase, StringComparison.OrdinalIgnoreCase),
+            "自测隔离优先于发布布局");
+        Check.True(Directory.Exists(Path.Combine(AppPaths.AppDirectory, "Assets", "Ocr", "ppocrv6")),
+            "随包 OCR 模型在程序目录 Assets 下");
+        Check.True(File.Exists(Path.Combine(AppPaths.AppDirectory, "browser-extension", "manifest.json")),
+            "随包浏览器扩展在程序目录 browser-extension 下");
+        Check.True(Directory.Exists(Path.Combine(AppPaths.AppDirectory, "licenses")), "许可证在程序目录 licenses 下");
+        Check.True(Directory.Exists(Path.Combine(AppPaths.AppDirectory, "runtime", "autohotkey")),
+            "随包运行时在程序目录 runtime 下");
+        Check.True(File.Exists(Path.Combine(AppPaths.AppDirectory, "UiHost.exe")), "UiHost.exe 与 LTools.exe 同在程序目录");
+        Check.True(File.Exists(Path.Combine(AppPaths.AppDirectory, "LTools.ScriptHost.exe")),
+            "LTools.ScriptHost.exe 与 LTools.exe 同在程序目录");
+        Check.True(File.Exists(Path.Combine(AppPaths.AppDirectory, "LTools.BrowserHost.exe")),
+            "LTools.BrowserHost.exe 与 LTools.exe 同在程序目录");
+        string rootDir = Path.GetFullPath(Path.Combine(AppPaths.AppDirectory, ".."));
+        string launcher = Path.Combine(rootDir, "LTools.exe");
+        Check.True(File.Exists(launcher), "数据根根部有入口启动器 LTools.exe");
+        if (File.Exists(launcher))
+        {
+            string manifestText = Encoding.ASCII.GetString(File.ReadAllBytes(launcher));
+            Check.True(manifestText.Contains("requireAdministrator", StringComparison.Ordinal),
+                "根部启动器声明 requireAdministrator（与主程序一致，避免双重 UAC）");
+            Check.False(manifestText.Contains("level=\"asInvoker\"", StringComparison.Ordinal),
+                "根部启动器不能是 asInvoker");
+        }
     }
 
     /// <summary>

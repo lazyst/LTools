@@ -193,6 +193,19 @@ public partial class App : Application
             $"管理员={Environment.IsPrivilegedProcess} · 进程 {Environment.ProcessId} · " +
             $"DPI 感知 {DpiInitializer.ProcessAwareness()}");
         AppLog.Info("App", $"数据目录 {AppPaths.DataRoot}");
+        AppLog.Info("App", $"程序目录 {AppPaths.AppDirectory}");
+        if (AppPaths.IsAppLayout)
+        {
+            // 旧布局升级：旧的根级 exe / dll 留在数据根不自动删（不静默删用户文件），只提示清理。
+            var legacyResidue = AppPaths.FindLegacyRootResidue(AppPaths.DataRoot);
+            if (legacyResidue.Count > 0)
+            {
+                AppLog.Warn("App",
+                    $"数据根下仍有旧版散落的程序文件（{string.Join("、", legacyResidue)}）：" +
+                    $"当前程序位于 {AppPaths.AppDirectory}，请从数据根根部的 LTools.exe（或 app\\LTools.exe）启动；" +
+                    "旧程序文件可手动删除，但不要删 configs / actions / resources / 速记 等数据目录。");
+            }
+        }
         AppLog.Info("App", $"配置文件 {LTools.Config.ConfigBundle.ConfigDir(cfgPath)}（锚点 {Path.GetFileName(cfgPath)}）");
 
         // 配置读坏时每次启动都会留一份 .bad- 副本，只保留最近 3 份，避免反复失败时越积越多。

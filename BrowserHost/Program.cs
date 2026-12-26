@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Features.Browser;
 
 namespace LTools.BrowserHost;
@@ -72,7 +73,7 @@ internal static class Program
 
     /// <summary>
     /// 数据根：安装器把 LTools 的数据根写进 exe 同目录的 <c>browser-host.json</c>；
-    /// 没有就退回 exe 目录（便携版 / 开发时够用）。
+    /// 没有就按 <see cref="AppPaths.DataRoot"/> 的布局规则解析（发布布局 = app/ 的上级；开发 / 调试 = exe 目录）。
     /// </summary>
     private static string ResolveDataRoot()
     {
@@ -91,7 +92,7 @@ internal static class Program
             // 坏配置按没有处理，别让 Host 起不来。
         }
 
-        return exeDir;
+        return AppPaths.DataRoot;
     }
 
     private static void Log(string message)

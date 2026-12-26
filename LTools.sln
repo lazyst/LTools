@@ -17,6 +17,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "BrowserHost", "BrowserHost"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LTools.BrowserHost", "BrowserHost\LTools.BrowserHost.csproj", "{83FAAD0B-0385-4CF0-ACE4-0F8093F08231}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Launcher", "Launcher", "{740C5202-8AD2-6D86-0CA9-F95B1A2D697C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LTools.Launcher", "Launcher\LTools.Launcher.csproj", "{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +91,18 @@ Global
 		{83FAAD0B-0385-4CF0-ACE4-0F8093F08231}.Release|x64.Build.0 = Release|Any CPU
 		{83FAAD0B-0385-4CF0-ACE4-0F8093F08231}.Release|x86.ActiveCfg = Release|Any CPU
 		{83FAAD0B-0385-4CF0-ACE4-0F8093F08231}.Release|x86.Build.0 = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|x64.Build.0 = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Debug|x86.Build.0 = Debug|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|x64.ActiveCfg = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|x64.Build.0 = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|x86.ActiveCfg = Release|Any CPU
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -94,5 +110,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{4671150B-67BC-4AF4-8B0C-198F44A798ED} = {3C4FCE86-20A0-3C6E-EB25-20A70C298191}
 		{83FAAD0B-0385-4CF0-ACE4-0F8093F08231} = {D879DBB1-1687-6BC1-1171-AC79C8D45379}
+		{A5FA48B3-4C0A-454F-8D6D-450BED9713AA} = {740C5202-8AD2-6D86-0CA9-F95B1A2D697C}
 	EndGlobalSection
 EndGlobal

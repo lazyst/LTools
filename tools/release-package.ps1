@@ -2,11 +2,13 @@
 #   ./tools/release-package.ps1 -Phase Selftest
 #   ./tools/release-package.ps1 -Phase Pack -Version v2.6.84
 #
-# 约束：
+# 布局约定：
+# - publish（数据根）根部只允许两样东西：app/ 目录与单文件入口启动器 LTools.exe；
+#   全部实际程序文件在 publish/app/ 下并带 LTools.app.json，数据根根部不允许散落 dll / json / 运行期数据。
 # - publish 只作为「用户最终拿到的二进制」被直接自测；自测的数据根由 LTools 自己隔离到 %TEMP%，
 #   这里再比对自测前后的目录快照，publish 必须零新增、零改动、零运行期数据。
-# - staging 只按白名单组装应用文件，空语言目录 / 运行期目录不进包。
-# - zip 与 7z 生成后逐条检查包内路径，出现 configs / logs / actions / ai / cache / staging 等
+# - staging 按白名单组装应用文件，空语言目录 / 运行期目录不进包；最终压缩包只有 LTools/LTools.exe + LTools/app/...。
+# - zip 与 7z 生成后逐条检查包内路径，出现根级散落文件、configs / logs / actions / ai / cache / staging 等
 #   运行期路径或临时文件直接失败，不依赖人工记得清理。
 param(
     [Parameter(Mandatory = $true)]
@@ -22,6 +24,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+$AppDirName = 'app'
+$AppLayoutMarker = 'LTools.app.json'
+$RootLauncherName = 'LTools.exe'
+
 # 数据根下的运行期目录（与 Core/AppPaths.cs 的属性一一对应；新增用户数据目录时同步这里）。
 $RuntimeDirs = @(
     'configs', 'logs', 'actions', 'ai', 'api', 'staging', 'ui-host', 'cache', 'browser',
@@ -34,13 +40,14 @@ $RuntimeRootFiles = @(
     'LTools.json', 'CapsLock++.json', 'browser-host.json', 'disable-auto-trigger.txt'
 )
 
-# publish 中允许进入发布包的非空顶层目录；空目录（如清理卫星程序集后留下的语言目录）不进包。
-$AllowedPublishDirs = @(
+# publish/app 中允许进入发布包的非空顶层目录；空目录（如清理卫星程序集后留下的语言目录）不进包。
+$AllowedAppDirs = @(
     'Assets', 'browser-extension', 'Icon', 'licenses', 'runtime', 'zh-Hans'
 )
 
 $RequireEntries = @(
-    'LTools.exe', 'UiHost.exe', 'LTools.ScriptHost.exe', 'LTools.BrowserHost.exe', 'LTools.example.json'
+    'LTools.exe', 'UiHost.exe', 'LTools.ScriptHost.exe', 'LTools.BrowserHost.exe',
+    'LTools.example.json', $AppLayoutMarker
 )
 
 function Get-FullPath([string]$Path) {
@@ -87,6 +94,42 @@ function Assert-CleanTree([string]$Root, [string]$Label) {
     }
 }
 
+function Assert-PublishLayout([string]$Root, [string]$Label) {
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        throw "$Label 目录不存在：$Root"
+    }
+    $rootFull = (Get-FullPath $Root).TrimEnd('\')
+    $entries = @(Get-ChildItem -LiteralPath $rootFull -Force)
+    $appEntry = @($entries | Where-Object { $_.PSIsContainer -and $_.Name -ieq $AppDirName })
+    $launcherEntry = @($entries | Where-Object { -not $_.PSIsContainer -and $_.Name -ieq $RootLauncherName })
+    if ($entries.Count -ne 2 -or $appEntry.Count -ne 1 -or $launcherEntry.Count -ne 1) {
+        $names = ($entries | ForEach-Object { $_.Name }) -join ', '
+        throw "$Label 必须且只能有 $AppDirName/ 目录与 $RootLauncherName 启动器（其余文件 / 目录不得散落在根部）：实际 [$names]"
+    }
+    if ($launcherEntry[0].Length -le 0) {
+        throw "$Label 根部启动器 $RootLauncherName 是空文件"
+    }
+
+    $appDir = Join-Path $rootFull $AppDirName
+    Assert-CleanTree $appDir "$Label/$AppDirName"
+
+    foreach ($required in $RequireEntries) {
+        $file = Join-Path $appDir $required
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "$Label/$AppDirName 缺少必需文件：$required"
+        }
+    }
+
+    Get-ChildItem -LiteralPath $appDir -Directory -Force | ForEach-Object {
+        if ($AllowedAppDirs -contains $_.Name) { return }
+        if (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File | Select-Object -First 1) {
+            throw "$Label/$AppDirName 出现未登记的顶层目录「$($_.Name)」且非空：确认它是否随包资源，是则更新 tools/release-package.ps1 白名单，否则从发布目录清理掉。"
+        }
+    }
+
+    return $appDir
+}
+
 function Get-TreeSnapshot([string]$Root) {
     $rootFull = (Get-FullPath $Root).TrimEnd('\')
     $items = foreach ($item in Get-ChildItem -LiteralPath $rootFull -Recurse -Force | Sort-Object FullName) {
@@ -103,56 +146,73 @@ function Get-TreeSnapshot([string]$Root) {
 function Assert-ArchiveEntries([string[]]$Entries, [string]$Label) {
     $violations = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $seenRootLauncher = $false
 
     foreach ($entry in $Entries) {
         if ([string]::IsNullOrWhiteSpace($entry)) { continue }
-        $path = ($entry -replace '/', '\').TrimEnd('\')
+        $raw = $entry -replace '/', '\'
+        $isDirEntry = $raw.EndsWith('\')
+        $path = $raw.TrimEnd('\')
         if ($path.Length -eq 0 -or $path -ieq 'LTools') { continue }
         if (-not $path.StartsWith('LTools\', [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "$Label 条目不在 LTools\ 下：$entry"
         }
         $rel = $path.Substring(7)
         if ($rel.Length -eq 0) { continue }
-        [void]$seen.Add($rel)
 
-        $first = ($rel -split '\\', 2)[0]
+        if ($rel -ieq $AppDirName) { continue }
+        if ($rel -ieq $RootLauncherName) {
+            if ($isDirEntry) { throw "$Label 根级 $RootLauncherName 必须是启动器文件，不能是目录：$entry" }
+            $seenRootLauncher = $true
+            continue
+        }
+        if (-not $rel.StartsWith($AppDirName + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "$Label 出现 LTools\ 根级散落条目（只允许 LTools\$RootLauncherName 与 LTools\$AppDirName\ 程序文件）：$entry"
+        }
+        if (-not $isDirEntry) { [void]$seen.Add($rel) }
+
+        $inside = $rel.Substring($AppDirName.Length + 1)
+        if ($inside.Length -eq 0) { continue }
+        $first = ($inside -split '\\', 2)[0]
         if ($RuntimeDirs -contains $first) {
-            [void]$violations.Add($rel)
+            [void]$violations.Add($inside)
             continue
         }
-        if (($rel.IndexOf('\') -lt 0) -and (($RuntimeRootFiles -contains $rel) -or ($rel -match '^LTools\.json(\.|$)'))) {
-            [void]$violations.Add($rel)
+        if (($inside.IndexOf('\') -lt 0) -and
+            (($RuntimeRootFiles -contains $inside) -or ($inside -match '^LTools\.json(\.|$)'))) {
+            [void]$violations.Add($inside)
             continue
         }
-        $leaf = [System.IO.Path]::GetFileName($rel)
+        $leaf = [System.IO.Path]::GetFileName($inside)
         if (Get-TempFilePatternMatch $leaf) {
-            [void]$violations.Add($rel)
+            [void]$violations.Add($inside)
         }
     }
 
     if ($violations.Count -gt 0) {
         throw "$Label 含运行期 / 配置 / 日志数据，拒绝发布：`n  - $($violations -join "`n  - ")"
     }
+    if (-not $seenRootLauncher) {
+        throw "$Label 缺少根级入口启动器：LTools\$RootLauncherName"
+    }
     foreach ($required in $RequireEntries) {
-        if (-not $seen.Contains($required)) {
-            throw "$Label 缺少必需文件：$required"
+        $expected = "$AppDirName\$required"
+        if (-not $seen.Contains($expected)) {
+            throw "$Label 缺少必需文件：$expected"
         }
     }
 }
 
 function Invoke-Selftest {
     $publish = Get-FullPath $PublishDir
-    Assert-CleanTree $publish 'publish'
-    $exe = Join-Path $publish 'LTools.exe'
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-        throw "发布目录缺少 LTools.exe：$exe"
-    }
+    $appDir = Assert-PublishLayout $publish 'publish'
+    $exe = Join-Path $appDir 'LTools.exe'
 
     $before = Get-TreeSnapshot $publish
     $report = Join-Path $env:TEMP 'ltools-selftest/report.txt'
     Remove-Item -LiteralPath $report -Force -ErrorAction SilentlyContinue
 
-    Write-Host "自测发布目录二进制：$exe（数据根隔离到 %TEMP%\\ltools-selftest）"
+    Write-Host "自测发布目录二进制：$exe（数据根隔离到 %TEMP%\ltools-selftest；发布布局 app/）"
     $proc = Start-Process -FilePath $exe -ArgumentList '--selftest' -Wait -PassThru -NoNewWindow
     if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
     if ($proc.ExitCode -ne 0) {
@@ -167,7 +227,7 @@ function Invoke-Selftest {
         }) -join "`n  "
         throw "自测改动了待打包的发布目录（发布目录必须与自测前逐文件一致）：`n  $detail"
     }
-    Assert-CleanTree $publish 'publish（自测后）'
+    [void](Assert-PublishLayout $publish 'publish（自测后）')
     Write-Host '发布目录自测通过：publish 零新增 / 零改动 / 零运行期数据'
 }
 
@@ -176,33 +236,35 @@ function Invoke-Pack {
         throw 'Pack 阶段必须传 -Version（如 v2.6.84；CI 取 GITHUB_REF_NAME）'
     }
     $publish = Get-FullPath $PublishDir
-    Assert-CleanTree $publish 'publish'
+    $sourceApp = Assert-PublishLayout $publish 'publish'
 
     $stagingRoot = Get-FullPath $StagingDir
     if (Test-Path -LiteralPath $stagingRoot) {
         Remove-Item -LiteralPath $stagingRoot -Recurse -Force
     }
-    $stageApp = Join-Path $stagingRoot 'LTools'
+    $stageDataRoot = Join-Path $stagingRoot 'LTools'
+    $stageApp = Join-Path $stageDataRoot $AppDirName
     New-Item -ItemType Directory -Path $stageApp -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $publish $RootLauncherName) -Destination (Join-Path $stageDataRoot $RootLauncherName)
 
-    # 白名单组装：根级发布文件全保留（运行期文件已被 Assert-CleanTree 拦住），
+    # 白名单组装：程序目录根级文件全保留（运行期文件已被 Assert-PublishLayout 拦住），
     # 非空目录只拷明确登记的随包资源；出现未登记的非空顶层目录就报错，防新运行期目录混入。
-    Get-ChildItem -LiteralPath $publish -File -Force | ForEach-Object {
+    Get-ChildItem -LiteralPath $sourceApp -File -Force | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $stageApp $_.Name)
     }
-    foreach ($name in $AllowedPublishDirs) {
-        $src = Join-Path $publish $name
+    foreach ($name in $AllowedAppDirs) {
+        $src = Join-Path $sourceApp $name
         if (Test-Path -LiteralPath $src -PathType Container) {
             Copy-Item -LiteralPath $src -Destination (Join-Path $stageApp $name) -Recurse
         }
     }
-    Get-ChildItem -LiteralPath $publish -Directory -Force | ForEach-Object {
-        if ($AllowedPublishDirs -contains $_.Name) { return }
+    Get-ChildItem -LiteralPath $sourceApp -Directory -Force | ForEach-Object {
+        if ($AllowedAppDirs -contains $_.Name) { return }
         if (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File | Select-Object -First 1) {
-            throw "发布目录出现未登记的顶层目录「$($_.Name)」且非空：确认它是否随包资源，是则更新 tools/release-package.ps1 白名单，否则从 publish 清理掉。"
+            throw "发布目录出现未登记的顶层目录「$($_.Name)」且非空：确认它是否随包资源，是则更新 tools/release-package.ps1 白名单，否则从发布目录清理掉。"
         }
     }
-    Assert-CleanTree $stageApp 'staging/LTools'
+    [void](Assert-PublishLayout $stageDataRoot 'staging/LTools')
 
     $outDir = Get-FullPath $OutputDir
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
@@ -210,7 +272,7 @@ function Invoke-Pack {
     $sevenPath = Join-Path $outDir "LTools-$Version-win-x64.7z"
     Remove-Item -LiteralPath $zipPath, $sevenPath -Force -ErrorAction SilentlyContinue
 
-    Compress-Archive -LiteralPath $stageApp -DestinationPath $zipPath -CompressionLevel Optimal
+    Compress-Archive -LiteralPath $stageDataRoot -DestinationPath $zipPath -CompressionLevel Optimal
 
     $sevenZip = @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe") |
         Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -241,7 +303,7 @@ function Invoke-Pack {
     Assert-ArchiveEntries $sevenEntries "7z($Version)"
 
     Get-Item -LiteralPath $zipPath, $sevenPath | Format-List Name, Length
-    Write-Host "打包与校验通过：zip / 7z 均只含发布文件，无运行期数据"
+    Write-Host "打包与校验通过：zip / 7z 均只含 LTools/$RootLauncherName 与 LTools/$AppDirName/ 发布文件，无运行期数据、无根级散落文件"
 }
 
 if ($Phase -eq 'Selftest') {

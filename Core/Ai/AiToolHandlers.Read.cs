@@ -134,7 +134,7 @@ internal static partial class AiToolHandlers
         // 前台窗口：agent 第一步就能拿到 title / exe / class / handle，不用先调 uia_tree 再回读。
         payload["foregroundWindow"] = AiUia.DescribeWindow(Win32.GetForegroundWindow());
 
-        // 常用目录：agent 自己拼路径最容易写错（dev 落仓库根、发布落 exe 同级，还可能被便携目录挪走）。
+        // 常用目录：agent 自己拼路径最容易写错（dev 落仓库根、发布落 app/ 的上级数据根，还可能被便携目录挪走）。
         var anchor = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
             ? ConfigLocator.FindPath()
             : ConfigStore.ConfigPath;

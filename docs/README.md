@@ -59,6 +59,7 @@
 | `UiHost/` | 普通权限界面宿主（独立 exe） |
 | `ScriptHost/` | 普通权限 C# 脚本宿主（独立 exe） |
 | `BrowserHost/` | 浏览器 Native Messaging 宿主（独立 exe） |
+| `Launcher/` | 数据根根部的入口启动器（单文件 exe，拉起 `app\LTools.exe`） |
 | `browser-extension/` | 随包 Chrome / Edge 扩展（MV3，安装器复制到数据根） |
 | `Config/` | 配置模型与按域读写 |
 | `Themes/` | 主题与控件样式 |
