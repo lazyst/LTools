@@ -19,9 +19,8 @@ internal sealed record ShellSelection(string Folder, IReadOnlyList<string> Paths
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>为什么用 COM 而不是模拟 Ctrl+C</b>：不注入按键、不动剪贴板、毫秒级返回，和「读取选中文本」
-/// 走 UIA 的取向一致。代价是只认资源管理器 / 桌面（第三方文件管理器拿不到），拿不到时由调用方
-/// 明确降级成 <c>found = false</c>，或按用户开关改用 <see cref="SelectionFallback"/>。
+/// <b>为什么用 COM 而不是模拟 Ctrl+C</b>：不注入按键、不动剪贴板、毫秒级返回；资源管理器 / 桌面优先走这条精确路径，
+/// 第三方文件管理器拿不到时由调用方明确降级成 <c>found = false</c>，或按用户开关改用 <see cref="SelectionFallback"/>。
 /// </para>
 /// <para>
 /// <b>桌面不在 <c>ShellWindows</c> 里</b>：实测 Win11 的 <c>shell.Windows()</c> 只列资源管理器窗口，

@@ -4,7 +4,7 @@ using LTools.Native;
 
 namespace LTools.Features.Units.Text;
 
-/// <summary>读取前台应用里选中的文本（模拟一次复制，读完还原用户的剪贴板）。</summary>
+/// <summary>读取前台应用里选中的文本（模拟一次复制，读完还原用户的剪贴板；本产品自己的窗口同样适用）。</summary>
 public sealed class SelectionUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()

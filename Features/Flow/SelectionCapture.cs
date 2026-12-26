@@ -16,6 +16,11 @@ namespace LTools.Features;
 /// 与 CapsLock+Q 的取词是同一套时序。
 /// </para>
 /// <para>
+/// 外部应用与本产品自己的窗口（速记 / 设置 / 编辑器 / 脚本窗口等）都走这一条路径，不再按前台进程排除；
+/// 没有前台窗口（<c>GetForegroundWindow() == 0</c>）时不注入、直接返回空串。
+/// 本产品的 AvalonEdit 编辑器都关闭了 <c>CutCopyWholeLine</c>，无选区时模拟复制不会带出整行。
+/// </para>
+/// <para>
 /// 不再用 UI Automation 的 <c>TextPattern</c>：面板收起后「焦点元素」可能还挂在面板上，
 /// Chromium / Electron 的文本模式时有时无，读不到就得再退一次，路径越长越不稳。
 /// 也不再发 <c>WM_COPY</c>：Chromium / Electron / UWP / WinUI / 终端一律不认这条消息，
@@ -54,10 +59,10 @@ internal static class SelectionCapture
     {
         timeoutMs = Math.Clamp(timeoutMs, 0, MaxPollMs);
 
-        // 注入前排除本产品自己的窗口：面板钉住 / 在脚本窗口点运行时前台是我们自己的控件，那份选区不是目标。
+        // 没有前台窗口（桌面 / 锁屏切换间隙等）不注入，直接返回空；本产品自己的窗口照常模拟复制。
         // 判完就不再比对前台：弹窗、切窗、输入法候选窗都会换前台，把已经取到的文本丢掉没有意义。
-        if (!ShouldSimulateCopy(Win32.GetForegroundWindow(), IsOurWindow))
-            return new SelectionReadResult("", SelectionReadState.OwnWindow);
+        if (!ShouldSimulateCopy(Win32.GetForegroundWindow()))
+            return new SelectionReadResult("", SelectionReadState.Captured);
 
         bool cleared = false;
         ClipboardReadResult read;
@@ -87,13 +92,8 @@ internal static class SelectionCapture
         return new SelectionReadResult(read.Text, SelectionReadState.Captured);
     }
 
-    /// <summary>能否对前台窗口模拟复制：没有前台 / 前台是本产品自己的窗口时都不注入。</summary>
-    internal static bool ShouldSimulateCopy(IntPtr foreground, Func<IntPtr, bool> isOwnWindow)
-    {
-        if (foreground == IntPtr.Zero) return false;
-        try { return !isOwnWindow(foreground); }
-        catch { return false; }
-    }
+    /// <summary>能否对前台窗口模拟复制：没有前台窗口时不注入；外部应用与本产品自己的窗口都照常注入。</summary>
+    internal static bool ShouldSimulateCopy(IntPtr foreground) => foreground != IntPtr.Zero;
 
     /// <summary>
     /// 轮询预算：<paramref name="timeoutMs"/> 扣掉注入与停顿，最多 <see cref="MaxPollMs"/>。
@@ -152,12 +152,10 @@ internal static class SelectionCapture
     /// <summary>取词这一轮的结果状态。</summary>
     internal enum SelectionReadState
     {
-        /// <summary>跑完一轮：<see cref="SelectionReadResult.Text"/> 是读回的选区文本，空串表示没有选中。</summary>
+        /// <summary>跑完一轮（或没有前台窗口直接判空）：<see cref="SelectionReadResult.Text"/> 是读回的选区文本，空串表示没有选中。</summary>
         Captured,
         /// <summary>剪贴板被占用（快照拿不到 / 清空失败）：没有注入，剪贴板原样未动。</summary>
         ClipboardBusy,
-        /// <summary>前台是本产品自己的窗口：没有注入，剪贴板原样未动。</summary>
-        OwnWindow,
     }
 
     /// <summary>备份整份剪贴板 → 跑一次读操作 → 无论如何还原用户原来的内容。</summary>
@@ -199,13 +197,7 @@ internal static class SelectionCapture
             restored ? ClipboardBackupState.Restored : ClipboardBackupState.RestoreFailed);
     }
 
-    private static bool IsOurWindow(IntPtr hwnd)
-    {
-        Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-        return IsOwnProcess(pid);
-    }
-
-    // —— 「是不是本产品的进程」 ——
+    // —— 「是不是本产品的进程」 ——（窗口挑选 / 禁止弹出名单等处用；取词不再按这个排除）
 
     /// <summary>本产品自己的可执行文件名（窗口分别在这几个进程里）。</summary>
     private static readonly HashSet<string> OwnExeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -226,7 +218,7 @@ internal static class SelectionCapture
     /// </remarks>
     internal static bool IsOwnProcess(uint pid) => IsOwnProcess(pid, ProcessPathOf);
 
-    /// <summary>可注入路径查询的版本（selftest 直接断言）：查不到 / 抛异常一律当「不是我们的」。</summary>
+    /// <summary>按进程路径查询的版本（selftest 直接断言）：查不到 / 抛异常一律当「不是我们的」。</summary>
     internal static bool IsOwnProcess(uint pid, Func<uint, string?> exePathOf)
     {
         if (pid == 0) return false;

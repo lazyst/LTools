@@ -93,6 +93,13 @@ internal static class Program
         object textArea = Prop(body, "TextArea")!;
 
         Check(body.GetType() == editorType, "正文是 AvalonEdit TextEditor（不再是 TextBox）");
+        Check(Prop(Prop(body, "Options")!, "CutCopyWholeLine") is false,
+            "正文关闭 AvalonEdit 的 CutCopyWholeLine（无选区模拟 Ctrl+C 不会复制整行）");
+        Type syntaxEditorType = lt.GetType("LTools.Views.Controls.SyntaxEditor", true)!;
+        object syntaxEditor = Activator.CreateInstance(syntaxEditorType)!;
+        object syntaxCore = Field(syntaxEditor, "_editor");
+        Check(Prop(Prop(syntaxCore, "Options")!, "CutCopyWholeLine") is false,
+            "SyntaxEditor 关闭 AvalonEdit 的 CutCopyWholeLine（无选区模拟 Ctrl+C 不会复制整行）");
         Check(Prop(body, "WordWrap") is true, "长行仍然自动折行（WordWrap=True，和原来的 TextBox 一致）");
         Check(Prop(body, "ShowLineNumbers") is true, "正文显示行号");
         var menu = Prop(body, "ContextMenu") as System.Windows.Controls.ContextMenu;

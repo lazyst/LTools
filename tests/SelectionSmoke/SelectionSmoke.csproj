@@ -2,13 +2,13 @@
 
   <!--
     读取选中文本的真机端到端冒烟（不进 CI）。
-    - 父进程开目标窗口（独立子进程 / Edge / Windows Terminal）、把窗口置前台，再从后台线程调 internal
+    - 外部目标开在独立子进程（WPF 编辑框 / Edge / Windows Terminal 等），把窗口置前台，再从后台线程调 internal
       的 SelectionCapture.Capture，断言取回的就是那段选区、调用前后的剪贴板一致。
-    - 子进程模式（第一个参数是 target）只负责显示带选区的窗口；同进程的窗口会被 IsOwnProcess 判成
-      「本产品自己的窗口」，注入会被正确跳过，所以目标必须在别的进程里。
+    - own / own-avalon 故意在测试进程内开 WPF 窗口（同进程 = 本产品自有窗口），验证统一复制也照常读取选区，
+      且 AvalonEdit（CutCopyWholeLine=false）无选区时返回空、不会复制整行。
     - 依赖交互桌面与真实注入：先 dotnet build -p:NoWin32Manifest=true，再
         cd tests\SelectionSmoke
-        dotnet run            五个用例：编辑框 / 富文本 / Chromium / Windows Terminal / 剪贴板历史还原
+        dotnet run            edit / rich / own / own-avalon / chromium / terminal / panel / keyboard / history
         dotnet run edit       只跑一个
   -->
   <PropertyGroup>

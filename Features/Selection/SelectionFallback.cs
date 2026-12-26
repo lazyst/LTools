@@ -11,8 +11,8 @@ namespace LTools.Features.Selection;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>默认关闭</b>（步骤参数 <c>useClipboardFallback</c>）。它会模拟按键并临时占用剪贴板，
-/// 和「读取选中文本」坚持不模拟按键、不动剪贴板的取向相反；只有资源管理器之外的
+/// <b>默认关闭</b>（步骤参数 <c>useClipboardFallback</c>）。它和「读取选中文本」一样模拟 Ctrl+C 并临时占用剪贴板，
+/// 只是还原是 best-effort；只有资源管理器之外的
 /// 第三方文件管理器（Total Commander / Directory Opus / 各类网盘客户端）才需要它。
 /// </para>
 /// <para>

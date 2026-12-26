@@ -104,17 +104,15 @@ internal static class HelperSuite
     }
 
     /// <summary>
-    /// 选区取词的纯逻辑：能不能对前台模拟 Ctrl+C（自己的窗口不注入）、轮询预算怎么从 <c>timeoutMs</c> 里扣，
-    /// 「备份 → 读 → 还原」在捕获失败 / 还原失败时怎么报告，以及真剪贴板里真的把内容放回去。
+    /// 选区取词的纯逻辑：能不能对前台模拟 Ctrl+C（没有前台窗口时不注入，本产品自己的窗口也照常注入）、
+    /// 轮询预算怎么从 <c>timeoutMs</c> 里扣，「备份 → 读 → 还原」在捕获失败 / 还原失败时怎么报告，
+    /// 以及真剪贴板里真的把内容放回去。
     /// </summary>
     private static void SelectionFallbackRules()
     {
         var any = new IntPtr(0x1234);
-        Check.False(SelectionCapture.ShouldSimulateCopy(IntPtr.Zero, _ => false), "没有前台窗口时不注入");
-        Check.False(SelectionCapture.ShouldSimulateCopy(any, _ => true), "前台是本产品窗口时不注入");
-        Check.True(SelectionCapture.ShouldSimulateCopy(any, _ => false), "前台是别的程序时注入");
-        Check.False(SelectionCapture.ShouldSimulateCopy(any, _ => throw new InvalidOperationException("boom")),
-            "前台判定抛异常时不注入");
+        Check.False(SelectionCapture.ShouldSimulateCopy(IntPtr.Zero), "没有前台窗口时不注入");
+        Check.True(SelectionCapture.ShouldSimulateCopy(any), "有前台窗口时注入（本产品自己的窗口也照常模拟复制）");
 
         Check.Equal(380, SelectionCapture.DefaultTimeoutMs, "默认预算 = 注入 30ms + 停顿 50ms + 轮询 300ms");
         Check.Equal(0, SelectionCapture.PollBudget(0), "预算不足注入与停顿时没有轮询余量");

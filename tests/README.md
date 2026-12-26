@@ -95,11 +95,12 @@ dotnet run --no-build                     # 31 条，约 9 秒
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\QuickNoteSmoke
 dotnet build -v q
-dotnet run --no-build                     # 242 条，约 20 秒
+dotnet run --no-build                     # 244 条，约 20 秒
 ```
 
 用临时数据根构造真 `QuickNoteWindow`（反射驱动 internal 的 `NoteRepository`），断言「看得见的行为」：
-正文已是 AvalonEdit / `WordWrap` 仍开 / 右键菜单六项都挂上命令 / Markdown 高亮按主题加载（围栏块**跨行**
+正文已是 AvalonEdit、正文 `BodyBox` 与 `SyntaxEditor` 都关闭 `CutCopyWholeLine`（取词模拟 `Ctrl+C` 时
+无选区不会复制整行）/ `WordWrap` 仍开 / 右键菜单六项都挂上命令 / Markdown 高亮按主题加载（围栏块**跨行**
 且不漏到下一段、粗体带 `FontWeight`）/ 选区用主题 `EditorSelectionColor` / 占位文字随正文显隐 / 改正文标脏 /
 **窗口默认不置顶、标题栏有图钉、点一下翻转并通知外面（`TopmostChanged`，`configs/ui.json` 由它落盘）** /
 焦点在列表时 `Ctrl+Del` 才删速记 / `Ctrl+P` 的预览把源码藏起来且文档带源码行号、切回来文档被清空 /
@@ -721,20 +722,28 @@ dotnet run                                # 32 条，约 6 秒
 
 ```powershell
 cd tests\SelectionSmoke
-dotnet run                       # 五个用例：edit / rich / chromium / terminal / history
+dotnet run                       # 全部用例：edit / rich / own / own-avalon / chromium / terminal / panel / keyboard / history
 dotnet run edit                  # 只跑一个
 ```
 
-先 `dotnet build -p:NoWin32Manifest=true`。每个用例把剪贴板写成标记 → 让目标窗口里有一段选中文字 →
-把窗口置前台 → 从**后台线程**调 `SelectionCapture.Capture` → 断言取回的就是那段文字，并再读一次
-剪贴板确认还是那个标记（用户的剪贴板没被破坏）。
+先 `dotnet build -p:NoWin32Manifest=true`。读取选中文本统一走「备份剪贴板 → 清空 → 注入 `Ctrl+C` → 轮询 → 还原」：
+外部应用和本产品自己的窗口都走这条路径，没有前台窗口时不注入。每个用例把剪贴板写成标记 → 让目标窗口里有一段
+选中文字（或无选区）→ 把窗口置前台 → 从**后台线程**调 `SelectionCapture.Capture` → 断言取回的就是那段选区文本
+（无选区为空），并再读一次剪贴板确认还是那个标记（用户的剪贴板没被破坏）。
 
-- `edit` / `rich`：子进程里开 WPF `TextBox` / `RichTextBox`，选中中间一段。目标必须在别的进程里——
-  同进程窗口会被判成「本产品自己的窗口」，注入会被正确跳过。
+- `edit` / `rich`：子进程里开 WPF `TextBox` / `RichTextBox`，选中中间一段。
+- `own` / `own-avalon`：故意在测试进程内开真实 WPF 窗口并置前台（同进程即本产品自有窗口），用真实
+  `SelectionCapture.Capture` + 真实 `SendInput` 验证统一复制：有选区取回选区、无选区返回空，两次调用后剪贴板
+  都恢复成原标记。`own` 用 `TextBox`；`own-avalon` 用 AvalonEdit（关闭 `CutCopyWholeLine`），并验证无选区时
+  不会把整行复制出来。
 - `chromium`：Edge / Chrome 以 `--app` 打开临时目录里的静态页，页面脚本自己选中中间那段；
   等页面报出「拿到焦点」再注入。
+- `panel` / `keyboard`：另起 `composer` 子进程窗口，用真面板的鼠标 / 键盘入口唤起并点磁贴，
+  断言面板不抢前台、收起或钉住时都能取到目标选区。
 - `terminal`：`wt -w new` 开新窗口、`cmd /k echo` 打出标记行，`Ctrl+Shift+A` 全选后取词。
   正在运行的 Windows Terminal 是管理员进程时，普通权限的冒烟无法向它注入（UIPI），用例报「未测」。
+  另：在管理员权限的桌面会话里，高权限 Windows Terminal 窗口可能不响应合成的 `Ctrl+Shift+A`
+  （普通键入与 `Alt+F4` 正常，表现为取回空串），属当前环境的既有现象，建议在普通权限会话再复核。
 - `history`：往剪贴板写两条不同文本让系统记进 Win+V 历史，再按序号还原较早那条，断言
   `NativeClipboard.TryGetText` 读到的就是它。剪贴板历史没开 / 剪贴板被占用时报「未测」；
   它会往用户历史里留下两条标记条目，跑完把剪贴板恢复成跑之前的内容。

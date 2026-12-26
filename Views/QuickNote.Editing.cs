@@ -17,6 +17,9 @@ public partial class QuickNoteWindow
     {
         BodyBox.Options.IndentationSize = 2;
         BodyBox.Options.ConvertTabsToSpaces = true;
+        // 取词会在本产品窗口里模拟 Ctrl+C：AvalonEdit 默认无选区时复制整行，读选区会误把整行当选中文本；
+        // 关掉它，只复制真正的选区（没有选区就返回空）。
+        BodyBox.Options.CutCopyWholeLine = false;
         BodyBox.TextArea.TextEntering += BodyBox_TextEntering;
     }
 

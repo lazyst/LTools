@@ -66,7 +66,8 @@ internal static class ScriptActionSuite
 
         Check.Contains(ActionShapes.ScriptTemplate, "lt.Text.MarkdownCell(text)", "示例把文本转义成表格单元格");
         Check.Contains(ActionShapes.ScriptTemplate, "当前选区", "注释写清读的是当前选区");
-        Check.Contains(ActionShapes.ScriptTemplate, "Ctrl+C", "注释写清 UIA 读不到时的模拟复制兜底");
+        Check.Contains(ActionShapes.ScriptTemplate, "Ctrl+C", "注释写清模拟 Ctrl+C 读取选区");
+        Check.Contains(ActionShapes.ScriptTemplate, "无选区返回空", "注释写清没有选区时返回空并提醒脚本窗口也能读");
         Check.Contains(ActionShapes.ScriptTemplate, "已记录", "写入成功后给可核对的提示");
         Check.Contains(ActionShapes.ScriptTemplate, "lt.Files.Exists(file)", "用文件是否存在判断是不是第一次写");
         Check.Contains(ActionShapes.ScriptTemplate, "| 时间 | 内容 |", "首次写 Markdown 表头");

@@ -80,6 +80,9 @@ public sealed class SyntaxEditor : UserControl
         _editor.LineNumbersForeground = Brush("HintTextBrush", Brushes.Gray);
         _editor.Options.ConvertTabsToSpaces = true;
         _editor.Options.IndentationSize = 4;
+        // 取词会在本产品窗口里模拟 Ctrl+C：AvalonEdit 默认无选区时复制整行，读选区会误把整行当选中文本；
+        // 关掉它，只复制真正的选区（没有选区就返回空）。
+        _editor.Options.CutCopyWholeLine = false;
         _editor.Options.EnableHyperlinks = false;
         // AvalonEdit 的「打字时隐藏鼠标指针」走 System.Windows.Forms.Cursor.Hide / Show；发布包必须带
         // System.Windows.Forms.dll，否则鼠标移动 / 输入文字都会抛 FileNotFoundException、被宿主吞掉，

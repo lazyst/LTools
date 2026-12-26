@@ -7,8 +7,11 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ICSharpCode.AvalonEdit;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -24,12 +27,12 @@ namespace SelectionSmoke;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 每种目标都开在**别的进程**里：<c>SelectionCapture</c> 会把「前台是本产品自己的进程」判成不注入，
-/// 同进程的窗口永远读不到，测不出真实路径。
+/// 外部应用目标开在**别的进程**里（真实跨进程注入）；<c>own</c> / <c>own-avalon</c> 故意在测试进程内开窗口，
+/// 验证同进程的「本产品自有窗口」也照常走模拟复制，并验证 AvalonEdit 无选区不会复制整行。
 /// </para>
 /// <para>
-/// 每个用例：把剪贴板写成标记 → 选好一段文字 → 把目标窗口置前台 → 在后台线程调
-/// <see cref="SelectionCapture.Capture"/> → 断言取回的就是那段 → 再读剪贴板确认还是那个标记。
+/// 每个用例：把剪贴板写成标记 → 选好一段文字（或无选区）→ 把目标窗口置前台 → 在后台线程调
+/// <see cref="SelectionCapture.Capture"/> → 断言取回的选区文本 / 空串 → 再读剪贴板确认还是那个标记。
 /// </para>
 /// </remarks>
 internal static class Program
@@ -56,7 +59,9 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--target")
             return RunTarget(args[1]);
 
-        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "panel", "keyboard", "history" };
+        string[] names = args.Length > 0
+            ? args
+            : new[] { "edit", "rich", "own", "own-avalon", "chromium", "terminal", "panel", "keyboard", "history" };
         var results = new List<Result>();
         foreach (string name in names)
         {
@@ -69,12 +74,14 @@ internal static class Program
                 {
                     "edit" => RunEdit(),
                     "rich" => RunRich(),
+                    "own" => RunOwn(avalon: false),
+                    "own-avalon" => RunOwn(avalon: true),
                     "chromium" => RunChromium(),
                     "terminal" => RunTerminal(),
                     "panel" => RunPanel(keyboard: false),
                     "keyboard" => RunPanel(keyboard: true),
                     "history" => RunHistory(),
-                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / panel / keyboard / history）"),
+                    _ => Result.Failed(name, "未知用例（可用 edit / rich / own / own-avalon / chromium / terminal / panel / keyboard / history）"),
                 };
             }
             catch (Exception ex)
@@ -284,6 +291,159 @@ internal static class Program
     }
 
     /// <summary>
+    /// 同进程自有窗口：测试进程自己开的 WPF 窗口（旧规则会判定为本产品自有进程并直接返回空，现在也要照常取词）。
+    /// 有选区取回选区；无选区返回空（AvalonEdit 关闭 CutCopyWholeLine，不把整行带出来）；两次都还原剪贴板。
+    /// </summary>
+    private static Result RunOwn(bool avalon)
+    {
+        string label = avalon
+            ? "own-avalon（同进程 AvalonEdit：有选区取回 / 无选区不复制整行）"
+            : "own（同进程 WPF TextBox：有选区取回 / 无选区返回空）";
+        const string selected = "同进程自有窗口选区 ABC";
+        const string full = "前缀文字 " + selected + " 后缀文字";
+
+        EnsureApp();
+        var window = new Window
+        {
+            Title = "LTools Selection Smoke Own",
+            Width = 720,
+            Height = 240,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            ShowInTaskbar = true,
+        };
+
+        TextBox? box = null;
+        TextEditor? editor = null;
+        if (avalon)
+        {
+            editor = new TextEditor { Text = full, FontSize = 20 };
+            // 与产品内两个 AvalonEdit 创建处（QuickNote BodyBox / SyntaxEditor）一致。
+            editor.Options.CutCopyWholeLine = false;
+            window.Content = editor;
+        }
+        else
+        {
+            box = new TextBox
+            {
+                Text = full,
+                FontSize = 20,
+                Padding = new Thickness(14),
+                TextWrapping = TextWrapping.Wrap,
+                IsReadOnly = true,
+                IsInactiveSelectionHighlightEnabled = true,
+            };
+            window.Content = box;
+        }
+
+        int start = full.IndexOf(selected, StringComparison.Ordinal);
+
+        void FocusSelection(int at, int length)
+        {
+            if (box != null)
+            {
+                box.Focus();
+                Keyboard.Focus(box);
+                box.Select(at, length);
+            }
+            else if (editor != null)
+            {
+                editor.Focus();
+                Keyboard.Focus(editor.TextArea);
+                editor.Select(at, length);
+            }
+            Pump(120);
+        }
+
+        try
+        {
+            window.Show();
+            Pump(200);
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return Result.Failed(label, "同进程窗口没拿到 HWND");
+            if (!ForceForeground(hwnd))
+                return Result.Failed(label,
+                    "没能把同进程窗口切到前台（前台是 " + DescribeWindow(GetForegroundWindow()) + "）");
+            Pump(150);
+
+            // 1) 有选区：真实前台同进程窗口里选中一段，取词应返回这段
+            string marker1 = "ltools-selection-own-" + Guid.NewGuid().ToString("N")[..10];
+            if (!WriteClipboard(marker1)) return Result.Failed(label, "写不进剪贴板标记（剪贴板被占用）");
+            string before1 = ReadClipboard();
+            FocusSelection(start, selected.Length);
+            ForceForeground(hwnd);
+            FocusSelection(start, selected.Length);
+            var read1 = CaptureWithPump(SelectionCapture.DefaultTimeoutMs, out long ms1, out Exception? ex1);
+            string after1 = ReadClipboard();
+
+            // 2) 无选区：焦点控件不放选区，取词应返回空（AvalonEdit 不能把整行带出来）
+            string marker2 = "ltools-selection-own-" + Guid.NewGuid().ToString("N")[..10];
+            if (!WriteClipboard(marker2)) return Result.Failed(label, "写不进剪贴板标记（剪贴板被占用）");
+            string before2 = ReadClipboard();
+            FocusSelection(full.Length, 0);
+            ForceForeground(hwnd);
+            FocusSelection(full.Length, 0);
+            var read2 = CaptureWithPump(SelectionCapture.DefaultTimeoutMs, out long ms2, out Exception? ex2);
+            string after2 = ReadClipboard();
+
+            var failures = new List<string>();
+            if (ex1 != null) failures.Add("有选区取词异常：" + ex1.Message);
+            else if (read1.State != SelectionCapture.SelectionReadState.Captured)
+                failures.Add("有选区 State=" + read1.State);
+            else if (!string.Equals(read1.Text ?? "", selected, StringComparison.Ordinal))
+                failures.Add("有选区取回「" + Show(read1.Text ?? "") + "」，应为「" + selected + "」");
+            if (!string.Equals(after1, before1, StringComparison.Ordinal))
+                failures.Add("有选区后剪贴板没还原（前 " + Show(before1) + " / 后 " + Show(after1) + "）");
+
+            if (ex2 != null) failures.Add("无选区取词异常：" + ex2.Message);
+            else if (read2.State != SelectionCapture.SelectionReadState.Captured)
+                failures.Add("无选区 State=" + read2.State);
+            else if ((read2.Text ?? "").Length != 0)
+                failures.Add(avalon
+                    ? "AvalonEdit 无选区却取回「" + Show(read2.Text ?? "") + "」（不能复制整行）"
+                    : "无选区却取回「" + Show(read2.Text ?? "") + "」（应为空）");
+            if (!string.Equals(after2, before2, StringComparison.Ordinal))
+                failures.Add("无选区后剪贴板没还原（前 " + Show(before2) + " / 后 " + Show(after2) + "）");
+
+            bool passed = failures.Count == 0;
+            string captured = Show(read1.Text ?? "") + " / 无选区="
+                              + ((read2.Text ?? "").Length == 0 ? "(空)" : Show(read2.Text ?? ""));
+            return new Result(label, selected, captured, ms1 + ms2,
+                string.Equals(after1, before1, StringComparison.Ordinal)
+                && string.Equals(after2, before2, StringComparison.Ordinal),
+                passed, false,
+                passed ? $"有选区 {ms1}ms / 无选区 {ms2}ms" : string.Join("；", failures));
+        }
+        finally
+        {
+            window.Close();
+            Pump(100);
+        }
+    }
+
+    /// <summary>
+    /// 同进程窗口的取词必须让 UI 线程继续泵消息（否则 WPF 处理不了注入的 Ctrl+C）；
+    /// 后台线程跑 <see cref="SelectionCapture.Capture"/>，主线程泵到它返回。
+    /// </summary>
+    private static SelectionCapture.SelectionReadResult CaptureWithPump(int timeoutMs, out long elapsedMs,
+        out Exception? error)
+    {
+        var sw = Stopwatch.StartNew();
+        var read = default(SelectionCapture.SelectionReadResult);
+        Exception? capturedError = null;
+        var worker = new Thread(() =>
+        {
+            try { read = SelectionCapture.Capture(timeoutMs); }
+            catch (Exception ex) { capturedError = ex; }
+        }) { IsBackground = true };
+        worker.Start();
+        while (!worker.Join(0)) Pump(15);
+        sw.Stop();
+        elapsedMs = sw.ElapsedMilliseconds;
+        error = capturedError;
+        return read;
+    }
+
+    /// <summary>
     /// 面板路径：目标窗口里选好文字 → 用真面板按「鼠标 / 键盘唤起」显示 → 点磁贴（收起面板）→ 取词。
     /// </summary>
     /// <remarks>
@@ -413,18 +573,26 @@ internal static class Program
     private static string? _panelRoot;
     private static string _panelActionId = "";
 
+    /// <summary>测试进程共用一个 WPF Application（同进程自有窗口与后面的面板用例都要）。</summary>
+    private static Application EnsureApp()
+    {
+        if (_panelApp != null) return _panelApp;
+
+        _panelApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        _panelApp.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+        });
+        return _panelApp;
+    }
+
     /// <summary>给面板准备一个临时数据根（不碰用户配置）、一个磁贴与主题资源，只做一次。</summary>
     private static bool EnsurePanel()
     {
         try
         {
-            if (_panelApp != null) return true;
-
-            _panelApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            _panelApp.Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
-            });
+            if (_panelRoot != null) return true;
+            EnsureApp();
 
             _panelRoot = Path.Combine(Path.GetTempPath(),
                 "ltools-selection-panel-" + Guid.NewGuid().ToString("N")[..8]);

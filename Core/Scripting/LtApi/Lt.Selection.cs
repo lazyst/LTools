@@ -7,7 +7,7 @@ public sealed class LtSelection
 
     internal LtSelection(LtInvoke lt) => _lt = lt;
 
-    /// <summary>读取前台应用里当前选中的文本；没选中时是空串。</summary>
+    /// <summary>读取前台应用里当前选中的文本；没选中时是空串（外部应用与本产品自己的窗口都模拟 Ctrl+C 读取）。</summary>
     [LtUnit("text.selection", Summary = "读取前台应用里选中的文本；没选中时为空串", Returns = "string")]
     public string GetText(int? timeoutMs = null) =>
         _lt.Text(_lt.Run("text.selection", ("timeoutMs", timeoutMs)), "text");

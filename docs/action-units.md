@@ -56,6 +56,7 @@ UnitSpec
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、
   `input.keyState` 按键状态（读某个键当前是否按着，键名与「模拟按键」同一份；只读，不注入、不吞键）、
   `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
+  （模拟一次 `Ctrl+C` 并还原剪贴板；外部应用与本产品自己的窗口同样适用，无选区返回空）
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.group` 步骤组（默认可读分组，子步骤放 `body` 按顺序原样执行；`async=true` 时在子运行里后台执行、外层继续、动作收尾汇合，变量快照不回写）、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
