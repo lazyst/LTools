@@ -165,7 +165,12 @@ public partial class ActionEditorWindow
 
         DrawerFrame? top = _frame;
         if (top != null && ReferenceEquals(top.Original, row.Step))
-            return;   // 已经在编辑这一步（连点两下 / ✎）：别白扔表单里刚填的内容
+        {
+            // 已经在编辑这一步（连点两下 / ✎ / Enter / 右键编辑）：不重建表单、不丢未保存输入，
+            // 只把右栏展开并切回「参数」页（用户可能刚切去看别的页签或收起了右栏）。
+            ShowDrawer();
+            return;
+        }
 
         if (!ConfirmReplaceDrawer()) return;
 
@@ -281,13 +286,10 @@ public partial class ActionEditorWindow
             return;
         }
 
-        // 右栏收起时双击步骤 / 新加一步：参数抽屉要看得见，先把右栏展开。
-        if (_rightCollapsed) ToggleRightPane();
-
         DrawerHost.Content = _frame.Form;
 
-        if (ParamsTab.IsChecked != true) ParamsTab.IsChecked = true;
-        UpdateRightPages();
+        // 右栏收起时双击步骤 / 新加一步：参数抽屉要看得见，先把右栏展开并切到「参数」。
+        RevealRightTab(ParamsTab);
 
         ApplyDrawerWidth();
     }
@@ -506,6 +508,14 @@ public partial class ActionEditorWindow
     {
         // 构造期 XAML 还没建完，Checked 可能比所有页面字段更早到。
         if (BasicPage == null || VariablesPage == null || RunPage == null || ParamsPage == null) return;
+        UpdateRightPages();
+    }
+
+    /// <summary>显示右栏的指定页签：右栏收起时先展开，再切页签并同步四页可见性。</summary>
+    private void RevealRightTab(RadioButton tab)
+    {
+        if (_rightCollapsed) ToggleRightPane();
+        if (tab.IsChecked != true) tab.IsChecked = true;
         UpdateRightPages();
     }
 

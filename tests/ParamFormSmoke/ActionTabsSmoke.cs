@@ -331,6 +331,250 @@ internal static partial class Program
         SaveEvidence(subEditor, "09-subaction-run-tab.png");
         subEditor.GetType().GetField("_saved", Any)?.SetValue(subEditor, true);
         subEditor.Close();
+
+        EditorDoubleClickAndNameValidationSection();
+    }
+
+    /// <summary>
+    /// 两项交互回归：① 双击（与 ✎ / Enter / 右键编辑同一入口 EditSelected）抽屉当前步骤时，
+    /// 无论右栏在看哪个页签或被收起，都要展开右栏并切回「参数」，且不重建表单、不丢未保存输入；
+    /// ② 名称为空保存时切到「基本」页、展开右栏、聚焦名称框并标红，输入 / 切目标后清理错误态。
+    /// </summary>
+    private static void EditorDoubleClickAndNameValidationSection()
+    {
+        // ——— ① 双击当前步骤回「参数」页 ———
+        var stepProgram = new ActionProgram { Name = "交互回归" };
+        stepProgram.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+        stepProgram.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(200) } });
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "交互回归", Program = stepProgram });
+        editor.Width = 1280;
+        editor.Height = 760;
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 120);
+
+        var basicTab = (RadioButton?)Field(editor, "BasicTab");
+        var runTab = (RadioButton?)Field(editor, "RunTab");
+        var paramsTab = (RadioButton?)Field(editor, "ParamsTab");
+        var basicPage = (ScrollViewer?)Field(editor, "BasicPage");
+        var paramsPage = (Grid?)Field(editor, "ParamsPage");
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var right = (ColumnDefinition?)Field(editor, "RightColumn");
+        var stepRows = RowsOf(editor);
+        Check(basicTab != null && runTab != null && paramsTab != null && basicPage != null
+              && paramsPage != null && host != null && right != null && stepRows.Count == 2,
+            "双击 / 页签回归窗口已就绪");
+        if (basicTab == null || runTab == null || paramsTab == null || basicPage == null
+            || paramsPage == null || host == null || right == null || stepRows.Count < 2)
+        {
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            return;
+        }
+
+        // 双击步骤 → 打开抽屉并自动切「参数」。
+        Call(editor, "EditSelected", stepRows[0]);
+        editor.UpdateLayout();
+        PumpFor(editor, 80);
+        Check(paramsTab.IsChecked == true && paramsPage.Visibility == Visibility.Visible,
+            "双击步骤打开抽屉切到「参数」页");
+        var firstForm = host.Content as StepFormView;
+        Check(firstForm != null, "参数页显示步骤表单");
+        if (firstForm == null)
+        {
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            return;
+        }
+
+        // 在表单里留一处未保存输入，验证稍后同步骤双击不会把它重建 / 丢掉。
+        var msField = FindAll<ValueField>(firstForm).FirstOrDefault(f => f.Spec?.Key == "ms");
+        var msBox = msField == null ? null : (TextBox?)Field(msField, "Box");
+        if (msBox != null) msBox.Text = "150";
+        editor.UpdateLayout();
+        Check(Prop(firstForm, "HasEdits") is true && msBox?.Text == "150", "表单里有一处未保存输入");
+
+        // 手动切到别的页签（表单只是暂时看不见），再次双击同一步骤必须回到「参数」，且不新建表单。
+        basicTab.IsChecked = true;
+        editor.UpdateLayout();
+        Check(basicPage.Visibility == Visibility.Visible && paramsPage.Visibility == Visibility.Collapsed,
+            "手动切到「基本」页");
+        Call(editor, "EditSelected", stepRows[0]);
+        editor.UpdateLayout();
+        Check(paramsTab.IsChecked == true && paramsPage.Visibility == Visibility.Visible
+              && basicPage.Visibility == Visibility.Collapsed,
+            "再次双击抽屉当前步骤：从「基本」页跳回「参数」页");
+        Check(ReferenceEquals(host.Content, firstForm), "同步骤双击保留原表单实例");
+        Check(Prop(firstForm, "HasEdits") is true && msBox?.Text == "150",
+            "同步骤双击不丢未保存输入");
+
+        // 切到「运行」页 + 收起右栏，再双击同一步骤：右栏自动展开、回「参数」页、表单仍在。
+        runTab.IsChecked = true;
+        editor.UpdateLayout();
+        Call(editor, "ToggleRightPane");
+        editor.UpdateLayout();
+        PumpFor(editor, 220);
+        Check((bool)Field(editor, "_rightCollapsed")!, "右栏已收起");
+        Call(editor, "EditSelected", stepRows[0]);
+        editor.UpdateLayout();
+        PumpFor(editor, 240);
+        Check((bool)Field(editor, "_rightCollapsed")! == false, "再次双击同步骤自动展开右栏");
+        Check(paramsTab.IsChecked == true && paramsPage.Visibility == Visibility.Visible,
+            "再次双击同步骤从「运行」页（右栏收起）跳回「参数」页");
+        Check(ReferenceEquals(host.Content, firstForm) && msBox?.Text == "150",
+            "右栏收起再展开后仍是同一份未保存表单");
+        Check(Math.Abs(right.Width.Value - 440) < 0.5,
+            $"抽屉展开后右栏回到抽屉宽度 440（实际 {right.Width.Value:F0}）");
+
+        // 切到另一条步骤：保存当前表单后正常换成新表单并停在「参数」页。
+        Call(firstForm, "Ok_Click", firstForm, new RoutedEventArgs());
+        editor.UpdateLayout();
+        PumpFor(editor, 60);
+        var liveRows = RowsOf(editor);
+        Call(editor, "EditSelected", liveRows[1]);
+        editor.UpdateLayout();
+        PumpFor(editor, 60);
+        Check(paramsTab.IsChecked == true && paramsPage.Visibility == Visibility.Visible,
+            "双击另一条步骤仍在「参数」页");
+        Check(host.Content is StepFormView nextForm && !ReferenceEquals(nextForm, firstForm),
+            "双击另一条步骤换成新表单");
+        SaveEvidence(editor, "10-doubleclick-same-step-params.png");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+
+        // ——— ② 名称为空保存：切「基本」页 + 聚焦 + 标红 ———
+        var nameProgram = new ActionProgram { Name = "" };
+        var localSub = new SubActionDef { Id = "sub-name-smoke", Name = "" };
+        nameProgram.SubActions.Add(localSub);
+        var nameEditor = new ActionEditorWindow("冒烟", new ActionDto { Name = "", Program = nameProgram });
+        nameEditor.Width = 1180;
+        nameEditor.Height = 700;
+        nameEditor.Show();
+        nameEditor.UpdateLayout();
+        nameEditor.Activate();
+        PumpFor(nameEditor, 120);
+
+        var nameBasicTab = (RadioButton?)Field(nameEditor, "BasicTab");
+        var nameRunTab = (RadioButton?)Field(nameEditor, "RunTab");
+        var nameParamsTab = (RadioButton?)Field(nameEditor, "ParamsTab");
+        var nameBasicPage = (ScrollViewer?)Field(nameEditor, "BasicPage");
+        var nameErrorText = (TextBlock?)Field(nameEditor, "NameErrorText");
+        var nameErrorRing = (Border?)Field(nameEditor, "NameErrorRing");
+        var nameBox = (TextBox?)Field(nameEditor, "NameBox");
+        var dangerBrush = Application.Current.TryFindResource("DangerBrush") as SolidColorBrush;
+        Check(nameBasicTab != null && nameRunTab != null && nameParamsTab != null
+              && nameBasicPage != null && nameErrorText != null && nameErrorRing != null && nameBox != null,
+            "名称校验控件都在");
+        if (nameBasicTab == null || nameRunTab == null || nameParamsTab == null || nameBasicPage == null
+            || nameErrorText == null || nameErrorRing == null || nameBox == null)
+        {
+            nameEditor.GetType().GetField("_saved", Any)?.SetValue(nameEditor, true);
+            nameEditor.Close();
+            return;
+        }
+
+        // 从「运行」页点确定：切到「基本」页、展开错误态、聚焦名称框、原提示文案保留。
+        nameRunTab.IsChecked = true;
+        nameEditor.UpdateLayout();
+        Call(nameEditor, "Ok_Click", nameEditor, new RoutedEventArgs());
+        nameEditor.UpdateLayout();
+        PumpFor(nameEditor, 80);
+        Check(nameEditor.IsVisible, "名称为空保存后窗口不关闭");
+        Check(nameBasicTab.IsChecked == true && nameBasicPage.Visibility == Visibility.Visible,
+            "名称为空保存后切到「基本」页");
+        Check(nameErrorText.Visibility == Visibility.Visible
+              && nameErrorText.Text == "给动作起一个名字。",
+            $"名称为空显示原来的提示文案（实际「{nameErrorText.Text}」）");
+        Check(nameErrorRing.Visibility == Visibility.Visible
+              && (nameErrorRing.BorderBrush as SolidColorBrush)?.Color == dangerBrush?.Color
+              && (nameErrorText.Foreground as SolidColorBrush)?.Color == dangerBrush?.Color,
+            "名称错误用危险色标红（红框 + 红字）");
+        Check(nameBox.IsKeyboardFocusWithin,
+            $"名称框获得键盘焦点（实际 {Keyboard.FocusedElement?.GetType().Name ?? "无"}）");
+        Check(System.Windows.Automation.AutomationProperties.GetHelpText(nameBox) == "给动作起一个名字。",
+            "名称错误写入无障碍 HelpText");
+        SaveEvidence(nameEditor, "11-empty-name-save-error.png");
+
+        // 输入非空名称：错误态与无障碍提示清掉；切标签不影响。
+        nameBox.Text = "  财务报表  ";
+        nameEditor.UpdateLayout();
+        Check(nameErrorText.Visibility == Visibility.Collapsed
+              && nameErrorRing.Visibility == Visibility.Collapsed
+              && string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetHelpText(nameBox)),
+            "输入非空名称后清掉标红与 HelpText");
+
+        // 纯空白仍算空；并且从「参数」页 + 收起右栏点确定，要自动展开右栏并聚焦名称框。
+        nameBox.Text = "";
+        nameParamsTab.IsChecked = true;
+        nameEditor.UpdateLayout();
+        Call(nameEditor, "ToggleRightPane");
+        nameEditor.UpdateLayout();
+        PumpFor(nameEditor, 220);
+        Check((bool)Field(nameEditor, "_rightCollapsed")!, "名称保存前右栏已收起");
+        nameEditor.Activate();
+        Call(nameEditor, "Ok_Click", nameEditor, new RoutedEventArgs());
+        nameEditor.UpdateLayout();
+        PumpFor(nameEditor, 240);
+        Check((bool)Field(nameEditor, "_rightCollapsed")! == false, "名称为空保存自动展开收起的右栏");
+        Check(nameBasicTab.IsChecked == true && nameErrorText.Visibility == Visibility.Visible
+              && nameErrorRing.Visibility == Visibility.Visible,
+            "从「参数」页（右栏收起）保存后切到「基本」页并标红");
+        Check(nameBox.IsKeyboardFocusWithin, "自动展开后名称框获得键盘焦点");
+        Check(CallResult(nameEditor, "Commit") is false, "Commit 入口同样拦住空名称");
+
+        nameBox.Text = "   ";
+        nameEditor.UpdateLayout();
+        Check(nameErrorText.Visibility == Visibility.Visible, "纯空白名称不触发清错");
+        nameBox.Text = "新名称";
+        nameEditor.UpdateLayout();
+        Check(nameErrorText.Visibility == Visibility.Collapsed, "填上非空名称后清错");
+
+        // 切到空名称子动作再切回：旧目标的错误态不能串到新目标。
+        nameBox.Text = "";
+        Call(nameEditor, "Ok_Click", nameEditor, new RoutedEventArgs());
+        nameEditor.UpdateLayout();
+        PumpFor(nameEditor, 60);
+        Check(nameErrorText.Visibility == Visibility.Visible, "动作空名称先进入错误态");
+        var nav = (ListBox?)Field(nameEditor, "TargetNav");
+        var subs = (ListBox?)Field(nameEditor, "SubActionList");
+        if (nav != null)
+        {
+            nav.SelectedIndex = 1;
+            nameEditor.UpdateLayout();
+            PumpFor(nameEditor, 80);
+            if (subs != null && subs.Items.Count > 0)
+            {
+                subs.SelectedIndex = 0;
+                nameEditor.UpdateLayout();
+                PumpFor(nameEditor, 120);
+            }
+            Check(nameErrorText.Visibility == Visibility.Collapsed
+                  && nameErrorRing.Visibility == Visibility.Collapsed,
+                "切目标后清掉旧目标的名称错误态");
+        }
+        SaveEvidence(nameEditor, "12-name-error-cleared-after-typing.png");
+        nameEditor.GetType().GetField("_saved", Any)?.SetValue(nameEditor, true);
+        nameEditor.Close();
+
+        // 子动作模式：文案是「给子动作起一个名字。」。
+        var subNameEditor = ActionEditorWindow.ForSubAction("冒烟", new SubActionDef { Name = "" });
+        subNameEditor.Width = 1100;
+        subNameEditor.Height = 680;
+        subNameEditor.Show();
+        subNameEditor.UpdateLayout();
+        subNameEditor.Activate();
+        PumpFor(subNameEditor, 100);
+        Call(subNameEditor, "Ok_Click", subNameEditor, new RoutedEventArgs());
+        subNameEditor.UpdateLayout();
+        PumpFor(subNameEditor, 60);
+        var subError = (TextBlock?)Field(subNameEditor, "NameErrorText");
+        var subBasicTab = (RadioButton?)Field(subNameEditor, "BasicTab");
+        Check(subError?.Text == "给子动作起一个名字。" && subError.Visibility == Visibility.Visible
+              && subBasicTab?.IsChecked == true,
+            $"子动作空名称使用子动作文案并切「基本」页（实际「{subError?.Text}」）");
+        subNameEditor.GetType().GetField("_saved", Any)?.SetValue(subNameEditor, true);
+        subNameEditor.Close();
     }
 
     /// <summary>

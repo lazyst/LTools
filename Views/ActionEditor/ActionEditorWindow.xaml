@@ -1127,9 +1127,23 @@
                     <ScrollViewer x:Name="BasicPage" Grid.Row="1" Visibility="Collapsed"
                                   VerticalScrollBarVisibility="Auto" Padding="12,8,12,6">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource SectionLabel}" Text="名称" Margin="0,0,0,4"/>
-                            <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"
-                                     TextChanged="NameBox_TextChanged"/>
+                            <TextBlock x:Name="NameLabel" Style="{StaticResource SectionLabel}" Text="名称"
+                                       Margin="0,0,0,4"/>
+                            <StackPanel Margin="0,0,0,12">
+                                <Grid>
+                                    <TextBox x:Name="NameBox" MinHeight="32"
+                                             TextChanged="NameBox_TextChanged"
+                                             AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
+                                    <!-- 红框画在输入框上层：TextBox 模板的焦点触发器会覆盖自身 BorderBrush。 -->
+                                    <Border x:Name="NameErrorRing" BorderBrush="{StaticResource DangerBrush}"
+                                            BorderThickness="2" CornerRadius="{StaticResource CornerSm}"
+                                            IsHitTestVisible="False" Visibility="Collapsed"/>
+                                </Grid>
+                                <TextBlock x:Name="NameErrorText" Style="{StaticResource HintLabel}"
+                                           Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap"
+                                           Margin="0,4,0,0" Visibility="Collapsed"
+                                           AutomationProperties.LiveSetting="Assertive"/>
+                            </StackPanel>
 
                             <TextBlock Style="{StaticResource SectionLabel}" Text="说明" Margin="0,0,0,4"/>
                             <TextBox x:Name="DescriptionBox" MinHeight="52" MaxHeight="132"

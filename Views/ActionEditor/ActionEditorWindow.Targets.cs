@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using LTools.Core.Actions;
@@ -454,6 +455,7 @@ public partial class ActionEditorWindow
     /// <summary>名称 / 图标 / 标题 / 提示这些便宜的部分：立即生效。</summary>
     private void ApplyTargetChrome()
     {
+        ClearNameError();
         NameBox.Text = _program.Name ?? "";
         DescriptionBox.Text = _program.Description ?? "";
         ReadRunSettings(_program);
@@ -485,6 +487,7 @@ public partial class ActionEditorWindow
     /// </summary>
     private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (ActionNameRules.Normalize(NameBox.Text).Length > 0) ClearNameError();
         if (_subDef == null) return;
 
         string name = (NameBox.Text ?? "").Trim();
@@ -496,6 +499,35 @@ public partial class ActionEditorWindow
             if (row.Local == _isLocalSub && ReferenceEquals(row.Def, _subDef)) row.Refresh();
 
         RefreshTargetTitle();
+    }
+
+    /// <summary>名称为空拦保存：切到「基本」页、展开右栏、聚焦名称框并标红提示。</summary>
+    private void ShowNameError(string message)
+    {
+        RevealRightTab(BasicTab);
+        NameErrorText.Text = message;
+        NameErrorText.Visibility = Visibility.Visible;
+        NameErrorRing.Visibility = Visibility.Visible;
+        AutomationProperties.SetHelpText(NameBox, message);
+        NameBox.Focus();
+        NameBox.SelectAll();
+        // 刚从别的页签切回「基本」页时控件可能还没完成布局，渲染后补一次聚焦（同 ValueField 选择器）。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (NameErrorText?.Visibility != Visibility.Visible) return;
+            NameBox.Focus();
+            NameBox.SelectAll();
+        }), DispatcherPriority.Input);
+    }
+
+    /// <summary>清掉名称错误态（改名、切目标、恢复自动存盘或保存通过时调用）。</summary>
+    private void ClearNameError()
+    {
+        if (NameErrorText == null || NameErrorRing == null) return;
+        NameErrorText.Text = "";
+        NameErrorText.Visibility = Visibility.Collapsed;
+        NameErrorRing.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetHelpText(NameBox, "");
     }
 
     /// <summary>子动作的标题与窗口标题：正在编辑的名字（<see cref="DisplayName"/> 读 <c>_program.Name</c>）。</summary>

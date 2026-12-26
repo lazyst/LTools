@@ -55,14 +55,13 @@ public partial class ActionEditorWindow
             return false;
         }
 
-        string name = (NameBox.Text ?? "").Trim();
-        if (name.Length == 0)
+        string name = ActionNameRules.Normalize(NameBox.Text);
+        if (ActionNameRules.Problem(name, _isSubAction) is string nameProblem)
         {
-            ConfirmDialog.Info(this, _isSubAction ? "子动作" : "动作",
-                _isSubAction ? "给子动作起一个名字。" : "给动作起一个名字。");
-            NameBox.Focus();
+            ShowNameError(nameProblem);
             return false;
         }
+        ClearNameError();
 
         _program.Name = name;
         _program.Icon = IconPicker.SelectedIcon ?? "";
@@ -757,4 +756,18 @@ internal static class RunPanelSize
 
     /// <summary>记住的比例还能不能用（0 / 缺省 / 超过整栏都算不能用）。</summary>
     public static bool InRangeRatio(double ratio) => ratio > 0 && ratio <= 1;
+}
+
+/// <summary>
+/// 动作 / 子动作名称的纯规则：去首尾空白；空白名称拦住保存并给出对应文案。
+/// 抽出来供保存校验与自测共用，不用建窗口。
+/// </summary>
+internal static class ActionNameRules
+{
+    public static string Normalize(string? text) => (text ?? "").Trim();
+
+    public static string? Problem(string? text, bool isSubAction)
+        => Normalize(text).Length == 0
+            ? (isSubAction ? "给子动作起一个名字。" : "给动作起一个名字。")
+            : null;
 }

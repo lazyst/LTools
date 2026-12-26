@@ -23,6 +23,7 @@ internal static class EditorDisplaySuite
         cases.Add(new("editorDisplay", "试运行面板：高度默认 220，拖动夹在 140–460", RunPanelHeight));
         cases.Add(new("editorDisplay", "试运行面板：高度写进 ui.json", RunPanelHeightPersist));
         cases.Add(new("editorDisplay", "左右栏收起状态写进 ui.json", PaneCollapsePersist));
+        cases.Add(new("editorDisplay", "动作 / 子动作名称：空白拦保存，文案区分两者", ActionNameValidation));
     }
 
     private static void SnapshotPlaceholders()
@@ -136,5 +137,19 @@ internal static class EditorDisplaySuite
         var empty = new Config.UiStateFile();
         Check.False(empty.EditorLeftCollapsed, "ui.json 缺字段时左栏默认展开");
         Check.False(empty.EditorRightCollapsed, "ui.json 缺字段时右栏默认展开");
+    }
+
+    private static void ActionNameValidation()
+    {
+        Check.Equal("", ActionNameRules.Normalize(null), "null 名称规范化为空串");
+        Check.Equal("", ActionNameRules.Normalize("   \t "), "纯空白名称规范化为空串");
+        Check.Equal("财务报表", ActionNameRules.Normalize("  财务报表  "), "名称去首尾空白");
+
+        Check.Equal("给动作起一个名字。", ActionNameRules.Problem(null, isSubAction: false), "动作空名称提示");
+        Check.Equal("给动作起一个名字。", ActionNameRules.Problem("   ", isSubAction: false), "动作纯空白提示");
+        Check.Equal("给子动作起一个名字。", ActionNameRules.Problem("", isSubAction: true), "子动作空名称提示");
+        Check.Equal("给子动作起一个名字。", ActionNameRules.Problem("\t\n", isSubAction: true), "子动作纯空白提示");
+        Check.Equal(null, ActionNameRules.Problem("  动作  ", isSubAction: false), "非空动作名称通过");
+        Check.Equal(null, ActionNameRules.Problem("子动作", isSubAction: true), "非空子动作名称通过");
     }
 }

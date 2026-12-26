@@ -142,6 +142,7 @@ public partial class ActionEditorWindow
     /// <summary>把一份 <see cref="ActionProgram"/> 灌回编辑器（名称 / 图标 / 说明 / 变量 / 步骤）。</summary>
     private void ApplyProgram(ActionProgram program)
     {
+        ClearNameError();
         NameBox.Text = program.Name ?? "";
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon;
         DescriptionBox.Text = program.Description ?? "";
