@@ -90,8 +90,8 @@ public partial class SuperPanelWindow : Window
     private double _globalRatio;
 
     // 分组导航（只是滚动锚点）：每区的导航条按钮 + 每个分组块的引用，用于滚动与高亮同步
-    private readonly List<Button> _globalRailBars = new();
-    private readonly List<Button> _contextRailBars = new();
+    private readonly List<GroupAnchorBar> _globalRailBars = new();
+    private readonly List<GroupAnchorBar> _contextRailBars = new();
     private readonly List<FrameworkElement> _globalAnchors = new();
     private readonly List<FrameworkElement> _contextAnchors = new();
 
@@ -628,7 +628,7 @@ public partial class SuperPanelWindow : Window
         SavePreferences();
     }
 
-    /// <summary>收起 / 隐藏 / 关窗前停掉一切拖动、轨道悬停与滚动动画，别让计时器在后台继续跑。</summary>
+    /// <summary>收起 / 隐藏 / 关窗前停掉一切拖动与轨道悬停，别让计时器在后台继续跑。</summary>
     private void CancelTransientInteractions()
     {
         if (_globalDrag.IsActive) _globalDrag.Cancel();
@@ -639,8 +639,6 @@ public partial class SuperPanelWindow : Window
         long now = Environment.TickCount64;
         _globalRail?.CancelAll(now);
         _contextRail?.CancelAll(now);
-        _scrollAnim?.Stop();
-        _scrollAnim = null;
     }
 
     /// <summary>把窗口大小、上下区比例、停留页记进面板偏好（跟窗口一起关掉时也要记）。</summary>

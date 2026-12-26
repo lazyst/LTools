@@ -20,7 +20,7 @@ internal sealed class GroupRailController
     private readonly RailHoverState _state = new();
 
     private FrameworkElement? _railHost;
-    private List<Button> _bars = new();
+    private List<GroupAnchorBar> _bars = new();
     private Button? _addButton;
 
     private bool _ownsMouse;
@@ -54,8 +54,8 @@ internal sealed class GroupRailController
         window.LostMouseCapture += OnLostMouseCapture;
     }
 
-    /// <summary>重建一个区的轨道后重新绑定按钮；250ms 重建后忽略假 MouseEnter。</summary>
-    public void Bind(FrameworkElement railHost, List<Button> bars, Button addButton, long nowMs)
+    /// <summary>重建一个区的轨道后重新绑定按钮；250ms 重建宽限内的进入顺延到宽限结束再计时。</summary>
+    public void Bind(FrameworkElement railHost, List<GroupAnchorBar> bars, Button addButton, long nowMs)
     {
         ClearDragVisuals();
         _railHost = railHost;
@@ -67,7 +67,7 @@ internal sealed class GroupRailController
         for (int i = 0; i < bars.Count; i++)
         {
             int index = i;
-            Button bar = bars[i];
+            GroupAnchorBar bar = bars[i];
             bar.MouseEnter += (_, _) => OnAnchorEnter(index);
             bar.MouseLeave += (_, _) => OnAnchorLeave(index);
             bar.PreviewMouseLeftButtonDown += (_, e) => OnAnchorDown(index, e);
@@ -107,7 +107,7 @@ internal sealed class GroupRailController
         _timer.Stop();
         ClearDragVisuals();
         _railHost = null;
-        _bars = new List<Button>();
+        _bars = new List<GroupAnchorBar>();
         _addButton = null;
     }
 
@@ -173,9 +173,9 @@ internal sealed class GroupRailController
         }
 
         Point p = e.GetPosition(_window);
-        bool handleVisible = _state.GripVisible && _state.IntentActive
+        bool dragReady = _state.DragReady && _state.IntentActive
                              && _state.IntentIndex == index && !_state.InLeaveGrace;
-        _state.PointerDown(index, p, handleVisible, now);
+        _state.PointerDown(index, p, dragReady, now);
         if (_window.CaptureMouse()) _ownsMouse = true;
         else
         {
@@ -407,7 +407,7 @@ internal sealed class GroupRailController
         _dropInside = true;
         var windowRects = new List<Rect>(_bars.Count);
         var layerRects = new List<Rect>(_bars.Count);
-        foreach (Button bar in _bars)
+        foreach (GroupAnchorBar bar in _bars)
         {
             if (DragFx.BoundsInWindow(bar, _window) is not { } wr
                 || DragFx.BoundsIn(bar, _layer, _window) is not { } lr)
@@ -500,13 +500,7 @@ internal sealed class GroupRailController
 
     private void ApplyVisuals()
     {
-        bool dragging = _state.IsDragging;
-        for (int i = 0; i < _bars.Count; i++)
-        {
-            bool grip = !dragging && _state.GripVisible && _state.GripIndex == i;
-            RailVisual.SetIsGrip(_bars[i], grip);
-        }
         if (_addButton != null)
-            RailVisual.SetIsHot(_addButton, !dragging && _state.PlusHot);
+            RailVisual.SetIsHot(_addButton, !_state.IsDragging && _state.PlusHot);
     }
 }

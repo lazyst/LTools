@@ -24,7 +24,8 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "分组重排：下移 / 上移 / 首尾 / 原地 / 越界", GroupDrop));
         cases.Add(new("panelDrag", "滚轮与边缘自动滚动：增量 / 限幅 / 逐帧步长", ScrollMath));
         cases.Add(new("panelDrag", "边缘自动滚动：上下区触发 / 横向范围 / 滞回 / 到顶到底停止", EdgeScroll));
-        cases.Add(new("panelDrag", "轨道锚点防误触：hover-intent / 拖拽阈值 / 加号去抖 / 重建忽略 / leave grace", RailIntent));
+        cases.Add(new("panelDrag", "轨道锚点防误触：hover-intent / 拖拽阈值 / 加号去抖 / 重建宽限顺延 / leave grace", RailIntent));
+        cases.Add(new("panelDrag", "分组锚点长度：常态 / 当前 / 悬停尺寸与平滑过渡时长", RailMetrics));
         cases.Add(new("panelDrag", "悬停切场景：0.65s 阈值 / 换行重计 / 离开重置 / 切后清空", SceneHover));
         cases.Add(new("panelDrag", "移动语义：同组 / 跨组 / 跨场景 / 目标已有不重复 / 顺序落盘重读", MovesPersist));
         cases.Add(new("panelDrag", "分组跨区域移动：保留 Id/名称/动作顺序，源清空补默认组", CrossAreaMove));
@@ -273,6 +274,21 @@ internal static class PanelDragSuite
             $"{what}（期望 {expected:0.######}，实际 {actual:0.######}，容差 {tolerance:0.#########}）");
     }
 
+    private static void RailMetrics()
+    {
+        Check.Equal(12.0, RailBarMetrics.IdleWidth, "常态锚点 12");
+        Check.Equal(16.0, RailBarMetrics.ActiveWidth, "当前分组锚点 16");
+        Check.Equal(20.0, RailBarMetrics.HoverWidth, "悬停锚点 20");
+        Check.True(RailBarMetrics.IdleWidth < RailBarMetrics.ActiveWidth
+                   && RailBarMetrics.ActiveWidth < RailBarMetrics.HoverWidth,
+            "常态 < 当前 < 悬停（长度递增）");
+        Check.Equal(3.0, RailBarMetrics.IdleHeight, "常态高度 3");
+        Check.Equal(4.0, RailBarMetrics.EmphasisHeight, "当前 / 悬停高度 4");
+        Check.True(RailBarMetrics.TransitionMs >= 120 && RailBarMetrics.TransitionMs <= 250,
+            "过渡时长在 120–250ms 内");
+        Check.Equal(180, RailBarMetrics.TransitionMs, "过渡 180ms");
+    }
+
     private static void RailIntent()
     {
         Check.True(RailHoverState.HoverIntentMs >= 150 && RailHoverState.HoverIntentMs <= 300,
@@ -283,20 +299,20 @@ internal static class PanelDragSuite
         Check.Equal(5, RailHoverState.DragStartPx, "起拖阈值 5px");
         Check.Equal(120, RailHoverState.LeaveGraceMs, "leave grace 120ms");
         Check.Equal(250, RailHoverState.PlusDebounceMs, "加号去抖 250ms");
-        Check.Equal(250, RailHoverState.RailRebuildGuardMs, "重建后忽略 250ms");
+        Check.Equal(250, RailHoverState.RailRebuildGuardMs, "重建宽限 250ms");
 
         var state = new RailHoverState();
         var scrolls = new List<int>();
         state.ScrollRequested = index => scrolls.Add(index);
 
         state.PointerEnter(0, 1000);
-        Check.False(state.GripVisible, "刚进入不显示手柄");
+        Check.False(state.DragReady, "刚进入未进入拖拽就绪");
         state.Tick(1100);
         Check.Equal(0, scrolls.Count, "停留 100ms 不滚");
         state.PointerLeave(0, 1150);
         state.Tick(3000);
         Check.Equal(0, scrolls.Count, "快速划过不触发滚动");
-        Check.False(state.IntentActive || state.GripVisible, "快速划过无手柄且停表");
+        Check.False(state.IntentActive || state.DragReady, "快速划过不进入拖拽就绪且停表");
         Check.False(state.NeedsTick, "取消后不需要继续计时");
 
         state = new RailHoverState();
@@ -308,7 +324,7 @@ internal static class PanelDragSuite
         state.Tick(1200);
         Check.Equal(1, scrolls.Count, "200ms 恰好发一次");
         Check.Equal(1, scrolls[0], "滚到悬停的锚点");
-        Check.True(state.IntentActive && state.GripVisible && state.GripIndex == 1, "到点显示该锚点手柄");
+        Check.True(state.IntentActive && state.DragReady && state.DragReadyIndex == 1, "到点进入该锚点拖拽就绪");
         state.Tick(2000);
         state.Tick(3000);
         Check.Equal(1, scrolls.Count, "继续停留不重复滚");
@@ -319,12 +335,12 @@ internal static class PanelDragSuite
         state.PointerEnter(0, 1000);
         state.Tick(1200);
         state.PointerLeave(0, 1250);
-        Check.True(state.GripVisible, "离开后 120ms 宽限内手柄仍在");
+        Check.True(state.DragReady, "离开后 120ms 宽限内仍保持拖拽就绪");
         state.Tick(1369);
-        Check.True(state.GripVisible, "宽限未到期保持手柄");
+        Check.True(state.DragReady, "宽限未到期保持拖拽就绪");
         state.Tick(1370);
-        Check.False(state.GripVisible || state.IntentActive, "宽限到期收回手柄");
-        Check.Equal(1, scrolls.Count, "收回手柄不再触发滚动 / 不改 active");
+        Check.False(state.DragReady || state.IntentActive, "宽限到期收回拖拽就绪");
+        Check.Equal(1, scrolls.Count, "收回拖拽就绪不再触发滚动 / 不改 active");
 
         state = new RailHoverState();
         scrolls.Clear();
@@ -343,14 +359,32 @@ internal static class PanelDragSuite
         scrolls.Clear();
         state.ScrollRequested = index => scrolls.Add(index);
         state.Reset(1000);
-        Check.False(state.PointerEnter(0, 1100), "重建后 250ms 内忽略假 MouseEnter");
-        state.Tick(1500);
-        Check.Equal(0, scrolls.Count, "被忽略的进入不触发滚动");
-        Check.True(state.PointerEnter(0, 1250), "250ms 后允许正常悬停");
+        Check.True(state.PointerEnter(0, 1100), "重建宽限内进入不丢弃、转为待生效");
+        Check.True(state.NeedsTick, "延后悬停仍需计时");
         state.Tick(1449);
-        Check.Equal(0, scrolls.Count, "重新计时未到 200ms 不滚");
+        Check.Equal(0, scrolls.Count, "宽限结束 + 199ms 不滚");
         state.Tick(1450);
-        Check.Equal(1, scrolls.Count, "重新计时到点触发");
+        Check.Equal(1, scrolls.Count, "宽限结束 + 200ms 触发滚动（持续悬浮不丢失）");
+        Check.Equal(0, scrolls[0], "滚到进入的锚点");
+
+        state = new RailHoverState();
+        scrolls.Clear();
+        state.ScrollRequested = index => scrolls.Add(index);
+        state.Reset(1000);
+        state.PointerEnter(0, 1100);
+        state.PointerLeave(0, 1140);
+        state.Tick(2000);
+        Check.Equal(0, scrolls.Count, "宽限内进入又离开：取消待生效悬停");
+
+        state = new RailHoverState();
+        scrolls.Clear();
+        state.ScrollRequested = index => scrolls.Add(index);
+        state.Reset(1000);
+        Check.True(state.PointerEnter(0, 1300), "250ms 后正常进入");
+        state.Tick(1499);
+        Check.Equal(0, scrolls.Count, "正常进入未到 200ms 不滚");
+        state.Tick(1500);
+        Check.Equal(1, scrolls.Count, "正常进入 200ms 到点触发");
 
         state = new RailHoverState();
         scrolls.Clear();
@@ -359,7 +393,7 @@ internal static class PanelDragSuite
         state.DragStarted = index => drags++;
         state.PointerEnter(0, 1000);
         state.Tick(1200);
-        state.PointerDown(0, new Point(10, 10), handleVisible: true, nowMs: 1300);
+        state.PointerDown(0, new Point(10, 10), dragReady: true, nowMs: 1300);
         Check.False(state.PointerDragMove(new Point(14, 10)), "位移 4px 不成拖");
         Check.Equal(0, drags, "4px 未发 DragStarted");
         Check.True(state.PointerUp(new Point(14, 10), inside: true, nowMs: 1320), "未到阈值松开按点击");
@@ -371,7 +405,7 @@ internal static class PanelDragSuite
         state.DragStarted = index => drags++;
         state.PointerEnter(1, 1000);
         state.Tick(1200);
-        state.PointerDown(1, new Point(10, 10), handleVisible: true, nowMs: 1300);
+        state.PointerDown(1, new Point(10, 10), dragReady: true, nowMs: 1300);
         Check.False(state.PointerDragMove(new Point(14, 10)), "4px 不够");
         Check.True(state.PointerDragMove(new Point(15, 10)), "5px 起拖");
         Check.Equal(1, drags, "DragStarted 恰好一次");
@@ -386,7 +420,7 @@ internal static class PanelDragSuite
         scrolls.Clear();
         state.ScrollRequested = index => scrolls.Add(index);
         state.DragStarted = index => drags++;
-        state.PointerDown(0, new Point(0, 0), handleVisible: false, nowMs: 1000);
+        state.PointerDown(0, new Point(0, 0), dragReady: false, nowMs: 1000);
         Check.False(state.PointerDragMove(new Point(10, 0)), "未过 intent 移动 10px 也不起拖");
         Check.Equal(0, drags, "未过 intent 无 DragStarted");
         Check.False(state.PointerUp(new Point(10, 0), inside: false, nowMs: 1100), "移出锚点松开取消");
@@ -397,7 +431,7 @@ internal static class PanelDragSuite
         scrolls.Clear();
         state.ScrollRequested = index => scrolls.Add(index);
         state.DragStarted = index => drags++;
-        state.PointerDown(0, new Point(0, 0), handleVisible: false, nowMs: 1000);
+        state.PointerDown(0, new Point(0, 0), dragReady: false, nowMs: 1000);
         state.PointerDragMove(new Point(20, 0));
         Check.True(state.PointerUp(new Point(2, 0), inside: true, nowMs: 1100), "手抖/未起拖仍在锚点内算点击");
         Check.Equal(1, scrolls.Count, "点击立即滚动不等 intent");
@@ -408,9 +442,17 @@ internal static class PanelDragSuite
         state.DragStarted = index => drags++;
         state.PointerEnter(0, 1000);
         state.Tick(1200);
-        state.PointerDown(0, new Point(0, 0), handleVisible: false, nowMs: 1300);
-        Check.False(state.PointerDragMove(new Point(20, 0)), "手柄不可见时不允许起拖");
-        Check.Equal(0, drags, "无手柄不强起拖");
+        state.PointerDown(0, new Point(0, 0), dragReady: false, nowMs: 1300);
+        Check.False(state.PointerDragMove(new Point(20, 0)), "未进入拖拽就绪时不允许起拖");
+        Check.Equal(0, drags, "未就绪不强起拖");
+
+        state = new RailHoverState();
+        state.Reset(1000);
+        Check.True(state.PlusEnter(1100), "加号在重建宽限内进入不丢弃");
+        state.Tick(1449);
+        Check.False(state.PlusHot, "加号宽限结束前不亮底");
+        state.Tick(1450);
+        Check.True(state.PlusHot, "加号宽限结束后 200ms 亮底");
 
         state = new RailHoverState();
         int creates = 0;
@@ -446,7 +488,7 @@ internal static class PanelDragSuite
         state.Activate(2, 1000);
         state.TouchTap(3, 1001);
         Check.Equal(2, scrolls.Count, "键盘 / 触摸直达，不等 200ms");
-        Check.False(state.GripVisible, "键盘 / 触摸直达不显示手柄");
+        Check.False(state.DragReady, "键盘 / 触摸直达不进入拖拽就绪");
         state.ActivatePlus(5000);
         state.ActivatePlus(5001);
         state.ActivatePlus(5250);

@@ -238,15 +238,13 @@ public partial class SuperPanelWindow
     /// </summary>
     private void FillZone(StackPanel rail, StackPanel host, ScrollViewer scroll,
                           List<PanelGroupDto> groups, TileDragSort drag, bool global,
-                          List<Button> bars, List<FrameworkElement> anchors)
+                          List<GroupAnchorBar> bars, List<FrameworkElement> anchors)
     {
         string query = SearchBox.Text?.Trim() ?? "";
         FrameworkElement railHost = global ? GlobalRailHost : ContextRailHost;
         GroupRailController controller = global ? _globalRail : _contextRail;
         long now = Environment.TickCount64;
 
-        _scrollAnim?.Stop();
-        _scrollAnim = null;
         controller.CancelAll(now);
         bars.Clear();
         anchors.Clear();
@@ -276,7 +274,7 @@ public partial class SuperPanelWindow
 
         for (int i = 0; i < groups.Count; i++)
         {
-            var bar = BuildGroupBar(groups[i], global, active: false);
+            var bar = BuildGroupBar(groups[i], global);
             rail.Children.Add(bar);
             bars.Add(bar);
         }
@@ -291,13 +289,12 @@ public partial class SuperPanelWindow
         UpdateRailViewport(global);
     }
 
-    private Button BuildGroupBar(PanelGroupDto group, bool global, bool active)
+    private GroupAnchorBar BuildGroupBar(PanelGroupDto group, bool global)
     {
-        var bar = new Button
+        var bar = new GroupAnchorBar
         {
             Style = (Style)FindResource("GroupBarBtn"),
-            Tag = active ? "Active" : null,
-            ToolTip = group.Name + "\n右键：分组菜单",
+            ToolTip = group.Name,
         };
         AutomationProperties.SetName(bar, group.Name);
         AttachLazyMenu(bar, () => BuildGroupMenu(group, global));
@@ -352,7 +349,7 @@ public partial class SuperPanelWindow
         return add;
     }
 
-    /// <summary>把视图滚到第 <paramref name="index"/> 个分组的顶部（带 180ms 缓出，照 Quicker 的悬停滚动）。</summary>
+    /// <summary>把视图直接切到第 <paramref name="index"/> 个分组的顶部（锚点定位不做平滑滚动动画）。</summary>
     private void ScrollToGroup(ScrollViewer scroll, FrameworkElement host,
                                List<FrameworkElement> anchors, int index, bool allowRetry = true)
     {
@@ -386,10 +383,8 @@ public partial class SuperPanelWindow
             return;
         }
 
-        AnimateScroll(scroll, Math.Clamp(target, 0, max));
+        scroll.ScrollToVerticalOffset(Math.Clamp(target, 0, max));
     }
-
-    private DispatcherTimer? _scrollAnim;
 
     /// <summary>滚到某个区时找它自己的末尾留白。</summary>
     private Border? PadOf(ScrollViewer scroll)
@@ -426,42 +421,12 @@ public partial class SuperPanelWindow
     /// <summary>「等布局再滚」只重试一次，避免在不可滚动的区域打转。</summary>
     private bool _scrollRetryScheduled;
 
-    private void AnimateScroll(ScrollViewer scroll, double target)
-    {
-        _scrollAnim?.Stop();
-        _scrollAnim = null;
-
-        double from = scroll.VerticalOffset;
-        if (Math.Abs(target - from) < 1)
-        {
-            scroll.ScrollToVerticalOffset(target);
-            return;
-        }
-
-        double elapsed = 0;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _scrollAnim = timer;
-        timer.Tick += (_, _) =>
-        {
-            elapsed += 16;
-            double p = Math.Min(1, elapsed / 180.0);
-            double eased = 1 - Math.Pow(1 - p, 3);
-            scroll.ScrollToVerticalOffset(from + (target - from) * eased);
-            if (p >= 1)
-            {
-                timer.Stop();
-                if (ReferenceEquals(_scrollAnim, timer)) _scrollAnim = null;
-            }
-        };
-        timer.Start();
-    }
-
     /// <summary>
     /// 滚动时同步导航条的高亮：视口顶部所在的分组 = 当前分组。
     /// 高亮只是「你在哪一段」，不改内容，也不写盘。
     /// </summary>
     private static void SyncRail(ScrollViewer scroll, FrameworkElement host,
-                                 List<Button> bars, List<FrameworkElement> anchors)
+                                 List<GroupAnchorBar> bars, List<FrameworkElement> anchors)
     {
         if (bars.Count == 0 || anchors.Count != bars.Count) return;
 
@@ -482,7 +447,7 @@ public partial class SuperPanelWindow
             active = anchors.Count - 1;
 
         for (int i = 0; i < bars.Count; i++)
-            bars[i].Tag = i == active ? "Active" : null;
+            bars[i].IsActive = i == active;
     }
 
     /// <summary>上下文区当前场景；null = 通用兜底。</summary>

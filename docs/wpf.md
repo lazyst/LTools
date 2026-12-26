@@ -183,7 +183,7 @@
   左右方向键在 `ModeTabs_PreviewKeyDown` 里显式切）。
   `PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
   **最底边**（盖住条底那条 1px 分隔线），不是文字下沿；悬停底色也撑满整条（下边直角）。
-  `PanelTabItem` 与页签头模板根 `Root` 统一 `Arrow`（可点击控件不再用 `Hand`；仅真正打开站外链接的文字链接保留 `Hand`）。
+  `PanelTabItem` 与页签头模板根 `Root` 统一 `Arrow`（可点击控件不再用 `Hand`；仅真正打开站外链接的文字链接与超级面板分组轨道锚点 / 加号保留 `Hand`）。
   条左右内边距统一 8，右侧工具区与页签文字同一条基线（34 高里垂直居中）。
   都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
   （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
@@ -234,10 +234,11 @@
   拖拽边缘自动滚动参数单一来源 `DragScrollMath`：边缘区 32 DIP / 停留确认 220ms / 滞回 10 DIP / 渐加速 120ms /
   二次缓起最高约 600px/s（详见 `docs/panel.md` §4）。
 - **分组轨道**（超级面板左缘）：列宽 22，整列在区块高度内垂直居中；分组过多溢出时由 `MaxHeight` 约束贴顶并用
-  `RailScrollBar` 竖向细滚动条滚动。锚点固定槽位 24×14、末尾加号固定槽位 24×24、中轴统一 x=11；横线 / 竖点手柄 /
-  当前分组主色线只换内部图形不改槽位，视觉状态用附加属性 `RailVisual.IsGrip` / `RailVisual.IsHot`；防误触纯逻辑
-  `RailHoverState`（200ms hover-intent / 5px 起拖 / 120ms leave grace / 250ms 加号去抖 / 250ms 重建忽略），
-  搜索态整列隐藏。
+  `RailScrollBar` 竖向细滚动条滚动。锚点固定槽位 24×14、末尾加号固定槽位 24×24、中轴统一 x=11；
+  `GroupAnchorBar` 常态横线 12×3、当前分组主色 16×4、悬停拉长到 20×4（非当前组深灰 / 当前组主色），宽度与高度按
+  `RailBarMetrics` 的 180ms 缓出平滑过渡，锚点与加号手型光标；`RailVisual.IsHot` 只驱动加号悬停底；防误触纯逻辑
+  `RailHoverState`（200ms hover-intent / 5px 起拖 / 120ms leave grace / 250ms 加号去抖 / 250ms 重建宽限顺延计时），
+  锚点定位直接 `ScrollToVerticalOffset` 不做滚动动画，搜索态整列隐藏。
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
@@ -390,7 +391,7 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   「发送 / 接收」切换用 `CaptureTab`，默认选「接收」；侧栏卡片主按钮用 `ShareSoftPrimaryBtn`
   （浅主色底 + 主色字，308px 侧栏不抢眼），次要操作仍 `BtnGhost`。图标字体走 `IconCatalog.GlyphFont`（禁止再写死 `Segoe MDL2 Assets` / `Segoe UI Symbol`）；
   状态与操作结果统一 ToastService，非法输入就地红字（≥12px）。
-- **光标约定**：页签、按钮、磁贴、标签、导航、列表行等可交互控件统一 `Cursor=Arrow`，不再用 `Hand`（页签项与页签头模板根 `Root` 都是 `Arrow`，内容区不会继承手型光标）；输入框走全局 TextBox 样式 `Cursor=IBeam`。只有真正打开外部链接的元素保留 `Hand`（设置「关于」页的项目主页 / 更新日志 / 下载新版本链接）。
+- **光标约定**：页签、按钮、磁贴、标签、导航、列表行等可交互控件统一 `Cursor=Arrow`，不再用 `Hand`（页签项与页签头模板根 `Root` 都是 `Arrow`，内容区不会继承手型光标）；输入框走全局 TextBox 样式 `Cursor=IBeam`。只有真正打开外部链接的元素（设置「关于」页的项目主页 / 更新日志 / 下载新版本链接）与超级面板左缘分组轨道锚点 / 加号保留 `Hand`。
 - 局域网共享右栏卡片紧凑化（1040×700 含 3 条地址 + 1 个进行中任务无纵向滚动）：连接卡（108px 二维码 + 下方「放大」按钮 + 主地址单行 +「打开」「复制」按钮 + 折叠备用地址）、
   接收目录卡（单行路径 + 打开 / 更改 / 非默认时默认）、接收方式三档分段、传输卡紧凑行（图标 + 名称 / 状态与速度 / 细进度条 / 字节比与取消）；
   点地址行 / 地址文字只切二维码，点「打开」按钮才经 `TryOpenShareUrl` 打开完整 http / https 地址（测试注入 `UrlLauncher`，拒绝 `file:` 等）。

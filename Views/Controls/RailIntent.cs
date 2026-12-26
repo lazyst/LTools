@@ -3,16 +3,9 @@ using System.Windows;
 
 namespace LTools.Views.Controls;
 
-/// <summary>分组轨道按钮的视觉状态（XAML 触发器用）：竖点手柄 / 加号悬停底。</summary>
+/// <summary>分组轨道按钮的视觉状态（XAML 触发器用）：加号悬停底。</summary>
 public static class RailVisual
 {
-    public static readonly DependencyProperty IsGripProperty = DependencyProperty.RegisterAttached(
-        "IsGrip", typeof(bool), typeof(RailVisual), new FrameworkPropertyMetadata(false));
-
-    public static bool GetIsGrip(DependencyObject d) => (bool)d.GetValue(IsGripProperty);
-
-    public static void SetIsGrip(DependencyObject d, bool value) => d.SetValue(IsGripProperty, value);
-
     public static readonly DependencyProperty IsHotProperty = DependencyProperty.RegisterAttached(
         "IsHot", typeof(bool), typeof(RailVisual), new FrameworkPropertyMetadata(false));
 
@@ -23,9 +16,9 @@ public static class RailVisual
 
 /// <summary>
 /// 超级面板左缘分组轨道的防误触状态机（纯逻辑，<c>--selftest</c> 直接断言）：
-/// 悬停停留 200ms 才生效（一次停留只请求一次滚动）、快速划过无副作用、离开 120ms 宽限收回手柄、
-/// 只有已过 intent 且手柄可见后按下再移动 ≥5px 才起拖、加号点击 250ms 去抖且悬停不建组、
-/// 重建后 250ms 忽略假 MouseEnter。
+/// 悬停停留 200ms 才生效（一次停留只请求一次滚动）、快速划过无副作用、离开 120ms 宽限收回拖拽就绪、
+/// 只有已过 intent 且进入拖拽就绪后按下再移动 ≥5px 才起拖、加号点击 250ms 去抖且悬停不建组、
+/// 重建后 250ms 为宽限：期间进入不立即生效，顺延到宽限结束再计时。
 /// </summary>
 internal sealed class RailHoverState
 {
@@ -44,13 +37,13 @@ internal sealed class RailHoverState
     /// <summary>加号点击（通过去抖）：请求新建分组。</summary>
     public Action? CreateGroupRequested { get; set; }
 
-    private long _ignoreUntilMs;
+    private long _guardUntilMs;
 
     private int _pendingIndex = -1;
     private long _enterAtMs;
     private bool _intentActive;
     private int _intentIndex = -1;
-    private bool _gripVisible;
+    private bool _dragReady;
     private bool _leaveGrace;
     private long _leaveGraceUntilMs;
 
@@ -70,8 +63,8 @@ internal sealed class RailHoverState
 
     public bool IntentActive => _intentActive;
     public int IntentIndex => _intentIndex;
-    public bool GripVisible => _gripVisible;
-    public int GripIndex => _gripVisible ? _intentIndex : -1;
+    public bool DragReady => _dragReady;
+    public int DragReadyIndex => _dragReady ? _intentIndex : -1;
     public bool InLeaveGrace => _leaveGrace;
     public int PendingIndex => _pendingIndex;
     public bool PlusHot => _plusHot;
@@ -84,14 +77,14 @@ internal sealed class RailHoverState
     /// <summary>还有需要按帧驱动的状态（悬停计时 / 离开宽限 / 加号悬停计时）。</summary>
     public bool NeedsTick => _pendingIndex >= 0 || _leaveGrace || _plusPending;
 
-    /// <summary>重建 / 收起：停掉一切临时状态，并在接下来 250ms 内忽略假 MouseEnter。保留加号去抖时间。</summary>
+    /// <summary>重建 / 收起：停掉一切临时状态，接下来 250ms 为宽限（期间进入顺延计时，不立即生效）。保留加号去抖时间。</summary>
     public void Reset(long nowMs)
     {
         _pendingIndex = -1;
         _enterAtMs = 0;
         _intentActive = false;
         _intentIndex = -1;
-        _gripVisible = false;
+        _dragReady = false;
         _leaveGrace = false;
         _leaveGraceUntilMs = 0;
         _pressActive = false;
@@ -103,14 +96,16 @@ internal sealed class RailHoverState
         _plusEnterAtMs = 0;
         _plusHot = false;
         _plusPressActive = false;
-        _ignoreUntilMs = nowMs + RailRebuildGuardMs;
+        _guardUntilMs = nowMs + RailRebuildGuardMs;
     }
 
-    /// <summary>指针进入第 <paramref name="anchorIndex"/> 个锚点：只开始计时，不滚动、不显示手柄。</summary>
+    /// <summary>
+    /// 指针进入第 <paramref name="anchorIndex"/> 个锚点：只开始计时，不滚动、不进入拖拽就绪。
+    /// 重建宽限内的进入不丢弃，而是从宽限结束起重新计时；指针持续停留仍会滚动，避免悬浮无响应。
+    /// </summary>
     public bool PointerEnter(int anchorIndex, long nowMs)
     {
         if (anchorIndex < 0 || _dragging || _pressActive || _plusPressActive) return false;
-        if (nowMs < _ignoreUntilMs) return false;
 
         _plusPending = false;
         _plusHot = false;
@@ -122,18 +117,19 @@ internal sealed class RailHoverState
         {
             _leaveGrace = false;
             _leaveGraceUntilMs = 0;
-            _gripVisible = false;
+            _dragReady = false;
             _intentActive = false;
             _intentIndex = -1;
         }
 
-        if (_pendingIndex == anchorIndex) return true;
+        long enterAt = Math.Max(nowMs, _guardUntilMs);
+        if (_pendingIndex == anchorIndex && _enterAtMs == enterAt) return false;
         _pendingIndex = anchorIndex;
-        _enterAtMs = nowMs;
+        _enterAtMs = enterAt;
         return true;
     }
 
-    /// <summary>指针离开锚点：未到 intent 直接取消；已达 intent 进入 120ms 手柄宽限。</summary>
+    /// <summary>指针离开锚点：未到 intent 直接取消；已达 intent 进入 120ms 宽限。</summary>
     public void PointerLeave(int anchorIndex, long nowMs)
     {
         if (anchorIndex < 0 || _dragging || _pressActive || _plusPressActive) return;
@@ -153,7 +149,7 @@ internal sealed class RailHoverState
         }
     }
 
-    /// <summary>推进计时：到点发一次滚动 / 显示手柄 / 加号 hover 底；离开宽限到期只收手柄。</summary>
+    /// <summary>推进计时：到点发一次滚动 / 进入拖拽就绪 / 加号 hover 底；离开宽限到期收回拖拽就绪。</summary>
     public bool Tick(long nowMs)
     {
         bool changed = false;
@@ -165,7 +161,7 @@ internal sealed class RailHoverState
             _enterAtMs = 0;
             _intentActive = true;
             _intentIndex = index;
-            _gripVisible = true;
+            _dragReady = true;
             _leaveGrace = false;
             changed = true;
             ScrollRequested?.Invoke(index);
@@ -175,7 +171,7 @@ internal sealed class RailHoverState
         {
             _leaveGrace = false;
             _leaveGraceUntilMs = 0;
-            _gripVisible = false;
+            _dragReady = false;
             _intentActive = false;
             _intentIndex = -1;
             changed = true;
@@ -192,7 +188,7 @@ internal sealed class RailHoverState
     }
 
     /// <summary>在锚点上按下：记录按下点；未过 intent 按下时即使移动也不允许起拖。</summary>
-    public void PointerDown(int anchorIndex, Point point, bool handleVisible, long nowMs)
+    public void PointerDown(int anchorIndex, Point point, bool dragReady, long nowMs)
     {
         if (_dragging || _plusPressActive) return;
 
@@ -203,9 +199,9 @@ internal sealed class RailHoverState
         _leaveGrace = false;
         _leaveGraceUntilMs = 0;
 
-        if (!handleVisible && _gripVisible)
+        if (!dragReady && _dragReady)
         {
-            _gripVisible = false;
+            _dragReady = false;
             _intentActive = false;
             _intentIndex = -1;
         }
@@ -213,10 +209,10 @@ internal sealed class RailHoverState
         _pressActive = true;
         _pressIndex = anchorIndex;
         _pressOrigin = point;
-        _pressEligible = handleVisible && _intentActive && _intentIndex == anchorIndex && _gripVisible;
+        _pressEligible = dragReady && _intentActive && _intentIndex == anchorIndex && _dragReady;
     }
 
-    /// <summary>按住后移动：仅当按下时已过 intent 且手柄可见，累计位移 ≥5px 才起拖一次。</summary>
+    /// <summary>按住后移动：仅当按下时已过 intent 且处于拖拽就绪，累计位移 ≥5px 才起拖一次。</summary>
     public bool PointerDragMove(Point point)
     {
         if (!_pressActive || !_pressEligible || _dragging) return false;
@@ -276,12 +272,14 @@ internal sealed class RailHoverState
     /// <summary>触摸点按立即滚动（与键盘 / 点击同一口径，不进拖拽）。</summary>
     public void TouchTap(int anchorIndex, long nowMs) => Activate(anchorIndex, nowMs);
 
-    /// <summary>加号悬停开始：只计时，不建组。</summary>
+    /// <summary>加号悬停开始：只计时，不建组；重建宽限内进入同样顺延到宽限结束起算。</summary>
     public bool PlusEnter(long nowMs)
     {
-        if (_dragging || _pressActive || nowMs < _ignoreUntilMs) return false;
+        if (_dragging || _pressActive) return false;
+        long enterAt = Math.Max(nowMs, _guardUntilMs);
+        if (_plusPending && _plusEnterAtMs == enterAt) return false;
         _plusPending = true;
-        _plusEnterAtMs = nowMs;
+        _plusEnterAtMs = enterAt;
         _plusHot = false;
         return true;
     }

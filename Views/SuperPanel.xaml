@@ -135,7 +135,8 @@
             </Setter>
         </Style>
 
-        <!-- 分组轨道锚点：固定槽位 24×14（中轴 x=11），横线 / 竖点手柄 / 当前分组主色线都只换内部图形，不改槽位尺寸 -->
+        <!-- 分组轨道锚点：固定槽位 24×14（中轴 x=11）；常态短横线 12×3 / 当前分组 16×4 主色 / 悬停 20×4（非当前组深灰），
+             宽度与高度由 GroupAnchorBar 180ms 缓出平滑过渡，不再替换成竖点手柄 -->
         <Style x:Key="GroupBarBtn" TargetType="Button">
             <Setter Property="Width" Value="24"/>
             <Setter Property="Height" Value="14"/>
@@ -143,7 +144,7 @@
             <Setter Property="Margin" Value="0,0,0,2"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
             <Setter Property="ToolTipService.Placement" Value="Right"/>
@@ -152,38 +153,18 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="slot" Background="Transparent" BorderBrush="Transparent"
                                 BorderThickness="1" CornerRadius="4" SnapsToDevicePixels="True">
-                            <Grid>
-                                <Border x:Name="bar" Width="12" Height="3" CornerRadius="1.5"
-                                        Background="{StaticResource BorderStrongBrush}"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Grid x:Name="grip" Width="14" Height="14" Visibility="Collapsed"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Vertical"
-                                                HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Border x:Name="dot1" Width="2" Height="2" CornerRadius="1"
-                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
-                                        <Border x:Name="dot2" Width="2" Height="2" CornerRadius="1"
-                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
-                                        <Border x:Name="dot3" Width="2" Height="2" CornerRadius="1"
-                                                Margin="0,1" Background="{StaticResource SecondaryTextBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Grid>
+                            <Border x:Name="bar" Width="12" Height="3" CornerRadius="1.5"
+                                    Background="{StaticResource BorderStrongBrush}"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <!-- 当前分组：主色 + 略长略粗（在竖点手柄之前，手柄显示时覆盖横线） -->
+                            <!-- 悬停：非当前组变深灰并拉长；当前组仍以主色为准（后面 Active 触发器覆盖） -->
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bar" Property="Background" Value="{StaticResource SecondaryTextBrush}"/>
+                            </Trigger>
                             <Trigger Property="Tag" Value="Active">
                                 <Setter TargetName="bar" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                                <Setter TargetName="bar" Property="Width" Value="16"/>
-                                <Setter TargetName="bar" Property="Height" Value="4"/>
                                 <Setter TargetName="bar" Property="CornerRadius" Value="2"/>
-                                <Setter TargetName="dot1" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                                <Setter TargetName="dot2" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                                <Setter TargetName="dot3" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                            </Trigger>
-                            <Trigger Property="controls:RailVisual.IsGrip" Value="True">
-                                <Setter TargetName="bar" Property="Visibility" Value="Collapsed"/>
-                                <Setter TargetName="grip" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="slot" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
@@ -202,7 +183,7 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
-            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
             <Setter Property="ToolTipService.Placement" Value="Right"/>
@@ -215,7 +196,7 @@
                             <Border x:Name="focus" BorderBrush="Transparent" BorderThickness="1"
                                     CornerRadius="4" SnapsToDevicePixels="True"/>
                             <TextBlock x:Name="glyph" Text="&#xE710;"
-                                       FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                       FontFamily="Segoe MDL2 Assets" FontSize="12"
                                        Foreground="{TemplateBinding Foreground}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>

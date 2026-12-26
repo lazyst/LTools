@@ -2196,6 +2196,78 @@ internal static class Program
                 bool RWidthIndicator() => rGhost.Children.OfType<Border>()
                     .Any(b => b.Visibility == Visibility.Visible && Math.Abs(b.Width - 2) < 0.2 && b.Height > 10);
 
+                // 分组锚点（Quicker 式）：手型光标、常态 / 当前 / 悬停长度平滑伸缩（180ms 缓出）。
+                {
+                    var railBars = rGlobalRail.Children.OfType<GroupAnchorBar>().ToList();
+                    Button? railAdd = rGlobalRail.Children.OfType<Button>().LastOrDefault();
+                    Border? RailInner(Button b)
+                    {
+                        b.ApplyTemplate();
+                        return b.Template.FindName("bar", b) as Border;
+                    }
+                    Border? railBar0 = railBars.Count > 1 ? RailInner(railBars[0]) : null;
+                    Border? railBar1 = railBars.Count > 1 ? RailInner(railBars[1]) : null;
+                    Check("㉔ 分组锚点 / 加号使用手型光标",
+                        railBars.Count == 2 && railBars.All(b => b.Cursor == Cursors.Hand)
+                        && railAdd != null && railAdd.Cursor == Cursors.Hand,
+                        $"bars={railBars.Count} barCursors={string.Join(",", railBars.Select(b => b.Cursor))} add={railAdd?.Cursor}");
+
+                    Pump(rp, 240);
+                    var primaryBrush = rp.TryFindResource("PrimaryBrush");
+                    var secondaryBrush = rp.TryFindResource("SecondaryTextBrush");
+                    var idleBrush = rp.TryFindResource("BorderStrongBrush");
+                    Check("㉔ 分组锚点常态短 / 当前分组长且着色正确",
+                        railBar0 != null && railBar1 != null
+                        && Math.Abs(railBar0.Width - 16) < 0.5 && Math.Abs(railBar1.Width - 12) < 0.5
+                        && Equals(railBar0.Background, primaryBrush)
+                        && Equals(railBar1.Background, idleBrush),
+                        $"active={railBar0?.Width:0.##}/{railBar0?.Background} idle={railBar1?.Width:0.##}/{railBar1?.Background}");
+
+                    if (railBars.Count == 2)
+                    {
+                        var globalScroll = (ScrollViewer)rp.FindName("GlobalScroll")!;
+                        MoveTo(Center(Rect(railBars[1])));
+                        Pump(rp, 70);
+                        double mid = railBar1?.Width ?? 0;
+                        double preHoverOffset = globalScroll.VerticalOffset;
+                        Check("㉔ 非当前锚点悬停先平滑拉长成深灰并只显示分组名 tooltip",
+                            mid > 12.05 && mid < 19.95
+                            && Equals(railBar1?.Background, secondaryBrush)
+                            && Equals(railBars[1].ToolTip, "分组B"),
+                            $"mid={mid:0.##} brush={railBar1?.Background} tip={railBars[1].ToolTip}");
+                        Pump(rp, 260);
+                        double hovered = railBar1?.Width ?? 0;
+                        Check("㉔ 悬停定位直接切换分组：锚点保持拉长并变当前主色",
+                            Math.Abs(hovered - 20) < 0.5
+                            && Equals(railBar1?.Background, primaryBrush)
+                            && preHoverOffset == 0 && globalScroll.VerticalOffset > 0,
+                            $"end={hovered:0.##} brush={railBar1?.Background} offset={preHoverOffset:0.##}->{globalScroll.VerticalOffset:0.##}");
+
+                        MoveTo(new Point(520, 500));
+                        Pump(rp, 320);
+                        Check("㉔ 分组锚点离开悬停平滑收回当前态长度",
+                            railBar1 == null || Math.Abs(railBar1.Width - 16) < 0.5,
+                            $"afterLeave={railBar1?.Width:0.##}");
+
+                        globalScroll.ScrollToTop();
+                        rp.UpdateLayout();
+                        Pump(rp, 300);
+                        Check("㉔ 滚回顶部分组锚点恢复常态 / 当前长度",
+                            railBar0 != null && railBar1 != null
+                            && Math.Abs(railBar0.Width - 16) < 0.5 && Math.Abs(railBar1.Width - 12) < 0.5,
+                            $"topActive={railBar0?.Width:0.##} topIdle={railBar1?.Width:0.##}");
+
+                        MoveTo(Center(Rect(railBars[0])));
+                        Pump(rp, 280);
+                        Check("㉔ 当前项悬停继续拉长并保持主色",
+                            railBar0 != null && Math.Abs(railBar0.Width - 20) < 0.5
+                            && Equals(railBar0.Background, primaryBrush),
+                            $"activeHover={railBar0?.Width:0.##}/{railBar0?.Background}");
+                        MoveTo(new Point(520, 500));
+                        Pump(rp, 320);
+                    }
+                }
+
                 Check("㉔ 全局 / 上下文标签隐藏停用场景且通用固定第一",
                     RTabsOrder(rGlobalTabs) == "sg1,sg2,sg3"
                     && RTabsOrder(rContextTabs) == "common,cr1,cr2,cr3",
