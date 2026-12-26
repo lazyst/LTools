@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    鼠标钩子真实链路冒烟（真 WH_MOUSE_LL + 真注入），不进 CI：
+    - 直接引用 bin\Debug 里的 LTools.dll（先 dotnet build -p:NoWin32Manifest=true 构建产品）；
+    - 在测试进程里起 HookDispatcher、装真鼠标钩子，用一块置顶白底测试窗接收右键消息；
+    - 分别模拟远程无标签注入（extra=0）、触控/笔签名、自身标记与第三方自动化标记的右键长按 / 短按；
+    - 断言：远程/触控长按被吞、远程短按延迟还原一次、自身与第三方自动化标记原样放行且不递归。
+
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\MouseGestureSmoke
+        dotnet build -v q
+        dotnet run（不加构建参数，直接运行已生成的 exe）
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MouseGestureSmoke</AssemblyName>
+    <RootNamespace>MouseGestureSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

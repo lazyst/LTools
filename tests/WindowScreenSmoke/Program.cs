@@ -705,9 +705,9 @@ internal static class Program
     {
         uint down = confirm ? MouseLeftDown : MouseRightDown;
         uint up = confirm ? MouseLeftUp : MouseRightUp;
-        mouse_event(down, 0, 0, 0, IntPtr.Zero);
+        mouse_event(down, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(40);
-        mouse_event(up, 0, 0, 0, IntPtr.Zero);
+        mouse_event(up, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(40);
     }
 

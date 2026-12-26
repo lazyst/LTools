@@ -19,7 +19,11 @@
 `Hooks/` 是纯 P/Invoke，跑在 `HookDispatcher` 专用 STA 线程：
 
 - 回调不碰 WPF、不 `Invoke` / 等 UI、不阻塞 >300ms；阻塞操作走后台线程。
-- 忽略 `LLKHF_INJECTED`（防自注入递归）。
+- 键盘钩子忽略 `LLKHF_INJECTED`（防自注入递归）。
+- 鼠标钩子按来源分类（`Hooks/MouseHook.cs` 的 `ClassifyMouseOrigin`，纯函数）：自身注入（`Win32.InjectionTag`）
+  与带注入位且带非零未知 `dwExtraInfo` 的第三方自动化注入忽略；触控 / 笔（`0xFF5157xx`）、
+  无标签注入（`dwExtraInfo == 0`，远程控制 / UU 的 `SendInput` 等）与已知真实输入值（`100` 等）
+  按真实用户输入，进入右键长按、点外关闭、边缘滚轮、长截图滚轮观察与鼠标录制。
 - 吞掉 keydown 必须吞掉配对 keyup：统一由 `Hooks/HookKeyOwnership` 记账（自动重复继续吞，配对 keyup 必吞）。
   CapsLock 的抬起按 keydown 时的所有者回送（状态机 / 录制 / 钩子屏蔽），跨模式切换不丢配对。
   例外是命中热键的键：记「归热键」——配对 keyup 照吞，系统自动重复 keydown 回到热键分发，
@@ -31,6 +35,8 @@
   按光标所在显示器的 `rcMonitor` 判边）。别再加写死的手势分支。
   「禁止弹出」名单内（`HookMirror.Blocked` 快照）的窗口右键整组**原样放行**：down/up 都 `CallNextHookEx`，不吞、不注入、
   不启动长按计时、不激活窗口；效果与关闭超级面板一致。名单外窗口保持原长按 / 短按还原手势。
+  裸右键长按对物理鼠标、触控 / 笔与远程无标签注入一视同仁；短按还原用的自身注入带 `Win32.InjectionTag`，
+  按自身来源忽略，不会再次进入长按手势或递归。
 
 ## 3. 热键
 
@@ -44,11 +50,11 @@
   后续系统 repeat keydown 按 Windows 键盘重复节奏继续触发同一绑定，松开即停。
   裸单键（`f8` / `a` / `space`）、不带 CapsLock 前缀的组合、主键是修饰键的组合与 CapsLock 自身仍一次按下只触发一次；
   修饰键（Shift / Ctrl / Alt / Win）长按不误触发。不额外起定时器，重复节奏跟随系统设置。
-  停止热键 / 录制热键 / 透明录制 / 独占运行 / 录入 / 注入事件仍按原口径吞掉或忽略，不走热键重复。
+  停止热键 / 录制热键 / 透明录制 / 独占运行 / 录入 / 键盘注入事件仍按原口径吞掉或忽略，不走热键重复。
 - 录制默认走透明分支（热键不介入）；打开「录制时保留快捷键」后，匹配被提到录制分支里：
   被 LTools 吃掉的键不进宏，其余键仍然只观察放行（见 `docs/macros.md`）。
 - 单键（`f8` / `a` / `space`）合法：命中会吞掉那个键，风险提示只放在录入处（`IsBare` 时弹一次确认）。
-- **按下锁存靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
+- **按下锁存靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在键盘注入过滤之后、所有会提前 return 的分支之前
   （自动化 / 录入 / 录制）。自动重复只有锁存还在（同一次按下未松开）才允许按和弦策略再触发，
   松开后迟到的 repeat 不触发；`TryFire` 内另有一层自愈。
 - 从热键启动动作前 `AutomationRunner.PrepareToRun` 只清**残留** CapsLock 逻辑态；CapsLock 物理按住时保留
@@ -74,7 +80,7 @@
 
 - CapsLock 前缀**不交给 `RegisterHotKey`**（系统不认，硬注册会抢走裸 F2/F3/F4），只由键盘钩子匹配：
   录制热键在 `MacroRecorder.HandleHotkey`，停止热键在 `StopKeyRouter`。
-- 匹配 CapsLock 用键盘钩子记下的物理按下态（`AppState.CapsLockPhysicallyDown`，注入事件不参与），
+- 匹配 CapsLock 用键盘钩子记下的物理按下态（`AppState.CapsLockPhysicallyDown`，键盘注入事件不参与），
   再用 `GetAsyncKeyState(VkCapital)` 兜底：录制 / 独占运行期间 CapsLock 被吞掉、状态机上的
   「按下」标记不更新，靠状态机会让停止键失灵。
 - 非 CapsLock 的自定义组合仍在运行期间 `RegisterHotKey` 一份兜底（`MacroHotkey`）；
@@ -169,3 +175,4 @@
 - 别在钩子里查进程 / 读文件 / 等锁；需要状态就用 `HookMirror` 快照。
 - 别把 CapsLock 的手势加回来；新效果 = 新动作 + 绑定。
 - 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest --filter hotkeys` 与 `tests/HotkeyScopeSmoke`。
+- 改鼠标钩子来源分类 / 注入标记前跑 `--selftest --filter mouse` 与 `tests/MouseGestureSmoke`；同源测试仍在业务层，别写特判。

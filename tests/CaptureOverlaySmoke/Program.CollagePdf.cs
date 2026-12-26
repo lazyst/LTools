@@ -229,9 +229,9 @@ internal static partial class Program
                 SetCursorPos((int)screen.X, (int)screen.Y);
                 Thread.Sleep(120);
                 Pump(window);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(180);
                 Pump(window);
             }
@@ -241,7 +241,7 @@ internal static partial class Program
                 SetCursorPos((int)from.X, (int)from.Y);
                 Thread.Sleep(160);
                 Pump(window);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(80);
                 for (int step = 1; step <= steps; step++)
                 {
@@ -250,7 +250,7 @@ internal static partial class Program
                     Thread.Sleep(45);
                 }
 
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(240);
                 Pump(window);
             }
@@ -482,14 +482,14 @@ internal static partial class Program
             var cancelFrom = OnPaper(105, 78);
             SetCursorPos((int)cancelFrom.X, (int)cancelFrom.Y);
             Thread.Sleep(120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             SetCursorPos((int)(cancelFrom.X + 60), (int)(cancelFrom.Y + 50));
             Thread.Sleep(120);
             Pump(window);
             CanvasKey(Key.Escape);
             Pump(window);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(200);
             Pump(window);
             Check(Items()[0].GetType().GetProperty("PdfPlacement")!.GetValue(Items()[0])!.ToString() ==

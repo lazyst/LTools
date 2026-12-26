@@ -790,6 +790,21 @@ dotnet run --no-build                     # 约 5 秒
 三档都在、回显全局默认、选中即写盘并让运行期设置立刻生效，文件里没有宏清单。
 只注入 `F24`（几乎没人绑定）与「移动到某点」，**不点击、不滚轮**，结束时把光标放回原处。
 
+### `MouseGestureSmoke`（鼠标手势：真 `WH_MOUSE_LL` + 真注入的来源分类）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
+cd tests\MouseGestureSmoke
+dotnet build -v q
+dotnet run --no-build                     # 8 条断言，约 6 秒
+```
+
+在测试进程里起 `HookDispatcher`、装真鼠标钩子，用一块置顶白底测试窗接收右键消息；只在自己的窗口上
+注入右键，结束时把光标放回原处。断言：**远程无标签注入**（`extra = 0`）长按的 down/up 都被吞掉、不还原原生右键；
+短按被吞后延迟还原一次自身标记的右键且不再递归；**自身标记**（`Win32.InjectionTag`）与**第三方自动化非零 tag**
+长按原样到达测试窗、不触发手势；**触控 / 笔签名**（`0xFF5157xx`）注入长按按用户输入吞掉。
+来源分类的纯逻辑覆盖（含低完整性注入位、符号扩展 tag、已知真实值）在 `--selftest --filter mouse`。
+
 ### `MouseDragSmoke`（鼠标拖动：`dragTo` 拖到指定坐标 + `drag` 按位移）
 
 ```powershell
@@ -897,6 +912,9 @@ dotnet run --no-build                     # 13 条，约 10 秒
 - 需要配置的段把 `ConfigStore.ConfigPath` 指到 `out\<段名>-config\`，跑完恢复原路径并 `Invalidate()` 缓存，
   不给后面的段留脏配置（见 `Program.Drawing.cs` / `Program.Behavior.cs` 的头尾）。
 - 断言「看得见的行为」：几何数字、像素颜色、落盘文件字节、控件状态、光标 / 窗口真实响应。
+- 冒烟里的模拟鼠标操作统一用自身注入标记 `(IntPtr)0x1234ABCD` / `(UIntPtr)0x1234ABCD`（产品 `Win32.InjectionTag`）：
+  鼠标钩子不按 `LLMHF_INJECTED` 一刀切忽略，带该标记才会被当作自身注入放行；
+  只有专门验证远程来源的段（如 `MouseGestureSmoke` 的远程场景）才用 `IntPtr.Zero`。
 - 每段自带 `-- <段名>` 入口：调试时只跑一段，别为了改一行等十分钟。
 
 ## 3. 人工验收

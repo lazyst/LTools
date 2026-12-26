@@ -296,9 +296,9 @@ internal static partial class Program
             SetCursorPos((int)Math.Round(hueAt.X), (int)Math.Round(hueAt.Y));
             System.Threading.Thread.Sleep(90);
             Pump(picker);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(45);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(140);
             Pump(picker);
             Check(valueBox.Text != beforeHue, $"点色相条也能改颜色（{beforeHue} → {valueBox.Text}）");
@@ -311,12 +311,12 @@ internal static partial class Program
             SetCursorPos((int)Math.Round(boardFrom.X), (int)Math.Round(boardFrom.Y));
             System.Threading.Thread.Sleep(90);
             Pump(picker);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(50);
             SetCursorPos((int)Math.Round(boardTo.X), (int)Math.Round(boardTo.Y));
             System.Threading.Thread.Sleep(110);
             Pump(picker);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(140);
             Pump(picker);
             Check(valueBox.Text != beforeBoard, $"拖色板能改颜色（{beforeBoard} → {valueBox.Text}）");
@@ -326,9 +326,9 @@ internal static partial class Program
             SetCursorPos((int)Math.Round(alphaLeft.X), (int)Math.Round(alphaLeft.Y));
             System.Threading.Thread.Sleep(90);
             Pump(picker);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(45);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             System.Threading.Thread.Sleep(140);
             Pump(picker);
             Check(alphaText?.Text == "0%" && valueBox.Text.Length == 9,
@@ -343,9 +343,9 @@ internal static partial class Program
                 SetCursorPos((int)Math.Round(swatchAt.X), (int)Math.Round(swatchAt.Y));
                 System.Threading.Thread.Sleep(90);
                 Pump(picker);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 System.Threading.Thread.Sleep(45);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 System.Threading.Thread.Sleep(140);
                 Pump(picker);
                 Check(valueBox.Text == "#F5222D", "点快捷色换过去（alpha 也回到不透明）：" + valueBox.Text);

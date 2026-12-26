@@ -215,9 +215,9 @@ internal static class Program
                 double beforeWheel = scroll.VerticalOffset;
                 MoveTo(mid);
                 Pump(win, 60);
-                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), (IntPtr)0x1234ABCD);
                 Pump(win, 180);
-                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), (IntPtr)0x1234ABCD);
                 Pump(win, 200);
                 double afterWheel = scroll.VerticalOffset;
                 Check("拖动中滚轮滚动右侧容器", afterWheel > beforeWheel + 10, $"offset {beforeWheel:F1} -> {afterWheel:F1}");
@@ -1320,33 +1320,33 @@ internal static class Program
     {
         MoveTo(p);
         Thread.Sleep(60);
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(40);
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
     }
 
     private static void DoubleClickAt(Window win, Point p)
     {
         MoveTo(p);
         Pump(win, 80);
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(35);
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(55);
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(35);
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
     }
 
     private static void MouseDown(Window win)
     {
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Pump(win, 160);
     }
 
     private static void MouseUp(Window win)
     {
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
         Pump(win, 220);
     }
 

@@ -9,14 +9,14 @@ namespace LTools.Core;
 ///
 /// 一把尺子量两件事，阶段 2 前后用同一套探针复测：
 /// ① 钩子排队延迟：<c>PerfRunner</c> 在后台线程周期性注入一个鼠标移动事件，钩子回调在
-///    **注入过滤之前**用 <c>MSLLHOOKSTRUCT.time</c>（= 事件生成时的 GetTickCount）与进入回调时的
+///    **来源分类之前**用 <c>MSLLHOOKSTRUCT.time</c>（= 事件生成时的 GetTickCount）与进入回调时的
 ///    <c>Environment.TickCount</c> 求差。UI 线程被同步重活占住时，差就是「这条输入消息在队列里
 ///    等了多久」；钩子搬到专用线程后，这个差应当回落到基线。
 /// ② UI 分段耗时：<see cref="Measure"/> 包住开窗构造与逐页切换，按名字汇总 p50/p95/max。
 ///
-/// 归因不依赖 <c>dwExtraInfo</c>（实测 mouse_event 的该参数在低层钩子里不可靠），而是按事件
-/// 自带的 <c>time</c> 落在哪个「相位窗口」判定：即使回调被延迟到相位结束之后才执行，样本也
-/// 仍归到造成延迟的那一段。相位切换由 UI 驱动调 <see cref="SetPhase"/> 记录时间轴。
+/// 相位归因只看事件自带的 <c>time</c>（不依赖 <c>dwExtraInfo</c>）：即使回调被延迟到相位结束
+/// 之后才执行，样本也仍归到造成延迟的那一段。相位切换由 UI 驱动调 <see cref="SetPhase"/> 记录时间轴。
+/// 探针移动带统一 <c>Win32.InjectionTag</c>，鼠标钩子按自身注入忽略，不会录进指南 / 宏。
 /// 数据只写 <c>cache/perf/</c>（运行缓存，不进备份）；关闭时打点只有一次 volatile 读。
 /// </summary>
 internal static class PerfProbe
@@ -75,7 +75,7 @@ internal static class PerfProbe
         return cur;   // 跨了两个以上相位（极端延迟）：样本极少，归当前
     }
 
-    /// <summary>钩子回调入口调用（必须排在 <c>LLKHF_INJECTED</c> / <c>LLMHF_INJECTED</c> 过滤之前）。</summary>
+    /// <summary>钩子回调入口调用（必须排在鼠标来源分类 / 键盘注入过滤之前）。</summary>
     public static void OnHook(uint msgTime)
     {
         if (!Enabled) return;

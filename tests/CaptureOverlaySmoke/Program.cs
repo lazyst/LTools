@@ -3301,11 +3301,11 @@ internal static partial class Program
         SetCursorPos((int)Math.Round(thumbAt.X), (int)Math.Round(thumbAt.Y));
         Wait(pin.Dispatcher, 90);
         double dragL = pin.Left, dragT = pin.Top;
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 40);
         SetCursorPos((int)Math.Round(thumbAt.X) + 40, (int)Math.Round(thumbAt.Y) + 30);
         Wait(pin.Dispatcher, 90);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 80);
         Check(Math.Abs(pin.Left - (dragL + 40 / scale)) < 3.5 &&
               Math.Abs(pin.Top - (dragT + 30 / scale)) < 3.5,
@@ -3318,18 +3318,18 @@ internal static partial class Program
         Point center = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
         SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
         Wait(pin.Dispatcher, 90);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 35);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 70);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);      // 第二下按下 = 真双击触发还原，立刻开始采样
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);      // 第二下按下 = 真双击触发还原，立刻开始采样
         var exitSamples = new List<double>();
         for (int i = 0; i < 14; i++)
         {
             Wait(pin.Dispatcher, 16);
             exitSamples.Add(PinVisualWindow(pin).Width);
         }
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         WaitPinIdle(pin);
         Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "双击缩略图还原成整张图");
         Check(exitSamples.Any(w => w > 84 && w < expectW - 1), "退出缩略图过渡经过中间视觉尺寸");
@@ -3350,18 +3350,18 @@ internal static partial class Program
             $"双击点故意不在窗口中心（{clickDip.X:0.#},{clickDip.Y:0.#} vs 中心 {oldCx:0.#},{oldCy:0.#}）");
         SetCursorPos((int)Math.Round(clickPx.X), (int)Math.Round(clickPx.Y));
         Wait(pin.Dispatcher, 90);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 35);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Wait(pin.Dispatcher, 70);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         var reSamples = new List<double>();
         for (int i = 0; i < 14; i++)
         {
             Wait(pin.Dispatcher, 16);
             reSamples.Add(PinVisualWindow(pin).Width);
         }
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         WaitPinIdle(pin);
         Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "再双击回到缩略图");
         Check(reSamples.Any(w => w > 84 && w < expectW - 1), "再次进入缩略图过渡经过中间视觉尺寸");
@@ -4094,9 +4094,9 @@ internal static partial class Program
         void TableClick(Point point)
         {
             TableMove(point, 220);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(240);
             Pump(window);
         }
@@ -4118,10 +4118,10 @@ internal static partial class Program
         // 拖一片：第一行两格
         Point cell00 = CellCenter(0, 0), cell01 = CellCenter(0, 1);
         TableMove(cell00, 220);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(90);
         TableMove(cell01, 200);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(240);
         Pump(window);
 
@@ -4645,11 +4645,11 @@ internal static partial class Program
         Point end = Screen(20, 52);      // 第二行「苹果 12」
 
         Move((int)start.X, (int)start.Y, 220);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(120);
         Pump(window);
         Move((int)end.X, (int)end.Y, 180);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(180);
         Pump(window);
 
@@ -5056,7 +5056,7 @@ internal static partial class Program
         void DragEdge(Point start, int dx, int dy)
         {
             Move((int)start.X, (int)start.Y, 240);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(90);
 
             const int steps = 8;
@@ -5068,7 +5068,7 @@ internal static partial class Program
             }
 
             Thread.Sleep(90);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(220);
             Pump(window);
         }
@@ -5367,9 +5367,9 @@ internal static partial class Program
             var screen = window.PointToScreen(cardPoint);
             SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
             Nudge(window);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Nudge(window);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Nudge(window);
         }
 
@@ -7194,7 +7194,7 @@ internal static partial class Program
         SetCursorPos((int)from.X, (int)from.Y);
         Thread.Sleep(180);
         Pump(window);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(90);
         for (int step = 1; step <= 4; step++)
         {
@@ -7202,7 +7202,7 @@ internal static partial class Program
                 (int)(from.Y + (to.Y - from.Y) * step / 4.0));
             Thread.Sleep(60);
         }
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(260);
         Pump(window);
         SetTopmost(window, false);
@@ -7947,7 +7947,7 @@ internal static partial class Program
         probe.Close();
         Pump(bar);
 
-        static void Mouse(uint flags) => mouse_event(flags, 0, 0, 0, UIntPtr.Zero);
+        static void Mouse(uint flags) => mouse_event(flags, 0, 0, 0, (UIntPtr)0x1234ABCD);
 
         // 把区域框顶到最前（跟它自己的 RaiseAbove 一个做法：不改大小 / 位置 / 焦点）。
         static void Raise(Window window) => SetWindowPos(
@@ -8059,7 +8059,7 @@ internal static partial class Program
             SetCursorPos(60, 60);
             Thread.Sleep(120);
             Pump(bar);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             for (int x = 90; x <= 210; x += 30)
             {
@@ -8067,7 +8067,7 @@ internal static partial class Program
                 Thread.Sleep(40);
             }
 
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(150);
             Pump(bar);
             Check((bool)idleType.GetProperty("CanUndo", AnyCtor)!.GetValue(idleLayer)!,
@@ -8097,11 +8097,11 @@ internal static partial class Program
                 SetCursorPos(60, 60);
                 Thread.Sleep(100);
                 Pump(bar);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
                 SetCursorPos(160, 120);
                 Thread.Sleep(60);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(120);
                 Pump(bar);
                 Check((bool)idleType.GetProperty("CanUndo", AnyCtor)!.GetValue(backLayer)!,
@@ -8393,7 +8393,7 @@ internal static partial class Program
             SetCursorPos(60, 60);
             Thread.Sleep(120);
             Pump(bar);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             for (int x = 90; x <= 210; x += 30)
             {
@@ -8401,7 +8401,7 @@ internal static partial class Program
                 Thread.Sleep(40);
             }
 
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(150);
             Pump(bar);
 
@@ -10885,7 +10885,7 @@ internal static partial class Program
             Pump(window);
         }
 
-        void Input(uint flags) => mouse_event(flags, 0, 0, 0, UIntPtr.Zero);
+        void Input(uint flags) => mouse_event(flags, 0, 0, 0, (UIntPtr)0x1234ABCD);
 
         Point(cx, cy, 300);
         Input(LeftDown);
@@ -11212,9 +11212,9 @@ internal static partial class Program
             Point screen = window.PointToScreen(dip);
             SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
             WaitFor(window, () => false, 200);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             WaitFor(window, () => false, 120);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             WaitFor(window, () => false, 200);
         }
 

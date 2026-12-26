@@ -1272,7 +1272,7 @@ internal static class Program
                     ghost.Children.Count.ToString());
 
                 double beforeWheel = scroll.VerticalOffset;
-                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), (IntPtr)0x1234ABCD);
                 Pump(p2, 220);
                 double afterWheel = scroll.VerticalOffset;
                 Check("⑳ 拖动中滚轮仍可滚动当前区", afterWheel > beforeWheel + 10,
@@ -2569,13 +2569,13 @@ internal static class Program
                 {
                     MoveTo(p);
                     Pump(rp, 80);
-                    mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+                    mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
                     Thread.Sleep(35);
-                    mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+                    mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
                     Thread.Sleep(55);
-                    mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+                    mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
                     Thread.Sleep(35);
-                    mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+                    mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
                     Pump(rp, 200);
                 }
 
@@ -2964,7 +2964,7 @@ internal static class Program
     {
         SetCursorPos((int)from.X, (int)from.Y);
         Thread.Sleep(200);
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(250);
 
         for (int step = 1; step <= 24; step++)
@@ -3004,7 +3004,7 @@ internal static class Program
             Thread.Sleep(100);
         }
 
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(300);
     }
 
@@ -3171,13 +3171,13 @@ internal static class Program
     /// （相对移动会走系统鼠标加速，多次调用累积出几十像素的偏移，冒烟会把指针甩到菜单外）。</summary>
     private static void MouseDown(Window win)
     {
-        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Pump(win, 160);
     }
 
     private static void MouseUp(Window win)
     {
-        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
         Pump(win, 220);
     }
 
@@ -3209,9 +3209,9 @@ internal static class Program
     {
         SetCursorPos((int)Math.Round(p.X), (int)Math.Round(p.Y));
         Thread.Sleep(60);
-        mouse_event(RightDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(RightDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(40);
-        mouse_event(RightUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(RightUp, 0, 0, 0, (IntPtr)0x1234ABCD);
     }
 
     /// <summary>元素在屏幕上的物理像素矩形（<c>PointToScreen</c> 给物理像素，尺寸按 DPI 换算）。</summary>

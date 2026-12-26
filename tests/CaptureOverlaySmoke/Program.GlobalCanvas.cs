@@ -189,7 +189,7 @@ internal static partial class Program
             var end = window.PointToScreen(new Point(700, 300));
             SetCursorPos((int)Math.Round(start.X), (int)Math.Round(start.Y));
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(60);
             for (int i = 1; i <= 8; i++)
             {
@@ -197,7 +197,7 @@ internal static partial class Program
                     (int)Math.Round(start.Y + (end.Y - start.Y) * i / 8.0));
                 PumpFor(45);
             }
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(200);
 
             var marks = (ICollection)doc.GetType().GetProperty("Marks")!.GetValue(doc)!;
@@ -223,9 +223,9 @@ internal static partial class Program
             var hitPoint = window.PointToScreen(new Point(500, 300));
             SetCursorPos((int)Math.Round(hitPoint.X), (int)Math.Round(hitPoint.Y));
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(60);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(180);
             Check((int)Field(window, "_selectedIndex") == 0,
                 $"点一下命中那条笔画（选中 {Field(window, "_selectedIndex")}）");
@@ -246,7 +246,7 @@ internal static partial class Program
             keybd_event(VkControl, 0, 0, UIntPtr.Zero);
             for (int i = 0; i < 12; i++)
             {
-                mouse_event(WheelFlag, 0, 0, 120, UIntPtr.Zero);
+                mouse_event(WheelFlag, 0, 0, 120, (UIntPtr)0x1234ABCD);
                 PumpFor(16);
             }
             PumpFor(120);
@@ -256,7 +256,7 @@ internal static partial class Program
 
             for (int i = 0; i < 120; i++)
             {
-                mouse_event(WheelFlag, 0, 0, 120, UIntPtr.Zero);
+                mouse_event(WheelFlag, 0, 0, 120, (UIntPtr)0x1234ABCD);
                 PumpFor(4);
             }
             PumpFor(140);
@@ -264,7 +264,7 @@ internal static partial class Program
 
             for (int i = 0; i < 260; i++)
             {
-                mouse_event(WheelFlag, 0, 0, unchecked((uint)-120), UIntPtr.Zero);
+                mouse_event(WheelFlag, 0, 0, unchecked((uint)-120), (UIntPtr)0x1234ABCD);
                 PumpFor(4);
             }
             PumpFor(140);
@@ -281,13 +281,13 @@ internal static partial class Program
             var before = (Matrix)CanvasProp("View");
             SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
             PumpFor(90);
-            mouse_event(MiddleDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MiddleDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(60);
             SetCursorPos((int)Math.Round(center.X) + 90, (int)Math.Round(center.Y));
             PumpFor(70);
             SetCursorPos((int)Math.Round(center.X) + 180, (int)Math.Round(center.Y));
             PumpFor(70);
-            mouse_event(MiddleUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MiddleUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(160);
             var afterPan = (Matrix)CanvasProp("View");
             Check(Math.Abs(afterPan.M11 - before.M11) < 1e-9, "中键平移不改缩放");
@@ -374,9 +374,9 @@ internal static partial class Program
 
                 SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
                 PumpFor(140);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 PumpFor(80);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 PumpFor(260);
                 Check(probe.Clicks > 0, $"穿透时点击真的落到下面的窗口（{probe.Clicks} 次）");
                 // 看的是**真的前台**：画布带 WS_EX_NOACTIVATE 之后，Windows 未必再给它发
@@ -403,9 +403,9 @@ internal static partial class Program
             var laserAt = laserBtn.PointToScreen(new Point(laserBtn.ActualWidth / 2, laserBtn.ActualHeight / 2));
             SetCursorPos((int)Math.Round(laserAt.X), (int)Math.Round(laserAt.Y));
             PumpFor(180);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(80);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(260);
             Check((bool)Field(window, "_laserOn") != laserBefore, "穿透期间真点工具条按钮真的生效（激光笔）");
             laserBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -436,9 +436,9 @@ internal static partial class Program
             var textPoint = window.PointToScreen(new Point(420, 560));
             SetCursorPos((int)Math.Round(textPoint.X), (int)Math.Round(textPoint.Y));
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(60);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(220);
 
             Check(textEntry.Visibility == Visibility.Visible, "单击弹出就地输入框");
@@ -461,9 +461,9 @@ internal static partial class Program
             var serialPoint = window.PointToScreen(new Point(840, 420));
             SetCursorPos((int)Math.Round(serialPoint.X), (int)Math.Round(serialPoint.Y));
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(60);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(200);
             var afterSerial = (ICollection)doc.GetType().GetProperty("Marks")!.GetValue(doc)!;
             Check(afterSerial.Count == 3, $"序号点一下落一条（{afterSerial.Count}）");
@@ -507,9 +507,9 @@ internal static partial class Program
                 "色块就是取到的那一色");
 
             Clipboard.Clear();
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(80);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(260);
 
             Check(!(bool)Field(window, "_pickerSampling"), "单击之后退出取色");

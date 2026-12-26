@@ -152,13 +152,13 @@ internal static partial class Program
             int cy = preview.Y + preview.Height / 2;
             SetCursorPos(cx, cy);
             PumpFor(90);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(70);
             SetCursorPos(cx + 15, cy - 10);
             PumpFor(70);
             SetCursorPos(cx + 30, cy - 20);
             PumpFor(70);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(200);
 
             Check(commits == 1, $"拖动松手提交一次（{commits}）");
@@ -178,11 +178,11 @@ internal static partial class Program
             // 拖到边界：继续往左上拖，边距夹在 0，不会越拖越远
             SetCursorPos(moved.X + moved.Width / 2, moved.Y + moved.Height / 2);
             PumpFor(90);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(70);
             SetCursorPos(moved.X + moved.Width / 2 - 2000, moved.Y + moved.Height / 2 + 2000);
             PumpFor(90);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(220);
             Check(lastLeft == 0 && lastBottom == 0,
                 $"拖到左下角外时边距夹成 0（左 {lastLeft} / 下 {lastBottom}）");
@@ -194,13 +194,13 @@ internal static partial class Program
             int hy = before.Y + handleSide / 2;
             SetCursorPos(hx, hy);
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(70);
             SetCursorPos(hx + 30, hy);
             PumpFor(70);
             SetCursorPos(hx + 60, hy);
             PumpFor(70);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(220);
 
             Check(lastSize == 180, $"右拖 60 → 边长 +30（{lastSize}，期望 180）");
@@ -212,7 +212,7 @@ internal static partial class Program
             int commitsBeforeEsc = commits;
             SetCursorPos(resized.X + resized.Width / 2, resized.Y + resized.Height / 2);
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(70);
             SetCursorPos(resized.X + resized.Width / 2 + 25, resized.Y + resized.Height / 2 - 15);
             PumpFor(110);
@@ -220,7 +220,7 @@ internal static partial class Program
             PumpFor(180);
             keybd_event((byte)VkEsc, 0, 2 /* KEYEVENTF_KEYUP */, UIntPtr.Zero);
             PumpFor(160);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(160);
 
             Check(commits == commitsBeforeEsc, $"拖动中 Esc 取消不提交（{commits}）");
@@ -246,8 +246,8 @@ internal static partial class Program
                 int by = barRect.Y + barRect.Height / 2;
                 SetCursorPos(bx, by);
                 PumpFor(90);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 PumpFor(150);
                 Check(clicked == 1, $"{actionNames[i]} 真鼠标点得中（{clicked}）");
             }
@@ -364,11 +364,11 @@ internal static partial class Program
             int py = panelPreview.Y + panelPreview.Height / 2;
             SetCursorPos(px, py);
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(70);
             SetCursorPos(px + 10, py - 10);
             PumpFor(70);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(300);
 
             var planOptions = plan.GetType().GetProperty("Options")!.GetValue(plan)!;
@@ -392,8 +392,8 @@ internal static partial class Program
                 new[] { Enum.Parse(actionType, "rotateClockwise") })!;
             SetCursorPos(panelToolbar.X + padX + buttonSide / 2, panelToolbar.Y + panelToolbar.Height / 2);
             PumpFor(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(300);
 
             var orientation = planOptions.GetType().GetProperty("CameraOrientation")!.GetValue(planOptions)!;
@@ -422,15 +422,15 @@ internal static partial class Program
             var togglePoint = ScreenPointOf(bar, cameraBtn, scale);
             SetCursorPos((int)togglePoint.X, (int)togglePoint.Y);
             PumpFor(120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             PumpFor(400);
             Check(!(bool)visible.GetValue(bar)!, "关掉摄像头后预览消失");
 
             SetCursorPos((int)togglePoint.X, (int)togglePoint.Y);
             PumpFor(120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Check(WaitUntil(() => (bool)visible.GetValue(bar)!, 5000), "再打开摄像头 → 预览回来");
 
             // 5.4 点录制（倒计时开始）→ 预览立刻收掉、摄像头留给会话

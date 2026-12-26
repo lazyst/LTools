@@ -10,14 +10,11 @@ namespace LTools.Features;
 /// <remarks>调用方在后台线程（动作执行 / 流程步骤），这里不碰 WPF。</remarks>
 internal static class MouseOps
 {
-    /// <summary>注入鼠标事件的标记（与宏回放一致，便于排查自己发出的事件）。</summary>
-    public static readonly IntPtr Tag = (IntPtr)0x1234ABCD;
-
     /// <summary>把光标移到虚拟桌面物理坐标（与截图 / 找图坐标系一致）。</summary>
-    public static void Move(int x, int y) => InputHelper.MoveToScreen(x, y, Tag);
+    public static void Move(int x, int y) => InputHelper.MoveToScreen(x, y, Win32.InjectionTag);
 
     /// <summary>相对当前光标移动（可为负）；SendInput 相对量不经鼠标加速。</summary>
-    public static void MoveRelative(int dx, int dy) => InputHelper.MoveRelative(dx, dy, Tag);
+    public static void MoveRelative(int dx, int dy) => InputHelper.MoveRelative(dx, dy, Win32.InjectionTag);
 
     /// <summary>
     /// 按下鼠标键（1=左 2=右 3=中 4=X1 5=X2），**不自动抬起**。
@@ -35,7 +32,7 @@ internal static class MouseOps
             _ => Win32.MouseeventfLeftdown,
         };
         uint data = b switch { 4 => (uint)Win32.Xbutton1, 5 => (uint)Win32.Xbutton2, _ => 0 };
-        Win32.mouse_event(flags, 0, 0, data, Tag);
+        Win32.mouse_event(flags, 0, 0, data, Win32.InjectionTag);
         InputHoldState.MouseDown(b);
     }
 
@@ -52,7 +49,7 @@ internal static class MouseOps
             _ => Win32.MouseeventfLeftup,
         };
         uint data = b switch { 4 => (uint)Win32.Xbutton1, 5 => (uint)Win32.Xbutton2, _ => 0 };
-        Win32.mouse_event(flags, 0, 0, data, Tag);
+        Win32.mouse_event(flags, 0, 0, data, Win32.InjectionTag);
         InputHoldState.MouseUp(b);
     }
 
@@ -78,10 +75,10 @@ internal static class MouseOps
             case MouseActionKind.move:
                 break;
             case MouseActionKind.wheelUp:
-                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, (uint)wheel, Tag);
+                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, (uint)wheel, Win32.InjectionTag);
                 break;
             case MouseActionKind.wheelDown:
-                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, unchecked((uint)-wheel), Tag);
+                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, unchecked((uint)-wheel), Win32.InjectionTag);
                 break;
             default:
                 Click(1);

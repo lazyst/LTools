@@ -200,7 +200,7 @@ internal static partial class Program
             SetCursorPos(ox + image.PixelWidth / 2, oy + image.PixelHeight / 2);
             Wait(80);
             double beforeZoom = (double)Field(pin, "_zoom")!;
-            mouse_event(0x0800 /* 滚轮 */, 0, 0, 120, UIntPtr.Zero);
+            mouse_event(0x0800 /* 滚轮 */, 0, 0, 120, (UIntPtr)0x1234ABCD);
             Wait(150);
             Check(Math.Abs((double)Field(pin, "_zoom")! - beforeZoom) < 0.0001,
                 $"贴图文字：文字层里滚轮不动缩放（{(double)Field(pin, "_zoom")!:0.##}）");
@@ -211,11 +211,11 @@ internal static partial class Program
             int ex = ox + 180, ey = oy + 104;      // 从第 1 行拖到第 2 行
             SetCursorPos(sx, sy);
             Wait(60);
-            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ex, ey);
             Wait(80);
-            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(150);
 
             Check(Math.Abs(pin.Left - beforeLeft) < 0.5 && Math.Abs(pin.Top - beforeTop) < 0.5,
@@ -251,9 +251,9 @@ internal static partial class Program
             Wait(60);
             for (int i = 0; i < 2; i++)
             {
-                mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Wait(20);
-                mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Wait(60);
             }
 
@@ -299,9 +299,9 @@ internal static partial class Program
                 Point screen = ScreenOfSource(tx, ty);
                 SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
                 Wait(80);
-                mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Wait(35);
-                mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Wait(120);
                 if (Caret() != expected) hitFailures++;
             }
@@ -317,11 +317,11 @@ internal static partial class Program
             Point dragScreenTo = ScreenOfSource(180, 104);
             SetCursorPos((int)Math.Round(dragScreenFrom.X), (int)Math.Round(dragScreenFrom.Y));
             Wait(80);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(45);
             SetCursorPos((int)Math.Round(dragScreenTo.X), (int)Math.Round(dragScreenTo.Y));
             Wait(90);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(140);
             string expectedDrag = dragFrom.Line == dragTo.Line
                 ? modelLines[dragFrom.Line][dragFrom.Char..dragTo.Char]
@@ -361,11 +361,11 @@ internal static partial class Program
             double closedLeft = pin.Left, closedTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);          // 第 1 行文字所在位置
             Wait(60);
-            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(140);
             Check(Math.Abs(pin.Left - closedLeft) > 2 || Math.Abs(pin.Top - closedTop) > 2,
                 $"贴图文字：关闭态在文字位置拖动移动的是窗口（{closedLeft:0.#},{closedTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");

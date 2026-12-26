@@ -241,8 +241,8 @@ internal static partial class Program
             Check(!Handle(0x42, down: true), "没点过贴图时不接管按键");
 
             // 真点一下：贴图不抢焦点，靠这一下把键盘交给它
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Pump(pinWindow);
             Check((bool)routeType.GetMethod("IsEngaged", Any)!.Invoke(null, new object[] { Member(pinWindow, "_hwnd") })!,
                 "点一下之后键盘交给这张贴图");

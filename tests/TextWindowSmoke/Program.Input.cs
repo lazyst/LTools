@@ -97,7 +97,7 @@ internal static partial class Program
 
         // 按住正文 → 一路移到「确定」上方 → 松开（不点）。
         MoveTo(bodyPoint);
-        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(60);
         for (int step = 1; step <= 8; step++)
         {
@@ -106,7 +106,7 @@ internal static partial class Program
                 (int)Math.Round(bodyPoint.Y + (okPoint.Y - bodyPoint.Y) * step / 8.0));
             Pump(30);
         }
-        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(200);
 
         MoveTo(okPoint);
@@ -375,9 +375,9 @@ internal static partial class Program
     {
         MoveTo(point);
         Pump(30);
-        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(30);
-        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(100);
     }
 

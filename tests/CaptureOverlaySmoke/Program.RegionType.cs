@@ -79,9 +79,9 @@ internal static partial class Program
             void Click(Point at)
             {
                 Move(at, 110);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(45);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(140);
                 Pump(window);
             }
@@ -89,7 +89,7 @@ internal static partial class Program
             void Drag(Point from, Point to, int steps = 14)
             {
                 Move(from, 110);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
                 Pump(window);
                 for (int i = 1; i <= steps; i++)
@@ -101,7 +101,7 @@ internal static partial class Program
                     Pump(window);
                 }
 
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(180);
                 Pump(window);
             }
@@ -111,7 +111,7 @@ internal static partial class Program
             {
                 Point[] screen = dip.Select(p => Screen(p.X, p.Y)).ToArray();
                 Move(screen[0], 110);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(45);
                 for (int i = 1; i < screen.Length; i++)
                 {
@@ -126,7 +126,7 @@ internal static partial class Program
                     }
                 }
 
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(200);
                 Pump(window);
             }

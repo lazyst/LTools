@@ -198,7 +198,7 @@ internal static class DragSmoke
     {
         SetCursorPos((int)from.X, (int)from.Y);
         Thread.Sleep(200);
-        mouse_event(MouseLeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(250);
 
         for (int step = 1; step <= 24; step++)
@@ -209,7 +209,7 @@ internal static class DragSmoke
         }
 
         Thread.Sleep(250);
-        mouse_event(MouseLeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(400);
     }
 

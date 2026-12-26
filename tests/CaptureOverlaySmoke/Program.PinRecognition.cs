@@ -160,11 +160,11 @@ internal static partial class Program
             double beforeLeft = pin.Left, beforeTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);
             Wait(60);
-            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(150);
             Check(Math.Abs(pin.Left - beforeLeft) > 2 || Math.Abs(pin.Top - beforeTop) > 2,
                 $"贴图关闭态：文字位置起手拖动移动的是窗口（{beforeLeft:0.#},{beforeTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
@@ -207,11 +207,11 @@ internal static partial class Program
             beforeTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);          // 第 1 行中间
             Wait(60);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 180, oy + 104);        // 拖到第 2 行
             Wait(80);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(160);
 
             Check(Math.Abs(pin.Left - beforeLeft) < 0.5 && Math.Abs(pin.Top - beforeTop) < 0.5,
@@ -251,11 +251,11 @@ internal static partial class Program
             beforeTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);
             Wait(60);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(150);
             Check(Math.Abs(pin.Left - beforeLeft) > 2 || Math.Abs(pin.Top - beforeTop) > 2,
                 $"贴图关闭态：文字位置起手拖动移动的是窗口（{beforeLeft:0.#},{beforeTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
@@ -267,7 +267,7 @@ internal static partial class Program
             SetCursorPos((int)Math.Round((pin.Left + pin.Width / 2) * scale),
                 (int)Math.Round((pin.Top + pin.Height / 2) * scale));
             Wait(60);
-            mouse_event(0x0800 /* 滚轮 */, 0, 0, 120, UIntPtr.Zero);
+            mouse_event(0x0800 /* 滚轮 */, 0, 0, 120, (UIntPtr)0x1234ABCD);
             Wait(140);
             Check(Math.Abs((double)Field(pin, "_zoom")! - closedZoom) > 0.001,
                 "贴图关闭态：滚轮照常缩放");

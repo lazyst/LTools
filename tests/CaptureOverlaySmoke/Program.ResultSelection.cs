@@ -199,10 +199,10 @@ internal static partial class Program
             if (pause) Thread.Sleep(560);     // 隔开双击间隔，避免相邻点击被当成双击整行
             Point screen = ScreenOf(source);
             MoveTo(screen, 80);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(35);
             Pump(window);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(120);
             Pump(window);
         }
@@ -213,11 +213,11 @@ internal static partial class Program
             Point screenFrom = ScreenOf(from);
             Point screenTo = ScreenOf(to);
             MoveTo(screenFrom, 80);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(45);
             Pump(window);
             MoveTo(screenTo, 90);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(130);
             Pump(window);
         }
@@ -284,10 +284,10 @@ internal static partial class Program
                     keybd_event(VkShift, 0, 0, UIntPtr.Zero);
                     Thread.Sleep(80);
                     PumpFor(50);
-                    mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(40);
                     Pump(window);
-                    mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(80);
                     Pump(window);
                     keybd_event(VkShift, 0, 2, UIntPtr.Zero);
@@ -307,11 +307,11 @@ internal static partial class Program
                 Point screenFrom = ScreenOf(ds);
                 Point screenOut = canvas.PointToScreen(new Point(canvas.ActualWidth + 80, canvas.ActualHeight + 60));
                 MoveTo(screenFrom, 80);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(45);
                 Pump(window);
                 MoveTo(screenOut, 90);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(150);
                 Pump(window);
                 Check(!canvas.IsMouseCaptured, "B4 结果窗：拖出画布松手后释放鼠标捕获");
@@ -337,9 +337,9 @@ internal static partial class Program
                 MoveTo(screen, 80);
                 for (int i = 0; i < 2; i++)
                 {
-                    mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(25);
-                    mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(55);
                 }
 
@@ -438,11 +438,11 @@ internal static partial class Program
                     Point screenOut = canvas.PointToScreen(new Point(canvas.ActualWidth + 80,
                         canvas.ActualHeight + 60));
                     MoveTo(screenFrom, 80);
-                    mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(45);
                     Pump(window);
                     MoveTo(screenOut, 90);
-                    mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                    mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                     Thread.Sleep(140);
                     Pump(window);
                     Check(!canvas.IsMouseCaptured, "B4 结果窗：译文层拖出画布松手释放捕获");

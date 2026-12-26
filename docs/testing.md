@@ -45,6 +45,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `TextWindowSmoke` | 文本编辑器置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / 正文字号默认 16·缩放写 ui.json·重开与兄弟窗口同步 / Markdown 工具栏·续写·查找替换·预览双击选词与失焦选区·Ctrl+P 预览切换·跳行 / 通用编辑辅助（自动配对·成对退格·Enter·Tab·换行符·撤销·只读不接管） |
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
+| `MouseGestureSmoke` | 鼠标手势来源分类（真 `WH_MOUSE_LL` + 远程无标签 / 触控 / 自身注入） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
 | `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器 / 脚本↔组合互调与成环 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / SSE / 只读档） |

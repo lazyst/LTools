@@ -144,6 +144,8 @@
     <InternalsVisibleTo Include="ProgressSmoke" />
     <!-- 贴图单元的真机冒烟（tests/PinSmoke）：直接起链路服务端、调 PinHost 与孤儿图回收。 -->
     <InternalsVisibleTo Include="PinSmoke" />
+    <!-- 鼠标手势的真钩子冒烟（tests/MouseGestureSmoke）：直接起 HookDispatcher、调鼠标来源分类与状态。 -->
+    <InternalsVisibleTo Include="MouseGestureSmoke" />
   </ItemGroup>
 
   <ItemGroup>

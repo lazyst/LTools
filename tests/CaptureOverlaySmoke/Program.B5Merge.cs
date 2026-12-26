@@ -366,13 +366,13 @@ internal static partial class Program
                 new Point((bodyBounds.X + 300) * zoom, (bodyBounds.Y + 60) * zoom));
             SetCursorPos((int)Math.Round(p0.X), (int)Math.Round(p0.Y));
             Thread.Sleep(200);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(110);
             Pump(window);
             SetCursorPos((int)Math.Round(p1.X), (int)Math.Round(p1.Y));
             Thread.Sleep(180);
             Pump(window);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(200);
             Pump(window);
             string dragged = Selection();

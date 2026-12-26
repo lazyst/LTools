@@ -291,9 +291,9 @@ internal static class Program
                 System.Windows.Point screen = canvas.PointToScreen(new System.Windows.Point(x * zoom, y * zoom));
                 SetCursorPos((int)Math.Round(screen.X), (int)Math.Round(screen.Y));
                 Pump(80);
-                mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Pump(35);
-                mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Pump(120);
             }
 
@@ -326,11 +326,11 @@ internal static class Program
             System.Windows.Point to = canvas.PointToScreen(new System.Windows.Point(180 * zoom, 104 * zoom));
             SetCursorPos((int)Math.Round(from.X), (int)Math.Round(from.Y));
             Pump(80);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Pump(45);
             SetCursorPos((int)Math.Round(to.X), (int)Math.Round(to.Y));
             Pump(90);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Pump(140);
             Check(pin.OcrSelectionText == expectedDrag,
                 $"贴图文字层 B4：zoom {zoom:0.###} 真鼠标拖动选区与命中几何一致（{pin.OcrSelectionText.Replace("\n", "/")} vs {expectedDrag.Replace("\n", "/")}）");

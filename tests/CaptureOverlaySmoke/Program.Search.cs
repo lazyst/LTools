@@ -136,9 +136,9 @@ internal static partial class Program
                     .Invoke(settings, new object?[] { settings, EventArgs.Empty });
                 Pump(settings);
                 Check(popup.IsOpen, "主窗口失活但鼠标停在结果行上：浮层不关");
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 PumpFor(30);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Pump(settings);
                 Pump(settings);
                 Check((string)type.GetField("_currentNav", Inst)!.GetValue(settings)! == "hotkeys-macro",

@@ -59,11 +59,11 @@ internal static partial class Program
         void Drag(Point from, Point to)
         {
             PointAt(from);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(70);
             PointAt(new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2), 60);
             PointAt(to, 90);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(160);
             Pump(window);
         }
@@ -71,9 +71,9 @@ internal static partial class Program
         void Click(Point at)
         {
             PointAt(at);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(70);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(160);
             Pump(window);
         }

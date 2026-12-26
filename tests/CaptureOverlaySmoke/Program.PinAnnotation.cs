@@ -172,11 +172,11 @@ internal static partial class Program
 
             SetCursorPos(ox + 60, oy + 54);
             Wait(60);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 180, oy + 104);
             Wait(80);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(180);
             Layout();
 
@@ -258,11 +258,11 @@ internal static partial class Program
             double closedLeft = pin.Left, closedTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);
             Wait(60);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(150);
             Check(Math.Abs(pin.Left - closedLeft) > 2 || Math.Abs(pin.Top - closedTop) > 2,
                 $"快速标注：关闭态在文字上拖动移动的是窗口（{closedLeft:0.#},{closedTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
@@ -287,11 +287,11 @@ internal static partial class Program
             oy = (int)Math.Round(pin.Top * scale);
             SetCursorPos(ox + 60, oy + 54);
             Wait(60);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0002, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(40);
             SetCursorPos(ox + 180, oy + 104);
             Wait(80);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(150);
             Check(selectionBar.Visibility == Visibility.Visible, "快速标注：再开后拖选又能出工具栏");
 

@@ -283,15 +283,15 @@ internal static class Program
     private static void MoveTo(Point physical)
     {
         SetCursorPos((int)Math.Round(physical.X), (int)Math.Round(physical.Y));
-        mouse_event(MouseEventMove, 1, 0, 0, IntPtr.Zero);
-        mouse_event(MouseEventMove, -1, 0, 0, IntPtr.Zero);
+        mouse_event(MouseEventMove, 1, 0, 0, (IntPtr)0x1234ABCD);
+        mouse_event(MouseEventMove, -1, 0, 0, (IntPtr)0x1234ABCD);
     }
 
     private static void ClickAt(Point physical)
     {
         MoveTo(physical);
-        mouse_event(MouseEventLeftDown, 0, 0, 0, IntPtr.Zero);
-        mouse_event(MouseEventLeftUp, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseEventLeftDown, 0, 0, 0, (IntPtr)0x1234ABCD);
+        mouse_event(MouseEventLeftUp, 0, 0, 0, (IntPtr)0x1234ABCD);
     }
 
     private static void Pump(int ms)

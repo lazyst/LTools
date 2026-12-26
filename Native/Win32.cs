@@ -633,6 +633,13 @@ internal static class Win32
 
     // MSLLHOOKSTRUCT.Flags 位（注意与键盘不同：LLMHF_INJECTED=0x01，非 0x10）
     public const uint LlmhfInjected = 0x01;
+    public const uint LlmhfLowerIlInjected = 0x02;
+
+    /// <summary>
+    /// 本产品注入鼠标事件的 dwExtraInfo 统一标记（全仓只此一处定义）。
+    /// 鼠标钩子据此把自身注入与用户输入分开，防递归；不再依赖 LLMHF_INJECTED 一刀切。
+    /// </summary>
+    public static readonly IntPtr InjectionTag = (IntPtr)0x1234ABCD;
 
     // 鼠标消息
     public const int WmMousemove = 0x0200;

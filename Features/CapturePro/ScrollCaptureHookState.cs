@@ -20,7 +20,7 @@ namespace LTools.Features.CapturePro;
 /// 但「页面自己滚」意味着没人通知我们「该抓帧了」——所以滚轮由 <see cref="Hooks.MouseHook"/>
 /// 顺手**观察**一份（不吞、不改），滚轮落在目标窗口里就 <see cref="Ui.Post"/> 回 UI 线程抓一帧。
 /// 观察范围用**目标窗口矩形**而不是选区：页面本身是整窗滚动的，光标滑出选区也不该漏帧。
-/// 注入的滚轮（自动滚动自己发的）带 <see cref="MouseOps.Tag"/>，钩子那边已经过滤掉了。
+/// 注入的滚轮（自动滚动自己发的）带 <see cref="Win32.InjectionTag"/>，被鼠标钩子按自身注入过滤掉了。
 /// </para>
 /// <para>
 /// <b>跨进程</b>：覆盖层在界面宿主、钩子在提权进程。宿主的 <see cref="Start"/> 会把「在观察」

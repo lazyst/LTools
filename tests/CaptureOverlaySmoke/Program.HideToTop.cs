@@ -185,9 +185,9 @@ internal static partial class Program
             Wait(200);
             Check(State() == "Revealed", "收顶部：右键之前又展开了");
 
-            mouse_event(0x0008 /* 右键按下 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0008 /* 右键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(40);
-            mouse_event(0x0010 /* 右键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0010 /* 右键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(250);
 
             Check(!Active(), $"收顶部：手柄右键退出收顶部（{State()}）");
@@ -215,9 +215,9 @@ internal static partial class Program
             Wait(250);
             Check(State() == "Revealed", $"收顶部：中键之前先展开（{State()}）");
 
-            mouse_event(0x0020 /* 中键按下 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0020 /* 中键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(40);
-            mouse_event(0x0040 /* 中键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0040 /* 中键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Wait(250);
 
             Check(Math.Abs((double)Field(pin, "_zoom")! - 1) < 0.01,

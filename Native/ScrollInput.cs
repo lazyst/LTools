@@ -111,10 +111,10 @@ internal static class ScrollInput
         if (delta == 0) return Status.InvalidRequest;
         if (!Win32.SetCursorPos(x, y)) return Status.CoordinateFailure;
 
-        // 注入事件带 MouseOps.Tag：全局鼠标钩子按它忽略（自动滚动自己发的滚轮不会又被观察一次）
+        // 注入事件带 Win32.InjectionTag：鼠标钩子的来源分类按自身注入忽略（自动滚动自己发的滚轮不会又被观察一次）
         Win32.mouse_event(
             horizontal ? Win32.MouseeventfHwheel : Win32.MouseeventfWheel,
-            0, 0, unchecked((uint)delta), MouseOps.Tag);
+            0, 0, unchecked((uint)delta), Win32.InjectionTag);
 
         return Status.Sent;
     }

@@ -80,6 +80,7 @@ internal static class SelfTestRunner
         ActionParamSuite.Register(cases);
         TileLayoutSuite.Register(cases);
         LinkSuite.Register(cases);
+        MouseHookSuite.Register(cases);
         RunSuite.Register(cases);
         ApiSuite.Register(cases);
         ServerHttpSuite.Register(cases);

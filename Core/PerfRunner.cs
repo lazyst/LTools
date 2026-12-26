@@ -60,7 +60,8 @@ internal static class PerfRunner
         {
             // MOUSEEVENTF_MOVE + 交替 +1/-1：净位移为 0，不会把光标推走。
             // -1 必须写成 0xFFFFFFFFu（相对移动的 dx 按有符号 LONG 解释），别用 (uint)(-1) 依赖编译选项。
-            Win32.mouse_event(Win32.MouseeventfMove, dx, 0, 0, IntPtr.Zero);
+            // 带统一 Win32.InjectionTag：鼠标钩子按自身注入忽略，不会把探针移动录进指南 / 宏。
+            Win32.mouse_event(Win32.MouseeventfMove, dx, 0, 0, Win32.InjectionTag);
             dx = dx == 1 ? 0xFFFFFFFFu : 1;
             Thread.Sleep(6);
         }

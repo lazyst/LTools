@@ -150,9 +150,9 @@ internal static partial class Program
             SetCursorPos((int)Math.Round(at.X), (int)Math.Round(at.Y));
             Thread.Sleep(200);
             Pump(overlay);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(90);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(320);
             Pump(overlay);
 

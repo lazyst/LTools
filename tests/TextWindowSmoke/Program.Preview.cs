@@ -410,13 +410,13 @@ internal static partial class Program
     {
         MoveTo(point);
         Pump(30);
-        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(25);
-        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(45);
-        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(25);
-        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(220);
     }
 }

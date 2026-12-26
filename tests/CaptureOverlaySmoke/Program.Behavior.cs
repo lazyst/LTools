@@ -243,11 +243,11 @@ internal static partial class Program
             void Drag(Point from, Point to)
             {
                 PointScreen(window, from);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 System.Threading.Thread.Sleep(90);
                 PointScreen(window, new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2), 80);
                 PointScreen(window, to, 120);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 System.Threading.Thread.Sleep(280);
                 Pump(window);
             }

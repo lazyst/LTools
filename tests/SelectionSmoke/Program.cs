@@ -664,9 +664,9 @@ internal static class Program
         Point center = tile.PointToScreen(new Point(tile.ActualWidth / 2, tile.ActualHeight / 2));
         SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
         Thread.Sleep(120);
-        mouse_event(MouseeventfLeftdown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseeventfLeftdown, 0, 0, 0, (IntPtr)0x1234ABCD);
         Thread.Sleep(60);
-        mouse_event(MouseeventfLeftup, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseeventfLeftup, 0, 0, 0, (IntPtr)0x1234ABCD);
         return true;
     }
 

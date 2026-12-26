@@ -258,7 +258,7 @@ internal static class InputHelper
     /// （<c>MouseUnit.MoveBy</c> 就是这么做的），这里只留作取不到光标时的兜底。
     /// </para>
     /// <para>
-    /// 相对量自带 <c>extraInfo</c> 标记让钩子忽略注入，<c>NOCOALESCE</c> 防止系统合并相邻移动。
+    /// 调用方传入统一 <c>Win32.InjectionTag</c> 时，鼠标钩子按自身注入忽略；<c>NOCOALESCE</c> 防止系统合并相邻移动。
     /// </para>
     /// </remarks>
     public static void MoveRelative(int dx, int dy, IntPtr extraInfo = default)
@@ -280,8 +280,8 @@ internal static class InputHelper
     /// <summary>
     /// 把光标绝对移动到虚拟桌面坐标 (x, y)。
     /// 走 <c>SendInput</c> + <c>MOUSEEVENTF_MOVE|ABSOLUTE|VIRTUALDESK</c>：
-    /// 1) 支持多显示器 / 负坐标；2) 移动是注入事件，钩子能识别 <c>LLMHF_INJECTED</c>，
-    /// 不会触发 LTools 自己的鼠标手势或再次录制；3) <c>NOCOALESCE</c> 防止系统合并相邻移动导致轨迹抖动。
+    /// 1) 支持多显示器 / 负坐标；2) 移动是注入事件，带统一 <c>Win32.InjectionTag</c> 时被鼠标钩子
+    /// 按自身注入忽略，不会触发 LTools 自己的鼠标手势或再次录制；3) <c>NOCOALESCE</c> 防止系统合并相邻移动导致轨迹抖动。
     /// </summary>
     /// <param name="x">目标屏幕 X（虚拟桌面坐标）。</param>
     /// <param name="y">目标屏幕 Y（虚拟桌面坐标）。</param>
@@ -289,7 +289,7 @@ internal static class InputHelper
     /// <param name="top">虚拟桌面上边界（<c>SM_YVIRTUALSCREEN</c>）。</param>
     /// <param name="width">虚拟桌面宽度（<c>SM_CXVIRTUALSCREEN</c>）。</param>
     /// <param name="height">虚拟桌面高度（<c>SM_CYVIRTUALSCREEN</c>）。</param>
-    /// <param name="extraInfo">额外标记（回放器用自己的标记，便于排查注入事件）。</param>
+    /// <param name="extraInfo">来源标记：生产调用统一传 <c>Win32.InjectionTag</c>（鼠标钩子按自身注入忽略）。</param>
     public static void MoveAbsolute(int x, int y, int left, int top, int width, int height, IntPtr extraInfo = default)
     {
         if (width <= 1 || height <= 1) return;

@@ -71,14 +71,14 @@ internal static partial class Program
             void PressAt(Point dip)
             {
                 MoveTo(dip, 110);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
                 Pump(window);
             }
 
             void Release()
             {
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(200);
                 Pump(window);
             }
@@ -233,9 +233,9 @@ internal static partial class Program
             Drag(new Point(260, 220), new Point(700, 450));
             Check(SelectedCount() == 2, "再框一次还是两条");
             PointScreen(window, new Point(720, 500), 120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(220);
             Pump(window);
             Check(SelectedCount() == 0, $"点空白清空选择（实际 {SelectedCount()}）");
@@ -243,9 +243,9 @@ internal static partial class Program
             // ============ ⑦ 单击命中只选它（单选保留） ============
             Point single = MarkPoints(first)[0];
             PointScreen(window, new Point(single.X + 2, single.Y + 2), 120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(220);
             Pump(window);
             Check(SelectedCount() == 1, $"单击命中一条只选它（实际 {SelectedCount()}）");

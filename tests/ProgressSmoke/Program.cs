@@ -362,9 +362,9 @@ internal static class Program
     {
         SetCursorPos((int)Math.Round(point.X), (int)Math.Round(point.Y));
         await Task.Delay(60);                 // 让鼠标消息先走完，避免按下时还没命中
-        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         await Task.Delay(30);
-        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseLeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         await Task.Delay(150);
     }
 

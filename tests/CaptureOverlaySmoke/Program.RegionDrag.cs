@@ -55,7 +55,7 @@ internal static partial class Program
             void PressAt(Point dip)
             {
                 Move(Screen(dip.X, dip.Y), 110);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
                 Pump(window);
             }
@@ -71,7 +71,7 @@ internal static partial class Program
             void ReleaseAt(Point dip)
             {
                 MoveTo(dip, 40);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(180);
                 Pump(window);
             }

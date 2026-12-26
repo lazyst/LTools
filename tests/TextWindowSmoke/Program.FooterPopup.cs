@@ -205,9 +205,9 @@ internal static partial class Program
 
     private static void RightClickAt(Point point)
     {
-        mouse_event(MouseRightDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseRightDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(40);
-        mouse_event(MouseRightUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(MouseRightUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Pump(120);
     }
 

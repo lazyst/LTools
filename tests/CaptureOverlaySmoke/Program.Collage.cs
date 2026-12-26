@@ -371,7 +371,7 @@ internal static partial class Program
                 SetCursorPos((int)from.X, (int)from.Y);
                 Thread.Sleep(160);
                 Pump(window);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(80);
                 for (int step = 1; step <= 5; step++)
                 {
@@ -380,7 +380,7 @@ internal static partial class Program
                     Thread.Sleep(45);
                 }
 
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(240);
                 Pump(window);
             }
@@ -392,9 +392,9 @@ internal static partial class Program
                 firstRect.Y + firstRect.Height / 2, 0, 0));
             SetCursorPos((int)clickAt.X, (int)clickAt.Y);
             Thread.Sleep(120);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(60);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(220);
             Pump(window);
 
@@ -498,11 +498,11 @@ internal static partial class Program
                 Pump(window);
                 SetCursorPos((int)wheelAt.X, (int)wheelAt.Y);
                 Thread.Sleep(60);
-                mouse_event(0x0020 /* 中键按下 */, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0020 /* 中键按下 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(60);
                 SetCursorPos((int)wheelAt.X + 25, (int)wheelAt.Y + 15);
                 Thread.Sleep(90);
-                mouse_event(0x0040 /* 中键抬起 */, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(0x0040 /* 中键抬起 */, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(160);
                 Pump(window);
                 offsetAfter = (Point)preview.GetType().GetProperty("Offset")!.GetValue(preview)!;
@@ -519,9 +519,9 @@ internal static partial class Program
             // ---- Delete 删掉选中的图 ----
             SetCursorPos((int)clickAt.X, (int)clickAt.Y);
             Thread.Sleep(110);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(60);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(200);
             Pump(window);
             SetTopmost(window, false);

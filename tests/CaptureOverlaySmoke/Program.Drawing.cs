@@ -256,11 +256,11 @@ internal static partial class Program
             void Drag(Point from, Point to)
             {
                 PointScreen(window, from);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(90);
                 PointScreen(window, new Point((from.X + to.X) / 2, (from.Y + to.Y) / 2), 80);
                 PointScreen(window, to, 120);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(260);
                 Pump(window);
             }
@@ -268,9 +268,9 @@ internal static partial class Program
             void ClickAt(Point at)
             {
                 PointScreen(window, at);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(90);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Thread.Sleep(260);
                 Pump(window);
             }
@@ -414,9 +414,9 @@ internal static partial class Program
     private static void ClickAt2(Window window, Point dip)
     {
         PointScreen(window, dip);
-        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(90);
-        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
         Thread.Sleep(260);
         Pump(window);
     }

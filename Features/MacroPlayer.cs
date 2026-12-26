@@ -16,14 +16,12 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// 线程模型：回放线程是普通后台线程，绝不在钩子回调里 Sleep / 注入。
-/// 注入事件带 <c>LLKHF_INJECTED</c> / <c>LLMHF_INJECTED</c>，会被 LTools 自己的钩子忽略，
-/// 因此回放不会再次触发 LTools 的 CapsLock 修饰键行为或录制，天然防递归。
+/// 注入的键盘事件带 <c>LLKHF_INJECTED</c>，由键盘钩子忽略；注入的鼠标事件带统一
+/// <see cref="Win32.InjectionTag"/>，由鼠标钩子的来源分类按自身注入忽略。因此回放不会再次触发
+/// LTools 的 CapsLock 修饰键行为、鼠标手势或录制，天然防递归。
 /// </remarks>
 internal static class MacroPlayer
 {
-    /// <summary>本类注入鼠标事件的 dwExtraInfo 标记（与钩子的 LLMHF_INJECTED 双保险）。</summary>
-    private static readonly IntPtr InjectedTag = (IntPtr)0x1234ABCD;
-
     private static readonly ManualResetEventSlim _wake = new(false);
     private static volatile bool _stop;
     // 阶段 2：PlaySync 在动作后台线程写、KeyboardHook / MacroRecorder 从钩子线程读。
@@ -245,7 +243,7 @@ internal static class MacroPlayer
                 keys.Remove(e.Vk);
                 break;
             case MacroEventKind.MouseMove:
-                map.MoveTo(e.X, e.Y, InjectedTag);
+                map.MoveTo(e.X, e.Y, Win32.InjectionTag);
                 break;
             case MacroEventKind.MouseDown:
                 MouseDown(e.Data);
@@ -256,10 +254,10 @@ internal static class MacroPlayer
                 buttons.Remove(e.Data);
                 break;
             case MacroEventKind.Wheel:
-                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, unchecked((uint)e.Data), InjectedTag);
+                Win32.mouse_event(Win32.MouseeventfWheel, 0, 0, unchecked((uint)e.Data), Win32.InjectionTag);
                 break;
             case MacroEventKind.HWheel:
-                Win32.mouse_event(Win32.MouseeventfHwheel, 0, 0, unchecked((uint)e.Data), InjectedTag);
+                Win32.mouse_event(Win32.MouseeventfHwheel, 0, 0, unchecked((uint)e.Data), Win32.InjectionTag);
                 break;
         }
     }
@@ -321,11 +319,11 @@ internal static class MacroPlayer
     {
         switch (button)
         {
-            case 1: Win32.mouse_event(Win32.MouseeventfLeftdown, 0, 0, 0, InjectedTag); break;
-            case 2: Win32.mouse_event(Win32.MouseeventfRightdown, 0, 0, 0, InjectedTag); break;
-            case 3: Win32.mouse_event(Win32.MouseeventfMiddledown, 0, 0, 0, InjectedTag); break;
-            case 4: Win32.mouse_event(Win32.MouseeventfXdown, 0, 0, (uint)Win32.Xbutton1, InjectedTag); break;
-            case 5: Win32.mouse_event(Win32.MouseeventfXdown, 0, 0, (uint)Win32.Xbutton2, InjectedTag); break;
+            case 1: Win32.mouse_event(Win32.MouseeventfLeftdown, 0, 0, 0, Win32.InjectionTag); break;
+            case 2: Win32.mouse_event(Win32.MouseeventfRightdown, 0, 0, 0, Win32.InjectionTag); break;
+            case 3: Win32.mouse_event(Win32.MouseeventfMiddledown, 0, 0, 0, Win32.InjectionTag); break;
+            case 4: Win32.mouse_event(Win32.MouseeventfXdown, 0, 0, (uint)Win32.Xbutton1, Win32.InjectionTag); break;
+            case 5: Win32.mouse_event(Win32.MouseeventfXdown, 0, 0, (uint)Win32.Xbutton2, Win32.InjectionTag); break;
         }
     }
 
@@ -333,11 +331,11 @@ internal static class MacroPlayer
     {
         switch (button)
         {
-            case 1: Win32.mouse_event(Win32.MouseeventfLeftup, 0, 0, 0, InjectedTag); break;
-            case 2: Win32.mouse_event(Win32.MouseeventfRightup, 0, 0, 0, InjectedTag); break;
-            case 3: Win32.mouse_event(Win32.MouseeventfMiddleup, 0, 0, 0, InjectedTag); break;
-            case 4: Win32.mouse_event(Win32.MouseeventfXup, 0, 0, (uint)Win32.Xbutton1, InjectedTag); break;
-            case 5: Win32.mouse_event(Win32.MouseeventfXup, 0, 0, (uint)Win32.Xbutton2, InjectedTag); break;
+            case 1: Win32.mouse_event(Win32.MouseeventfLeftup, 0, 0, 0, Win32.InjectionTag); break;
+            case 2: Win32.mouse_event(Win32.MouseeventfRightup, 0, 0, 0, Win32.InjectionTag); break;
+            case 3: Win32.mouse_event(Win32.MouseeventfMiddleup, 0, 0, 0, Win32.InjectionTag); break;
+            case 4: Win32.mouse_event(Win32.MouseeventfXup, 0, 0, (uint)Win32.Xbutton1, Win32.InjectionTag); break;
+            case 5: Win32.mouse_event(Win32.MouseeventfXup, 0, 0, (uint)Win32.Xbutton2, Win32.InjectionTag); break;
         }
     }
 }

@@ -77,9 +77,9 @@ internal static partial class Program
 
         static void Tap(uint down, uint up, int hold = 40)
         {
-            mouse_event(down, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(down, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(hold);
-            mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(up, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
         }
 
@@ -182,21 +182,21 @@ internal static partial class Program
             var pin2 = NewPin(240, 180);
             PointAt(pin2);
 
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);      // 第一下（单击 = 开始拖动）
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);      // 第一下（单击 = 开始拖动）
             Thread.Sleep(40);
             Pump(pin2);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(pin2);
 
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);      // 第二下（双击 = 关闭）：只武装
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);      // 第二下（双击 = 关闭）：只武装
             Thread.Sleep(60);
             Pump(pin2);
             Check(pin2.IsVisible, "双击「关闭」：第二下按下时窗口还在（等抬起）");
             Check(GatePending(pin2), "按下只武装、还没执行");
             Check(GateButton(pin2) == "Left", "武装的是左键");
 
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(pin2);
             Check(!pin2.IsVisible, "按钮抬起之后一拍才关掉");
@@ -217,11 +217,11 @@ internal static partial class Program
             // 中键「关闭」也只武装
             Set("SetPinMiddleClick", "close");
             PointAt(pin3);
-            mouse_event(MouseMiddleDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MouseMiddleDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(60);
             Pump(pin3);
             Check(pin3.IsVisible && GatePending(pin3), "中键「关闭」按下只武装");
-            mouse_event(MouseMiddleUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MouseMiddleUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(pin3);
             Check(!pin3.IsVisible, "中键抬起之后才关掉");
@@ -251,13 +251,13 @@ internal static partial class Program
             var pin5 = NewPin(240, 180);
             PointAt(pin5);
 
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(40);
             Pump(pin5);
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(pin5);
-            mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(60);
             Pump(pin5);
             Check(GatePending(pin5), "第二次按下已武装");
@@ -267,7 +267,7 @@ internal static partial class Program
             Pump(pin5);
             Check(!GatePending(pin5), "捕获被抢走 → 这一次作废");
 
-            mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(pin5);
             Check(pin5.IsVisible, "作废之后抬起不关窗（不会「点一下就没」）");
@@ -296,14 +296,14 @@ internal static partial class Program
             Check(cover1.IsVisible, "覆盖层打开");
 
             PointAt(cover1);
-            mouse_event(MouseRightDown, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MouseRightDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(80);
             Pump(cover1);
             Check(cover1.IsVisible, "右键按下时覆盖层还开着（等抬起）");
             Check(GatePending(cover1), "右键按下只武装");
             Check(GateButton(cover1) == "Right", "武装的是右键");
 
-            mouse_event(MouseRightUp, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(MouseRightUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
             Thread.Sleep(100);
             Pump(cover1);
             Check(!cover1.IsVisible, "右键抬起之后一拍才退出这次截图");

@@ -143,8 +143,8 @@ internal static partial class Program
                 var rect = WindowBounds(tab);
                 SetCursorPos((rect.Left + rect.Right) / 2, (rect.Top + rect.Bottom) / 2);
                 PumpFor(30);
-                mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
-                mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+                mouse_event(LeftDown, 0, 0, 0, (UIntPtr)0x1234ABCD);
+                mouse_event(LeftUp, 0, 0, 0, (UIntPtr)0x1234ABCD);
                 Check(WaitUntil(() => !IsHidden(), 2000), "点小条立即展开");
             }
 

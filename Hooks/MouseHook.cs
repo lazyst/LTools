@@ -30,7 +30,12 @@ namespace LTools.Hooks;
 /// <para>
 /// 窗口置顶（<see cref="WindowPin"/>）曾在这里有一条 <c>CapsLock+右键</c> 写死手势，
 /// 2026-11 删除：同一个功能在内置功能目录里是 <c>common.windowPin</c>，绑快捷键 / 放面板即可。
-/// 与 <see cref="KeyboardHook"/> 一样，忽略 <see cref="Win32.LlmhfInjected"/> 事件防止递归。
+/// </para>
+/// <para>
+/// 鼠标事件按来源分类（<see cref="ClassifyMouseOrigin"/>）：只忽略自身注入（<see cref="Win32.InjectionTag"/>）
+/// 与带注入位且带非零未知 <c>dwExtraInfo</c> 的外部自动化注入；触控 / 笔、无标签注入（远程控制 / UU 的
+/// <c>SendInput</c> 等）与已知真实输入值按用户鼠标处理，让远程 / 平板的右键长按、点外关闭、边缘滚轮与
+/// 鼠标录制都能工作。键盘钩子仍按 <see cref="Win32.LlkhfInjected"/> 忽略注入，口径不同。
 /// </para>
 /// </remarks>
 internal static class MouseHook
@@ -69,8 +74,57 @@ internal static class MouseHook
     /// <summary>「点击窗口选取」遮罩显示期间：裸右键长按手势让路，鼠标事件原样交给遮罩。</summary>
     private static bool _windowPickerActive;
 
-    /// <summary>本类注入鼠标事件的 dwExtraInfo 魔法标记；钩子开头据此跳过，杜绝注入回流递归。</summary>
-    private static readonly IntPtr InjectedTag = (IntPtr)0x1234ABCD;
+    /// <summary>低级鼠标事件来源（只看 <c>MSLLHOOKSTRUCT.flags</c> 与 <c>dwExtraInfo</c>）。</summary>
+    internal enum MouseEventOrigin
+    {
+        /// <summary>真实用户输入：物理设备、触控 / 笔、远程无标签注入与已知真实输入值。</summary>
+        User,
+        /// <summary>本产品注入（<see cref="Win32.InjectionTag"/>）：防递归，不进任何手势 / 录制 / 状态机。</summary>
+        SelfInjected,
+        /// <summary>第三方自动化 / 手势软件注入：带注入位且带非零未知 <c>dwExtraInfo</c>，默认忽略。</summary>
+        ForeignAutomationInjected,
+    }
+
+    // Windows 触控 / 笔模拟鼠标事件在 dwExtraInfo 里放的签名：高 8 位 0xFF515700，低 8 位是游标号。
+    private const uint TouchPenSignatureMask = 0xFFFFFF00;
+    private const uint TouchPenSignature = 0xFF515700;
+
+    // 被忽略的外部自动化注入日志去重（钩子线程独占访问；最多记 8 种组合，避免刷屏）。
+    private const int ForeignInjectLogLimit = 8;
+    private static readonly long[] ForeignInjectLogKeys = new long[ForeignInjectLogLimit];
+    private static int _foreignInjectLogCount;
+
+    /// <summary>
+    /// 鼠标事件来源分类（纯函数，自测直接断言）：只看事件字段，不看当前窗口 / 进程。
+    /// </summary>
+    /// <remarks>
+    /// 顺序：自身标记 → 触控 / 笔签名 → 无标签（0）与已知真实输入值 → 带注入位的非零未知 tag（外部自动化）→ 其余按用户输入。
+    /// 触控 / 笔与自身标记按 32 位值取低 32 位比较，兼容 x64 下符号扩展的 <c>0xFF5157xx</c>。
+    /// 已知真实输入值（100 / 1129464880 / 1447969536）与 Quicker 同一组实测来源，常见于触控 / 驱动注入。
+    /// </remarks>
+    internal static MouseEventOrigin ClassifyMouseOrigin(uint flags, IntPtr extraInfo)
+    {
+        if (extraInfo == Win32.InjectionTag) return MouseEventOrigin.SelfInjected;
+        uint tag = unchecked((uint)extraInfo.ToInt64());
+        if ((tag & TouchPenSignatureMask) == TouchPenSignature) return MouseEventOrigin.User;
+        if (tag == 0 || tag == 100 || tag == 1129464880 || tag == 1447969536)
+            return MouseEventOrigin.User;
+        if ((flags & (Win32.LlmhfInjected | Win32.LlmhfLowerIlInjected)) != 0)
+            return MouseEventOrigin.ForeignAutomationInjected;
+        return MouseEventOrigin.User;
+    }
+
+    private static void LogForeignInjectionOnce(int message, uint flags, IntPtr extraInfo)
+    {
+        uint tag = unchecked((uint)extraInfo.ToInt64());
+        long key = ((long)(message & 0xFFFF) << 48) | ((long)(flags & 0xFFFF) << 32) | tag;
+        for (int i = 0; i < _foreignInjectLogCount; i++)
+            if (ForeignInjectLogKeys[i] == key) return;
+        if (_foreignInjectLogCount >= ForeignInjectLogLimit) return;
+        ForeignInjectLogKeys[_foreignInjectLogCount++] = key;
+        AppLog.Info("MouseHook",
+            $"忽略外部自动化注入的鼠标事件：message=0x{message:X4} flags=0x{flags:X2} extra=0x{tag:X8}（首次见到该组合）");
+    }
 
     /// <summary>安装钩子。必须在 <see cref="HookDispatcher"/> 线程上调用。</summary>
     public static void Install()
@@ -109,22 +163,23 @@ internal static class MouseHook
             {
             var ms = Marshal.PtrToStructure<Win32.Msllhookstruct>(lParam);
 
-            // 量化诊断必须排在注入过滤之前：探针就是注入事件，靠它量「消息到回调」的排队延迟。
+            // 量化诊断必须排在来源分类之前：探针就是注入事件，靠它量「消息到回调」的排队延迟。
             // 关闭时只有一次 volatile 读；归因按 ms.Time 落在哪个相位窗口（见 PerfProbe）。
             PerfProbe.OnHook(ms.Time);
 
             // 「关窗那一下的抬起」：覆盖层 / 遮罩在右键 down 里就关了，配对 up 若放行会落到
             // 下面的程序上（资源管理器直接弹出右键菜单）。只吞 up，且只吞关窗那一刻还按着的键。
-            // 必须排在注入过滤之前：测试注入的 up 与物理 up 走同一条路，否则这条改不了肉眼可见的问题。
+            // 必须排在来源分类之前：测试注入的 up 与物理 up 走同一条路，否则这条改不了肉眼可见的问题。
             if (TakePendingRelease((int)wParam))
                 return (IntPtr)1;
 
             // 长截图期间：滚轮照常给页面（页面自己滚），只把落**在目标窗口里**的真实滚轮观察一份，
-            // 交给拼接流程触发抓帧。带 LLMHF_INJECTED 的是自动滚动 / 脚本注入的，放行但不重复观察。
-            // 必须排在「点击窗口选取」之前，也必须排在注入过滤之前：否则触控板 / 远程桌面的滚轮观察不到。
+            // 交给拼接流程触发抓帧。触控 / 笔、远程无标签注入也算真实滚轮；只排除自身注入与外部自动化注入。
+            // 必须排在「点击窗口选取」之前，也必须排在入口的来源过滤之前：否则触控板 / 远程桌面的滚轮观察不到。
             if (ScrollCaptureHookState.Active)
             {
-                if ((int)wParam == Win32.WmMousewheel && (ms.Flags & Win32.LlmhfInjected) == 0)
+                if ((int)wParam == Win32.WmMousewheel
+                    && ClassifyMouseOrigin(ms.Flags, ms.ExtraInfo) == MouseEventOrigin.User)
                 {
                     int delta = (short)((ms.MouseData >> 16) & 0xFFFF);
                     ScrollCaptureHookState.ObserveWheel(ms.Pt.X, ms.Pt.Y, delta);
@@ -133,10 +188,15 @@ internal static class MouseHook
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 
-            // 忽略注入事件（防递归：本类注入的左/右键点击不重新触发逻辑）。
-            // 除 LLMHF_INJECTED 外，再用 dwExtraInfo 魔法标记兜底——双保险杜绝注入回流本钩子。
-            if ((ms.Flags & Win32.LlmhfInjected) != 0 || ms.ExtraInfo == InjectedTag)
+            // 来源分类：只忽略自身注入（防自身还原 / 宏回放 / 脚本动作递归）与第三方自动化注入；
+            // 触控 / 笔、远程无标签注入按真实用户输入继续走手势、点外关闭、边缘滚轮与录制。
+            MouseEventOrigin origin = ClassifyMouseOrigin(ms.Flags, ms.ExtraInfo);
+            if (origin != MouseEventOrigin.User)
+            {
+                if (origin == MouseEventOrigin.ForeignAutomationInjected)
+                    LogForeignInjectionOnce((int)wParam, ms.Flags, ms.ExtraInfo);
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+            }
 
             // 录屏特效：录屏期间把滚轮方向喂给录制线程（「记录鼠标滚动」要它）。
             // 只入队、不吞键、不改任何 LTools 行为，所以放在所有分支之前也不会带回副作用。
@@ -508,15 +568,16 @@ internal static class MouseHook
     /// <summary>注入一次右键 down+up（mouse_event），还原被吞掉的短按原生右键菜单。
     /// **必须在后台线程执行**——在 WH_MOUSE_LL 钩子回调内同步注入鼠标事件时，注入事件需经同一
     /// 钩子线程处理，而该线程正阻塞在回调里 → 互相等待，致系统鼠标卡死。注入事件带
-    /// <see cref="Win32.LlmhfInjected"/> + <see cref="InjectedTag"/>，被本钩子开头忽略，不会递归。</summary>
+    /// 注入事件带 <see cref="Win32.InjectionTag"/>（连同 <see cref="Win32.LlmhfInjected"/>），
+    /// 被本钩子的来源分类当自身注入忽略，不会递归。</summary>
     private static void InjectRightClick()
     {
         var t = new Thread(() =>
         {
             try
             {
-                Win32.mouse_event(Win32.MouseeventfRightdown, 0, 0, 0, InjectedTag);
-                Win32.mouse_event(Win32.MouseeventfRightup, 0, 0, 0, InjectedTag);
+                Win32.mouse_event(Win32.MouseeventfRightdown, 0, 0, 0, Win32.InjectionTag);
+                Win32.mouse_event(Win32.MouseeventfRightup, 0, 0, 0, Win32.InjectionTag);
             }
             catch { /* 静默降级 */ }
         }) { IsBackground = true };
