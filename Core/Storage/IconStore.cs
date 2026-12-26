@@ -55,7 +55,7 @@ internal sealed class IconImportResult
 /// 未被引用才移入 <c>trash/&lt;时间戳&gt;/icons/</c>。
 /// </para>
 /// <para>
-/// 映射扫描按目录 mtime 缓存，两进程各自失效；读取失败不缓存坏结果。
+/// 映射每次按目录现状扫描，不依赖目录 mtime 缓存（NTFS 目录时间戳更新可能滞后，不能用来判定外部增删 / 替换）。
 /// </para>
 /// </remarks>
 internal static class IconStore
@@ -93,17 +93,12 @@ internal static class IconStore
         string full = Path.GetFullPath(directory);
         Directory.CreateDirectory(full);
         _directoryOverride = full;
-        Invalidate();
         return new DirectoryScope();
     }
 
     private sealed class DirectoryScope : IDisposable
     {
-        public void Dispose()
-        {
-            _directoryOverride = null;
-            Invalidate();
-        }
+        public void Dispose() => _directoryOverride = null;
     }
 
     // ============ 引用解析 / 校验 ============
@@ -129,81 +124,52 @@ internal static class IconStore
 
     public static string ReferenceOf(string sha16) => ReferencePrefix + sha16;
 
-    // ============ 映射与缓存 ============
-
-    private static readonly object Gate = new();
-    private static string? _cacheDir;
-    private static long _cacheStamp = long.MinValue;
-    private static Dictionary<string, IconFile> _cacheMap = new(StringComparer.Ordinal);
-    private static List<IconFile> _cacheList = new();
-
-    /// <summary>丢掉内存里的 <c>sha16 → 文件</c> 映射缓存。</summary>
-    public static void Invalidate()
-    {
-        lock (Gate)
-        {
-            _cacheDir = null;
-            _cacheStamp = long.MinValue;
-            _cacheMap = new(StringComparer.Ordinal);
-            _cacheList = new();
-        }
-    }
+    // ============ 映射 ============
 
     private static (Dictionary<string, IconFile> Map, List<IconFile> List) Index()
     {
         string dir = Path.GetFullPath(IconsDir);
         if (!Directory.Exists(dir)) return (new(StringComparer.Ordinal), new());
 
-        long stamp = Directory.GetLastWriteTimeUtc(dir).Ticks;
-        lock (Gate)
+        var map = new Dictionary<string, IconFile>(StringComparer.Ordinal);
+        var list = new List<IconFile>();
+        try
         {
-            if (string.Equals(_cacheDir, dir, StringComparison.OrdinalIgnoreCase) && _cacheStamp == stamp)
-                return (_cacheMap, _cacheList);
-
-            var map = new Dictionary<string, IconFile>(StringComparer.Ordinal);
-            var list = new List<IconFile>();
-            try
+            foreach (string path in Directory.EnumerateFiles(dir, "*.png", SearchOption.TopDirectoryOnly))
             {
-                foreach (string path in Directory.EnumerateFiles(dir, "*.png", SearchOption.TopDirectoryOnly))
-                {
-                    string name = Path.GetFileName(path);
-                    if (name.StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase)) continue;
-                    Match match = FileShaPattern.Match(name);
-                    if (!match.Success) continue;
-                    string sha = match.Groups[1].Value.ToLowerInvariant();
-                    if (map.ContainsKey(sha)) continue;
+                string name = Path.GetFileName(path);
+                if (name.StartsWith(".tmp-", StringComparison.OrdinalIgnoreCase)) continue;
+                Match match = FileShaPattern.Match(name);
+                if (!match.Success) continue;
+                string sha = match.Groups[1].Value.ToLowerInvariant();
+                if (map.ContainsKey(sha)) continue;
 
-                    string stem = ShaStemOf(name, sha);
-                    var info = new FileInfo(path);
-                    if (!info.Exists) continue;
-                    var file = new IconFile(
-                        sha,
-                        path,
-                        name,
-                        string.IsNullOrWhiteSpace(stem) ? sha : stem,
-                        info.Length,
-                        info.LastWriteTimeUtc);
-                    map[sha] = file;
-                    list.Add(file);
-                }
+                string stem = ShaStemOf(name, sha);
+                var info = new FileInfo(path);
+                if (!info.Exists) continue;
+                var file = new IconFile(
+                    sha,
+                    path,
+                    name,
+                    string.IsNullOrWhiteSpace(stem) ? sha : stem,
+                    info.Length,
+                    info.LastWriteTimeUtc);
+                map[sha] = file;
+                list.Add(file);
             }
-            catch (Exception ex)
-            {
-                AppLog.Warn("Icons", $"扫描图标目录失败（{dir}）：{ex.Message}");
-            }
-
-            list.Sort((a, b) =>
-            {
-                int byName = string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
-                return byName != 0 ? byName : string.CompareOrdinal(a.Sha16, b.Sha16);
-            });
-
-            _cacheDir = dir;
-            _cacheStamp = stamp;
-            _cacheMap = map;
-            _cacheList = list;
-            return (map, list);
         }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Icons", $"扫描图标目录失败（{dir}）：{ex.Message}");
+        }
+
+        list.Sort((a, b) =>
+        {
+            int byName = string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+            return byName != 0 ? byName : string.CompareOrdinal(a.Sha16, b.Sha16);
+        });
+
+        return (map, list);
     }
 
     private static string ShaStemOf(string fileName, string sha)
@@ -673,7 +639,6 @@ internal static class IconStore
             throw;
         }
 
-        Invalidate();
         IconFile? saved = Find(sha16);
         if (saved != null) return saved;
 
@@ -717,11 +682,7 @@ internal static class IconStore
         string dir = Path.GetFullPath(IconsDir);
         Directory.CreateDirectory(dir);
         string target = EnsureIconsPath(fileName);
-        if (File.Exists(target))
-        {
-            Invalidate();
-            return false;
-        }
+        if (File.Exists(target)) return false;
 
         string temp = Path.Combine(dir, ".tmp-" + IdFactory.ShortId(6));
         try
@@ -732,7 +693,6 @@ internal static class IconStore
         catch (IOException) when (File.Exists(target))
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { /* 忽略 */ }
-            Invalidate();
             return false;
         }
         catch
@@ -741,7 +701,6 @@ internal static class IconStore
             return false;
         }
 
-        Invalidate();
         return true;
     }
 
@@ -812,7 +771,6 @@ internal static class IconStore
             throw new IOException("移入回收站失败：" + ex.Message, ex);
         }
 
-        Invalidate();
         AppLog.Info("Icons", $"自定义图标移入回收站：{file.FileName} → {target}");
         return file;
     }

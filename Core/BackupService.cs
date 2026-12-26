@@ -1115,10 +1115,7 @@ internal static class BackupService
 
             // 8) 自定义图标库（custom:<sha16> 引用 icons/ 里的 PNG）
             if (preview.IncludeIcons)
-            {
                 ReplaceDir(Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir, ts, restores);
-                IconStore.Invalidate();
-            }
         }
         catch
         {

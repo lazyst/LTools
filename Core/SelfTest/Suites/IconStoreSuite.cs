@@ -37,6 +37,7 @@ internal static class IconStoreSuite
         cases.Add(new("iconStore", "SVG：栅格化 256px / 脚本与外部引用拒绝 / 坏 SVG 报错", SvgNormalize));
         cases.Add(new("iconStore", "拒绝：超过 512KB / 不支持格式 / 损坏文件不落盘", Rejections));
         cases.Add(new("iconStore", "写入：哈希去重复用、同内容不同名、缓存失效、原子替换不留 .tmp", SaveAndDedup));
+        cases.Add(new("iconStore", "索引：外部快速增删 / 同数量替换 / 目录 mtime 不变仍即时反映磁盘", ExternalIndexChanges));
         cases.Add(new("iconStore", "删除：被动作 / 子动作引用阻止；未引用移入 trash/<时间戳>/icons/", DeleteRules));
         cases.Add(new("iconStore", "解析与渲染：custom 命中冻结位图 / 缺失与坏图回退内置", ResolveAndRender));
         cases.Add(new("iconStore", "ActionValidator：custom 格式非法 / 不存在报错，合法或未知键不报", ValidatorRules));
@@ -297,18 +298,82 @@ internal static class IconStoreSuite
             Check.Equal("rocket", IconStore.DisplayNameOf(first.Reference, out bool missing), "DisplayNameOf 取显示名");
             Check.False(missing, "存在的图标 missing=false");
 
-            // 缓存按目录 mtime 失效：外部新增文件后列表能看到。
+            // 写入后列表及时更新。
             byte[] svg2 = Encoding.UTF8.GetBytes(SimpleSvg.Replace("#4D6BFE", "#DC2626"));
             IconImportResult second = IconStore.PrepareImport(svg2, "red.svg");
             Check.NotEqual(first.Sha16, second.Sha16, "内容不同哈希不同");
             IconFile red = IconStore.Save(second);
-            Check.Equal(2, IconStore.List().Count, "写入后列表更新到 2 个（缓存失效）");
+            Check.Equal(2, IconStore.List().Count, "写入后列表更新到 2 个");
             Check.True(File.Exists(red.Path), "第二个图标落盘");
 
-            // 外部删除文件后缓存跟着失效。
+            // 外部删除文件后索引立即反映磁盘。
             File.Delete(red.Path);
             Check.False(IconStore.Exists(second.Sha16), "外部删除后 Find 不再命中");
             Check.Equal(1, IconStore.List().Count, "列表跟着变 1 个");
+        }
+        finally { Cleanup(root); }
+    }
+
+    private static void ExternalIndexChanges()
+    {
+        string root = NewRoot();
+        try
+        {
+            using var iconScope = IconStore.UseDirectoryForTests(Path.Combine(root, "icons"));
+            DateTime pinned = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            IconImportResult blue = IconStore.PrepareImport(Encoding.UTF8.GetBytes(SimpleSvg), "blue.svg");
+            IconImportResult red = IconStore.PrepareImport(
+                Encoding.UTF8.GetBytes(SimpleSvg.Replace("#4D6BFE", "#DC2626")), "red.svg");
+            IconImportResult green = IconStore.PrepareImport(
+                Encoding.UTF8.GetBytes(SimpleSvg.Replace("#4D6BFE", "#16A34A")), "green.svg");
+            Check.NotEqual(blue.Sha16, red.Sha16, "夹具：蓝 / 红哈希不同");
+            Check.NotEqual(red.Sha16, green.Sha16, "夹具：红 / 绿哈希不同");
+
+            IconFile blueFile = IconStore.Save(blue);
+            Directory.SetLastWriteTimeUtc(IconStore.IconsDir, pinned);
+            Check.Equal(1, IconStore.List().Count, "初始列表 1 个");
+            Check.True(IconStore.Exists(blue.Sha16), "初始图标命中");
+
+            // 外部新增：目录 mtime 保持不变（模拟 NTFS 目录时间戳更新滞后），索引仍须立即看到。
+            string redPath = Path.Combine(IconStore.IconsDir, red.FileName);
+            File.WriteAllBytes(redPath, red.Png);
+            Directory.SetLastWriteTimeUtc(IconStore.IconsDir, pinned);
+            Check.True(IconStore.Exists(red.Sha16), "外部新增后 Exists 立即命中");
+            Check.Equal("red", IconStore.DisplayNameOf(red.Reference, out bool addedMissing),
+                "外部新增后 DisplayNameOf 取文件名 slug");
+            Check.False(addedMissing, "外部新增的图标 missing=false");
+            Check.Equal(2, IconStore.List().Count, "外部新增后 List 立即变为 2 个");
+
+            // 同数量替换：删掉红图标、加入绿图标，目录 mtime 仍不变。
+            File.Delete(redPath);
+            string greenPath = Path.Combine(IconStore.IconsDir, green.FileName);
+            File.WriteAllBytes(greenPath, green.Png);
+            Directory.SetLastWriteTimeUtc(IconStore.IconsDir, pinned);
+            Check.Equal(2, IconStore.List().Count, "同数量替换后 List 仍为 2 个且实时更新");
+            Check.False(IconStore.Exists(red.Sha16), "被替换掉的图标不再命中");
+            Check.Equal(null, IconStore.Find(red.Sha16), "被替换掉的图标 Find 返回 null");
+            Check.True(IconStore.Exists(green.Sha16), "替换后的新图标命中");
+            Check.Equal("green", IconStore.List().FirstOrDefault(f => f.Sha16 == green.Sha16)?.DisplayName,
+                "同数量替换后列表包含新图标");
+            Check.Equal(red.Sha16, IconStore.DisplayNameOf(red.Reference, out bool replacedMissing),
+                "被替换图标 DisplayNameOf 回退 sha16");
+            Check.True(replacedMissing, "被替换图标 missing=true");
+
+            // 同文件名原地替换：文件元数据（大小）随磁盘更新，不依赖目录 mtime。
+            long before = IconStore.Find(green.Sha16)?.Bytes ?? -1;
+            byte[] changed = new byte[green.Png.Length + 3];
+            Buffer.BlockCopy(green.Png, 0, changed, 0, green.Png.Length);
+            File.WriteAllBytes(greenPath, changed);
+            Directory.SetLastWriteTimeUtc(IconStore.IconsDir, pinned);
+            Check.Equal(before + 3, IconStore.Find(green.Sha16)?.Bytes, "同文件替换后 Find 返回最新大小");
+
+            // 外部删除：目录 mtime 仍不变，索引须立即移除。
+            File.Delete(blueFile.Path);
+            Directory.SetLastWriteTimeUtc(IconStore.IconsDir, pinned);
+            Check.False(IconStore.Exists(blue.Sha16), "外部删除后 Exists 不再命中");
+            Check.Equal(1, IconStore.List().Count, "外部删除后 List 立即变为 1 个");
+            Check.Equal(green.Sha16, IconStore.List()[0].Sha16, "列表只剩下未删除的图标");
         }
         finally { Cleanup(root); }
     }
