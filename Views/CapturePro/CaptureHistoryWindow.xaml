@@ -33,7 +33,7 @@
             <Setter Property="Margin" Value="5"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="Visibility" Value="Collapsed"/>
             <Setter Property="Template">
@@ -143,7 +143,7 @@
                             Background="{StaticResource SurfaceAltBrush}"
                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             CornerRadius="{StaticResource CornerSm}" ClipToBounds="True"
-                            Cursor="Hand" MouseLeftButtonDown="CardPreview_Click"
+                            Cursor="Arrow" MouseLeftButtonDown="CardPreview_Click"
                             ToolTip="点击查看大图">
                         <Grid>
                             <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="1"

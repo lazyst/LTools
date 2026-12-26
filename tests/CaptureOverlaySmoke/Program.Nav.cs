@@ -574,6 +574,12 @@ internal static partial class Program
                 string repoLink = ((Button)browserWindow.FindName("AboutRepoLink")!).Content?.ToString() ?? "";
                 Check(repoLink.StartsWith("项目主页：https://", StringComparison.Ordinal),
                     "链接一行一个、带完整地址（实际 " + repoLink + "）");
+                Check(((Button)browserWindow.FindName("AboutRepoLink")!).Cursor
+                      == System.Windows.Input.Cursors.Hand,
+                    "站外链接按钮保留手型光标");
+                Check(reopenedNavList.Children.OfType<RadioButton>()
+                        .First(rb => Equals(rb.Tag, "about")).Cursor == System.Windows.Input.Cursors.Arrow,
+                    "设置导航项是箭头光标");
                 Save(RenderHi(browserWindow), Path.Combine(_outDir, "settings-about.png"));
             }
             finally

@@ -14,7 +14,7 @@ namespace LTools.Views.Controls;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（面板常规 24 Regular、紧凑 15 Bold、选择器 20 Regular、
+/// 尺寸由调用方给整数 <c>Width</c> / <c>Height</c>（面板常规 32 Regular、紧凑 15 Bold、选择器 20 Regular、
 /// 编辑器 / 简单动作预览 22 Regular；其余列表 / 托盘 / 悬浮 / 暂存 / 头部等保持原尺寸 Bold）。悬停 / 选中 /
 /// 禁用状态仍由外层容器背景、边框、Opacity 表达；位图（shell 图标 / 自定义图标）保留自身颜色，矢量填充跟随
 /// <see cref="Foreground"/>。默认字重为 Bold，避免未显式设置的小图标误切细线。

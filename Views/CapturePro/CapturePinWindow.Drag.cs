@@ -207,7 +207,7 @@ public partial class CapturePinWindow
         {
             // 悬停在色卡的复制图标上：手型 + 「复制 HEX 颜色值」提示（照上游 PointingHandCursor / setToolTip）
             var hit = CopyHitAt(e.GetPosition(this));
-            Cursor = hit != null ? Cursors.Hand : !_locked && _viewport ? Cursors.ScrollAll : Cursors.Arrow;
+            Cursor = hit != null ? Cursors.Arrow : !_locked && _viewport ? Cursors.ScrollAll : Cursors.Arrow;
             string? tip = hit?.Label;
             if (!Equals(ToolTip, tip)) ToolTip = tip;
             return;

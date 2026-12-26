@@ -49,7 +49,7 @@ internal static class CaptureChordRecorder
 
         box.IsReadOnly = true;
         box.IsUndoEnabled = false;
-        box.Cursor = Cursors.Hand;
+        box.Cursor = Cursors.Arrow;
         box.ToolTip = "点一下再按组合键；修饰键可以单独按（如 Shift）。Esc 也能绑。";
 
         box.PreviewMouseLeftButtonDown += (_, e) =>

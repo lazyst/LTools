@@ -13,7 +13,7 @@
          卡片正文**不执行回调**：要打开日志 / 设置这类操作，走底部那个明确的按钮，
          这样点空白处永远只是关闭，不会「想关掉却弹出日志」。
          配色 / 字号 / 圆角 / 阴影全部来自主题的 TipCard / TipTitle / TipBody，这里不再写颜色。 -->
-    <Border x:Name="Card" Style="{StaticResource TipCard}" Cursor="Hand"
+    <Border x:Name="Card" Style="{StaticResource TipCard}" Cursor="Arrow"
             MouseLeftButtonUp="Card_Click" ToolTip="点击关闭">
         <Grid>
             <Grid.ColumnDefinitions>

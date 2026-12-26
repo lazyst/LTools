@@ -65,7 +65,7 @@
                 <Setter Property="Padding" Value="8,2"/>
                 <Setter Property="MinWidth" Value="34"/>
                 <Setter Property="Height" Value="24"/>
-                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Cursor" Value="Arrow"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="Template">
                     <Setter.Value>

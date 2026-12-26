@@ -36,7 +36,7 @@
                                            FontSize="{StaticResource FontSizeSecondary}"
                                            VerticalAlignment="Center"/>
                                 <Button Grid.Column="1" Content="✕" Margin="10,0,0,0"
-                                        Focusable="False" Cursor="Hand"
+                                        Focusable="False" Cursor="Arrow"
                                         Foreground="#B3FFFFFF" Background="Transparent"
                                         BorderThickness="0" Padding="4,0"
                                         FontFamily="{StaticResource UiFont}"
@@ -54,7 +54,7 @@
                                FontFamily="{StaticResource UiFont}"
                                FontSize="{StaticResource FontSizeSecondary}"
                                VerticalAlignment="Center"/>
-                    <Button Content="全部…" Margin="8,0,0,0" Focusable="False" Cursor="Hand"
+                    <Button Content="全部…" Margin="8,0,0,0" Focusable="False" Cursor="Arrow"
                             Foreground="#E6FFFFFF" Background="Transparent" BorderThickness="0"
                             Padding="2,0" FontFamily="{StaticResource UiFont}"
                             FontSize="{StaticResource FontSizeSecondary}"

@@ -479,7 +479,7 @@ internal sealed class RecordWebcamWindow : Window
                 Height = RecordWebcamLayout.ToolbarButton,
                 Margin = new Thickness(0),
                 Padding = new Thickness(0),
-                Cursor = Cursors.Hand,
+                Cursor = Cursors.Arrow,
                 Focusable = false,
                 IsTabStop = false,
                 ToolTip = RecordWebcamLayout.ActionLabel(action),

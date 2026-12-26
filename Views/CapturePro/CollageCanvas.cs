@@ -521,7 +521,7 @@ internal sealed class CollageCanvas : FrameworkElement
             long target = IsResizeHandle(_handle) ? 0 : HitItem(position, includeWhitespace: true);
             _swapTarget = target != _pressedId ? target : 0;
             Cursor = IsResizeHandle(_handle) ? FrameCursors.For(_handle, Cursors.SizeAll)
-                : _swapTarget != 0 ? Cursors.Hand : Cursors.SizeAll;
+                : _swapTarget != 0 ? Cursors.Arrow : Cursors.SizeAll;
             InvalidateVisual();
             ViewportChanged?.Invoke();
             return;

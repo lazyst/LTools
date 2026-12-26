@@ -515,7 +515,7 @@ internal sealed class CollagePdfPageGrid : FrameworkElement
         {
             _hoverIndex = index;
             _hoverButton = button;
-            Cursor = button != 0 ? Cursors.Hand : index >= 0 ? Cursors.Hand : Cursors.Arrow;
+            Cursor = button != 0 ? Cursors.Arrow : index >= 0 ? Cursors.Arrow : Cursors.Arrow;
             InvalidateVisual();
         }
     }

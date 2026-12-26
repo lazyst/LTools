@@ -78,7 +78,7 @@ public partial class CaptureColorDialog : Window
                 Background = ColorPresets.Swatch(color),
                 BorderThickness = new Thickness(1),
                 BorderBrush = (Brush)FindResource("BorderBrush"),
-                Cursor = Cursors.Hand,
+                Cursor = Cursors.Arrow,
                 ToolTip = ColorText.Format(color, ColorFormatKind.Hex),
             };
 

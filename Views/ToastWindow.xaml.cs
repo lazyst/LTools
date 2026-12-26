@@ -337,7 +337,7 @@ public partial class ToastWindow : Window
         CloseMark.Visibility = hasAction ? Visibility.Collapsed : Visibility.Visible;
 
         // 没有操作时整块可点关闭，鼠标也给出这个暗示；有操作时别让正文看起来能点。
-        Card.Cursor = hasAction ? Cursors.Arrow : Cursors.Hand;
+        Card.Cursor = hasAction ? Cursors.Arrow : Cursors.Arrow;
         Card.ToolTip = hasAction ? null : "点击关闭";
     }
 

@@ -141,28 +141,28 @@ internal static class UiSmoke
         check(inView.Visibility == Visibility.Visible && outView.Visibility == Visibility.Collapsed,
             "切回「接收」默认页签");
 
-        Console.WriteLine("== 界面：光标继承（PanelTabItem 内容不继承 Hand）==");
+        Console.WriteLine("== 界面：光标（页签、按钮、标签统一箭头）==");
         {
             TabItem tabItem = (TabItem)mainTabs.ItemContainerGenerator.ContainerFromIndex(0);
             tabItem.ApplyTemplate();
             var headerRoot = tabItem.Template.FindName("Root", tabItem) as Grid;
-            check(headerRoot != null && headerRoot.Cursor == Cursors.Hand,
-                "页签头模板根是 Hand 光标");
+            check(headerRoot != null && headerRoot.Cursor == Cursors.Arrow,
+                "页签头模板根是 Arrow 光标");
             static bool Arrow(Cursor? cursor) => cursor == null || cursor == Cursors.Arrow;
             check(Arrow(inView.Cursor) && Arrow(outView.Cursor),
-                $"页签内容根默认箭头（不继承页签头 Hand）：in={inView.Cursor?.ToString() ?? "默认 Arrow"}, out={outView.Cursor?.ToString() ?? "默认 Arrow"}");
+                $"页签内容根默认箭头：in={inView.Cursor?.ToString() ?? "默认 Arrow"}, out={outView.Cursor?.ToString() ?? "默认 Arrow"}");
             check(Arrow(((TextBlock)Field(_window, "InTitle")).Cursor)
                   && Arrow(((TextBlock)Field(_window, "QrHint")).Cursor)
                   && Arrow(side.Cursor),
                 $"列表标题 / 提示文字 / 卡片默认箭头：title={((TextBlock)Field(_window, "InTitle")).Cursor?.ToString() ?? "默认 Arrow"}, qr={((TextBlock)Field(_window, "QrHint")).Cursor?.ToString() ?? "默认 Arrow"}, side={side.Cursor?.ToString() ?? "默认 Arrow"}");
             check(host.Cursor != Cursors.IBeam && box.Cursor == Cursors.IBeam,
                 $"输入框 IBeam（文本框 {box.Cursor}，外框 {host.Cursor?.ToString() ?? "默认"}）");
-            check(send.Cursor == Cursors.Hand && ((Button)Field(_window, "ApplyUploadBtn")).Cursor == Cursors.Hand
-                  && ((Button)Field(_window, "OpenInboxBtn")).Cursor == Cursors.Hand,
-                "按钮是可点击 Hand");
-            check(((TextBlock)Field(_window, "MainUrlLink")).Cursor == Cursors.Hand,
-                "地址链接是 Hand（仅链接文字）");
-            // 别处用同一主题的 PanelTabItem：页签头 Hand、内容仍是 Arrow。
+            check(send.Cursor == Cursors.Arrow && ((Button)Field(_window, "ApplyUploadBtn")).Cursor == Cursors.Arrow
+                  && ((Button)Field(_window, "OpenInboxBtn")).Cursor == Cursors.Arrow,
+                "按钮统一箭头光标");
+            check(((TextBlock)Field(_window, "MainUrlLink")).Cursor == Cursors.Arrow,
+                "地址链接文字是箭头光标（仅点选二维码）");
+            // 别处用同一主题的 PanelTabItem：页签头与内容按钮都是 Arrow。
             var probeTabs = new TabControl { Style = (Style)_window.FindResource("PanelTabControl") };
             var probeItem = new TabItem
             {
@@ -186,17 +186,17 @@ internal static class UiSmoke
             probeTabs.UpdateLayout();
             var probeHeader = probeItem.Template.FindName("Root", probeItem) as Grid;
             var probeText = Descendants(probeTabs).OfType<TextBlock>().FirstOrDefault(t => t.Text == "内容");
-            check(probeHeader != null && probeHeader.Cursor == Cursors.Hand,
-                "其他窗口的 PanelTabItem 页签头仍 Hand");
+            check(probeHeader != null && probeHeader.Cursor == Cursors.Arrow,
+                "其他窗口的 PanelTabItem 页签头仍 Arrow");
             check(probeText != null && (probeText.Cursor == null || probeText.Cursor == Cursors.Arrow),
-                $"其他窗口的 PanelTabItem 内容文字默认箭头（不继承 Hand）：{probeText?.Cursor?.ToString() ?? "默认 Arrow"}");
+                $"其他窗口的 PanelTabItem 内容文字默认箭头：{probeText?.Cursor?.ToString() ?? "默认 Arrow"}");
             probeTabs.SelectedIndex = 1;
             Flush();
             probeButtonTab.ApplyTemplate();
             probeTabs.UpdateLayout();
             var probeButton = Descendants(probeTabs).OfType<Button>().FirstOrDefault();
-            check(probeButton != null && probeButton.Cursor == Cursors.Hand,
-                "其他窗口的 PanelTabItem 内容按钮仍是 Hand");
+            check(probeButton != null && probeButton.Cursor == Cursors.Arrow,
+                "其他窗口的 PanelTabItem 内容按钮仍是 Arrow");
             probeWindow.Close();
             Flush();
         }
@@ -256,8 +256,8 @@ internal static class UiSmoke
               && mainOpen.Content as string == "打开" && mainOpen.CommandParameter as string == firstFull
               && mainCopy.Content as string == "复制" && mainCopy.CommandParameter as string == firstFull
               && mainRow.Tag is int mainRowIndex && mainRowIndex == 0
-              && mainOpen.Cursor == Cursors.Hand && mainCopy.Cursor == Cursors.Hand && mainOpen.Focusable,
-            "主地址单行截断 + 完整 ToolTip，带「打开」与「复制」两个 Hand 按钮（打开可聚焦）");
+              && mainOpen.Cursor == Cursors.Arrow && mainCopy.Cursor == Cursors.Arrow && mainOpen.Focusable,
+            "主地址单行截断 + 完整 ToolTip，带「打开」与「复制」两个箭头光标按钮（打开可聚焦）");
         check(backupToggle.Visibility == Visibility.Visible
               && (backupToggle.Content as string ?? "") == (ServerOptions().RequireToken ? "需要访问令牌 · " : "")
                   + urlRows.Count + " 个备用地址 ▾",
@@ -269,8 +269,8 @@ internal static class UiSmoke
               && templateButtons[0].Content as string == "打开"
               && templateButtons[1].Content as string == "复制",
             "每条备用地址行含「打开」+「复制」按钮");
-        check(LogicalDescendants(urlContent).OfType<TextBlock>().Any(t => t.Cursor == Cursors.Hand),
-            "备用地址链接样式是 Hand");
+        check(LogicalDescendants(urlContent).OfType<TextBlock>().Any(t => t.Cursor == Cursors.Arrow),
+            "备用地址链接样式是箭头光标");
         Click(backupToggle);
         Flush();
         check(urlList.Visibility == Visibility.Visible && (backupToggle.Content as string ?? "").Contains("▴"),
@@ -398,7 +398,7 @@ internal static class UiSmoke
                 urlList.UpdateLayout();
                 Button? backupOpenBtn = Descendants(urlList).OfType<Button>()
                     .FirstOrDefault(b => b.Content as string == "打开" && b.CommandParameter as string == tokenFull);
-                check(backupOpenBtn != null && backupOpenBtn.Focusable && backupOpenBtn.Cursor == Cursors.Hand,
+                check(backupOpenBtn != null && backupOpenBtn.Focusable && backupOpenBtn.Cursor == Cursors.Arrow,
                     "展开备用地址后每行有可聚焦的「打开」按钮");
                 TrySaveScreen("window-urls-expanded.png", check, "备用地址展开（打开 + 复制）截图");
                 if (backupOpenBtn != null) Click(backupOpenBtn);
@@ -459,10 +459,10 @@ internal static class UiSmoke
             double qrBottom = qrBorder.TransformToAncestor(_window).Transform(new Point(0, qrBorder.ActualHeight)).Y;
             double zoomBtnTop = qrZoomBtn.TransformToAncestor(_window).Transform(new Point(0, 0)).Y;
             check((qrZoomBtn.Content as string) == "放大" && qrZoomBtn.Visibility == Visibility.Visible
-                  && qrZoomBtn.Cursor == Cursors.Hand && qrZoomBtn.Focusable
+                  && qrZoomBtn.Cursor == Cursors.Arrow && qrZoomBtn.Focusable
                   && zoomBtnTop >= qrBottom - 1 && zoomBtnTop - qrBottom <= 8
                   && AutomationProperties.GetName(qrZoomBtn) == "放大二维码",
-                $"二维码正下方有可聚焦的 Hand「放大」按钮（不遮挡二维码静区，间距 {zoomBtnTop - qrBottom:0.#}px）");
+                $"二维码正下方有可聚焦的箭头光标「放大」按钮（不遮挡二维码静区，间距 {zoomBtnTop - qrBottom:0.#}px）");
             check(zoomOverlay.Visibility == Visibility.Collapsed
                   && !IsInside(zoomOverlay, sideScroll)
                   && Panel.GetZIndex(zoomOverlay) >= 10,
@@ -703,8 +703,8 @@ internal static class UiSmoke
                 LogicalDescendants(outTemplateContent).OfType<Button>().FirstOrDefault(b => b.Content as string == "打开文件位置"),
                 LogicalDescendants(textTemplateContent).OfType<Button>().FirstOrDefault(b => b.Content as string == "打开文件位置"),
             };
-            check(templateReveal.All(b => b != null && b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Hand),
-                "文件 / 文本行模板都有弱化样式且 Hand 的「打开文件位置」按钮");
+            check(templateReveal.All(b => b != null && b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Arrow),
+                "文件 / 文本行模板都有弱化样式且箭头光标的「打开文件位置」按钮");
 
             outTab.IsChecked = true;
             Flush();
@@ -714,7 +714,7 @@ internal static class UiSmoke
             int outRevealCount = Descendants(outList).OfType<Button>().Count(b => b.Content as string == "打开文件位置");
             check(outRevealCount == sendRows.Count
                   && Descendants(outList).OfType<Button>().Where(b => b.Content as string == "打开文件位置")
-                      .All(b => b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Hand),
+                      .All(b => b.Style == _window.FindResource("ShareActionBtn") && b.Cursor == Cursors.Arrow),
                 $"发送列表每一行（文件 / 文本共 {sendRows.Count} 行）都有可见「打开文件位置」按钮");
 
             inTab.IsChecked = true;

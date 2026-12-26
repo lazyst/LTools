@@ -44,7 +44,7 @@
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                 CornerRadius="{StaticResource CornerSm}" Padding="5,2"
-                Cursor="Hand" MouseLeftButtonUp="Image_Click"
+                Cursor="Arrow" MouseLeftButtonUp="Image_Click"
                 ToolTip="点一下框选 / 换图 / 预览">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Width="38" Height="26" Background="{StaticResource SurfaceAltBrush}"

@@ -24,7 +24,7 @@
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
             <Setter Property="Padding" Value="0,0,0,6"/>
             <Setter Property="Margin" Value="0,0,20,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>

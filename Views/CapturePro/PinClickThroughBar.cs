@@ -127,7 +127,7 @@ internal sealed class PinClickThroughBar : Window
         Canvas.SetTop(_moveButton, 0);
         root.Children.Add(_moveButton);
 
-        _exitButton = RoundButton("IconMouse", "退出点击穿透", Cursors.Hand);
+        _exitButton = RoundButton("IconMouse", "退出点击穿透", Cursors.Arrow);
         Canvas.SetLeft(_exitButton, PinClickThrough.ExitLeft);
         Canvas.SetTop(_exitButton, 0);
         root.Children.Add(_exitButton);

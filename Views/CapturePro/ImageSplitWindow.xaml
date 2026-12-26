@@ -62,7 +62,7 @@
                 <Setter Property="Foreground" Value="{StaticResource CaptureTextSecondary}"/>
                 <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
                 <Setter Property="Height" Value="28"/>
-                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Cursor" Value="Arrow"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="Template">
                     <Setter.Value>

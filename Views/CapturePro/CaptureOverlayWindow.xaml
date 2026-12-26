@@ -34,7 +34,7 @@
             <Setter Property="Background" Value="#FFFFFF"/>
             <Setter Property="Padding" Value="14,6"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -124,7 +124,7 @@
             <Setter Property="Height" Value="24"/>
             <Setter Property="Focusable" Value="True"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -156,7 +156,7 @@
             <Setter Property="Height" Value="28"/>
             <Setter Property="Padding" Value="12,3"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -220,7 +220,7 @@
                     <TextBlock x:Name="SelPosUnit" Style="{StaticResource SelUnit}" Text="px"/>
 
                     <Border x:Name="SelLockBtn" Style="{StaticResource SelField}" Padding="4,0"
-                            Cursor="Hand" ToolTip="锁定宽高比">
+                            Cursor="Arrow" ToolTip="锁定宽高比">
                         <Viewbox Width="18" Height="18" VerticalAlignment="Center">
                             <Path x:Name="SelLockIcon" Fill="#FFFFFF" Data="{StaticResource SelLockIcon}"/>
                         </Viewbox>
@@ -239,7 +239,7 @@
 
                     <Border Width="8"/>
                     <Border x:Name="SelAspectBtn" Style="{StaticResource SelField}" Padding="4,0"
-                            Cursor="Hand" ToolTip="选区宽高比">
+                            Cursor="Arrow" ToolTip="选区宽高比">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="SelAspectText" Style="{StaticResource SelValue}"
                                        TextAlignment="Center" MinWidth="28"/>

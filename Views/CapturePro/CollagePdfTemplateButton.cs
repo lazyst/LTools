@@ -44,7 +44,7 @@ internal sealed class CollagePdfTemplateButton : Button
     public CollagePdfTemplateButton()
     {
         Focusable = true;
-        Cursor = Cursors.Hand;
+        Cursor = Cursors.Arrow;
         MinWidth = 42;
         MinHeight = 48;
         FocusVisualStyle = null;

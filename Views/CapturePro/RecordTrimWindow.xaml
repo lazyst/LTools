@@ -121,7 +121,7 @@
         <Style x:Key="CirclePlay" TargetType="Button">
             <Setter Property="Width" Value="42"/>
             <Setter Property="Height" Value="42"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>

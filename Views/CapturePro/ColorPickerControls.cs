@@ -98,7 +98,7 @@ internal sealed class HueBar : FrameworkElement
     public HueBar()
     {
         SnapsToDevicePixels = true;
-        Cursor = Cursors.Hand;
+        Cursor = Cursors.Arrow;
         Focusable = false;
     }
 
@@ -164,7 +164,7 @@ internal sealed class AlphaBar : FrameworkElement
     public AlphaBar()
     {
         SnapsToDevicePixels = true;
-        Cursor = Cursors.Hand;
+        Cursor = Cursors.Arrow;
         Focusable = false;
     }
 

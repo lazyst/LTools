@@ -15,8 +15,8 @@ namespace LTools.Views.Controls;
 /// </remarks>
 internal static class IconMetrics
 {
-    public const double PanelTileIcon = 24;
-    public const double PanelTileSlot = 36;
+    public const double PanelTileIcon = 32;
+    public const double PanelTileSlot = 44;
     public const double CompactTileIcon = 15;
     public const double CompactTileSlot = 26;
     public const double SceneRowIcon = 12;

@@ -582,7 +582,7 @@ public partial class SuperPanelWindow
                 MinTileWidth = 72,
                 GapX = 4,
                 GapY = 2,
-                TileHeight = prefs.CompactTiles ? 56 : 72,
+                TileHeight = prefs.CompactTiles ? 56 : 80,
                 Margin = new Thickness(0, 0, 0, 4),
                 Tag = group,
             };
@@ -618,7 +618,7 @@ public partial class SuperPanelWindow
     /// <summary>
     /// 磁贴内容（图标槽 + 标题 + 图标右上角的运行角标）。磁贴与拖动幽灵共用一份；
     /// 幽灵不传 <paramref name="badge"/>，所以拖动时不会带一颗旧角标。
-    /// 常规图标槽 36×36 放 24px Regular，紧凑槽 26×26 放 15px Bold；槽本身无底色、无边框。
+    /// 常规图标槽 44×44 放 32px Regular（Windows 11 开始菜单固定应用同档），紧凑槽 26×26 放 15px Bold；槽本身无底色、无边框。
     /// </summary>
     private static StackPanel TileContent(string? reference, bool compact, Border? badge = null)
     {
@@ -631,15 +631,15 @@ public partial class SuperPanelWindow
 
         var icon = new Grid
         {
-            Width = compact ? 26 : 36,
-            Height = compact ? 26 : 36,
+            Width = compact ? 26 : 44,
+            Height = compact ? 26 : 44,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         icon.Children.Add(new ActionIconView
         {
             IconRef = exists ? BindingRef.IconRef(reference) : ActionIconRef.FromKey(IconCatalog.Missing),
-            Width = compact ? 15 : 24,
-            Height = compact ? 15 : 24,
+            Width = compact ? 15 : 32,
+            Height = compact ? 15 : 32,
             Weight = compact ? ActionIconWeight.Bold : ActionIconWeight.Regular,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -657,7 +657,7 @@ public partial class SuperPanelWindow
         {
             Text = exists ? BindingRef.Name(reference) : "缺失",
             Margin = new Thickness(0, 4, 0, 0),
-            FontSize = compact ? 12 : 11,
+            FontSize = 12,
             MaxWidth = 100,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center,
@@ -748,12 +748,12 @@ public partial class SuperPanelWindow
         var btn = new Button
         {
             Style = (Style)FindResource("TileBtn"),
-            Height = compact ? 56 : 72,
+            Height = compact ? 56 : 80,
             Margin = new Thickness(0),
             Tag = new PanelTileRef { Group = group, Index = index, ActionId = id },
         };
 
-        // 36px 图标槽无底色（常规 24px Regular / 紧凑 15px Bold）+ 11px 次要色标题，垂直居中；
+        // 44px 图标槽无底色（常规 32px Regular / 紧凑 15px Bold）+ 12px 次要色标题，垂直居中；
         // 右上角再叠一颗运行角标（默认收起，由 ApplyRunState 点亮）。
         btn.Content = BuildTileContent(btn, id, compact);
         btn.ToolTip = BindingRef.Detail(id);

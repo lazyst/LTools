@@ -803,7 +803,7 @@ public partial class ImageEditWindow
 
     private void UpdateCanvasCursor()
     {
-        Surface.Cursor = _panMode ? Cursors.Hand
+        Surface.Cursor = _panMode ? Cursors.Arrow
             : _cropAxis != null ? Cursors.Cross
             : _tool == CaptureTool.Text ? Cursors.IBeam
             : ToolCatalog.WantsCrossCursor(_tool) ? Cursors.Cross
@@ -814,7 +814,7 @@ public partial class ImageEditWindow
     {
         if (!_doc.HasImage) return;
 
-        if (_panMode) { Surface.Cursor = Cursors.Hand; return; }
+        if (_panMode) { Surface.Cursor = Cursors.Arrow; return; }
         if (_cropAxis != null) { Surface.Cursor = Cursors.Cross; return; }
 
         if (_tool != CaptureTool.Select)

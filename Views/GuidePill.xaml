@@ -18,7 +18,7 @@
                        FontSize="{StaticResource FontSizeSecondary}"/>
 
             <Button x:Name="FinishBtn" Content="结束" Margin="14,0,0,0"
-                    Focusable="False" Cursor="Hand" Padding="8,2"
+                    Focusable="False" Cursor="Arrow" Padding="8,2"
                     Foreground="#FFFFFF" Background="#33FFFFFF" BorderThickness="0"
                     FontFamily="{StaticResource UiFont}"
                     FontSize="{StaticResource FontSizeSecondary}"
@@ -26,7 +26,7 @@
                     Click="Finish_Click"/>
 
             <Button x:Name="CancelBtn" Content="✕" Margin="6,0,0,0"
-                    Focusable="False" Cursor="Hand" Padding="6,2"
+                    Focusable="False" Cursor="Arrow" Padding="6,2"
                     Foreground="#B3FFFFFF" Background="Transparent" BorderThickness="0"
                     FontFamily="{StaticResource UiFont}"
                     FontSize="{StaticResource FontSizeSecondary}"

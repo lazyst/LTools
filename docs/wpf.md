@@ -183,7 +183,7 @@
   左右方向键在 `ModeTabs_PreviewKeyDown` 里显式切）。
   `PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
   **最底边**（盖住条底那条 1px 分隔线），不是文字下沿；悬停底色也撑满整条（下边直角）。
-  `PanelTabItem` 的 `Cursor` 固定为 `Arrow`，`Hand` 只在页签头模板根 `Root` 上（选中内容不能继承 `Hand`）。
+  `PanelTabItem` 与页签头模板根 `Root` 统一 `Arrow`（可点击控件不再用 `Hand`；仅真正打开站外链接的文字链接保留 `Hand`）。
   条左右内边距统一 8，右侧工具区与页签文字同一条基线（34 高里垂直居中）。
   都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
   （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
@@ -199,7 +199,7 @@
   关闭状态下滚轮转交外层 `ScrollViewer`（已注册 `SmoothScroll` 时走 `Nudge`，同样平滑）。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
 - **动作图标统一走 `Views/Controls/ActionIconView`**（`IconRef` = `ActionIconRef(Key, TargetKind, Target)` + 继承的 `Foreground`）：普通键由 `ActionIconResolver` 按 `ActionIconView.Weight` 取 `Themes/ActionIcons.xaml`（Bold）或 `Themes/ActionIconsRegular.xaml`（Regular）的冻结 `StreamGeometry`（256 网格、Nonzero），按控件方形尺寸等比居中绘制；`Weight` 默认 Bold，Regular 缺资源 / 缺键时回退 Bold，再回退 `app`；空值 / 未知键 / 裸 `target` 回退 `app`。`custom:<sha16>` 经 `Views/CustomIconCache` 加载 `icons/` 里的规范化 PNG（按路径 + mtime + 大小缓存冻结位图，缺失 / 坏图不缓存并回退内置：简单动作回退其种类内置键，其余回退 `app`），位图原色绘制不随 `Foreground` 染色。目标类简单动作的 `"target"` 先画回退矢量，控件 `Loaded && IsVisible` 后向 `AppIcons` 请求 shell 位图（`ShellIconCache` 256px，`IShellItemImageFactory` 优先、失败回退 `SHGetFileInfo`；后台 STA 串行队列 + 冻结位图 + 按路径 / 类型 / mtime+size 内存缓存 + 负缓存），缓存命中同步显示；目标缺失 / 提取失败标 `TargetMissing` 并触发 `TargetStateChanged`。所有渲染点（面板磁贴常规 / 紧凑、悬浮、暂存区卡片与设置、动作池、公共子动作库、托盘菜单、配置辅助、截图浮条、动作编辑器 / 分类导航等）都传 `IconRef` 带出目标上下文。`IconCatalog` 管 60 个键名 / 中文标签；`GetGlyph` / `TryGet` / `GlyphFont` 的 Fluent 优先字形只留给动作单元工具箱与 12px 菜单。动作图标尺寸与槽位（`Views/Controls/IconSlot` / `IconMetrics` 收口，列表 / 行内 / 卡片一律 Regular）：
-面板磁贴 24（36×36 透明槽）、紧凑 15（Bold，26×26 透明槽）、面板管理磁贴 24（36×36 透明槽，不再 30 底框 / Bold17）、
+面板磁贴 32（44×44 透明槽，与 Windows 11 开始菜单固定应用同档）、紧凑 15（Bold，26×26 透明槽）、面板管理磁贴 32（44×44 透明槽，不再 30 底框 / Bold17）、
 场景行与通用行 12（18×18 透明槽；通用行保留 MDL2 info 12）、暂存卡 18（24×24 透明槽）、
 托盘设置行 16（20×20 透明槽，去 IconBox 底）、动作池列表 14（18×18 透明槽）、动作池详情头部 24（44×44 白底 + 细边预览框）、
 图标选择器格 20（34×34 格：默认透明无边框，悬停才显 `HoverBg`，选中 `SelectedBg` + `TextBrush` 细边）、
@@ -390,13 +390,12 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   「发送 / 接收」切换用 `CaptureTab`，默认选「接收」；侧栏卡片主按钮用 `ShareSoftPrimaryBtn`
   （浅主色底 + 主色字，308px 侧栏不抢眼），次要操作仍 `BtnGhost`。图标字体走 `IconCatalog.GlyphFont`（禁止再写死 `Segoe MDL2 Assets` / `Segoe UI Symbol`）；
   状态与操作结果统一 ToastService，非法输入就地红字（≥12px）。
-- **页签光标**：`PanelTabItem` 本身 `Cursor=Arrow`，只在页签头模板根 `Root` 上设 `Hand`；不要把 `Hand` 设在 `TabItem` 上，
-  否则选中页内容会整页继承手指光标。输入框走全局 TextBox 样式 `Cursor=IBeam`，按钮 / 可点链接各自 `Hand`。
+- **光标约定**：页签、按钮、磁贴、标签、导航、列表行等可交互控件统一 `Cursor=Arrow`，不再用 `Hand`（页签项与页签头模板根 `Root` 都是 `Arrow`，内容区不会继承手型光标）；输入框走全局 TextBox 样式 `Cursor=IBeam`。只有真正打开外部链接的元素保留 `Hand`（设置「关于」页的项目主页 / 更新日志 / 下载新版本链接）。
 - 局域网共享右栏卡片紧凑化（1040×700 含 3 条地址 + 1 个进行中任务无纵向滚动）：连接卡（108px 二维码 + 下方「放大」按钮 + 主地址单行 +「打开」「复制」按钮 + 折叠备用地址）、
   接收目录卡（单行路径 + 打开 / 更改 / 非默认时默认）、接收方式三档分段、传输卡紧凑行（图标 + 名称 / 状态与速度 / 细进度条 / 字节比与取消）；
   点地址行 / 地址文字只切二维码，点「打开」按钮才经 `TryOpenShareUrl` 打开完整 http / https 地址（测试注入 `UrlLauncher`，拒绝 `file:` 等）。
 - 二维码放大弹层放在窗口根 `Grid`（`Grid.RowSpan=3`、`Panel.ZIndex` 覆盖内容），不要塞进右栏 `ScrollViewer`；约 360×360 大二维码复用 `QrCodeAlgorithms` 位图并用 `NearestNeighbor`，Esc / 遮罩 / 关闭按钮退出，打开聚焦关闭、退出恢复「放大」；弹层内 Tab 循环并带 `AutomationProperties.Name`。
-- 发送 / 接收列表两种行模板都有「打开文件位置」按钮（`ShareActionBtn`、Hand）；发送项用 `item.Path`，接收项用 `InboxDir\name`；`TryRevealInExplorer` 校验存在后拼 `/select,"path"`，缺失只 Toast 不打开目录，批量勾选不改状态（测试注入 `RevealLauncher`）。
+- 发送 / 接收列表两种行模板都有「打开文件位置」按钮（`ShareActionBtn`、箭头光标）；发送项用 `item.Path`，接收项用 `InboxDir\name`；`TryRevealInExplorer` 校验存在后拼 `/select,"path"`，缺失只 Toast 不打开目录，批量勾选不改状态（测试注入 `RevealLauncher`）。
 - 列表本身仍按第 5 节：`ListBox` 走全局回收 + 像素滚动；`ItemsControl` 放在 `ScrollViewer` 里不虚拟化，
   行多了要么换 `ListBox`，要么分页（截图历史 / 贴图管理已经是分页）。
 - **列表里的图按显示宽度解码**（`DecodePixelWidth`）：指南步骤 1024、速记正文 `MaxImageWidth × 2`、

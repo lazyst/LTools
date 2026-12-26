@@ -133,7 +133,7 @@ internal static class HotkeyCapture
         var state = new State(box, allowCapsLock) { OnCommitted = onCommitted };
         box.IsReadOnly = true;
         box.IsUndoEnabled = false;
-        box.Cursor = Cursors.Hand;
+        box.Cursor = Cursors.Arrow;
         box.ToolTip = TooltipFor(state);
 
         box.PreviewMouseLeftButtonDown += (_, e) =>

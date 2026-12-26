@@ -25,7 +25,7 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
             <Setter Property="ToolTipService.Placement" Value="Right"/>
@@ -64,9 +64,8 @@
         </Style>
 
         <!-- 工具箱行（动作单元）：悬停 = 内缩圆角浅块；指针保持箭头。
-             点一下只是插入步骤，不是链接；BtnGhost 的 Hand 与 HoverBg（与左栏底同色）在这里都不合适。 -->
+             点一下只是插入步骤，不是链接；HoverBg（与左栏底同色）在这里不合适。 -->
         <Style x:Key="ToolboxRowButton" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
-            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -340,7 +339,7 @@
         <!-- 右栏四页 tab（基本 / 变量 / 运行 / 参数）：等宽、不换行；选中项用主色下划线 + 主色字高亮，
              悬停未选中给浅底，键盘焦点走 SubtleFocusVisual。切页只切 Visibility，不丢输入与滚动位置。 -->
         <Style x:Key="RightTab" TargetType="RadioButton">
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
             <Setter Property="MinHeight" Value="30"/>
@@ -393,7 +392,7 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="FontSize" Value="18"/>

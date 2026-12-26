@@ -338,7 +338,7 @@ internal sealed class OriginalPreviewView : UserControl
             Padding = new Thickness(0),
             FontSize = 11,
             Focusable = false,
-            Cursor = Cursors.Hand,
+            Cursor = Cursors.Arrow,
             ToolTip = tip,
             Style = Find("BtnGhost") as Style,
         };

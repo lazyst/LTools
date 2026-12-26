@@ -161,7 +161,7 @@ public partial class PinTextStyleWindow : Window
                 Background = new SolidColorBrush(color),
                 BorderThickness = new Thickness(1),
                 BorderBrush = (Brush)FindResource("BorderBrush"),
-                Cursor = System.Windows.Input.Cursors.Hand,
+                Cursor = System.Windows.Input.Cursors.Arrow,
             };
             var captured = color;
             swatch.MouseLeftButtonDown += (_, e) =>

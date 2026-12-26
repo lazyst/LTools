@@ -152,7 +152,7 @@ internal sealed class MoveSlider
             Width = TrackWidth,
             Height = TrackHeight,
             Background = Brushes.Transparent,
-            Cursor = Cursors.Hand,
+            Cursor = Cursors.Arrow,
         };
         track.Children.Add(well);
         track.Children.Add(fill);

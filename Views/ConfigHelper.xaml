@@ -28,7 +28,7 @@
         <Style x:Key="NavRow" TargetType="RadioButton">
             <Setter Property="GroupName" Value="nav"/>
             <Setter Property="Height" Value="38"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -63,7 +63,7 @@
              靠左侧 3px 主色竖条标「当前页」——别改回白底：白块在灰侧栏上比父项还亮，上下级倒挂。 -->
         <Style x:Key="SubNavRow" TargetType="RadioButton">
             <Setter Property="Height" Value="30"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
             <Setter Property="Template">
@@ -113,7 +113,7 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -3344,17 +3344,18 @@
                             <StackPanel>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                            Text="新版本与更新记录在 GitHub 发布页；反馈问题时请附上「复制诊断信息」的内容。"/>
+                                <!-- 真正的站外链接保留手型光标，区别于普通操作按钮。 -->
                                 <StackPanel Margin="0,10,0,0">
                                     <Button x:Name="AboutRepoLink" Style="{StaticResource BtnGhost}"
-                                            HorizontalAlignment="Left" MinHeight="0" Padding="0,3"
+                                            Cursor="Hand" HorizontalAlignment="Left" MinHeight="0" Padding="0,3"
                                             Content="项目主页：https://github.com/lazyst/LTools"
                                             ToolTip="在浏览器中打开" Click="AboutOpenRepo_Click"/>
-                                    <Button Style="{StaticResource BtnGhost}" HorizontalAlignment="Left"
-                                            MinHeight="0" Padding="0,3"
+                                    <Button Style="{StaticResource BtnGhost}" Cursor="Hand"
+                                            HorizontalAlignment="Left" MinHeight="0" Padding="0,3"
                                             Content="更新日志：https://github.com/lazyst/LTools/blob/master/CHANGELOG.md"
                                             ToolTip="在浏览器中打开" Click="AboutOpenChangelog_Click"/>
-                                    <Button Style="{StaticResource BtnGhost}" HorizontalAlignment="Left"
-                                            MinHeight="0" Padding="0,3"
+                                    <Button Style="{StaticResource BtnGhost}" Cursor="Hand"
+                                            HorizontalAlignment="Left" MinHeight="0" Padding="0,3"
                                             Content="下载新版本：https://github.com/lazyst/LTools/releases/latest"
                                             ToolTip="在浏览器中打开" Click="AboutOpenReleases_Click"/>
                                 </StackPanel>

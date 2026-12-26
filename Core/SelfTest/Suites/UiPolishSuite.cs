@@ -127,8 +127,8 @@ internal static class UiPolishSuite
 
     private static void IconSlotLogic()
     {
-        Check.Equal(36.0, IconMetrics.PanelTileSlot, "tile slot 36");
-        Check.Equal(24.0, IconMetrics.PanelTileIcon, "tile icon 24");
+        Check.Equal(44.0, IconMetrics.PanelTileSlot, "tile slot 44");
+        Check.Equal(32.0, IconMetrics.PanelTileIcon, "tile icon 32");
         Check.Equal(18.0, IconMetrics.SceneRowSlot, "scene slot 18");
         Check.Equal(12.0, IconMetrics.SceneRowIcon, "scene icon 12");
         Check.Equal(24.0, IconMetrics.StashCardSlot, "stash slot 24");

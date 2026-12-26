@@ -35,7 +35,7 @@
                            Foreground="{StaticResource ChromeInkDim}" FontSize="12" Margin="0,6,0,0"
                            HorizontalAlignment="Center"/>
                 <Button x:Name="CancelBtn" Content="取消" Margin="0,14,0,0" MinWidth="72"
-                        HorizontalAlignment="Center" Click="Cancel_Click" Cursor="Hand"
+                        HorizontalAlignment="Center" Click="Cancel_Click" Cursor="Arrow"
                         Foreground="{StaticResource ChromeInk}" FontSize="12" Padding="12,5">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">

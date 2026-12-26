@@ -47,7 +47,7 @@ internal sealed class RecordAutoHideTab : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Background = Brushes.White;
         UseLayoutRounding = true;
-        Cursor = Cursors.Hand;
+        Cursor = Cursors.Arrow;
         ToolTip = "显示录屏工具条（悬停也能唤出）";
 
         _surface = new TabSurface

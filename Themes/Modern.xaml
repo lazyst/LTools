@@ -260,7 +260,7 @@
         <Setter Property="Padding" Value="10,4"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="MinWidth" Value="28"/>
         <Setter Property="MinHeight" Value="30"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
@@ -369,7 +369,7 @@
         <Setter Property="Width" Value="44"/>
         <Setter Property="Height" Value="36"/>
         <Setter Property="Focusable" Value="False"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -438,7 +438,7 @@
         <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="ToolTip" Value="清空输入"/>
         <Setter Property="Command" Value="{x:Static controls:TextBoxClear.Command}"/>
@@ -777,7 +777,7 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -836,7 +836,7 @@
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Width" Value="10"/>
         <Setter Property="Height" Value="18"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
@@ -894,7 +894,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Expander">
                     <StackPanel>
-                        <ToggleButton x:Name="Head" Focusable="False" Cursor="Hand"
+                        <ToggleButton x:Name="Head" Focusable="False" Cursor="Arrow"
                                       HorizontalAlignment="Left" Background="Transparent"
                                       BorderThickness="0" Padding="0"
                                       IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
@@ -1534,7 +1534,7 @@
          ============================================================ -->
     <Style x:Key="CaptureTab" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Margin" Value="0,0,6,0"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -1614,14 +1614,13 @@
         <Setter Property="Padding" Value="12,0"/>
         <Setter Property="MinHeight" Value="34"/>
         <Setter Property="VerticalAlignment" Value="Stretch"/>
-        <!-- 页签项本身是 Arrow：内容继承 Arrow；只把 Hand 设在页签头的模板根上，
-             选中内容区不会整页变成手指光标。 -->
+        <!-- 页签项与模板根统一 Arrow：可点击控件不再用手指光标。 -->
         <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Grid x:Name="Root" Background="Transparent" Cursor="Hand">
+                    <Grid x:Name="Root" Background="Transparent" Cursor="Arrow">
                         <!-- 悬停块撑满条高：上圆角 = CornerSm，下边直角（不压住 / 不露在 2px 线外）。 -->
                         <Border x:Name="Hover" Background="Transparent" CornerRadius="4,4,0,0"
                                 IsHitTestVisible="False"/>
@@ -1725,7 +1724,7 @@
         <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -1771,7 +1770,7 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
         <Setter Property="HorizontalAlignment" Value="Stretch"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>

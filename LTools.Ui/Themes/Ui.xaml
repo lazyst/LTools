@@ -68,7 +68,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="FontFamily" Value="{DynamicResource UiFont}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeSecondary}"/>
-        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Template" Value="{StaticResource LtButtonTemplate}"/>
     </Style>
 

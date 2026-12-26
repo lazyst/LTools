@@ -67,7 +67,7 @@ public partial class CaptureColorPresetsWindow : Window
                 Background = ColorPresets.Swatch(color),
                 BorderThickness = new Thickness(1),
                 BorderBrush = (Brush)FindResource("BorderBrush"),
-                Cursor = Cursors.Hand,
+                Cursor = Cursors.Arrow,
                 ToolTip = $"第 {i + 1} 个 · {ColorPresets.Format(color)}",
             };
 

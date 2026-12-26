@@ -245,7 +245,7 @@ public partial class PanelManageView : UserControl
             CornerRadius = new CornerRadius(5),
             Padding = new Thickness(9, 6, 9, 6),
             Margin = new Thickness(0, 8, 0, 10),
-            Cursor = Cursors.Hand,
+            Cursor = Cursors.Arrow,
             ToolTip = "点击展开匹配条件",
             Child = grid,
         };
@@ -575,7 +575,7 @@ public partial class PanelManageView : UserControl
             MinTileWidth = 80,
             GapX = 4,
             GapY = 2,
-            TileHeight = 64,
+            TileHeight = 80,
             Tag = group,
         };
         for (int i = 0; i < group.Actions.Count; i++)
@@ -606,7 +606,7 @@ public partial class PanelManageView : UserControl
     }
 
     /// <summary>磁贴内容（透明图标槽 + 标题）；磁贴与拖动幽灵共用。
-    /// 图标槽 36×36 放 24px Regular（与超级面板常规磁贴同参），无填充、无边框。</summary>
+    /// 图标槽 44×44 放 32px Regular（与超级面板常规磁贴同参），无填充、无边框。</summary>
     private static StackPanel TileContent(string? reference)
     {
         bool exists = BindingRef.Exists(reference);
@@ -625,7 +625,7 @@ public partial class PanelManageView : UserControl
         {
             Text = exists ? BindingRef.Name(reference) : "缺失",
             Margin = new Thickness(0, 4, 0, 0),
-            FontSize = 11,
+            FontSize = 12,
             MaxWidth = 92,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextAlignment = TextAlignment.Center,

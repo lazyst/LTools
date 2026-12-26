@@ -52,7 +52,7 @@ internal sealed class CollageThumbnail : Grid
         Width = CardWidth;
         Height = CardHeight;
         Focusable = true;
-        Cursor = Cursors.Hand;
+        Cursor = Cursors.Arrow;
         Margin = new Thickness(0, 0, 8, 0);
         SnapsToDevicePixels = true;
 
@@ -181,7 +181,7 @@ internal sealed class CollageThumbnail : Grid
         if (!editing) CancelDrag();
         _replace.IsEnabled = editing;
         _remove.IsEnabled = editing;
-        Cursor = editing ? Cursors.Hand : Cursors.Arrow;
+        Cursor = editing ? Cursors.Arrow : Cursors.Arrow;
         UpdateActions();
     }
 

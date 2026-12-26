@@ -302,7 +302,7 @@ public partial class SelectionParamsWindow : Window
                 Background = new SolidColorBrush(color),
                 BorderThickness = new Thickness(1),
                 BorderBrush = (Brush)FindResource("BorderBrush"),
-                Cursor = Cursors.Hand,
+                Cursor = Cursors.Arrow,
             };
             var captured = color;
             swatch.MouseLeftButtonDown += (_, e) =>

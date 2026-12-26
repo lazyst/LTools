@@ -29,7 +29,7 @@
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -82,13 +82,13 @@
             <Setter Property="FontWeight" Value="Medium"/>
         </Style>
 
-        <!-- 地址文字：Hand 表示点选为二维码（不直接打开；打开走旁边「打开」按钮），周围内容仍是箭头 -->
+        <!-- 地址文字：点选为二维码（不直接打开；打开走旁边「打开」按钮），统一箭头光标，悬停加下划线 -->
         <Style x:Key="ShareLinkText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
             <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Background" Value="Transparent"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
@@ -103,7 +103,7 @@
             <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
             <Setter Property="Height" Value="26"/>
             <Setter Property="MinHeight" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
@@ -534,7 +534,7 @@
                                                 <Border x:Name="QrBorder" Width="108" Height="108" Background="White"
                                                         CornerRadius="{StaticResource CornerSm}" Padding="3"
                                                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                                        Cursor="Hand" MouseLeftButtonDown="Qr_Click"
+                                                        Cursor="Arrow" MouseLeftButtonDown="Qr_Click"
                                                         ToolTip="点击切换下一条地址（多网卡时）">
                                                     <Image x:Name="QrImage" Stretch="Uniform" SnapsToDevicePixels="True"/>
                                                 </Border>
@@ -578,7 +578,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border Margin="0,0,0,3" Padding="4,2" CornerRadius="{StaticResource CornerSm}"
-                                                            Cursor="Hand" BorderThickness="1" Tag="{Binding Index}"
+                                                            Cursor="Arrow" BorderThickness="1" Tag="{Binding Index}"
                                                             MouseLeftButtonDown="UrlRow_Click" ToolTip="点击设为此地址的二维码">
                                                         <Border.Style>
                                                             <Style TargetType="Border">

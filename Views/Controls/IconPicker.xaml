@@ -11,7 +11,7 @@
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Width" Value="34"/>
             <Setter Property="Height" Value="34"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -41,7 +41,7 @@
         <!-- 选择器页签：当前页用主色下划线（与动作编辑器右栏页签同一视觉口径） -->
         <Style x:Key="PickerTab" TargetType="RadioButton">
             <Setter Property="Focusable" Value="True"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
             <Setter Property="Height" Value="27"/>
@@ -78,7 +78,7 @@
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -103,7 +103,7 @@
             <Setter Property="Height" Value="34"/>
             <Setter Property="Margin" Value="1"/>
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -188,7 +188,7 @@
                         <Border x:Name="DefaultCard" CornerRadius="8" Padding="12,14"
                                 Background="{StaticResource SurfaceBrush}"
                                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                Cursor="Hand" MouseLeftButtonDown="DefaultCard_MouseLeftButtonDown">
+                                Cursor="Arrow" MouseLeftButtonDown="DefaultCard_MouseLeftButtonDown">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -242,7 +242,7 @@
                     <StackPanel x:Name="UploadPanel" Visibility="Collapsed" Margin="0,2,0,0">
                         <Border x:Name="UploadDropZone" Background="{StaticResource SurfaceAltBrush}"
                                 BorderBrush="{StaticResource PrimaryBrush}" BorderThickness="1"
-                                CornerRadius="6" Padding="12,16" Cursor="Hand"
+                                CornerRadius="6" Padding="12,16" Cursor="Arrow"
                                 MouseLeftButtonDown="DropZone_Click">
                             <StackPanel HorizontalAlignment="Center">
                                 <TextBlock Text="拖入图标文件，或点击选择" FontSize="12" FontWeight="SemiBold"

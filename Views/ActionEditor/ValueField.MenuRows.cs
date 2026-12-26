@@ -95,7 +95,7 @@ public partial class ValueField
             Padding = new Thickness(6, 5, 6, 5),
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
-            Cursor = Cursors.Hand,
+            Cursor = Cursors.Arrow,
         };
         var row = new MenuRow(host, MenuRowKind.item, search, run);
         host.MouseEnter += (_, _) => SetActive(row);

@@ -65,7 +65,7 @@ public partial class VariableList : UserControl
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(7, 3, 7, 3),
             Margin = new Thickness(0, 1, 0, 1),
-            Cursor = System.Windows.Input.Cursors.Hand,
+            Cursor = System.Windows.Input.Cursors.Arrow,
             ToolTip = "插入 / 复制 ${" + name + "}",
         };
         button.Click += (_, _) => VariableInvoked?.Invoke(name);

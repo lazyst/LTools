@@ -505,7 +505,7 @@ public partial class CaptureOverlayWindow
             CornerRadius = new CornerRadius(4),
             Background = Brushes.Transparent,
             Child = label,
-            Cursor = enabled ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow,
+            Cursor = enabled ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Arrow,
             Opacity = enabled ? 1.0 : 0.4,
         };
 

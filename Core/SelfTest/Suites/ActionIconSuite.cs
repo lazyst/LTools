@@ -37,7 +37,7 @@ internal static class ActionIconSuite
         cases.Add(new("actionIcon", "Phosphor 资源：Bold / Regular 各 60 键冻结非空 StreamGeometry", Geometry));
         cases.Add(new("actionIcon", "字重解析：空值 / 未知键回退 app，缺 Regular 回退 Bold", Fallback));
         cases.Add(new("actionIcon", "控件字重：ActionIconView 默认 Bold，Weight 变更触发重绘", ViewWeight));
-        cases.Add(new("actionIcon", "磁贴尺寸：常规槽 36 / 24 Regular，紧凑槽 26 / 15 Bold，角标留在槽内", TileRules));
+        cases.Add(new("actionIcon", "磁贴尺寸：常规槽 44 / 32 Regular，紧凑槽 26 / 15 Bold，角标留在槽内", TileRules));
         cases.Add(new("actionIcon", "目标图标：ActionIconRef 提取 / target 仅目标类有效 / 回退链", TargetResolution));
         cases.Add(new("actionIcon", "shell 缓存键：规范化 / mtime+size 变化 / 目录与包会话键", CacheKeys));
     }
@@ -177,13 +177,13 @@ internal static class ActionIconSuite
         var badge = new Border { Width = 8, Height = 8 };
         StackPanel normal = (StackPanel)tileContent.Invoke(null, new object?[] { null, false, badge })!;
         Grid normalSlot = (Grid)normal.Children[0];
-        Check.Equal(36.0, normalSlot.Width, "normal slot width 36");
-        Check.Equal(36.0, normalSlot.Height, "normal slot height 36");
+        Check.Equal(44.0, normalSlot.Width, "normal slot width 44");
+        Check.Equal(44.0, normalSlot.Height, "normal slot height 44");
         Check.Equal(2, normalSlot.Children.Count, "normal slot has icon and run badge");
         Check.True(ReferenceEquals(normalSlot.Children[1], badge), "run badge sits in icon slot");
         var normalIcon = (ActionIconView)normalSlot.Children[0];
-        Check.Equal(24.0, normalIcon.Width, "normal icon 24");
-        Check.Equal(24.0, normalIcon.Height, "normal icon 24 height");
+        Check.Equal(32.0, normalIcon.Width, "normal icon 32");
+        Check.Equal(32.0, normalIcon.Height, "normal icon 32 height");
         Check.Equal(ActionIconWeight.Regular, normalIcon.Weight, "normal icon Regular");
 
         StackPanel compact = (StackPanel)tileContent.Invoke(null, new object?[] { null, true, null })!;

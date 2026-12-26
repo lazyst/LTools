@@ -177,7 +177,7 @@ public partial class SuperPanelWindow
         if (grid == null) { ClearDropHole(); return; }
 
         var hole = _dropHole ?? DragFx.CreateHole();
-        double w = 72, h = PanelLibrary.Current.Preferences.CompactTiles ? 56 : 72;
+        double w = 72, h = PanelLibrary.Current.Preferences.CompactTiles ? 56 : 80;
         Button? sample = grid.Children.OfType<Button>().FirstOrDefault();
         if (sample is { ActualWidth: > 0 }) { w = sample.ActualWidth; h = sample.ActualHeight; }
         hole.Width = w;

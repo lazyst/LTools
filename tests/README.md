@@ -203,7 +203,7 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 
 后半段在**一条 STA 线程**上开真 `ShareWindow`（top-level 语句是 MTA，产品窗口要 STA +
 `Application` + `Themes/Modern.xaml`），断言输入框（只占左栏）/ 两个图标按钮（字形是 MDL2）/
-回车发送 / 右键菜单 / 拖放 / 剪贴板按钮 / 单实例 / 右栏平铺的设置项、光标继承（页签头 Hand、内容 Arrow、
+回车发送 / 右键菜单 / 拖放 / 剪贴板按钮 / 单实例 / 右栏平铺的设置项、光标统一 Arrow（页签头 / 内容 / 按钮均为箭头、
 TextBox IBeam）、单文件上限自由输入（4mb / 1KB / 2TB、轮询不覆盖未应用编辑、非法值保留错误与输入）、
 地址「打开」按钮（可注入 launcher、含令牌 `/s/<token>`、仅 http/https、点地址行不打开）、二维码放大弹层（焦点 / 换址 / 打开 / 复制 / Esc 遮罩关闭）、
 行「打开文件位置」按钮（注入 `RevealLauncher`：发送 / 接收四类行传 `/select,"<路径>"`、缺失 Toast、失效行、批量勾选不改状态）、

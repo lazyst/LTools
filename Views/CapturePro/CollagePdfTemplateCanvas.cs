@@ -459,7 +459,7 @@ internal sealed class CollagePdfTemplateCanvas : FrameworkElement
             CancelGesture();
             _panning = true;
             _panLast = e.GetPosition(this);
-            Cursor = Cursors.Hand;
+            Cursor = Cursors.Arrow;
             CaptureMouse();
             e.Handled = true;
             return;
@@ -553,7 +553,7 @@ internal sealed class CollagePdfTemplateCanvas : FrameworkElement
                 _initialImage.Width, _initialImage.Height);
             long target = HitCell(position);
             _targetId = target != _gestureId ? target : 0;
-            Cursor = _targetId != 0 ? Cursors.SizeAll : Cursors.Hand;
+            Cursor = _targetId != 0 ? Cursors.SizeAll : Cursors.Arrow;
         }
         else
         {

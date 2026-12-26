@@ -31,7 +31,7 @@
             <Setter Property="Margin" Value="12"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Cursor" Value="Arrow"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="Visibility" Value="Collapsed"/>
             <Setter Property="Template">
