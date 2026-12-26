@@ -5,6 +5,7 @@ using System.Linq;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Core.Storage;
 using LTools.Features.Floating;
@@ -136,9 +137,12 @@ internal static class ConfigStore
 
         // 谁是写者，就通知另一边重读：宿主写完让执行器刷新运行期状态，
         // 执行器整份换过（导入备份 / 重新加载）让宿主的只读副本作废。
-        if (AppRole.IsUiHost) ConfigChangedBridge.Notify("reload");
+        if (AppRole.IsUiHost) ConfigChangedBridge.Notify(ReloadReason);
         else ConfigReloadBridge.Notify();
     }
+
+    /// <summary>整份配置被外部替换（导入备份 / 设置页重新加载）时 <c>config.changed</c> 的 Reason。</summary>
+    internal const string ReloadReason = "reload";
 
     /// <summary>
     /// 宿主写过 <c>configs/</c>（<c>config.changed</c>）：执行器从磁盘重读运行期状态。
@@ -160,16 +164,20 @@ internal static class ConfigStore
         AppConfig cfg = AppConfig.Load(ConfigPath);
         ApplyRuntime(cfg);
 
+        // 宿主整份换过配置（导入备份 / 重新加载）时 Reason 是 reload，
+        // 不能当成某个域文件跳过面板与缓存的刷新。
+        bool full = IsFullReload(changedFile);
+
         // 日志设置每改一次就重配会白跑一次日志清理（每次写配置都会走到这里），
         // 所以只在 settings 那个域真变过（或整份重读）时才动。
-        if (changedFile == null
+        if (full
             || string.Equals(changedFile, Path.GetFileName(ConfigBundle.SettingsPath(ConfigPath)),
                 StringComparison.OrdinalIgnoreCase))
         {
             ApplyLogging(cfg);
         }
 
-        if (changedFile == null
+        if (full
             || string.Equals(changedFile, Path.GetFileName(ConfigBundle.PanelPath(ConfigPath)),
                 StringComparison.OrdinalIgnoreCase))
         {
@@ -177,10 +185,15 @@ internal static class ConfigStore
         }
 
         // 截图 / 录屏 / 悬浮工具条那些「读一次就记住」的设置：执行器这边也要跟着换。
-        RuntimeRefresh.Invalidate(changedFile);
+        RuntimeRefresh.Invalidate(full ? null : changedFile);
 
         NotifyChanged();
     }
+
+    /// <summary>是否整份配置重读（<c>null</c> / 空串 = 整份；<see cref="ReloadReason"/> = 导入备份 / 重新加载）。</summary>
+    internal static bool IsFullReload(string? changedFile) =>
+        string.IsNullOrEmpty(changedFile)
+        || string.Equals(changedFile, ReloadReason, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>把一份配置灌进运行期状态（读盘 / 首装 / 只读初始化共用的那几步）。</summary>
     private static void ApplyRuntime(AppConfig cfg)
@@ -191,6 +204,7 @@ internal static class ConfigStore
         TriggerService.Reload(cfg.Triggers ?? new TriggersFile());
         MacroSettings.Load(cfg);
         SubActionStore.Invalidate();       // 导入备份会整份换掉 subactions/
+        DraftSubActionIndex.Invalidate();  // 导入备份会整份换掉 staging/
     }
 
     /// <summary>

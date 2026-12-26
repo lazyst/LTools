@@ -102,6 +102,27 @@ internal static class AppPaths
     /// </summary>
     internal static void IsolateDataRoot(string root) => _isolatedRoot = Path.GetFullPath(root);
 
+    /// <summary>
+    /// 自测 / 冒烟临时切换数据根，到作用域结束还原（用于整包备份导入这类改全局数据根路径的用例）。
+    /// </summary>
+    internal static IDisposable UseDataRootForTests(string root)
+    {
+        string? previous = _isolatedRoot;
+        _isolatedRoot = Path.GetFullPath(root);
+        return new DataRootScope(() => _isolatedRoot = previous);
+    }
+
+    private sealed class DataRootScope(Action restore) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            restore();
+        }
+    }
+
     private static string? _instanceKey;
 
     /// <summary>

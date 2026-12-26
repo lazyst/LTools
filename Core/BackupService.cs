@@ -16,12 +16,13 @@ using LTools.Features.UserUi;
 namespace LTools.Core;
 
 /// <summary>
-/// 配置备份（导出 / 导入 .ltbak）：一个 zip 同时打包 <c>configs/</c>（分域配置；旧备份是单文件
-/// <c>LTools.json</c>）+ 动作目录 <c>actions/</c>（动作体与它自己的模板图）+ 用户资源目录
-/// <c>resources/</c> + 速记目录 <c>速记/</c> + AI 暂存区 <c>staging/</c>。
+/// 配置备份（导出 / 导入 .ltbak）：一个 zip 同时打包 <c>configs/</c>（分域配置）+ 动作目录 <c>actions/</c>
+/// （动作体与它自己的模板图）+ <c>subactions/</c> + <c>resources/</c> + <c>速记/</c> + <c>guides/</c> +
+/// <c>staging/</c> + <c>state/</c> + <c>captures/</c> + <c>pins/</c> + <c>icons/</c>。
 /// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
-/// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>api/</c>、<c>logs/</c> 这类运行数据永远不进备份。
-/// 导入为整体替换（仅替换备份包含的项），旧数据先改名为 <c>.bak-时间戳</c>；
+/// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>api/</c>、<c>logs/</c>、<c>trash/</c> 这类运行数据永远不进备份。
+/// 导入为整体替换（仅替换备份包含的项），先将所有新目录复制到同卷临时目录并校验，再逐个原子换入；
+/// 旧数据改名为 <c>.bak-时间戳</c>，任一步失败按反序回滚。
 /// 导入前由 <see cref="Inspect"/> 扫描可执行文件并列出引用 <c>resources</c> 的动作，
 /// 交给调用方弹警告——导入备份等于可能以管理员权限运行外来脚本。
 /// 另有 <see cref="ExportAction"/>：只打包一个动作目录（<c>.ltact</c>）。
@@ -128,6 +129,10 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
         public bool HasIcons { get; init; }
+
+        public bool HasGuides { get; init; }
+        public bool HasCaptures { get; init; }
+        public bool HasPins { get; init; }
     }
 
     /// <summary>导入预检结果：解压到临时目录后的扫描信息；调用方确认后由 <see cref="Import"/> 执行替换。</summary>
@@ -153,9 +158,29 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
         public bool IncludeIcons { get; init; }
+
+        public bool IncludeGuides { get; init; }
+        public bool IncludeCaptures { get; init; }
+        public bool IncludePins { get; init; }
+
         public int ExecutableCount { get; init; }
         public List<string> ResourceActionRefs { get; init; } = new(); // "名称 — 片段"
         public long SizeBytes { get; init; }
+
+        /// <summary>备份里的动作条目数（预检展示用）。</summary>
+        public int ActionCount { get; init; }
+
+        /// <summary>备份 panel.json 里的全局场景数（预检展示用）。</summary>
+        public int SceneCount { get; init; }
+    }
+
+    /// <summary>导入完成后回给界面的摘要。</summary>
+    public sealed class ImportResult
+    {
+        public string Timestamp { get; init; } = "";
+        public List<string> Domains { get; init; } = new();
+        public int ActionCount { get; init; }
+        public int SceneCount { get; init; }
     }
 
     // ============ 导出 ============
@@ -978,53 +1003,53 @@ internal static class BackupService
                     ? "备份来自更新版本，请升级 LTools 后再导入"
                     : "备份格式版本过旧，无法导入");
 
-            // 配置：备份里是 staging/configs/*.json，读不出来 = 备份损坏。
-            string cfgPath = Path.Combine(staging, "LTools.json");
+            // 配置：备份里是 staging/configs/*.json（锚点在 staging/LTools.json），缺域或读不出来 = 备份无效。
+            // 注意：这里的锚点必须落在 staging 下，不能拿 staging 目录本身当锚点（会错指向临时目录的上级）。
+            string cfgPath = StagedAnchor(staging);
             string stagedCfgDir = ConfigBundle.ConfigDir(cfgPath);
-            bool hasConfigDir = Directory.Exists(stagedCfgDir);
-            if (hasConfigDir)
-            {
-                var stagedCfg = AppConfig.Load(cfgPath);
-                if (stagedCfg.LoadFailed)
-                    throw new InvalidDataException("备份里的配置无法解析（或文件已损坏）");
-            }
-
-            // includes 以 manifest 为准：即使目录为空（zip 无文件条目），导入也要整体替换成空目录
             var includes = manifest.Includes ?? new List<string>();
-            bool hasResources = includes.Contains("resources", StringComparer.OrdinalIgnoreCase);
-            bool hasNotes = includes.Contains("notes", StringComparer.OrdinalIgnoreCase);
-            bool hasStaging = includes.Contains("staging", StringComparer.OrdinalIgnoreCase);
-            bool hasState = includes.Contains("state", StringComparer.OrdinalIgnoreCase);
-            bool hasSubActions = includes.Contains("subactions", StringComparer.OrdinalIgnoreCase)
-                                 || Directory.Exists(Path.Combine(staging, "subactions"));
-            bool hasActions = includes.Contains("actions", StringComparer.OrdinalIgnoreCase)
-                              || Directory.Exists(Path.Combine(staging, "actions"));
-            bool hasIcons = includes.Contains("icons", StringComparer.OrdinalIgnoreCase)
-                            || Directory.Exists(Path.Combine(staging, "icons"));
+            if (!includes.Contains("config", StringComparer.OrdinalIgnoreCase))
+                throw new InvalidDataException("备份清单缺少 config 域，无法导入");
+            if (!Directory.Exists(stagedCfgDir))
+                throw new InvalidDataException("备份缺少 configs/ 配置目录，无法导入");
+            if (!ConfigBundle.IsFullySplit(cfgPath))
+                throw new InvalidDataException("备份里的配置不完整（configs/ 缺少域文件），无法导入");
+            var stagedCfg = AppConfig.Load(cfgPath);
+            if (stagedCfg.LoadFailed)
+                throw new InvalidDataException("备份里的配置无法解析（或文件已损坏）");
+
+            // includes 以 manifest 为准：即使目录为空（zip 无文件条目），导入也要整体替换成空目录。
+            // 同时兼容目录已存在但 manifest 未列出的旧包（例如新域刚引入时的旧备份）。
+            bool HasDomain(string key, string entry) =>
+                includes.Contains(key, StringComparer.OrdinalIgnoreCase)
+                || Directory.Exists(Path.Combine(staging, entry));
+
+            bool hasResources = HasDomain("resources", "resources");
+            bool hasNotes = HasDomain("notes", "速记");
+            bool hasGuides = HasDomain("guides", "guides");
+            bool hasStaging = HasDomain("staging", "staging");
+            bool hasState = HasDomain("state", "state");
+            bool hasActions = HasDomain("actions", "actions");
+            bool hasSubActions = HasDomain("subactions", "subactions");
+            bool hasCaptures = HasDomain("captures", "captures");
+            bool hasPins = HasDomain("pins", "pins");
+            bool hasIcons = HasDomain("icons", "icons");
 
             var refs = new List<string>();
-            int execCount = 0;
-            if (hasConfigDir)
+            foreach (var a in stagedCfg.Actions ?? new List<ActionDto>())
             {
-                var cfg = AppConfig.Load(cfgPath);
-                foreach (var a in cfg.Actions ?? new List<ActionDto>())
+                foreach (string s in ActionReferences.ResourcePaths(a))
                 {
-                    foreach (string s in ActionReferences.ResourcePaths(a))
-                    {
-                        if (string.IsNullOrWhiteSpace(s)) continue;
-                        if (s.Replace('\\', '/').Contains("resources", StringComparison.OrdinalIgnoreCase))
-                            refs.Add($"{a.Name} — {Truncate(s, 60)}");
-                    }
+                    if (string.IsNullOrWhiteSpace(s)) continue;
+                    if (s.Replace('\\', '/').Contains("resources", StringComparison.OrdinalIgnoreCase))
+                        refs.Add($"{a.Name} — {Truncate(s, 60)}");
                 }
             }
-            // 可执行文件扫描：resources 与动作目录（actions/<id>/files 也可能放脚本）。
-            foreach (string dirName in new[] { "resources", "actions" })
-            {
-                string scanDir = Path.Combine(staging, dirName);
-                if (!Directory.Exists(scanDir)) continue;
-                foreach (var f in Directory.EnumerateFiles(scanDir, "*", SearchOption.AllDirectories))
-                    if (ExecExtensions.Contains(Path.GetExtension(f))) execCount++;
-            }
+
+            // 可执行文件扫描：整个解压目录（动作 / 资源 / 子动作 / 指南 / 暂存区都可能放脚本）。
+            int execCount = 0;
+            foreach (var f in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories))
+                if (ExecExtensions.Contains(Path.GetExtension(f))) execCount++;
 
             return new ImportPreview
             {
@@ -1036,23 +1061,31 @@ internal static class BackupService
                     Includes = includes,
                     HasResources = hasResources,
                     HasNotes = hasNotes,
+                    HasGuides = hasGuides,
                     HasStaging = hasStaging,
                     HasActions = hasActions,
                     HasState = hasState,
                     HasSubActions = hasSubActions,
+                    HasCaptures = hasCaptures,
+                    HasPins = hasPins,
                     HasIcons = hasIcons,
                 },
                 IncludeResources = hasResources,
                 IncludeNotes = hasNotes,
+                IncludeGuides = hasGuides,
                 IncludeStaging = hasStaging,
                 IncludeState = hasState,
-                IncludeConfig = hasConfigDir,
+                IncludeConfig = true,
                 IncludeActions = hasActions,
                 IncludeSubActions = hasSubActions,
+                IncludeCaptures = hasCaptures,
+                IncludePins = hasPins,
                 IncludeIcons = hasIcons,
                 ExecutableCount = execCount,
                 ResourceActionRefs = refs,
                 SizeBytes = DirSize(staging),
+                ActionCount = stagedCfg.Actions?.Count ?? 0,
+                SceneCount = stagedCfg.Panel?.Global?.Scenes.Count ?? 0,
             };
         }
         catch
@@ -1064,67 +1097,216 @@ internal static class BackupService
 
     // ============ 导入：执行替换 ============
 
-    /// <summary>执行整体替换（仅替换备份包含的项）；完成后由 <see cref="Cleanup"/> 清理临时目录。失败抛出并回滚。</summary>
-    public static void Import(ImportPreview preview)
+    private sealed record ImportDomain(string Key, string StagedDir, string TargetDir);
+
+    /// <summary>
+    /// 执行整体替换（仅替换备份包含的项）；完成后由 <see cref="Cleanup"/> 清理临时目录。
+    /// 先全部复制到目标同卷的 <c>.import-*</c> 并校验，再逐个换入；失败按反序回滚。
+    /// </summary>
+    public static ImportResult Import(ImportPreview preview)
     {
         if (preview == null) throw new ArgumentNullException(nameof(preview));
         string ts = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string token = ts + "-" + IdFactory.ShortId(4);
         string cfgPath = ConfigLocator.FindPath();
 
-        // (dest, backup, isDir)：失败时按反序回滚——删除已写入的 dest，把 backup 移回
-        var restores = new List<(string dest, string? backup, bool isDir)>();
+        List<ImportDomain> domains = BuildImportDomains(preview, cfgPath);
+        if (!preview.IncludeConfig)
+            throw new InvalidDataException("备份预览里没有可导入的配置，无法导入");
+        string stagedConfigDir = domains.First(d => d.Key == "config").StagedDir;
+        if (!Directory.Exists(stagedConfigDir))
+            throw new InvalidDataException("导入暂存目录里的配置已不存在，请重新选择备份文件");
+
+        var staged = new List<(ImportDomain Domain, string Path)>();
         try
         {
-            // 1) 配置：整体替换 configs/
-            string stagedConfigDir = ConfigBundle.ConfigDir(preview.StagingDir);
-            string targetConfigDir = ConfigBundle.ConfigDir(cfgPath);
-
-            if (preview.IncludeConfig && Directory.Exists(stagedConfigDir))
-                ReplaceDir(stagedConfigDir, targetConfigDir, ts, restores);
-
-            // 1.5) 动作目录（备份声明带了就整体替换；目录缺失 = 备份里是空的，替换为空目录）
-            if (preview.IncludeActions)
+            foreach (ImportDomain domain in domains)
             {
-                string stagedActions = Path.Combine(preview.StagingDir, "actions");
-                ReplaceDir(stagedActions, ActionStore.Root(cfgPath), ts, restores);
+                string stage = domain.TargetDir + ".import-" + token;
+                if (File.Exists(stage) || Directory.Exists(stage))
+                    throw new IOException("临时目录已存在：" + stage);
+                Directory.CreateDirectory(stage);
+                staged.Add((domain, stage));
+                if (Directory.Exists(domain.StagedDir)) CopyDir(domain.StagedDir, stage);
+                if (domain.Key == "state") PreserveCurrentWorkerToken(domain.TargetDir, stage);
+                // 复制完整后才允许换入；state 的 worker.token 保留本机当前值，不校验它
+                VerifyTree(domain.StagedDir, stage, domain.Key == "state" ? "worker.token" : null);
             }
-
-            // 2) 资源目录（includes 以 manifest 为准；备份里目录缺失 = 备份是空目录，替换为空）
-            if (preview.IncludeResources)
-                ReplaceDir(Path.Combine(preview.StagingDir, "resources"), AppPaths.ResourceDir, ts, restores);
-
-            // 3) 速记
-            if (preview.IncludeNotes)
-                ReplaceDir(Path.Combine(preview.StagingDir, "速记"), AppPaths.NotesDir, ts, restores);
-
-            // 5) AI 暂存区草稿（含 history；排除 ai/ 里的令牌）
-            if (preview.IncludeStaging)
-                ReplaceDir(Path.Combine(preview.StagingDir, "staging"), DraftStore.Root, ts, restores);
-
-            // 6) 跨动作状态（「存状态 / 读状态」动作单元写的那张表）
-            if (preview.IncludeState)
-                ReplaceDir(Path.Combine(preview.StagingDir, "state"), AppPaths.StateDir, ts, restores);
-
-            // 7) 全局子动作库（动作里的 sub.run 只存 id，缺了就是一片「找不到子动作」）
-            if (preview.IncludeSubActions)
-            {
-                ReplaceDir(Path.Combine(preview.StagingDir, "subactions"),
-                    SubActionStore.DirectoryPath, ts, restores);
-                SubActionStore.Invalidate();
-            }
-
-            // 8) 自定义图标库（custom:<sha16> 引用 icons/ 里的 PNG）
-            if (preview.IncludeIcons)
-                ReplaceDir(Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir, ts, restores);
         }
-        catch
+        catch (Exception ex)
         {
-            Rollback(restores);
-            throw;
+            foreach (var item in staged) TryDeleteDirectory(item.Path);
+            throw new InvalidOperationException("导入准备失败（现有数据未改动）：" + ex.Message, ex);
         }
 
+        // (target, backup)：换入过程中一旦有失败，按反序删除新目录并把 .bak 移回
+        var swaps = new List<(string Target, string? Backup)>();
+        try
+        {
+            foreach (var item in staged)
+            {
+                string target = item.Domain.TargetDir;
+                string? backup = null;
+                if (Directory.Exists(target))
+                {
+                    backup = UniqueBackupPath(target, ts);
+                    Directory.Move(target, backup); // 同卷改名，原子
+                }
+                else if (File.Exists(target))
+                {
+                    throw new IOException("目标位置是文件，无法替换为目录：" + target);
+                }
+
+                swaps.Add((target, backup));
+                Directory.Move(item.Path, target); // 同卷改名，原子换入
+            }
+
+            // 换入后再按暂存源校验一遍目标树，并确认新配置可解析
+            foreach (var item in staged)
+            {
+                VerifyTree(item.Domain.StagedDir, item.Domain.TargetDir,
+                    item.Domain.Key == "state" ? "worker.token" : null);
+            }
+
+            try
+            {
+                AppConfig.LoadStrict(cfgPath);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidDataException("导入后的配置无法读取：" + ex.Message, ex);
+            }
+
+            SubActionStore.Invalidate();
+            DraftSubActionIndex.Invalidate();
+        }
+        catch (Exception ex)
+        {
+            List<string> failures = RollbackImport(swaps);
+            foreach (var item in staged) TryDeleteDirectory(item.Path);
+            if (failures.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "导入失败，且回滚未完全成功：" + ex.Message + "；" + string.Join("；", failures), ex);
+            }
+            throw new InvalidOperationException("导入失败，已回滚到导入前状态：" + ex.Message, ex);
+        }
+
+        foreach (var item in staged) TryDeleteDirectory(item.Path);
         // 导入成功后再清理更早的残留备份：回滚还需要本次的 .bak，所以放在 try 之后。
         PruneOldBackups();
+
+        return new ImportResult
+        {
+            Timestamp = ts,
+            Domains = domains.Select(d => d.Key).ToList(),
+            ActionCount = preview.ActionCount,
+            SceneCount = preview.SceneCount,
+        };
+    }
+
+    /// <summary>备份文件里的配置锚点：<c>&lt;staging&gt;/LTools.json</c>（其同级 <c>configs/</c> 才是备份的配置）。</summary>
+    private static string StagedAnchor(string staging) => Path.Combine(staging, "LTools.json");
+
+    private static List<ImportDomain> BuildImportDomains(ImportPreview preview, string cfgPath)
+    {
+        var list = new List<ImportDomain>();
+        if (preview.IncludeConfig)
+            list.Add(new ImportDomain("config", ConfigBundle.ConfigDir(StagedAnchor(preview.StagingDir)),
+                ConfigBundle.ConfigDir(cfgPath)));
+        if (preview.IncludeActions)
+            list.Add(new ImportDomain("actions", Path.Combine(preview.StagingDir, "actions"),
+                ActionStore.Root(cfgPath)));
+        if (preview.IncludeResources)
+            list.Add(new ImportDomain("resources", Path.Combine(preview.StagingDir, "resources"), AppPaths.ResourceDir));
+        if (preview.IncludeNotes)
+            list.Add(new ImportDomain("notes", Path.Combine(preview.StagingDir, "速记"), AppPaths.NotesDir));
+        if (preview.IncludeGuides)
+            list.Add(new ImportDomain("guides", Path.Combine(preview.StagingDir, "guides"), AppPaths.GuidesDir));
+        if (preview.IncludeStaging)
+            list.Add(new ImportDomain("staging", Path.Combine(preview.StagingDir, "staging"), DraftStore.Root));
+        if (preview.IncludeState)
+            list.Add(new ImportDomain("state", Path.Combine(preview.StagingDir, "state"), AppPaths.StateDir));
+        if (preview.IncludeSubActions)
+            list.Add(new ImportDomain("subactions", Path.Combine(preview.StagingDir, "subactions"),
+                SubActionStore.DirectoryPath));
+        if (preview.IncludeCaptures)
+            list.Add(new ImportDomain("captures", Path.Combine(preview.StagingDir, "captures"), CaptureCatalog.Root));
+        if (preview.IncludePins)
+            list.Add(new ImportDomain("pins", Path.Combine(preview.StagingDir, "pins"), PinStore.Root));
+        if (preview.IncludeIcons)
+            list.Add(new ImportDomain("icons", Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir));
+        return list;
+    }
+
+    /// <summary>跨进程导入时保留本机当前链路令牌，别让备份里的旧 worker.token 顶掉正在用的那个。</summary>
+    private static void PreserveCurrentWorkerToken(string targetDir, string stageDir)
+    {
+        string live = Path.Combine(targetDir, "worker.token");
+        string staged = Path.Combine(stageDir, "worker.token");
+        if (File.Exists(live)) File.Copy(live, staged, overwrite: true);
+        else if (File.Exists(staged)) File.Delete(staged);
+    }
+
+    private static List<string> RollbackImport(List<(string Target, string? Backup)> swaps)
+    {
+        var failures = new List<string>();
+        for (int i = swaps.Count - 1; i >= 0; i--)
+        {
+            var (target, backup) = swaps[i];
+            try
+            {
+                if (Directory.Exists(target)) Directory.Delete(target, true);
+                else if (File.Exists(target)) File.Delete(target);
+                if (backup != null && Directory.Exists(backup)) Directory.Move(backup, target);
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"回滚 {target} 失败：{ex.Message}");
+            }
+        }
+        return failures;
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        catch { /* 清理失败不影响导入结果 */ }
+    }
+
+    /// <summary>校验复制后的目录树：相对目录 / 文件清单与文件长度一致（忽略指定顶层文件）。</summary>
+    private static void VerifyTree(string src, string dst, string? ignoreTopFile = null)
+    {
+        static bool Ignored(string rel, string? ignore) =>
+            ignore != null && string.Equals(rel, ignore, StringComparison.OrdinalIgnoreCase);
+
+        List<string> Dirs(string root) => !Directory.Exists(root)
+            ? new List<string>()
+            : Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(root, p).Replace('\\', '/'))
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        List<string> Files(string root, string? ignore) => !Directory.Exists(root)
+            ? new List<string>()
+            : Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                .Select(p => Path.GetRelativePath(root, p).Replace('\\', '/'))
+                .Where(p => !Ignored(p, ignore))
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+
+        List<string> srcDirs = Dirs(src), dstDirs = Dirs(dst);
+        if (!srcDirs.SequenceEqual(dstDirs, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("复制后的目录结构与备份不一致：" + dst);
+
+        List<string> srcFiles = Files(src, ignoreTopFile), dstFiles = Files(dst, ignoreTopFile);
+        if (!srcFiles.SequenceEqual(dstFiles, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("复制后的文件清单与备份不一致：" + dst);
+
+        foreach (string rel in srcFiles)
+        {
+            var a = new FileInfo(Path.Combine(src, rel));
+            var b = new FileInfo(Path.Combine(dst, rel));
+            if (b.Length != a.Length)
+                throw new InvalidDataException($"复制后文件大小不一致：{rel}（{b.Length} ≠ {a.Length}）");
+        }
     }
 
     /// <summary>清理预检产生的临时目录（导入成功 / 失败 / 用户取消都应调用）。</summary>
@@ -1198,11 +1380,12 @@ internal static class BackupService
         }
     }
 
-    /// <summary>跳过现场备份（.bak- / .bad-）与写了一半的 .tmp，避免把旧副本嵌进新备份。</summary>
+    /// <summary>跳过现场备份（.bak- / .bad-）、写了一半的 .tmp 与本机链路令牌，避免把旧副本嵌进新备份。</summary>
     private static bool ShouldSkip(string name)
         => name.Contains(".bak-", StringComparison.OrdinalIgnoreCase)
            || name.Contains(".bad-", StringComparison.OrdinalIgnoreCase)
-           || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+           || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+           || string.Equals(name, "worker.token", StringComparison.OrdinalIgnoreCase);
 
     private static long DirSize(string root)
     {
@@ -1214,22 +1397,6 @@ internal static class BackupService
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
-
-    /// <summary>替换目录：现有 dest 改名 .bak，再把 src 拷贝到 dest（用拷贝而非 Move，兼容跨卷）。
-    /// src 不存在（空备份）时 dest 替换为空目录。</summary>
-    private static void ReplaceDir(string src, string dest, string ts,
-        List<(string dest, string? backup, bool isDir)> restores)
-    {
-        string? backup = null;
-        if (Directory.Exists(dest))
-        {
-            backup = UniqueBackupPath(dest, ts);
-            Directory.Move(dest, backup); // 同卷改名，原子
-        }
-        restores.Add((dest, backup, true));
-        if (Directory.Exists(src)) CopyDir(src, dest);
-        else Directory.CreateDirectory(dest);
-    }
 
     /// <summary>
     /// 导入成功后的清理：每导入一次就多一份 <c>.bak-时间戳</c>（resources 可能有几十 MB），
@@ -1285,22 +1452,5 @@ internal static class BackupService
             File.Copy(f, Path.Combine(dest, Path.GetFileName(f)), overwrite: true);
         foreach (var d in Directory.EnumerateDirectories(src))
             CopyDir(d, Path.Combine(dest, Path.GetFileName(d)));
-    }
-
-    private static void Rollback(List<(string dest, string? backup, bool isDir)> restores)
-    {
-        for (int i = restores.Count - 1; i >= 0; i--)
-        {
-            var r = restores[i];
-            try
-            {
-                if (r.isDir) { if (Directory.Exists(r.dest)) Directory.Delete(r.dest, true); }
-                else if (File.Exists(r.dest)) File.Delete(r.dest);
-                if (r.backup == null) continue;
-                if (r.isDir && Directory.Exists(r.backup)) Directory.Move(r.backup, r.dest);
-                else if (!r.isDir && File.Exists(r.backup)) File.Move(r.backup, r.dest);
-            }
-            catch { /* 回滚中单步失败不中断其余步骤 */ }
-        }
     }
 }

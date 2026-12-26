@@ -670,6 +670,24 @@ dotnet run                                # 59 条，约 5 秒（真开窗口，
 并核对列表、页面计数、提示卡片、面板暂存卡片与左栏计数同步。数据根与草稿 / 子动作目录都在
 `%TEMP%\opencode\batch-delete\data-<id>`，跑完删除；截图与 `evidence.log` 留在该目录。
 
+### `BackupSmoke`（完整备份：真窗口 + 真进程）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true
+cd tests\BackupSmoke
+dotnet build -v q
+dotnet run --no-build                              # 合成备份，35 条，约 3 秒
+dotnet run --no-build -- --backup <路径.ltbak>     # 用指定备份在临时数据根验证（只读源文件）
+```
+
+临时数据根里先构造 4 场景多分组面板、5 个动作（含 `files/` 与 `history/`）、resources / 速记 / guides / staging / state /
+subactions / captures / pins / icons 的完整备份，目标数据根先放默认单场景配置。父进程真开 `ConfigHelperWindow` 与真
+`SuperPanelWindow`（导入前让旧导航页写入停在 300ms 防抖里），走生产路径 `Inspect` + `ApplyBackupImportAsync` +
+`RefreshAfterBackupImportAsync`：断言备份内每个文件逐字节还原、旧目录留 `.bak-*`、`worker.token` 保持本机当前值、
+设置窗控件与面板场景标签 / 分组 / 磁贴立即重建、关窗不把旧 `ui.json` 写回。
+子进程先 `ConfigStore.Initialize` 持有旧配置，收到 `ReloadRuntime("reload")` 后重读并保存面板，断言场景 / 动作数与内存
+不被旧默认顶回去。`--backup` 模式只读外部 `.ltbak`（不改源文件、不碰真实数据根）；截图写到 `%TEMP%\opencode\backup-smoke\out\`。
+
 ### `TableSmoke`（表格识别 `screen.table`）
 
 ```powershell

@@ -19,7 +19,7 @@ internal static class ConfigChangedBridge
     /// <summary>宿主启动链路服务端后挂上（与其它 Bridge 同一处）。</summary>
     public static void Attach(LinkServer server) => _link = server;
 
-    /// <summary>告诉执行器「磁盘变了，重读一遍」；<paramref name="reason"/> 只进日志。</summary>
+    /// <summary>告诉执行器「磁盘变了，重读一遍」；<paramref name="reason"/> 进日志，<c>reload</c> 表示整份重读（含面板）。</summary>
     public static void Notify(string reason)
     {
         LinkServer? link = _link;

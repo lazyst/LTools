@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    备份导出 / 导入的真窗口 + 真进程冒烟（不进 CI）：
+    - 在临时数据根构造多场景面板、动作、各资产目录，导出 .ltbak；
+    - 父进程起真「设置窗 + 超级面板」并模拟宿主导入（先让旧导航防抖挂起，导入后走真实刷新方法）；
+    - 子进程作为主执行器先读旧配置，收到信号后收到 config.changed(reload) 重读并保存面板，验证主进程内存不被旧默认顶回去。
+    先构建产品：dotnet build -p:NoWin32Manifest=true，再进 tests\BackupSmoke 构建运行。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BackupSmoke</AssemblyName>
+    <RootNamespace>BackupSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -23,6 +23,7 @@
 `state/` 下的运行期状态：`values.json` / `run-history.jsonl` / `trigger-history.jsonl` / `action-params.json` /
 `job-state.json` / `worker.token` 等。`job-state.json`（值守重启次数 / 最近结束原因，最多 20 条）只是展示与诊断，
 读坏按空表、写失败只记日志，不影响运行；它随 `state/` 一起进备份，但程序启动时不会据此恢复值守。
+`worker.token` 是本机进程链路的令牌：导出时跳过、不进任何备份；导入 `state/` 时保留当前数据根里的现有令牌（目标没有就删掉备份带的那份）。
 
 ## 3. 动作目录
 
@@ -96,17 +97,25 @@
 
 `Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
 
-- 无条件：`configs/`。
+- 无条件：`configs/` 七域（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers`；导出前缺域先按当前配置补齐）。
 - 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/` / `icons/`
   （`icons/` 是动作 `custom:<sha16>` 引用的用户资产，存在就总是带上，不像 `resources/` 可选）。
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
   （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。
 - 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）；
-  `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们。
+  `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们；
+  `state/worker.token` 与现场备份 `.bak-*` / `.bad-*` / 写了一半的 `.tmp` 也跳过。
   `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌与审计）。这些文件受
   `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
-- 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
+- 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 七个域齐全且 `AppConfig.Load` 不失败；缺域 / 坏配置直接拒绝。
+- `Import` 只替换备份包含的域（manifest `includes`，目录存在也算），先全部复制到目标同卷的 `<目标>.import-<时间戳>-<id>`
+  并校验目录树与文件长度（`state/` 的 `worker.token` 保留本机当前值、不校验它）；再逐个把旧目录改名为同卷
+  `<目标>.bak-<时间戳>`、原子改名换入；任何一步失败按反序回滚并清理 `.import-*`；换入后用 `AppConfig.LoadStrict` 复验配置。
+  成功后清掉 `.import-*`，`.bak-*` 每组只留最近 3 份。
+- 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读并刷新面板 / 速记 / 贴图页；宿主发 `config.changed`（Reason=`reload`），
+  执行器 `ConfigStore.ReloadRuntime("reload")` 按整份重读（面板、日志配置、运行期缓存），不会把旧默认写回磁盘。
+- 导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）= `manifest.json` + `action.json` + `files/` +
   可选 `subactions/<key>/subaction.json + files/` + 可选 `icons/<slug>-<sha16>.png`。
   单动作包 v2 起带 `dependencies`，导出时收集 `sub.run` / `tickAction` / `ui.xaml` 的 `sub:` 闭包；

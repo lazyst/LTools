@@ -109,7 +109,8 @@
 - 新增写配置的代码只走 `ConfigStore` / `*Store.Modify` / `ConfigIO`，别自己拼 `configs/xxx.json` 落盘。
 - 宿主写完：`DataHost.RefreshRuntime` 刷自己那份 → `config.changed` 通知执行器 `ConfigStore.ReloadRuntime`。
   执行器自己发起的写入走 `RemoteWriter`，宿主写、不通知。
-- 磁盘被整份换过（导入备份 / 设置「重新加载」）走 `ConfigStore.Reload()`，由它广播 `config.reload`。
+- 磁盘被整份换过（导入备份 / 设置「重新加载」）走 `ConfigStore.Reload()`：宿主重读内存并发 `config.changed`（Reason=`reload`）
+  给执行器，执行器用 `ConfigReloadBridge` 发 `config.reload` 给宿主；执行器 `ReloadRuntime` 把 `reload` / `null` 当整份重读（含面板、日志配置、运行期缓存）。
 - 不做向后兼容：格式变了直接改读写代码与 `LTools.example.json`，不写迁移器、不认旧字段、不留别名。
 - MCP 配置读写（`Core/Ai/ConfigPatch*.cs` + `ConfigFieldRules.cs`）：八个设置域 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；读盘严格读并给出规范化视图（camelCase、省略计算属性、密钥字段脱敏 `***`）；写走各域属主 Store 的 `Modify`（`ai` 走 `AiSettings.Modify`），校验 / 归一在锁内完成，失败整批零落盘。CAS `expectedRevision`、`requestId` 幂等与 `assigned` 在引擎层统一处理。写后按域刷新（`ConfigStore.ReloadRuntime`；`settings` 另调 `ShareServer.Apply`（同端口配置变更原地热更新，不重启 Kestrel / 不清临时昵称注册表；启动 / 端口失败会恢复旧配置与旧服务））；`panel` 走 `PanelLibrary.Reload` + `ConfigStore.NotifyChanged`；宿主经 `DataHost.RefreshRuntime` 刷新并 `ConfigStore.NotifyChanged`；`ai` 走 `McpHost.RequestRestart` 后台重启）并回读校验 `revision`。新增可写域时必须同时补字段规则、只读名单、脱敏视图与刷新路径。
 

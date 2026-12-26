@@ -254,7 +254,8 @@ internal sealed record PanelStateEvent(
 internal sealed record PanelMenuRect(int Left, int Top, int Right, int Bottom);
 
 /// <summary>
-/// 宿主写过配置（宿主 → 执行器）：<see cref="Reason"/> 只进日志（<c>settings.json</c> / <c>reload</c> …）。
+/// 宿主写过配置（宿主 → 执行器）：<see cref="Reason"/> 只进日志（<c>settings.json</c> / <c>reload</c> …）；
+/// <c>reload</c> 表示整份配置被替换，执行器按整份重读（含面板）。
 /// </summary>
 internal sealed record ConfigChangedEvent(string Reason);
 

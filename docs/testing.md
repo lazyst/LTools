@@ -15,7 +15,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
 - 布局断言在 `helpers` 组：`AppPaths.ResolveDataRoot` 的发布 `app/` 标记 / 开发仓库根 / 无标记回退矩阵、旧布局程序文件残留检测（根部 `LTools.exe` 是合法入口启动器不算残留，只告警不删除）；在带 `LTools.app.json` 的发布目录跑 `--selftest` 时额外实测发布布局数据根指向 `app/` 的上级、随包资源路径、根部入口启动器 `LTools.exe` 存在且声明 `requireAdministrator`（`publish/app/LTools.exe --selftest`；`tools/release-package.ps1 -Phase Selftest` 还会校验自测前后 `publish` 零改动）。
 - 纯逻辑：几何、像素、归一化、解析、字节序列、序列化往返、声明校验。不碰真窗口 / 真鼠标 / 真实剪贴板。
 - 主要分组：`engine` / `model` / `validator` / `steptext` / `structure` / `contract` / `declaration` /
-  `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
+  `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` / `backup` /
   `capturePro` / `categoryNav` / `actionIcon` / `iconStore` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelCopy` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` / `screen`（显示器几何 / DPI / 落点纯逻辑）/
   `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `editorEditing` / `link` /
@@ -40,6 +40,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | --- | --- |
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
 | `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
+| `BackupSmoke` | 完整备份（`.ltbak`）：全部域原子导入与失败回滚 / 真设置窗与超级面板刷新 / 真进程 `config.changed(reload)` 重读 / `worker.token` 保留本机当前值 |
 | `DpiSmoke` | UiHost / ScriptHost 清单（asInvoker + PerMonitorV2）/ 进程 DPI 感知 / 隐藏待命面板重算不放大 / Toast 物理边距 |
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
 | `MenuConeSmoke` | 右键菜单预测锥 |

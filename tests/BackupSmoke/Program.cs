@@ -1,0 +1,754 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LTools.Config;
+using LTools.Core.Actions;
+using LTools.Features;
+using LTools.Views;
+
+namespace BackupSmoke;
+
+/// <summary>
+/// 完整备份导入的真窗口 / 真进程冒烟：
+/// 父进程（宿主）打开真设置窗与真超级面板，导入后走生产刷新路径；子进程（主执行器）先持旧配置，
+/// 收到 reload 后重读并再保存一次面板，验证内存与磁盘都不会被旧默认覆盖。
+/// </summary>
+internal static class Program
+{
+    private const BindingFlags Any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
+    private static readonly JsonSerializerOptions JsonOpt = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+    private static readonly JsonSerializerOptions JsonReadOpt = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private const string OldToken = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private const string OldActionId = "01b3k7m9p2q4r6s8t0v2w4x6y8";
+    private const string OldSceneId = "01c5m7p9q2r4s6t8v0w2x4y6z9";
+    private const string OldGroupId = "01d7p9q2r4s6t8v0w2x4y6z8b4";
+
+    private static int _pass, _fail;
+    private static string _outDir = "";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        if (args.Length >= 5 && args[0] == "child-main")
+            return RunChildMain(args[1], args[2], args[3], args[4]);
+
+        string? externalBackup = null;
+        for (int i = 0; i < args.Length - 1; i++)
+            if (args[i] == "--backup") externalBackup = args[i + 1];
+
+        string runRoot = Path.Combine(Path.GetTempPath(), "opencode", "backup-smoke",
+            "run-" + Guid.NewGuid().ToString("N")[..8]);
+        _outDir = Path.Combine(Path.GetTempPath(), "opencode", "backup-smoke", "out");
+        Directory.CreateDirectory(_outDir);
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+        });
+
+        try
+        {
+            if (externalBackup != null)
+                RunScenario(externalBackup, runRoot, external: true);
+            else
+                RunSynthetic(runRoot);
+        }
+        catch (Exception ex)
+        {
+            Check("冒烟未抛异常", false, ex.ToString());
+        }
+        finally
+        {
+            try { CallStatic(Lt.GetType("LTools.Features.SuperPanel", true)!, "Close"); } catch { }
+            foreach (Window w in Application.Current.Windows.Cast<Window>().ToList())
+            {
+                try { w.Close(); } catch { }
+            }
+            try { if (Directory.Exists(runRoot)) Directory.Delete(runRoot, true); } catch { }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"通过 {_pass} 条，失败 {_fail} 条");
+        Console.WriteLine("输出目录：" + _outDir);
+        return _fail == 0 ? 0 : 1;
+    }
+
+    // ============ 合成多场景备份 + 导入 ============
+
+    private static void RunSynthetic(string runRoot)
+    {
+        string sourceRoot = Path.Combine(runRoot, "source");
+        string targetRoot = Path.Combine(runRoot, "target");
+        string archive = Path.Combine(runRoot, "synthetic.ltbak");
+        Directory.CreateDirectory(sourceRoot);
+        BuildSourceFixture(sourceRoot);
+        SetDataRoot(sourceRoot);
+        Type backup = Lt.GetType("LTools.Core.BackupService", true)!;
+        CallStatic(backup, "Export", archive, true, true);
+        Check("合成备份导出成功", File.Exists(archive), archive);
+        RunScenario(archive, targetRoot, external: false, expectedScenes: 4, expectedActions: 5);
+    }
+
+    private static void BuildSourceFixture(string root)
+    {
+        string[] actionIds =
+        {
+            "01ma2r9he4p3dwrcsnva9fvtax",
+            "01ma2r9ztef756hfjgmfxek3e1",
+            "01ma2ra997k5zj8qfkdvb4zh0m",
+            "01ma2rae7eyexj56tzbftv5fcs",
+            "01ma2vpz57gx76nryzqdgm2mem",
+        };
+
+        WriteConfig(root, "settings.json", new SettingsFile
+        {
+            ShowRunIndicator = false,
+            Logging = new LogConfig { Enabled = false },
+            Screenshot = new ScreenshotFile { DelaySeconds = 9 },
+        });
+        WriteConfig(root, "ui.json", new UiStateFile
+        {
+            LastNavPage = "backup",
+            QuickNoteTopmost = true,
+            QuickNoteCategory = "导入分类",
+        });
+        var hotkeys = new HotkeyFile { SeedVersion = 77 };
+        hotkeys.Groups.Add(new HotkeyGroup { Id = "hk-import", Name = "导入预设组" });
+        WriteConfig(root, "hotkeys.json", hotkeys);
+        WriteConfig(root, "floating.json", new FloatingFile
+        {
+            Floating = new FloatingConfig
+            {
+                Preferences = new FloatingPreferencesDto { MaxItems = 12, MiddleClickClose = false },
+            },
+        });
+        WriteConfig(root, "macros.json", new MacroFile
+        {
+            Macros = new MacroConfig { DefaultSpeed = 2.5, Loops = 3 },
+        });
+        WriteConfig(root, "triggers.json", new TriggersFile
+        {
+            Enabled = true,
+            Rules =
+            {
+                new TriggerRule
+                {
+                    Id = "tr-import", Note = "导入触发", ActionRef = actionIds[0], EventType = "test.event",
+                },
+            },
+        });
+
+        var panel = new PanelConfig
+        {
+            Preferences = new PanelPreferencesDto { Width = 640.5, Height = 700, GlobalRatio = 0.6 },
+        };
+        var sceneA = new PanelSceneDto
+        {
+            Id = "01c5m7p9q2r4s6t8v0w2x4y6z8",
+            Name = "场景甲",
+            Groups =
+            {
+                new PanelGroupDto { Id = "01d7p9q2r4s6t8v0w2x4y6z8b3", Name = "开始", Actions = { actionIds[0], actionIds[1] } },
+                new PanelGroupDto { Id = "01ma836vx30acyh4ajrmzcyx19", Name = "工具", Actions = { actionIds[2] } },
+            },
+        };
+        var sceneB = new PanelSceneDto
+        {
+            Id = "01ma2qx9kw4y5jnamqcqwxybe2",
+            Name = "场景乙",
+            Groups =
+            {
+                new PanelGroupDto { Id = "01ma2qx9kypx2rybhn4q9kq4yj", Name = "场景乙-分组", Actions = { actionIds[3] } },
+            },
+        };
+        var sceneC = new PanelSceneDto
+        {
+            Id = "01ma2r4tf5ygpn22ag0m5mppea",
+            Name = "场景丙",
+            Groups =
+            {
+                new PanelGroupDto { Id = "01ma2r4tf51nv8x6bqzw5qzym9", Name = "开始", Actions = { actionIds[4] } },
+            },
+        };
+        var sceneD = new PanelSceneDto
+        {
+            Id = "01mam3wkn897rsjacyg1t37fe8",
+            Name = "场景丁",
+            Groups =
+            {
+                new PanelGroupDto { Id = "01mam3wkn8bcanrqw98kpew8ad", Name = "开始", Actions = { actionIds[0], actionIds[3] } },
+            },
+        };
+        panel.Global.Scenes.AddRange(new[] { sceneA, sceneB, sceneC, sceneD });
+        panel.Global.ActiveSceneId = sceneA.Id;
+        panel.Context.Common.Add(new PanelGroupDto { Id = "01e9q2r4s6t8v0w2x4y6z8b3d5", Name = "通用", Actions = { actionIds[0] } });
+        WriteConfig(root, "panel.json", new PanelFile
+        {
+            SuperPanel = new SuperPanelConfig { LongPressThresholdMs = 180 },
+            Panel = panel,
+        });
+
+        for (int i = 0; i < actionIds.Length; i++)
+        {
+            string id = actionIds[i];
+            var dto = new ActionDto
+            {
+                Id = id,
+                Name = $"备份动作{i}",
+                Icon = "app",
+                Program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = "app" },
+            };
+            WriteAction(root, dto);
+            WriteBytes(Path.Combine(root, "actions", id, "files", "tpl.png"), new byte[] { 137, 80, 78, 71 });
+        }
+        WriteText(Path.Combine(root, "actions", actionIds[0], "history", "20260101-000000-000-abcdef12.json"), "{}");
+        WriteText(Path.Combine(root, "resources", "run.ps1"), "Write-Output backup");
+        WriteText(Path.Combine(root, "速记", "分类甲", "笔记.md"), "# 备份笔记\n正文");
+        WriteBytes(Path.Combine(root, "速记", "分类甲", "笔记.files", "图.png"), new byte[] { 1, 2, 3 });
+        WriteText(Path.Combine(root, "guides", "guide1", "guide.json"), "{\"id\":\"guide1\",\"title\":\"指南\"}");
+        WriteBytes(Path.Combine(root, "guides", "guide1", "images", "001.png"), new byte[] { 9, 8, 7 });
+        WriteText(Path.Combine(root, "staging", "draft1", "program.json"), "{\"name\":\"草稿\"}");
+        WriteText(Path.Combine(root, "state", "values.json"), "{\"k\":\"v\"}");
+        WriteText(Path.Combine(root, "state", "worker.token"), new string('a', 32));
+        WriteText(Path.Combine(root, "subactions", "sub1.json"), "{\"Id\":\"sub1\",\"Name\":\"子动作\"}");
+        WriteText(Path.Combine(root, "captures", "catalog.json"), "[]");
+        WriteBytes(Path.Combine(root, "captures", "assets", "cap1.png"), new byte[] { 1, 2, 3, 4 });
+        WriteText(Path.Combine(root, "pins", "pins.json"), "{\"Records\":[]}");
+        WriteBytes(Path.Combine(root, "pins", "assets", "pin1.png"), new byte[] { 4, 5, 6 });
+        WriteBytes(Path.Combine(root, "icons", "rocket-0123456789abcdef.png"), new byte[] { 137, 80, 78, 71 });
+    }
+
+    // ============ 核心场景：真窗口 + 真子进程 ============
+
+    private static void RunScenario(string archivePath, string targetRoot, bool external,
+        int? expectedScenes = null, int? expectedActions = null)
+    {
+        if (!File.Exists(archivePath))
+            throw new FileNotFoundException("备份文件不存在", archivePath);
+        Directory.CreateDirectory(targetRoot);
+        BuildOldTarget(targetRoot);
+
+        string controlDir = Path.Combine(Path.GetTempPath(), "opencode", "backup-smoke",
+            "control-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(controlDir);
+        string childReady = Path.Combine(controlDir, "ready.txt");
+        string childGo = Path.Combine(controlDir, "go.txt");
+        string childDone = Path.Combine(controlDir, "done.txt");
+        Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            ArgumentList = { "child-main", targetRoot, childReady, childGo, childDone },
+        }) ?? throw new InvalidOperationException("起不了子进程");
+        try
+        {
+            Dictionary<string, string> oldMain = WaitChildFile(child, childReady, "主进程旧状态", 15000);
+            Check("主进程先持有旧配置（1 场景 / 1 动作）",
+                oldMain.GetValueOrDefault("scenes") == "1" && oldMain.GetValueOrDefault("actions") == "1",
+                string.Join("; ", oldMain.Select(p => p.Key + "=" + p.Value)));
+
+            SetDataRoot(targetRoot);
+            Type appRole = Lt.GetType("LTools.Core.AppRole", true)!;
+            CallStatic(appRole, "MarkUiHost");
+            Type configStore = Lt.GetType("LTools.Features.ConfigStore", true)!;
+            Type panelLibrary = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+            Type backup = Lt.GetType("LTools.Core.BackupService", true)!;
+
+            string anchor = Path.Combine(targetRoot, "LTools.json");
+            CallStatic(configStore, "InitializeReadOnly", anchor);
+
+            // 真设置窗（宿主）先打开，停在旧值
+            UiStateFile expectedUi = ReadArchiveConfig<UiStateFile>(archivePath, "ui.json");
+            SettingsFile expectedSettings = ReadArchiveConfig<SettingsFile>(archivePath, "settings.json");
+            var settings = new ConfigHelperWindow(anchor)
+            {
+                ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000,
+            };
+            settings.Show();
+            Pump(180);
+            settings.UpdateLayout();
+            Check("导入前设置窗显示旧配置", ((CheckBox)settings.FindName("ShowRunIndicatorBox")!).IsChecked == true);
+
+            // 真超级面板窗口
+            Type superPanel = Lt.GetType("LTools.Features.SuperPanel", true)!;
+            CallStatic(superPanel, "Show");
+            Pump(250);
+            Window? panelWindow = Application.Current.Windows.Cast<Window>()
+                .FirstOrDefault(w => w.GetType().Name == "SuperPanelWindow" && w.IsVisible);
+            Check("导入前超级面板真窗口已打开", panelWindow != null);
+            if (panelWindow != null)
+            {
+                Check("导入前面板只显示旧默认单场景",
+                    TextBlocks(panelWindow.FindName("GlobalSceneTabs") as DependencyObject).Count == 1,
+                    string.Join(",", TextBlocks(panelWindow.FindName("GlobalSceneTabs") as DependencyObject)));
+            }
+            Check("导入前 ui.json 是旧导航页",
+                UiStoreRead(anchor).LastNavPage == "actions", UiStoreRead(anchor).LastNavPage);
+
+            // 预检 + 制造「导航写入还在 300ms 防抖里」的现场 + 生产前半段（停写队列 + 原子替换）+ 生产刷新
+            object preview = CallStatic(backup, "Inspect", archivePath)
+                ?? throw new InvalidOperationException("Inspect 没返回预检结果");
+            try
+            {
+                string pendingNav = expectedUi.LastNavPage == "general" ? "terminals" : "general";
+                settings.NavigateTo(pendingNav);
+                settings.UpdateLayout();
+                Pump(20);   // < 300ms：旧导航写入还在防抖里，导入应把它停掉
+                object result = AwaitTask(CallInstance(settings, "ApplyBackupImportAsync", preview), 60000);
+                int scenes = IntProp(result, "SceneCount");
+                int actions = IntProp(result, "ActionCount");
+                Check("导入结果报告场景数", expectedScenes == null || scenes == expectedScenes.Value,
+                    $"实际 {scenes}");
+                Check("导入结果报告动作数", expectedActions == null || actions == expectedActions.Value,
+                    $"实际 {actions}");
+                AwaitTask(CallInstance(settings, "RefreshAfterBackupImportAsync"), 15000);
+                Pump(450);   // 等过旧的 300ms 导航防抖，确认它没有把旧 ui.json 写回来
+
+                AssertArchiveRestored(archivePath, targetRoot);
+                PanelFile panelOnDisk = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
+                SettingsFile settingsOnDisk = ReadJson<SettingsFile>(Path.Combine(targetRoot, "configs", "settings.json"));
+                Check("导入后 panel.json 全局场景数", panelOnDisk.Panel?.Global.Scenes.Count == scenes,
+                    $"{panelOnDisk.Panel?.Global.Scenes.Count} vs {scenes}");
+                Check("导入后 panel.json 不再含旧默认场景",
+                    panelOnDisk.Panel?.Global.Scenes.All(s => s.Id != OldSceneId) == true);
+                Check("导入后 ui.json 未被旧导航防抖覆盖", UiStoreRead(anchor).LastNavPage == expectedUi.LastNavPage,
+                    $"实际 {UiStoreRead(anchor).LastNavPage}，期望 {expectedUi.LastNavPage}");
+                Check("导入后 settings.json 为备份值",
+                    settingsOnDisk.ShowRunIndicator == expectedSettings.ShowRunIndicator
+                    && settingsOnDisk.Screenshot.DelaySeconds == expectedSettings.Screenshot.DelaySeconds,
+                    $"{settingsOnDisk.ShowRunIndicator}/{settingsOnDisk.Screenshot.DelaySeconds}");
+
+                // 真设置窗控件已刷新
+                var showIndicator = (CheckBox)settings.FindName("ShowRunIndicatorBox")!;
+                Check("导入后设置窗开关立即反映新配置", showIndicator.IsChecked == settingsOnDisk.ShowRunIndicator,
+                    $"box={showIndicator.IsChecked}");
+                var delayCombo = (ComboBox)settings.FindName("ScreenshotDelayCombo")!;
+                int expectedDelay = NormalizeDelay(expectedSettings.Screenshot.DelaySeconds);
+                Check("导入后设置窗截图延时立即反映新配置", delayCombo.SelectedIndex == expectedDelay - 1,
+                    $"index={delayCombo.SelectedIndex} expected={expectedDelay - 1}");
+
+                // 真面板窗口内容已重建
+                if (panelWindow != null)
+                {
+                    panelWindow.UpdateLayout();
+                    List<string> tabTexts = TextBlocks(panelWindow.FindName("GlobalSceneTabs") as DependencyObject);
+                    List<string> expectedNames = panelOnDisk.Panel!.Global.Scenes.Select(s => s.Name).ToList();
+                    Check("导入后面板场景标签立即重建为备份场景",
+                        tabTexts.SequenceEqual(expectedNames),
+                        $"tabs=[{string.Join(",", tabTexts)}] expected=[{string.Join(",", expectedNames)}]");
+                    List<string> groupTexts = TextBlocks(panelWindow.FindName("GlobalGroups") as DependencyObject);
+                    PanelSceneDto? activeScene = panelOnDisk.Panel.Global.Scenes
+                        .FirstOrDefault(s => s.Id == panelOnDisk.Panel.Global.ActiveSceneId)
+                        ?? panelOnDisk.Panel.Global.Scenes.FirstOrDefault();
+                    if (panelOnDisk.Panel.Preferences.ShowGroupTitles)
+                    {
+                        foreach (string groupName in activeScene?.Groups.Select(g => g.Name).Distinct() ?? Enumerable.Empty<string>())
+                            Check($"导入后面板可见分组「{groupName}」", groupTexts.Contains(groupName),
+                                string.Join(",", groupTexts));
+                    }
+                    int expectedTiles = activeScene?.Groups.Sum(g => g.Actions.Count) ?? 0;
+                    Check("导入后面板可见磁贴数与备份一致",
+                        TileButtons(panelWindow.FindName("GlobalGroups") as DependencyObject) == expectedTiles,
+                        $"actual={TileButtons(panelWindow.FindName("GlobalGroups") as DependencyObject)} expected={expectedTiles}");
+                    CaptureWindow(panelWindow, external ? "panel-after-external.png" : "panel-after.png");
+                }
+
+                // 宿主内存也换成备份面板（让宿主保存不会把旧默认写回去）
+                string firstSceneName = panelOnDisk.Panel!.Global.Scenes.FirstOrDefault()?.Name ?? "";
+                var currentPanel = (PanelConfig)GetStatic(panelLibrary, "Current")!;
+                Check("宿主 PanelLibrary 内存已换为导入后的面板",
+                    currentPanel.Global.Scenes.Count == scenes && currentPanel.Global.Scenes.Any(s => s.Name == firstSceneName),
+                    $"count={currentPanel.Global.Scenes.Count}");
+
+                // 关闭设置窗（旧 _navDirty 不能覆盖 ui.json）
+                settings.Close();
+                Pump(200);
+                Check("关闭设置窗后 ui.json 仍是导入内容", UiStoreRead(anchor).LastNavPage == expectedUi.LastNavPage,
+                    UiStoreRead(anchor).LastNavPage);
+                // 关闭面板会保存偏好；旧内存若没换会把默认面板写回去
+                CallStatic(superPanel, "Close");
+                Pump(150);
+                PanelFile afterPanelClose = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
+                Check("关闭面板保存偏好后 panel.json 仍是备份场景",
+                    afterPanelClose.Panel?.Global.Scenes.Count == scenes
+                    && afterPanelClose.Panel.Global.Scenes.All(s => s.Id != OldSceneId),
+                    $"{afterPanelClose.Panel?.Global.Scenes.Count}");
+
+                // 放行主进程：它收到 reload 重读并保存面板
+                File.WriteAllText(childGo, "go", new UTF8Encoding(false));
+                Dictionary<string, string> newMain = WaitChildFile(child, childDone, "主进程重读结果", 20000);
+                Check("主进程 ReloadRuntime(reload) 后面板场景数已更新",
+                    newMain.GetValueOrDefault("scenes") == scenes.ToString(),
+                    newMain.GetValueOrDefault("scenes") ?? "(missing)");
+                Check("主进程 ReloadRuntime(reload) 后动作数已更新",
+                    newMain.GetValueOrDefault("actions") == actions.ToString(),
+                    newMain.GetValueOrDefault("actions") ?? "(missing)");
+                Check("主进程内存不再含旧场景",
+                    !newMain.GetValueOrDefault("sceneNames", "").Contains("旧场景", StringComparison.Ordinal),
+                    newMain.GetValueOrDefault("sceneNames"));
+                Check("主进程保存面板成功", newMain.GetValueOrDefault("saved") == "true",
+                    newMain.GetValueOrDefault("saved"));
+                PanelFile afterMainSave = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
+                Check("主进程保存后面板仍是备份场景（旧内存没覆盖回去）",
+                    afterMainSave.Panel?.Global.Scenes.Count == scenes
+                    && afterMainSave.Panel.Global.Scenes.All(s => s.Id != OldSceneId),
+                    $"{afterMainSave.Panel?.Global.Scenes.Count}");
+
+                // 本机链路令牌不被备份里的旧令牌顶掉
+                Check("导入后本机 worker.token 保持原值",
+                    File.ReadAllText(Path.Combine(targetRoot, "state", "worker.token")).Trim() == OldToken);
+
+                // 旧数据留了 .bak-，导入后各应还原目录都在
+                Check("旧配置留有 .bak- 备份",
+                    Directory.GetDirectories(targetRoot, "configs.bak-*").Length == 1);
+                Check("旧动作留有 .bak- 备份",
+                    Directory.GetDirectories(targetRoot, "actions.bak-*").Length == 1);
+                Check("旧指南/采集/贴图也整体替换且留 .bak-",
+                    Directory.GetDirectories(targetRoot, "guides.bak-*").Length == 1
+                    && Directory.GetDirectories(targetRoot, "captures.bak-*").Length == 1
+                    && Directory.GetDirectories(targetRoot, "pins.bak-*").Length == 1);
+                Check("没有残留 .import-* 临时目录", Directory.GetDirectories(targetRoot, "*.import-*").Length == 0);
+
+                // 设置窗快照留存
+                if (settings.IsVisible) CaptureWindow(settings, external ? "settings-after-external.png" : "settings-after.png");
+            }
+            finally
+            {
+                CallStatic(backup, "Cleanup", preview);
+            }
+        }
+        finally
+        {
+            try { if (!child.HasExited) child.Kill(entireProcessTree: true); } catch { }
+            try { child.WaitForExit(2000); } catch { }
+            child.Dispose();
+            try { if (Directory.Exists(controlDir)) Directory.Delete(controlDir, true); } catch { }
+        }
+    }
+
+    private static int RunChildMain(string targetRoot, string readyFile, string goFile, string doneFile)
+    {
+        SetDataRoot(targetRoot);
+        Type configStore = Lt.GetType("LTools.Features.ConfigStore", true)!;
+        Type panelLibrary = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+        Type registry = Lt.GetType("LTools.Features.ActionRegistry", true)!;
+        string configPath = Path.Combine(targetRoot, "LTools.json");
+        CallStatic(configStore, "Initialize", configPath);
+
+        string oldFacts = Facts(panelLibrary, registry, saved: null);
+        File.WriteAllText(readyFile, oldFacts, new UTF8Encoding(false));
+
+        var sw = Stopwatch.StartNew();
+        while (!File.Exists(goFile))
+        {
+            if (sw.ElapsedMilliseconds > 30000) return 2;
+            Thread.Sleep(30);
+        }
+
+        CallStatic(configStore, "ReloadRuntime", "reload");
+        bool saved = (bool)CallStatic(panelLibrary, "Save")!;
+        File.WriteAllText(doneFile, Facts(panelLibrary, registry, saved), new UTF8Encoding(false));
+        return 0;
+    }
+
+    private static string Facts(Type panelLibrary, Type registry, bool? saved)
+    {
+        var panel = (PanelConfig)GetStatic(panelLibrary, "Current")!;
+        var actions = ((IEnumerable<ActionDto>)GetStatic(registry, "All")!).ToList();
+        var sb = new StringBuilder();
+        sb.AppendLine("scenes=" + panel.Global.Scenes.Count);
+        sb.AppendLine("actions=" + actions.Count);
+        sb.AppendLine("sceneNames=" + string.Join(",", panel.Global.Scenes.Select(s => s.Name)));
+        sb.AppendLine("actionNames=" + string.Join(",", actions.Select(a => a.Name)));
+        if (saved != null) sb.AppendLine("saved=" + (saved.Value ? "true" : "false"));
+        return sb.ToString();
+    }
+
+    // ============ 断言：备份内每个文件都已逐字节还到数据根 ============
+
+    private static void AssertArchiveRestored(string archivePath, string targetRoot)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(archivePath);
+        int files = 0, mismatches = 0, missing = 0;
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            if (entry.FullName == "manifest.json") continue;
+            if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+            if (entry.FullName.Replace('\\', '/').EndsWith("worker.token", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string path = Path.Combine(targetRoot, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+            files++;
+            if (!File.Exists(path)) { missing++; continue; }
+            using Stream input = entry.Open();
+            using var ms = new MemoryStream();
+            input.CopyTo(ms);
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(ms.GetBuffer().AsSpan(0, (int)ms.Length)))
+                mismatches++;
+        }
+        Check("备份内全部文件逐字节还到临时数据根", missing == 0 && mismatches == 0,
+            $"files={files} missing={missing} mismatch={mismatches}");
+        Check("旧默认动作内容已移除",
+            !File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
+        Check("旧指南标记已移除", !Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
+        Check("旧采集/贴图标记已移除",
+            !Directory.Exists(Path.Combine(targetRoot, "captures", "old"))
+            && !Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
+    }
+
+    // ============ 旧目标数据根 ============
+
+    private static void BuildOldTarget(string root)
+    {
+        WriteConfig(root, "settings.json", new SettingsFile
+        {
+            ShowRunIndicator = true,
+            Logging = new LogConfig { Enabled = true },
+            Screenshot = new ScreenshotFile { DelaySeconds = 3 },
+        });
+        WriteConfig(root, "ui.json", new UiStateFile { LastNavPage = "actions" });
+        WriteConfig(root, "hotkeys.json", new HotkeyFile { SeedVersion = 1 });
+        WriteConfig(root, "floating.json", new FloatingFile
+        {
+            Floating = new FloatingConfig { Preferences = new FloatingPreferencesDto { MaxItems = 5 } },
+        });
+        WriteConfig(root, "macros.json", new MacroFile { Macros = new MacroConfig { DefaultSpeed = 0.5 } });
+        WriteConfig(root, "triggers.json", new TriggersFile { Enabled = false });
+        WriteConfig(root, "panel.json", new PanelFile
+        {
+            Panel = new PanelConfig
+            {
+                Global = new PanelAreaDto
+                {
+                    Scenes =
+                    {
+                        new PanelSceneDto
+                        {
+                            Id = OldSceneId, Name = "旧场景", Groups =
+                            {
+                                new PanelGroupDto { Id = OldGroupId, Name = "旧分组", Actions = { OldActionId } },
+                            },
+                        },
+                    },
+                    ActiveSceneId = OldSceneId,
+                },
+            },
+        });
+        WriteAction(root, new ActionDto
+        {
+            Id = OldActionId, Name = "旧动作", Icon = "app",
+            Program = new ActionProgram { Id = OldActionId, Name = "旧动作", Icon = "app" },
+        });
+        WriteText(Path.Combine(root, "actions", OldActionId, "files", "old.txt"), "old");
+        WriteText(Path.Combine(root, "resources", "OLD.txt"), "old");
+        WriteText(Path.Combine(root, "速记", "OLD.md"), "old");
+        WriteText(Path.Combine(root, "guides", "old-guide", "old.txt"), "old");
+        WriteText(Path.Combine(root, "staging", "old-draft", "program.json"), "{}");
+        WriteText(Path.Combine(root, "state", "old.txt"), "old");
+        WriteText(Path.Combine(root, "state", "worker.token"), OldToken);
+        WriteText(Path.Combine(root, "subactions", "old.json"), "{}");
+        WriteText(Path.Combine(root, "captures", "old", "old.txt"), "old");
+        WriteText(Path.Combine(root, "pins", "old", "old.txt"), "old");
+        WriteText(Path.Combine(root, "icons", "old.png"), "old");
+    }
+
+    // ============ 小工具 ============
+
+    private static void WriteConfig<T>(string root, string name, T value)
+    {
+        string dir = Path.Combine(root, "configs");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, name), JsonSerializer.Serialize(value, JsonOpt), new UTF8Encoding(false));
+    }
+
+    private static void WriteAction(string root, ActionDto action)
+    {
+        string dir = Path.Combine(root, "actions", action.Id);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "action.json"), JsonSerializer.Serialize(action, JsonOpt),
+            new UTF8Encoding(false));
+    }
+
+    private static T ReadJson<T>(string path) =>
+        JsonSerializer.Deserialize<T>(File.ReadAllText(path, Encoding.UTF8), JsonReadOpt)
+        ?? throw new InvalidDataException("读不出来：" + path);
+
+    private static T ReadArchiveConfig<T>(string archivePath, string fileName)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(archivePath);
+        ZipArchiveEntry entry = zip.GetEntry("configs/" + fileName)
+            ?? throw new InvalidDataException("备份缺少 configs/" + fileName);
+        using Stream stream = entry.Open();
+        return JsonSerializer.Deserialize<T>(stream, JsonReadOpt)
+            ?? throw new InvalidDataException("备份里的 " + fileName + " 解析失败");
+    }
+
+    private static UiStateFile UiStoreRead(string anchor) => ReadJson<UiStateFile>(Path.Combine(Path.GetDirectoryName(anchor)!, "configs", "ui.json"));
+
+    private static int NormalizeDelay(int? seconds)
+    {
+        int v = seconds ?? 3;
+        if (v <= 0) v = 3;
+        return Math.Clamp(v, 1, 10);
+    }
+
+    private static void WriteText(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content, new UTF8Encoding(false));
+    }
+
+    private static void WriteBytes(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+    }
+
+    private static void SetDataRoot(string root)
+    {
+        Type appPaths = Lt.GetType("LTools.Core.AppPaths", true)!;
+        appPaths.GetMethod("IsolateDataRoot", Any)!.Invoke(null, new object[] { root });
+    }
+
+    private static object? CallStatic(Type type, string name, params object?[] args) =>
+        Find(type, name, args.Length).Invoke(null, args);
+
+    private static object? CallInstance(object target, string name, params object?[] args) =>
+        Find(target.GetType(), name, args.Length).Invoke(target, args);
+
+    private static MethodInfo Find(Type type, string name, int count) =>
+        type.GetMethods(Any).FirstOrDefault(m => m.Name == name && m.GetParameters().Length == count)
+        ?? throw new MissingMethodException(type.Name + "." + name + "/" + count);
+
+    private static object? GetStatic(Type type, string name) =>
+        type.GetProperty(name, Any)!.GetValue(null);
+
+    private static object AwaitTask(object? taskObject, int timeoutMs)
+    {
+        if (taskObject is not Task task) throw new InvalidOperationException("不是 Task");
+        var sw = Stopwatch.StartNew();
+        while (!task.IsCompleted && sw.ElapsedMilliseconds < timeoutMs) Pump(20);
+        if (!task.IsCompleted) throw new TimeoutException("任务超时");
+        task.GetAwaiter().GetResult();
+        return task.GetType().GetProperty("Result")?.GetValue(task) ?? "";
+    }
+
+    private static int IntProp(object target, string name) =>
+        (int)(target.GetType().GetProperty(name, Any)?.GetValue(target) ?? -1);
+
+    private static Dictionary<string, string> WaitChildFile(Process child, string path, string what, int timeoutMs)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!File.Exists(path))
+        {
+            if (child.HasExited)
+                throw new InvalidOperationException($"子进程提前退出（{what}，退出码 {child.ExitCode}）");
+            if (sw.ElapsedMilliseconds > timeoutMs)
+                throw new TimeoutException($"等待子进程超时（{what}）");
+            Thread.Sleep(30);
+        }
+
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+        {
+            int eq = line.IndexOf('=');
+            if (eq > 0) map[line[..eq]] = line[(eq + 1)..];
+        }
+        return map;
+    }
+
+    private static void Pump(int ms)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1, ms)) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static List<string> TextBlocks(DependencyObject? root)
+    {
+        var result = new List<string>();
+        if (root == null) return result;
+        void Walk(DependencyObject node)
+        {
+            if (node is TextBlock tb && !string.IsNullOrEmpty(tb.Text)) result.Add(tb.Text);
+            int count = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < count; i++) Walk(VisualTreeHelper.GetChild(node, i));
+        }
+        Walk(root);
+        return result;
+    }
+
+    private static int TileButtons(DependencyObject? root)
+    {
+        if (root == null) return 0;
+        int count = 0;
+        void Walk(DependencyObject node)
+        {
+            if (node is Button btn && btn.Tag is { } tag
+                && tag.GetType().Name == "PanelTileRef") count++;
+            int n = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(node, i));
+        }
+        Walk(root);
+        return count;
+    }
+
+    private static void CaptureWindow(Window window, string name)
+    {
+        try
+        {
+            window.UpdateLayout();
+            int w = Math.Max(1, (int)Math.Ceiling(window.ActualWidth));
+            int h = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
+            if (w <= 1 || h <= 1) return;
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(window);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            using FileStream fs = File.Create(Path.Combine(_outDir, name));
+            encoder.Save(fs);
+        }
+        catch (Exception ex)
+        {
+            Check("界面快照失败（不挡结果）", false, ex.Message);
+        }
+    }
+
+    private static void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) _pass++;
+        else _fail++;
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}{(string.IsNullOrEmpty(detail) ? "" : $"  [{detail}]")}");
+    }
+}
