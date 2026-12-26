@@ -326,18 +326,65 @@ internal static class ToastService
         }
     }
 
+    /// <summary>重排防重入：跨屏物理移动可能同步触发 Window.DpiChanged → RequestReflow。</summary>
+    private static bool _reflowing;
+    private static bool _reflowAgain;
+
+    /// <summary>HWND 尚未创建退回 DIP 兜底的警告只写一次，正常路径不应命中。</summary>
+    private static bool _noHwndWarned;
+
     /// <summary>
     /// 按位置分组重新排版：右下 / 左下 / 底部居中往上堆，右上 / 左上 / 顶部居中往下堆。
-    /// 工作区与 DPI **实时**取当前主显示器（<see cref="Screens.Primary"/>），不缓存、不读
-    /// <c>SystemParameters.WorkArea</c>：DPI / 分辨率 / 任务栏变化后重排都会落到当前工作区锚点。
+    /// **全部走物理像素**：实时取主显示器 <see cref="Screens.Primary"/> 的物理工作区与缩放
+    /// （查询失败才退回光标所在屏），卡片尺寸优先取 <see cref="WindowPlacement.PhysicalRect"/> 的实际物理宽高，
+    /// 边距 / 间距 = DIP × 目标屏实时缩放，最后经 <see cref="WindowPlacement.MovePhysical"/>（SetWindowPos）钉位；
+    /// 不再写 <c>Left/Top</c>（仅 HWND 未就绪时兜底并告警），也不把窗口自己的 WPF DPI 换算当成可信来源。
+    /// 移动后校验物理矩形是否完整落在目标工作区内，越界则物理夹回并记一次警告。
     /// </summary>
     private static void Reflow()
     {
+        if (Visible.Count == 0 || _reflowing)
+        {
+            if (_reflowing) _reflowAgain = true;
+            return;
+        }
+
+        _reflowing = true;
+        try
+        {
+            // 跨屏移动可能触发 DpiChanged 再次请求重排：同一轮最多复算几次，避免递归 / 死循环。
+            for (int pass = 0; pass < 4; pass++)
+            {
+                _reflowAgain = false;
+                ReflowCore();
+                if (!_reflowAgain) break;
+            }
+        }
+        finally
+        {
+            _reflowing = false;
+            _reflowAgain = false;
+        }
+    }
+
+    private static void ReflowCore()
+    {
         if (Visible.Count == 0) return;
 
-        ScreenGeometry? primary = Screens.Primary();
-        if (primary == null) return;
-        Rect area = primary.WorkAreaDip;
+        ScreenGeometry? target = Screens.Primary();
+        if (target == null && Win32.GetCursorPos(out var cursor))
+            target = Screens.At(cursor.X, cursor.Y);
+        if (target == null)
+        {
+            AppLog.Warn("Toast", "无法取得显示器几何，提示未定位");
+            return;
+        }
+
+        Int32Rect work = target.WorkBounds;
+        double scale = target.Scale > 0 ? target.Scale : 1.0;
+        double margin = MarginPx * scale;
+        double gap = GapPx * scale;
+        var area = new Rect(work.X, work.Y, work.Width, work.Height);
 
         foreach (var group in Visible.GroupBy(t => t.Position))
         {
@@ -348,17 +395,52 @@ internal static class ToastService
             for (int i = toasts.Count - 1; i >= 0; i--)
             {
                 ToastWindow toast = toasts[i];
-                sizes.Add(new Size(
-                    toast.ActualWidth > 0 ? toast.ActualWidth : toast.Width,
-                    toast.ActualHeight > 0 ? toast.ActualHeight : 60));
+                if (WindowPlacement.PhysicalRect(toast) is Int32Rect actual)
+                {
+                    sizes.Add(new Size(actual.Width, actual.Height));
+                }
+                else
+                {
+                    double widthDip = toast.ActualWidth > 0 ? toast.ActualWidth : toast.Width;
+                    double heightDip = toast.ActualHeight > 0 ? toast.ActualHeight : 60;
+                    if (double.IsNaN(widthDip) || widthDip <= 0) widthDip = 380;
+                    if (double.IsNaN(heightDip) || heightDip <= 0) heightDip = 60;
+                    sizes.Add(new Size(Math.Round(widthDip * scale), Math.Round(heightDip * scale)));
+                }
             }
 
-            List<Point> spots = ScreenPlacement.ToastStack(sizes, group.Key, area, MarginPx, GapPx);
+            List<Point> spots = ScreenPlacement.ToastStack(sizes, group.Key, area, margin, gap);
             for (int i = 0; i < toasts.Count; i++)
             {
                 ToastWindow toast = toasts[toasts.Count - 1 - i];
-                toast.Left = spots[i].X;
-                toast.Top = spots[i].Y;
+                int x = (int)Math.Round(spots[i].X);
+                int y = (int)Math.Round(spots[i].Y);
+
+                if (!WindowPlacement.MovePhysical(toast, x, y))
+                {
+                    if (!_noHwndWarned)
+                    {
+                        _noHwndWarned = true;
+                        AppLog.Warn("Toast", "提示窗口句柄未就绪，暂以 DIP 坐标兜底");
+                    }
+                    toast.Left = x / scale;
+                    toast.Top = y / scale;
+                    continue;
+                }
+
+                // 自检兜底：物理钉位后仍要完整落在目标工作区内；越界就按同一份夹取算法拉回并告警。
+                if (WindowPlacement.PhysicalRect(toast) is Int32Rect placed
+                    && (placed.X < work.X || placed.Y < work.Y
+                        || placed.X + placed.Width > work.X + work.Width
+                        || placed.Y + placed.Height > work.Y + work.Height))
+                {
+                    Int32Rect clamped = ScreenPlacement.ClampPhysical(
+                        placed.X, placed.Y, placed.Width, placed.Height, work);
+                    if (clamped.X != placed.X || clamped.Y != placed.Y)
+                        WindowPlacement.MovePhysical(toast, clamped.X, clamped.Y);
+                    AppLog.Warn("Toast",
+                        $"提示已从屏外夹回工作区（目标 {work.X},{work.Y},{work.Width},{work.Height} 实际 {placed.X},{placed.Y},{placed.Width},{placed.Height}）");
+                }
             }
         }
     }

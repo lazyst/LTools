@@ -50,14 +50,53 @@ internal static class ScreenPlacement
     }
 
     /// <summary>
-    /// 同方向一组提示卡片的左上角坐标（DIP，最新的一张排在最前）。
-    /// 保持原 <c>ToastService.Reflow</c> 的语义：底部方向最新贴底往上堆，顶部方向最新贴顶往下堆。
+    /// 把物理矩形夹回目标显示器工作区（整块可见；比工作区还大时贴左上，不产生负坐标）。
+    /// 托盘菜单与提示卡片共用这一份物理夹取算法。
     /// </summary>
-    /// <param name="sizesNewestFirst">卡片尺寸（DIP，最新 → 最旧）。</param>
+    public static Int32Rect ClampPhysical(int left, int top, int width, int height, Int32Rect work)
+    {
+        int w = Math.Max(1, width);
+        int h = Math.Max(1, height);
+        int minLeft = work.X;
+        int minTop = work.Y;
+        int maxLeft = Math.Max(minLeft, work.X + work.Width - w);
+        int maxTop = Math.Max(minTop, work.Y + work.Height - h);
+        if (left > maxLeft) left = maxLeft;
+        if (left < minLeft) left = minLeft;
+        if (top > maxTop) top = maxTop;
+        if (top < minTop) top = minTop;
+        return new Int32Rect(left, top, w, h);
+    }
+
+    /// <summary>
+    /// 托盘右键菜单的物理左上角（光标处向右下展开，贴右 / 下边时向左上翻转，最后夹回工作区）。
+    /// 纯物理像素：<paramref name="work"/> 是该屏实时 <c>WorkBounds</c>，<paramref name="width"/><paramref name="height"/>
+    /// 是 popup 实际物理宽高；不读 WPF DIP、不依赖任何缓存 DPI 因子。
+    /// </summary>
+    public static Int32Rect PlaceContextMenuPhysical(Int32Rect work, int cursorX, int cursorY, int width, int height)
+    {
+        int w = Math.Max(1, width);
+        int h = Math.Max(1, height);
+        int left = cursorX;
+        int top = cursorY;
+
+        if (left + w > work.X + work.Width) left = work.X + work.Width - w;
+        if (top + h > work.Y + work.Height) top = work.Y + work.Height - h;
+
+        return ClampPhysical(left, top, w, h, work);
+    }
+
+    /// <summary>
+    /// 同方向一组提示卡片的左上角坐标（最新的一张排在最前）。
+    /// 保持原 <c>ToastService.Reflow</c> 的语义：底部方向最新贴底往上堆，顶部方向最新贴顶往下堆。
+    /// 纯函数与单位无关：<c>ToastService</c> 现在传**物理像素**（work = 实时 <c>WorkBounds</c>、
+    /// sizes = 窗口实际物理宽高、margin/gap = DIP × 目标屏实时缩放）。
+    /// </summary>
+    /// <param name="sizesNewestFirst">卡片尺寸（与 work 同单位，最新 → 最旧）。</param>
     /// <param name="position">六种贴边方向之一。</param>
-    /// <param name="workDip">目标显示器工作区（DIP）。</param>
-    /// <param name="margin">离工作区边距（DIP）。</param>
-    /// <param name="gap">卡片间距（DIP）。</param>
+    /// <param name="workDip">目标显示器工作区（与 sizes 同单位；生产传物理像素）。</param>
+    /// <param name="margin">离工作区边距（与 work 同单位）。</param>
+    /// <param name="gap">卡片间距（与 work 同单位）。</param>
     public static List<Point> ToastStack(
         IReadOnlyList<Size> sizesNewestFirst, ToastPosition position, Rect workDip,
         double margin = ToastMargin, double gap = ToastGap)

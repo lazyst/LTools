@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace CaptureOverlaySmoke;
@@ -165,8 +166,57 @@ internal static partial class Program
 
         menu.IsOpen = false;
         PumpFor(120);
-        SetCursorPos(960, 540);
         Check(exitCalls == 0 && triggerCalls == 0, "只悬停不点击，没有任何回调被执行");
+
+        // ---- 真右键接管路径（App 订阅 PreviewTrayContextMenuOpen 后调用 TrayMenu.OpenAtCursor）----
+        // 按实时物理光标弹出：popup 物理矩形必须完整在当前显示器工作区内，且贴着光标（右下自动向左上翻转）。
+        var openAtCursor = type.GetMethod("OpenAtCursor", TrayAny)!;
+        var (workPx, _) = PrimaryWorkArea(asm);
+        int cursorX = workPx.X + workPx.Width - 60;
+        int cursorY = workPx.Y + workPx.Height - 60;
+        SetCursorPos(cursorX, cursorY);
+        PumpFor(80);
+
+        openAtCursor.Invoke(tray, null);
+        PumpFor(240);
+        Check(menu.IsOpen, "托盘接管：OpenAtCursor 按物理光标打开菜单");
+        if (menu.IsOpen)
+        {
+            IntPtr popupHwnd = PresentationSource.FromVisual(menu) is HwndSource src ? src.Handle : IntPtr.Zero;
+            if (popupHwnd == IntPtr.Zero)
+            {
+                PumpFor(120);
+                popupHwnd = PresentationSource.FromVisual(menu) is HwndSource retry ? retry.Handle : IntPtr.Zero;
+            }
+            Check(popupHwnd != IntPtr.Zero, "托盘接管：popup HWND 已创建");
+            if (popupHwnd != IntPtr.Zero && GetWindowRect(popupHwnd, out WindowRect popupRect))
+            {
+                bool inside = popupRect.Left >= workPx.X && popupRect.Top >= workPx.Y
+                              && popupRect.Right <= workPx.X + workPx.Width
+                              && popupRect.Bottom <= workPx.Y + workPx.Height;
+                GetCursorPos(out POINT cursor);
+                bool nearCursor = cursor.X >= popupRect.Left - 4 && cursor.X <= popupRect.Right + 4
+                                  && cursor.Y >= popupRect.Top - 4 && cursor.Y <= popupRect.Bottom + 4;
+                Check(inside,
+                    $"托盘接管：菜单物理矩形不越出工作区（{popupRect.Left},{popupRect.Top},{popupRect.Right},{popupRect.Bottom}）"
+                    + $" work=({workPx.X},{workPx.Y},{workPx.X + workPx.Width},{workPx.Y + workPx.Height})");
+                Check(nearCursor, $"托盘接管：菜单贴近物理光标（{cursor.X},{cursor.Y}）");
+                bool nearTrayCorner = workPx.X + workPx.Width - popupRect.Right <= 4
+                                      && workPx.Y + workPx.Height - popupRect.Bottom <= 4;
+                Check(nearTrayCorner,
+                    $"托盘接管：右下弹出向左上翻转贴工作区右下（右差 {workPx.X + workPx.Width - popupRect.Right} 下差 {workPx.Y + workPx.Height - popupRect.Bottom}）");
+            }
+            else
+            {
+                Check(false, "托盘接管：读不到 popup 物理矩形");
+            }
+
+            menu.IsOpen = false;
+            PumpFor(150);
+            Check(!menu.IsOpen, "托盘接管：菜单可以正常关闭");
+        }
+
+        SetCursorPos(960, 540);
 
         configPathSet.Invoke(null, new object[] { oldConfigPath });
         (tray as IDisposable)?.Dispose();

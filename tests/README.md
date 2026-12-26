@@ -61,7 +61,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `recordsettings` | 录屏设置：设置页回显 / 改动落 `settings.json` / 归一 / 全局默认值进计划 |
 | `wgc` | WGC 抓屏：建会话耗时 / 合成器推帧速度（60Hz 色块）/ 每帧成本与对照 GDI / 通道顺序与坐标 / 越界回退 / 真 WGC 录制 + ffmpeg 解码 / 1080p60 成品时长验收（开不起来时打印原因并跳过） |
 | `keys` / `shortcuts` / `export` / `sound` / `captureEntry` / `releaseAction` | 键名 / 全局快捷键 / 导出 / 快门音 / 采集入口 / 释放动作 |
-| `tray` | 托盘菜单：顶层条目与顺序 / 截图项收进二级菜单 / 真鼠标悬停展开与移开收起 |
+| `tray` | 托盘菜单：顶层条目与顺序 / 截图项收进二级菜单 / 真鼠标悬停展开与移开收起 / 接管落位 `OpenAtCursor` 物理矩形不越出工作区且贴近物理光标 |
 | `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
 | `recapture` | 重新截图（原位重抓）：选区 / 标注 / 撤销栈保留 / 只换底图 / 覆盖层不进画面 |
 | `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 / B4 真鼠标划选（zoom 0.8·1.25 单击与拖动、合并行左右列、Shift 扩展、双击整行、拖出画布释放安全、译文选区） |
@@ -354,18 +354,25 @@ Ctrl+P 预览段（`Program.Preview.cs` `PreviewCtrlPSection`）用真键盘注�
 同段先按真 `Ctrl+F` 确认查找条仍打开并聚焦（既有快捷键无回归），并断言 `Key.ImeProcessed` 不触发预览切换、
 `PreviewCheck.ToolTip` 注明 `Ctrl+P`。
 
-### `DpiSmoke`（DPI / 显示变化：清单、进程感知、隐藏面板重算、提示物理落点）
+### `DpiSmoke`（DPI / 显示变化：清单、进程感知、隐藏面板重算、Toast 物理钉位与托盘菜单接管）
 
 ```powershell
 cd tests\DpiSmoke
-dotnet run                                # 16 条，约 3 秒
+dotnet run                                # 30 条，约 5 秒
 ```
 
 断言 Release 的 `UiHost.exe` / `LTools.ScriptHost.exe` 清单为 `asInvoker` + `PerMonitorV2`、测试进程 DPI 感知为
 PerMonitor；在临时数据根真开 `SuperPanelWindow`，按实时主屏（含 96/120/144/192 任意缩放）断言首次显示物理尺寸 =
 偏好 DIP × 目标屏缩放、整块在工作区内；隐藏后模拟 `VisualTreeHelper.SetRootDpi` 1.5 / 1.25 / 1.0 / 2.0 再显示，
-断言物理尺寸不漂移、不随 DPI 历史放大。再触发一条 `ToastService` 提示，断言卡片物理右边距 / 下边距 ≈ `12 × 主屏缩放`。
-纯逻辑（96/120/144/192 换算、负坐标副屏、面板居中、Toast 六方向堆叠、窗口夹取、DPI 历史不累积）在
+断言物理尺寸不漂移、不随 DPI 历史放大。再触发 `ToastService` 提示，断言卡片物理右边距 / 下边距 ≈ `12 × 主屏缩放`；
+**Toast DPI 失配回归**：`VisualTreeHelper.SetRootDpi` 把窗口模拟成 1.5 / 2.0（主屏 1.25），反射 `RequestReflow` 后
+`GetWindowRect` 仍完整在主屏工作区内、右下边距 ≈ `12 × 实时主屏缩放`（旧实现写 DIP `Left/Top` 会出屏）；
+再把窗口 `SetWindowPos` 移到屏外后 `RequestReflow` 断言被拉回；**多条 Toast 堆叠**断言两条互不重叠、都在工作区内、
+间距 ≈ `8 × 缩放`；**托盘菜单接管回归**：真 `TaskbarIcon` 挂 `PreviewTrayContextMenuOpen` 调 `TrayMenu.OpenAtCursor`，
+故意调用库的 `ShowContextMenu(new System.Drawing.Point(-99999, -99999))`，断言菜单仍被接管打开、popup HWND 物理矩形
+在光标所在显示器工作区内且贴近物理光标、能正常关闭（真实托盘图标的右键悬停交互由 `CaptureOverlaySmoke tray` 覆盖）。
+纯逻辑（96/120/144/192 换算、负坐标副屏、面板居中、Toast 六方向堆叠与物理边距/间距、物理 Toast 堆叠六方向、
+`PlaceContextMenuPhysical` 右下翻转/负坐标副屏/菜单大于工作区/任务栏换边、窗口夹取、DPI 历史不累积）在
 `LTools.exe --selftest --filter screen`。
 
 ### `DialogChromeSmoke`（弹窗统一呈现 + 录入框底部删除按钮）

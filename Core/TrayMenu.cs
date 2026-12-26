@@ -33,7 +33,7 @@ namespace LTools.Core;
 /// 「截图」二级菜单里，父项走 <see cref="MenuFx.Submenu"/>（悬停停留 260ms 展开，点了立即展开）。
 /// </para>
 /// </remarks>
-internal sealed class TrayMenu : IDisposable
+internal sealed partial class TrayMenu : IDisposable
 {
     private const double StatusDotSize = 9;
 
@@ -63,10 +63,12 @@ internal sealed class TrayMenu : IDisposable
         {
             if (_rebuildPending) Rebuild();
             Refresh();
+            PositionContextMenuPhysical();
         };
         Menu.Closed += (_, _) =>
         {
             if (_rebuildPending) Rebuild();
+            _placePending = false;
         };
 
         // 动作 / 配置变了（宿主写完 ui.json 会经链路触发执行器重读）：菜单标签与条目跟着刷新。

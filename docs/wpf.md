@@ -39,7 +39,8 @@
 - 所有窗口 / 提示定位统一走 `Native/Screens.cs`（`Screens.At` / `FromWindow` / `Primary` / `VirtualDesktopDip`）：
   每次实时 `MonitorFromPoint／MonitorFromWindow → GetMonitorInfo → GetDpiForMonitor(EFFECTIVE)` 得物理矩形、工作区、有效 DPI；
   `ScreenGeometry` 的 `WorkAreaDip / ToDip / ToPixels` 只用**该显示器自己的 Scale**，保留副屏负坐标。**不缓存屏幕矩形与比例**。
-- 纯落点算法只有一份：`Core/ScreenPlacement.cs`（面板居中夹取 `PlacePanelCentered`、Toast 六方向锚点与堆叠 `ToastStack`）
+- 纯落点算法只有一份：`Core/ScreenPlacement.cs`（面板居中夹取 `PlacePanelCentered`、Toast 六方向锚点与堆叠 `ToastStack`、
+  托盘菜单物理夹取 `PlaceContextMenuPhysical`、物理矩形夹回 `ClampPhysical`）
   与既有 `Core/HintPlacement.cs`（跟随鼠标提示翻边）、`WindowSizing.ClampPosition / ClampMovedPosition`（窗口整块 / 宽松夹取）。
 - **业务代码不再用 `SystemParameters.WorkArea / VirtualScreenLeft|Top|Width|Height` 做几何**：它们是进程级静态缓存、只代表主屏，
   DPI / 分辨率 / 任务栏变化或 System DPI Aware 进程下会和窗口实际标尺脱节（`--selftest --filter screen` 守纯逻辑；
@@ -50,6 +51,21 @@
   **每次 `Adopt / Show` 都按当前显示器强制重算**，显示后一帧物理钉位 / 重排（`WindowPlacement.ApplyPhysical`）幂等收敛。
 - 手动定位的覆盖层 / 提示 / 面板：用实时 `ScreenGeometry` 算**物理矩形**，`Show` 后经 `Views/WindowPlacement.cs`
   （`SetWindowPos`，不改 Z 序、不抢焦点）钉位；不要再用隐藏窗口的 `TransformFromDevice` 换算光标 / 物理工作区。
+- **Toast 物理钉位**：`ToastService.Reflow` 实时取 `Screens.Primary()` 的物理 `WorkBounds` 与 `Scale`
+  （主屏查询失败才退到光标所在屏），卡片物理尺寸优先 `WindowPlacement.PhysicalRect` 实际宽高
+  （无句柄才 `DIP × scale` 兜底并告警），边距 / 间距 = `12 / 8 DIP × scale`，沿用 `ScreenPlacement.ToastStack`
+  后经 `WindowPlacement.MovePhysical`（`SetWindowPos`）钉位；**不再写 `Window.Left/Top`**
+  （仅无 HWND 兜底）。移动后再按物理矩形校验，越出目标工作区就用 `ScreenPlacement.ClampPhysical` 夹回并记 `[Toast]` 告警；
+  保留 `DpiChanged / Loaded / DisplayWatcher / ShowAfterCapture` 重排，重排自身防重入。窗口自己的 WPF `DpiScale`
+  不参与最终定位（`tests/DpiSmoke` 注入窗口 1.5 / 2.0 失配回归）。
+- **托盘右键菜单不经 H.NotifyIcon 的 DPI 换算**：`App.BuildTray` 订阅 `_tray.PreviewTrayContextMenuOpen`，
+  `e.Handled = true` 跳过 `TaskbarIcon.ShowContextMenu` 的 `AbsolutePoint` + `ScaleWithDpi` 赋值，改由
+  `TrayMenu.OpenAtCursor()`：`Win32.GetCursorPos` 取实时物理光标 + `Screens.At` 取所在屏实时 `Scale / WorkBounds`，
+  先按 `cursor / scale` 给 `AbsolutePoint` DIP 初值落首帧，再取 popup HWND（`PresentationSource.FromVisual(Menu)`，
+  未就绪在 `Opened` / `DispatcherPriority.Loaded` 重试）、`SetForegroundWindow`，用
+  `ScreenPlacement.PlaceContextMenuPhysical` 算物理位置 + `SetWindowPos` 夹取（越右左移、越下上移，兼容负坐标副屏与任务栏换边）。
+  **不要调用库的 `ShowContextMenu`，也不要让静态 `DpiFactor / ScaleWithDpi` 参与任何最终定位**；
+  菜单条目 / 刷新 / 左键双击仍沿用 `TrayMenu` 与 H.NotifyIcon 原机制。
 - 多进程边界：跨进程坐标保持物理像素（`panel.show` 的 X/Y 由提权侧 `GetCursorPos` 取得）；DIP 换算只在窗口所在进程内按目标显示器实时做。
 - 进程 DPI 感知：`LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` 都声明 `PerMonitorV2`（见 `docs/build.md` §5）；
   新进程 / 新宿主必须带清单，不能靠被引用程序集的模块初始化器兜底。

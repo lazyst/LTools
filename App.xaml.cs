@@ -346,6 +346,14 @@ public partial class App : Application
         // 左键双击托盘图标：按设置 →「通用」的行为打开设置窗口（停上次页 / 跳指定页）。
         // 右键单击仍是上面的 ContextMenu，两者互不干扰；回调只读 AppState.TrayDoubleClick（零磁盘 IO）。
         _tray.TrayLeftMouseDoubleClick += (_, _) => ConfigHelper.OpenOnTrayDoubleClick();
+        // 右键菜单接管：H.NotifyIcon 的 ShowContextMenu 用启动时缓存的静态 DpiFactor 把光标折成 DIP，
+        // 显示拓扑切换（UU 远程退出等）后会错位；这里 e.Handled=true 跳过库的坐标换算，改由 TrayMenu
+        // 按实时物理光标 + 所在显示器工作区物理钉位。
+        _tray.PreviewTrayContextMenuOpen += (_, e) =>
+        {
+            e.Handled = true;
+            _trayMenu.OpenAtCursor();
+        };
         // ⚠️ 必须显式传 false：ForceCreate 的 enablesEfficiencyMode 默认 true，
         // 会把整个进程设为 IDLE 优先级 + EcoQoS（降频/调度到能效核）。
         // 本应用是全局低级键鼠钩子工具，实时性就是生命线——进程被降级后，长时间空闲再右键托盘图标时，

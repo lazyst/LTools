@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using H.NotifyIcon;
 using LTools.Config;
 using LTools.Core;
 
@@ -50,6 +51,7 @@ internal static class Program
             SetupTempPanel(configPath);
             panel = PanelSmoke();
             ToastSmoke();
+            TrayMenuSmoke();
             app.Shutdown(0);
             return Finish();
         }
@@ -131,8 +133,8 @@ internal static class Program
 
         show.Invoke(null, new object?[]
         {
-            "DPI 冒烟提示", "提示", 2000,
-            Enum.Parse(kind, "info"), null, null, null, Enum.Parse(pos, "bottomRight"),
+            "DPI 冒烟提示", "提示", 8000,
+            Enum.Parse(kind, "info"), "dpi-base", null, null, Enum.Parse(pos, "bottomRight"),
         });
         Pump(350);
 
@@ -141,14 +143,178 @@ internal static class Program
 
         ScreenRect screen = PrimaryScreen();
         RectI rect = RectOf(toastWindow);
-        int margin = (int)Math.Round(12 * (screen.Dpi / 96.0));
+        int margin = (int)Math.Round(12 * screen.Scale);
         int rightGap = screen.Work.R - rect.R;
         int bottomGap = screen.Work.B - rect.B;
         Check("提示卡片：贴主屏工作区右下（物理边距 = 12×缩放）",
             Math.Abs(rightGap - margin) <= 4 && Math.Abs(bottomGap - margin) <= 4,
             $"右距 {rightGap} 下距 {bottomGap}，期望约 {margin}");
-        try { toastWindow.Close(); } catch { }
+
+        // 回归：窗口 WPF DPI 落后 / 领先于目标屏实时 DPI（1.5 / 2.0 对 1.25）时，
+        // 旧实现写 Left/Top（DIP）会被窗口 DPI 换算到屏外；物理钉位必须仍贴主屏右下工作区。
+        foreach (double fakeScale in new[] { 1.5, 2.0 })
+        {
+            VisualTreeHelper.SetRootDpi(toastWindow, new DpiScale(fakeScale, fakeScale));
+            toastWindow.UpdateLayout();
+            Pump(40);
+            InvokeStatic(toast, "RequestReflow");
+            Pump(120);
+
+            RectI mismatched = RectOf(toastWindow);
+            int gapR = screen.Work.R - mismatched.R;
+            int gapB = screen.Work.B - mismatched.B;
+            Check($"Toast DPI 失配（窗口 {fakeScale:0.00} / 主屏 {screen.Scale:0.###}）：完整在工作区内",
+                Inside(mismatched, screen.Work),
+                $"rect=({mismatched.L},{mismatched.T},{mismatched.W},{mismatched.H}) work=({screen.Work.L},{screen.Work.T},{screen.Work.W},{screen.Work.H})");
+            Check($"Toast DPI 失配（窗口 {fakeScale:0.00}）：右下边距 = 12×实时主屏缩放",
+                Math.Abs(gapR - margin) <= 4 && Math.Abs(gapB - margin) <= 4,
+                $"右距 {gapR} 下距 {gapB}，期望约 {margin}");
+        }
+
+        // 回归：窗口被挪到屏外后 RequestReflow 必须物理拉回工作区。
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(toastWindow).Handle;
+            SetWindowPos(hwnd, IntPtr.Zero, screen.Work.R + 600, screen.Work.B + 600, 0, 0,
+                0x0001 | 0x0004 | 0x0010); // NOSIZE | NOZORDER | NOACTIVATE
+            Pump(30);
+            InvokeStatic(toast, "RequestReflow");
+            Pump(120);
+            RectI pulled = RectOf(toastWindow);
+            int gapR = screen.Work.R - pulled.R;
+            int gapB = screen.Work.B - pulled.B;
+            Check("Toast 被移到屏外后 RequestReflow：完整拉回主屏工作区并贴右下边距",
+                Inside(pulled, screen.Work) && Math.Abs(gapR - margin) <= 4 && Math.Abs(gapB - margin) <= 4,
+                $"rect=({pulled.L},{pulled.T},{pulled.W},{pulled.H}) 右距 {gapR} 下距 {gapB}");
+        }
+        catch (Exception ex) { Fail("Toast 屏外拉回：" + ex.Message); }
+
+        Call(toast, "Close", new object?[] { "dpi-base" });
+        Pump(180);
+
+        // 多条同方向 Toast 堆叠：都在主屏工作区内、互不重叠、边距 / 间距按实时缩放。
+        show.Invoke(null, new object?[]
+        {
+            "堆叠 1", "提示", 8000,
+            Enum.Parse(kind, "info"), "dpi-stack-1", null, null, Enum.Parse(pos, "bottomRight"),
+        });
+        show.Invoke(null, new object?[]
+        {
+            "堆叠 2", "提示", 8000,
+            Enum.Parse(kind, "info"), "dpi-stack-2", null, null, Enum.Parse(pos, "bottomRight"),
+        });
+        Pump(350);
+        var stack = Application.Current?.Windows.OfType<Window>()
+            .Where(w => w.IsVisible && w.GetType().Name == "ToastWindow")
+            .Select(RectOf).OrderBy(r => r.T).ToList() ?? new List<RectI>();
+        Check($"多条 Toast 堆叠：出现 2 条（实际 {stack.Count}）", stack.Count == 2);
+        if (stack.Count == 2)
+        {
+            RectI upper = stack[0];
+            RectI lower = stack[1];
+            int gap = lower.T - upper.B;
+            Check("多条 Toast 堆叠：两条都完整在主屏工作区内",
+                Inside(upper, screen.Work) && Inside(lower, screen.Work));
+            Check("多条 Toast 堆叠：两条互不重叠且间距 ≈ 8×缩放",
+                gap >= -1 && Math.Abs(gap - (int)Math.Round(8 * screen.Scale)) <= 4,
+                $"间距 {gap}，期望约 {Math.Round(8 * screen.Scale)}");
+            Check("多条 Toast 堆叠：最新一条贴主屏工作区右下",
+                Math.Abs(screen.Work.R - lower.R - margin) <= 4 &&
+                Math.Abs(screen.Work.B - lower.B - margin) <= 4,
+                $"右距 {screen.Work.R - lower.R} 下距 {screen.Work.B - lower.B}");
+        }
+        Call(toast, "Close", new object?[] { "dpi-stack-1" });
+        Call(toast, "Close", new object?[] { "dpi-stack-2" });
+        Pump(180);
     }
+
+    /// <summary>
+    /// 托盘菜单接管回归：真 TaskbarIcon 走库的 <c>ShowContextMenu(Point)</c>（故意传 -99999 模拟库的
+    /// 过期 DpiFactor 算出的错误坐标），断言 Preview 接管后菜单在实时光标所在显示器工作区内且贴近光标。
+    /// </summary>
+    private static void TrayMenuSmoke()
+    {
+        ScreenRect screen = PrimaryScreen();
+        int cursorX = screen.Work.R - 80;
+        int cursorY = screen.Work.B - 80;
+        GetCursorPos(out POINT old);
+        Type trayMenuType = Lt.GetType("LTools.Core.TrayMenu", true)!;
+        object? trayMenu = null;
+        TaskbarIcon? icon = null;
+        try
+        {
+            SetCursorPos(cursorX, cursorY);
+            Pump(60);
+            if (GetCursorPos(out POINT now))
+            {
+                cursorX = now.X;
+                cursorY = now.Y;
+            }
+
+            trayMenu = Activator.CreateInstance(trayMenuType, Any, null,
+                new object?[] { (Action)(() => { }), (Action)(() => { }) }, null);
+            var menu = (System.Windows.Controls.ContextMenu)trayMenuType
+                .GetProperty("Menu", Any)!.GetValue(trayMenu)!;
+            var openAtCursor = trayMenuType.GetMethod("OpenAtCursor", Any)!;
+
+            icon = new TaskbarIcon { ContextMenu = menu };
+            icon.PreviewTrayContextMenuOpen += (_, e) =>
+            {
+                e.Handled = true;
+                openAtCursor.Invoke(trayMenu, null);
+            };
+
+            icon.ShowContextMenu(new System.Drawing.Point(-99999, -99999));
+            Pump(260);
+
+            Check("托盘菜单接管：库 ShowContextMenu(-99999) 仍被接管打开", menu.IsOpen);
+            if (menu.IsOpen)
+            {
+                bool ready = PresentationSource.FromVisual(menu) is HwndSource probe && probe.Handle != IntPtr.Zero;
+                if (!ready)
+                {
+                    // 给 popup 一帧机会完成 HWND 创建。
+                    Pump(120);
+                }
+
+                IntPtr hwnd = PresentationSource.FromVisual(menu) is HwndSource src ? src.Handle : IntPtr.Zero;
+                Check("托盘菜单接管：popup HWND 已创建", hwnd != IntPtr.Zero);
+                if (hwnd != IntPtr.Zero)
+                {
+                    ScreenRect atCursor = ReadScreen(MonitorFromPoint(new POINT { X = cursorX, Y = cursorY }, 2)) ?? screen;
+                    RectI menuRect = RectOfHwnd(hwnd);
+                    bool inside = Inside(menuRect, atCursor.Work);
+                    bool nearCursor = cursorX >= menuRect.L - 4 && cursorX <= menuRect.R + 4 &&
+                                      cursorY >= menuRect.T - 4 && cursorY <= menuRect.B + 4;
+                    Check("托盘菜单接管：popup 物理矩形在工作区内", inside,
+                        $"rect=({menuRect.L},{menuRect.T},{menuRect.W},{menuRect.H}) work=({atCursor.Work.L},{atCursor.Work.T},{atCursor.Work.W},{atCursor.Work.H})");
+                    Check("托盘菜单接管：popup 贴近物理光标（错误坐标未生效）", nearCursor,
+                        $"cursor=({cursorX},{cursorY}) rect=({menuRect.L},{menuRect.T},{menuRect.W},{menuRect.H})");
+
+                    menu.IsOpen = false;
+                    Pump(120);
+                    Check("托盘菜单接管：菜单可正常关闭", !menu.IsOpen);
+                }
+                else
+                {
+                    try { menu.IsOpen = false; } catch { }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail("托盘菜单接管回归：" + ex.Message);
+        }
+        finally
+        {
+            try { icon?.Dispose(); } catch { }
+            try { (trayMenu as IDisposable)?.Dispose(); } catch { }
+            SetCursorPos(old.X, old.Y);
+        }
+    }
+
+    private static object? InvokeStatic(Type type, string name) =>
+        type.GetMethod(name, Any)!.Invoke(null, null);
 
     private static void CheckManifests()
     {
@@ -201,9 +367,10 @@ internal static class Program
             dpi);
     }
 
-    private static RectI RectOf(Window w)
+    private static RectI RectOf(Window w) => RectOfHwnd(new WindowInteropHelper(w).Handle);
+
+    private static RectI RectOfHwnd(IntPtr hwnd)
     {
-        IntPtr hwnd = new WindowInteropHelper(w).Handle;
         if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out RECT r)) return default;
         return new RectI(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
     }
@@ -299,6 +466,9 @@ internal static class Program
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
     [DllImport("shcore.dll")] private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();

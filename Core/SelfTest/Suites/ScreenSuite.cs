@@ -20,6 +20,8 @@ internal static class ScreenSuite
         cases.Add(new("screen", "窗口夹取：整块/宽松夹取在不同缩放与工作区下保持既有语义", WindowClamping));
         cases.Add(new("screen", "DPI 历史不累积：同一 DIP 尺寸经过 96→144→192→96 物理尺寸只跟当前 DPI 走", DpiHistoryNoAccumulation));
         cases.Add(new("screen", "进程 DPI 感知：当前进程 PerMonitorAware，UiHost 清单 asInvoker + PerMonitorV2（若随包构建）", ProcessAwareness));
+        cases.Add(new("screen", "物理提示堆叠：96/120/144/192、六方向、物理边距 12×scale / 间距 8×scale、负坐标副屏", PhysicalToastStacking));
+        cases.Add(new("screen", "托盘菜单物理夹取：右下翻转、负坐标副屏、菜单大于工作区、任务栏换边", ContextMenuPlacement));
     }
 
     private static ScreenGeometry Screen(int left, int top, int w, int h, int workLeft, int workTop, int workW, int workH, uint dpi) =>
@@ -184,6 +186,124 @@ internal static class ScreenSuite
             Check.True(Near(trackedDipW, panelDipW, 0.01) && Near(trackedDipH, panelDipH, 0.01),
                 $"DPI {dpi}：物理→DIP 回到偏好 DIP 不膨胀");
         }
+    }
+
+    private static void PhysicalToastStacking()
+    {
+        // ToastService 现在传物理像素：工作区 = WorkBounds，卡片尺寸 = 实际物理宽高，边距/间距 = DIP × 目标屏缩放。
+        foreach (uint dpi in new uint[] { 96, 120, 144, 192 })
+        {
+            double scale = dpi / 96.0;
+            var screen = Screen(0, 0, 1920, 1080, 0, 0, 1920, 1020, dpi);
+            Int32Rect workPx = screen.WorkBounds;
+            var area = new Rect(workPx.X, workPx.Y, workPx.Width, workPx.Height);
+            double margin = ScreenPlacement.ToastMargin * scale;
+            double gap = ScreenPlacement.ToastGap * scale;
+            var newer = new Size(Math.Round(380 * scale), Math.Round(100 * scale));
+            var older = new Size(Math.Round(380 * scale), Math.Round(80 * scale));
+            var sizes = new[] { newer, older };
+
+            foreach (ToastPosition position in Enum.GetValues<ToastPosition>())
+            {
+                List<Point> spots = ScreenPlacement.ToastStack(sizes, position, area, margin, gap);
+                Point first = spots[0];
+                Point second = spots[1];
+                bool top = position is ToastPosition.topLeft or ToastPosition.topCenter or ToastPosition.topRight;
+                bool left = position is ToastPosition.bottomLeft or ToastPosition.topLeft;
+                bool center = position is ToastPosition.bottomCenter or ToastPosition.topCenter;
+
+                // 边距 = 12×scale（允许 1px 取整差）。
+                if (left)
+                    Check.True(Near(first.X, workPx.X + margin, 1.0), $"{dpi} DPI {position}：左边距 = 12×scale");
+                else if (center)
+                    Check.True(Near(first.X + newer.Width / 2, workPx.X + workPx.Width / 2.0, 1.0),
+                        $"{dpi} DPI {position}：水平居中");
+                else
+                    Check.True(Near(first.X + newer.Width, workPx.X + workPx.Width - margin, 1.0),
+                        $"{dpi} DPI {position}：右边距 = 12×scale");
+
+                if (top)
+                {
+                    Check.True(Near(first.Y, workPx.Y + margin, 1.0), $"{dpi} DPI {position}：上边距 = 12×scale");
+                    Check.True(Near(second.Y - (first.Y + newer.Height), gap, 1.0),
+                        $"{dpi} DPI {position}：旧卡向下堆、间距 = 8×scale");
+                }
+                else
+                {
+                    Check.True(Near(first.Y + newer.Height, workPx.Y + workPx.Height - margin, 1.0),
+                        $"{dpi} DPI {position}：下边距 = 12×scale");
+                    Check.True(Near(first.Y - (second.Y + older.Height), gap, 1.0),
+                        $"{dpi} DPI {position}：旧卡向上堆、间距 = 8×scale");
+                }
+            }
+        }
+
+        // 负坐标副屏 + 任务栏换边：工作区从 -1920 开始，物理锚点仍贴该屏工作区。
+        var negWork = new Int32Rect(-1920, 40, 1920, 980);
+        var negArea = new Rect(negWork.X, negWork.Y, negWork.Width, negWork.Height);
+        List<Point> negBr = ScreenPlacement.ToastStack(new[] { new Size(475, 125) },
+            ToastPosition.bottomRight, negArea, 12 * 1.25, 8 * 1.25);
+        Check.True(Near(negBr[0].X + 475, negWork.X + negWork.Width - 15, 1.0) &&
+                   Near(negBr[0].Y + 125, negWork.Y + negWork.Height - 15, 1.0),
+            "负坐标副屏 125%：右下物理边距 = 12×1.25");
+        List<Point> negTl = ScreenPlacement.ToastStack(new[] { new Size(475, 125) },
+            ToastPosition.topLeft, negArea, 12 * 1.25, 8 * 1.25);
+        Check.True(Near(negTl[0].X, negWork.X + 15, 1.0) && Near(negTl[0].Y, negWork.Y + 15, 1.0),
+            "负坐标副屏 125%：左上物理边距 = 12×1.25");
+    }
+
+    private static void ContextMenuPlacement()
+    {
+        var work = new Int32Rect(0, 0, 1920, 1020);
+
+        // 普通位置：从光标向右下展开。
+        Check.Equal(new Int32Rect(100, 120, 240, 300),
+            ScreenPlacement.PlaceContextMenuPhysical(work, 100, 120, 240, 300),
+            "光标在左上：菜单从光标向右下展开");
+
+        // 右下托盘：越右 / 越下，向左上翻回工作区右下角。
+        Int32Rect tray = ScreenPlacement.PlaceContextMenuPhysical(work, 1900, 1000, 240, 320);
+        Check.Equal(new Int32Rect(1920 - 240, 1020 - 320, 240, 320), tray,
+            "右下托盘：向左上展开贴工作区右下");
+
+        // 负坐标副屏：留在副屏工作区内，不跑回主屏。
+        var leftWork = new Int32Rect(-1920, 0, 1920, 1020);
+        Int32Rect neg = ScreenPlacement.PlaceContextMenuPhysical(leftWork, -10, 1000, 240, 320);
+        Check.Equal(new Int32Rect(-240, 1020 - 320, 240, 320), neg,
+            "负坐标副屏右下：整块留在副屏工作区");
+        Check.True(neg.X >= leftWork.X && neg.X + neg.Width <= leftWork.X + leftWork.Width &&
+                   neg.Y >= leftWork.Y && neg.Y + neg.Height <= leftWork.Y + leftWork.Height,
+            "负坐标副屏：菜单矩形完整在副屏工作区内");
+
+        // 菜单大于工作区：贴左上，不产生负宽高 / 越界左上。
+        var small = new Int32Rect(0, 0, 500, 400);
+        Int32Rect huge = ScreenPlacement.PlaceContextMenuPhysical(small, 250, 200, 800, 600);
+        Check.Equal(new Int32Rect(0, 0, 800, 600), huge, "菜单大于工作区：贴左上且尺寸不小于 1");
+
+        // 任务栏换到顶部：工作区 y=40，光标贴近顶部向下展开不越出工作区。
+        var topBar = new Int32Rect(0, 40, 1920, 980);
+        Int32Rect top = ScreenPlacement.PlaceContextMenuPhysical(topBar, 1910, 1015, 240, 320);
+        Check.Equal(new Int32Rect(1920 - 240, 1020 - 320, 240, 320), top,
+            "顶部任务栏：越右越下仍夹回工作区右下");
+        Int32Rect topEdge = ScreenPlacement.PlaceContextMenuPhysical(topBar, 10, 45, 240, 320);
+        Check.Equal(new Int32Rect(10, 45, 240, 320), topEdge,
+            "顶部任务栏：工作区从 y=40 起，光标在 45 向下展开不压上沿");
+        Int32Rect topClamp = ScreenPlacement.PlaceContextMenuPhysical(topBar, 10, 20, 240, 320);
+        Check.Equal(new Int32Rect(10, 40, 240, 320), topClamp,
+            "顶部任务栏：光标在工作区上沿之外时夹回 y=40");
+
+        // 任务栏换到左侧：工作区 x=60，光标贴左仍留在工作区内。
+        var leftBar = new Int32Rect(60, 0, 1860, 1020);
+        Int32Rect left = ScreenPlacement.PlaceContextMenuPhysical(leftBar, 62, 1000, 240, 320);
+        Check.Equal(new Int32Rect(62, 1020 - 320, 240, 320), left,
+            "左侧任务栏：贴左光标仍完整在工作区内");
+        Int32Rect leftOut = ScreenPlacement.PlaceContextMenuPhysical(leftBar, 40, 100, 240, 320);
+        Check.Equal(new Int32Rect(60, 100, 240, 320), leftOut,
+            "左侧任务栏：光标在工作区外时夹回工作区左缘");
+
+        Check.Equal(new Int32Rect(10, 20, 240, 300),
+            ScreenPlacement.ClampPhysical(10, 20, 240, 300, work),
+            "物理夹取：已完整在工作区内时位置不变");
     }
 
     private static void ProcessAwareness()
