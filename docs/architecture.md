@@ -146,7 +146,7 @@ trash/<时间戳>/      删除的动作 / 操作指南 / 孤儿文件 / 速记�
 ai/                 令牌、审计、知识包
 api/                本地接口的配置、令牌、审计（永不进备份）
 share/              共享清单 items.json + received.json、files/、inbox/
-backups/            ltools.backupNow 没指定目标时的默认导出目录（不进备份）
+backups/            ltools.backupNow 默认导出目录（backups/LTools-backup-*.ltbak）+ 导入旧数据组（backups/import/<时间戳-短id>/<域>；不进备份，设置页可管理）
 ui-host/            intent.txt
 ocr-models/         需下载的 OCR 模型
 ```

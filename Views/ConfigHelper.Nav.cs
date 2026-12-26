@@ -454,6 +454,7 @@ public partial class ConfigHelperWindow
             PopulateQuickSearch();
             _initializing = false;
         }
+        if (tag == "backup") RefreshImportBackupList();
         if (tag == "browser") PopulateBrowser();
         if (tag == "link-translation")
         {

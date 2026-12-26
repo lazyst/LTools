@@ -133,6 +133,7 @@ public partial class ConfigHelperWindow : Window
         _navPersistTimer.Tick += (_, _) => { _navPersistTimer.Stop(); FlushNavPersist(); };
 
         InitLogAutoScroll();
+        InitBackupPage();
         PopulateAbout();
         // 「动作管理 / 终端路径 / 日志设置」的回填延后到页面真正可见时：下面排到 Background 的
         // ApplyNavPage(startupNav) 会按启动页调用对应的 Populate*，用户中途切页也由 ApplyNavPage 补。

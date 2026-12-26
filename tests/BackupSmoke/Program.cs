@@ -251,6 +251,7 @@ internal static class Program
     {
         if (!File.Exists(archivePath))
             throw new FileNotFoundException("备份文件不存在", archivePath);
+        HashSet<string> includes = ReadArchiveIncludes(archivePath);
         Directory.CreateDirectory(targetRoot);
         BuildOldTarget(targetRoot);
 
@@ -330,7 +331,7 @@ internal static class Program
                 AwaitTask(CallInstance(settings, "RefreshAfterBackupImportAsync"), 15000);
                 Pump(450);   // 等过旧的 300ms 导航防抖，确认它没有把旧 ui.json 写回来
 
-                AssertArchiveRestored(archivePath, targetRoot);
+                AssertArchiveRestored(archivePath, targetRoot, includes);
                 PanelFile panelOnDisk = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
                 SettingsFile settingsOnDisk = ReadJson<SettingsFile>(Path.Combine(targetRoot, "configs", "settings.json"));
                 Check("导入后 panel.json 全局场景数", panelOnDisk.Panel?.Global.Scenes.Count == scenes,
@@ -424,16 +425,164 @@ internal static class Program
                 Check("导入后本机 worker.token 保持原值",
                     File.ReadAllText(Path.Combine(targetRoot, "state", "worker.token")).Trim() == OldToken);
 
-                // 旧数据留了 .bak-，导入后各应还原目录都在
-                Check("旧配置留有 .bak- 备份",
-                    Directory.GetDirectories(targetRoot, "configs.bak-*").Length == 1);
-                Check("旧动作留有 .bak- 备份",
-                    Directory.GetDirectories(targetRoot, "actions.bak-*").Length == 1);
-                Check("旧指南/采集/贴图也整体替换且留 .bak-",
-                    Directory.GetDirectories(targetRoot, "guides.bak-*").Length == 1
-                    && Directory.GetDirectories(targetRoot, "captures.bak-*").Length == 1
-                    && Directory.GetDirectories(targetRoot, "pins.bak-*").Length == 1);
+                // 旧数据统一归组到 backups/import/<组>/，数据根不再散落 .bak-*
+                string backupGroup = StrProp(result, "BackupGroup");
+                string importRoot = Path.Combine(targetRoot, "backups", "import");
+                string groupDir = Path.Combine(importRoot, backupGroup);
+                Check("导入结果带导入备份组名", backupGroup.Length > 0, backupGroup);
+                Check("旧数据统一备份到 backups/import/<组>/",
+                    Directory.Exists(groupDir), groupDir);
+                var expectedFolders = new List<string> { "configs" };
+                if (includes.Contains("actions")) expectedFolders.Add("actions");
+                if (includes.Contains("resources")) expectedFolders.Add("resources");
+                if (includes.Contains("notes")) expectedFolders.Add("速记");
+                if (includes.Contains("guides")) expectedFolders.Add("guides");
+                if (includes.Contains("staging")) expectedFolders.Add("staging");
+                if (includes.Contains("state")) expectedFolders.Add("state");
+                if (includes.Contains("subactions")) expectedFolders.Add("subactions");
+                if (includes.Contains("captures")) expectedFolders.Add("captures");
+                if (includes.Contains("pins")) expectedFolders.Add("pins");
+                if (includes.Contains("icons")) expectedFolders.Add("icons");
+                Check("备份组内包含清单声明的全部旧域目录",
+                    expectedFolders.All(f => Directory.Exists(Path.Combine(groupDir, f))),
+                    string.Join(",", expectedFolders.Where(f => !Directory.Exists(Path.Combine(groupDir, f)))));
+                foreach (string folder in new[] { "guides", "captures", "pins" })
+                {
+                    if (expectedFolders.Contains(folder))
+                        Check($"旧 {folder} 整体替换并归入同一备份组", Directory.Exists(Path.Combine(groupDir, folder)));
+                }
+                Check("数据根不再散落 .bak-* 目录", Directory.GetDirectories(targetRoot, "*.bak-*").Length == 0);
                 Check("没有残留 .import-* 临时目录", Directory.GetDirectories(targetRoot, "*.import-*").Length == 0);
+
+                // 重新打开设置窗停在「备份与恢复」页：验证导入备份持久化与本页管理列表 / 打开 / 删除确认 / 刷新
+                var backupSettings = new ConfigHelperWindow(Path.Combine(targetRoot, "LTools.json"))
+                {
+                    ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000,
+                };
+                backupSettings.Show();
+                Pump(200);
+                var windowType = typeof(ConfigHelperWindow);
+                PropertyInfo launcherProp = windowType.GetProperty("BackupFolderLauncher", Any)!;
+                var openedPaths = new List<string>();
+                try
+                {
+                    backupSettings.NavigateTo("backup");
+                    Pump(250);
+                    backupSettings.UpdateLayout();
+                    var importList = (ListBox)backupSettings.FindName("BackupImportList")!;
+                    var importSummary = (TextBlock)backupSettings.FindName("BackupImportSummaryText")!;
+                    var importEmpty = (TextBlock)backupSettings.FindName("BackupImportEmptyText")!;
+                    var openFolderButton = (Button)backupSettings.FindName("BackupOpenFolderButton")!;
+                    var refreshImpButton = (Button)backupSettings.FindName("BackupImportRefreshButton")!;
+                    var emptyImpButton = (Button)backupSettings.FindName("BackupImportEmptyButton")!;
+                    Check("设置页导入备份列表显示刚生成的一组", importList.Items.Count == 1,
+                        $"rows={importList.Items.Count}");
+                    Check("导入备份摘要显示组数与大小",
+                        importSummary.Text.Contains("共 1 组") && importSummary.Text.Contains("B"),
+                        importSummary.Text);
+                    Check("有导入备份时空状态提示隐藏", importEmpty.Visibility == Visibility.Collapsed);
+                    Check("有导入备份时「清空全部导入备份」可用", emptyImpButton.IsEnabled);
+                    if (importList.Items.Count > 0)
+                    {
+                        object row = importList.Items[0]!;
+                        string rowName = StrProp(row, "Name");
+                        string rowMeta = StrProp(row, "Meta");
+                        string rowTitle = StrProp(row, "Title");
+                        string rowFull = StrProp(row, "FullPath");
+                        string expectedSource = Path.GetFileName(archivePath);
+                        Check("列表行对应本次导入备份组", rowName == backupGroup, rowName);
+                        Check("列表行显示时间与组名", rowTitle.Contains(backupGroup) && rowTitle.Contains("-"),
+                            rowTitle);
+                        Check("列表行显示来源与包含域",
+                            rowMeta.Contains(expectedSource) && rowMeta.Contains("配置") && rowMeta.Contains("动作"),
+                            rowMeta);
+                        Check("列表行路径指向统一备份组", SamePath(rowFull, groupDir), rowFull);
+                    }
+
+                    launcherProp.SetValue(null, (Action<string>)(p => openedPaths.Add(p)));
+                    openFolderButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump(60);
+                    Check("「打开备份位置」打开 backups/import 统一目录",
+                        openedPaths.Count == 1 && SamePath(openedPaths[0], importRoot),
+                        openedPaths.Count == 0 ? "(未调用)" : openedPaths[0]);
+
+                    backupSettings.UpdateLayout();
+                    object firstRow = importList.Items[0]!;
+                    Button? rowOpen = FindRowButton(importList, firstRow, "打开");
+                    Check("导入备份行内有「打开」按钮", rowOpen != null);
+                    if (rowOpen != null)
+                    {
+                        rowOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Pump(60);
+                        Check("行内「打开」定位到该组备份目录",
+                            openedPaths.Count >= 2 && SamePath(openedPaths[^1], groupDir),
+                            openedPaths.Count == 0 ? "(未调用)" : openedPaths[^1]);
+                    }
+
+                    // 外部新增一组后点「刷新」：列表出现两组且最新在前
+                    string extraName = "20990101-000000-smoke";
+                    string extraDir = Path.Combine(importRoot, extraName);
+                    WriteText(Path.Combine(extraDir, "configs", "x.json"), "x");
+                    refreshImpButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump(120);
+                    backupSettings.UpdateLayout();
+                    Check("点「刷新」后列表显示新增的导入备份组",
+                        importList.Items.Count == 2, $"rows={importList.Items.Count}");
+                    if (importList.Items.Count == 2)
+                    {
+                        object extraRow = importList.Items[0]!;
+                        Check("新增组按时间排在最前", StrProp(extraRow, "Name") == extraName,
+                            StrProp(extraRow, "Name"));
+
+                        // 删除：取消确认不删；确认后删除并刷新列表
+                        backupSettings.UpdateLayout();
+                        Button? delExtra = FindRowButton(importList, extraRow, "删除");
+                        Check("导入备份行内有「删除」按钮", delExtra != null);
+                        if (delExtra != null)
+                        {
+                            bool cancelSeen = false, dangerOk = false, messageOk = false;
+                            ClickWithConfirm(delExtra, "CancelBtn", dlg =>
+                            {
+                                cancelSeen = true;
+                                var okBtn = (Button)dlg.FindName("OkBtn")!;
+                                dangerOk = okBtn.Content?.ToString() == "删除"
+                                           && Equals(okBtn.Style, dlg.TryFindResource("BtnDanger"));
+                                string msg = ((TextBlock)dlg.FindName("MessageText")!).Text;
+                                messageOk = msg.Contains(extraName) && msg.Contains("无法恢复");
+                            });
+                            Check("删除导入备份先弹危险确认框",
+                                cancelSeen && dangerOk && messageOk,
+                                $"seen={cancelSeen} danger={dangerOk} msg={messageOk}");
+                            Check("取消删除后列表与目录都保留",
+                                importList.Items.Count == 2 && Directory.Exists(extraDir),
+                                $"rows={importList.Items.Count} exists={Directory.Exists(extraDir)}");
+
+                            backupSettings.UpdateLayout();
+                            Button? delExtra2 = FindRowButton(importList, extraRow, "删除");
+                            ClickWithConfirm(delExtra2, "OkBtn");
+                            Check("确认删除后目录删除、列表刷新为 1 组",
+                                !Directory.Exists(extraDir) && importList.Items.Count == 1,
+                                $"exists={Directory.Exists(extraDir)} rows={importList.Items.Count}");
+                            Check("删除后摘要更新为 1 组",
+                                importSummary.Text.Contains("共 1 组"), importSummary.Text);
+                        }
+                    }
+
+                    // 路径不存在时打开返回失败并给出可读提示
+                    var tryOpen = windowType.GetMethod("TryOpenBackupFolder", Any)!;
+                    object?[] missingArgs = { Path.Combine(importRoot, "not-exist"), null };
+                    bool missingOpened = (bool)tryOpen.Invoke(null, missingArgs)!;
+                    string missingError = (string?)missingArgs[1] ?? "";
+                    Check("备份目录不存在时打开返回失败并提示",
+                        !missingOpened && missingError.Contains("不存在"), missingError);
+                    CaptureWindow(backupSettings, external ? "settings-backup-external.png" : "settings-backup.png");
+                }
+                finally
+                {
+                    launcherProp.SetValue(null, null);
+                    try { backupSettings.Close(); } catch { }
+                    Pump(120);
+                }
 
                 // 设置窗快照留存
                 if (settings.IsVisible) CaptureWindow(settings, external ? "settings-after-external.png" : "settings-after.png");
@@ -492,7 +641,7 @@ internal static class Program
 
     // ============ 断言：备份内每个文件都已逐字节还到数据根 ============
 
-    private static void AssertArchiveRestored(string archivePath, string targetRoot)
+    private static void AssertArchiveRestored(string archivePath, string targetRoot, HashSet<string> includes)
     {
         using ZipArchive zip = ZipFile.OpenRead(archivePath);
         int files = 0, mismatches = 0, missing = 0;
@@ -513,12 +662,41 @@ internal static class Program
         }
         Check("备份内全部文件逐字节还到临时数据根", missing == 0 && mismatches == 0,
             $"files={files} missing={missing} mismatch={mismatches}");
-        Check("旧默认动作内容已移除",
-            !File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
-        Check("旧指南标记已移除", !Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
-        Check("旧采集/贴图标记已移除",
-            !Directory.Exists(Path.Combine(targetRoot, "captures", "old"))
-            && !Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
+        if (includes.Contains("actions"))
+            Check("旧默认动作内容已移除",
+                !File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
+        else
+            Check("备份未包含 actions，旧动作保持不动",
+                File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
+        if (includes.Contains("guides"))
+            Check("旧指南标记已移除", !Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
+        else
+            Check("备份未包含 guides，旧指南保持不动",
+                Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
+        if (includes.Contains("captures"))
+            Check("旧采集标记已移除", !Directory.Exists(Path.Combine(targetRoot, "captures", "old")));
+        else
+            Check("备份未包含 captures，旧采集保持不动",
+                Directory.Exists(Path.Combine(targetRoot, "captures", "old")));
+        if (includes.Contains("pins"))
+            Check("旧贴图标记已移除", !Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
+        else
+            Check("备份未包含 pins，旧贴图保持不动",
+                Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
+    }
+
+    private static HashSet<string> ReadArchiveIncludes(string archivePath)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(archivePath);
+        ZipArchiveEntry entry = zip.GetEntry("manifest.json")
+            ?? throw new InvalidDataException("备份缺少 manifest.json");
+        using Stream stream = entry.Open();
+        using JsonDocument doc = JsonDocument.Parse(stream);
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (doc.RootElement.TryGetProperty("includes", out JsonElement arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (JsonElement item in arr.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.String) set.Add(item.GetString() ?? "");
+        return set;
     }
 
     // ============ 旧目标数据根 ============
@@ -660,6 +838,75 @@ internal static class Program
 
     private static int IntProp(object target, string name) =>
         (int)(target.GetType().GetProperty(name, Any)?.GetValue(target) ?? -1);
+
+    private static string StrProp(object target, string name) =>
+        target.GetType().GetProperty(name, Any)?.GetValue(target)?.ToString() ?? "";
+
+    private static bool SamePath(string? a, string? b)
+    {
+        if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+        static string Norm(string p) => Path.GetFullPath(p).TrimEnd('\\', '/');
+        return string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static Button? FindRowButton(ListBox list, object item, string content)
+    {
+        list.ApplyTemplate();
+        list.ScrollIntoView(item);
+        list.UpdateLayout();
+        Pump(60);
+        list.UpdateLayout();
+        int index = list.Items.IndexOf(item);
+        DependencyObject? container = list.ItemContainerGenerator.ContainerFromItem(item) as DependencyObject
+            ?? (index >= 0 ? list.ItemContainerGenerator.ContainerFromIndex(index) as DependencyObject : null);
+        if (container == null) return null;
+        if (container is FrameworkElement fe) fe.ApplyTemplate();
+        return FindButton(container, content) ?? FindButton(list, content);
+    }
+
+    private static Button? FindButton(DependencyObject root, string content)
+    {
+        if (root is Button b && Equals(b.Content, content)) return b;
+        if (root is FrameworkElement fe) fe.ApplyTemplate();
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject dep) continue;
+            Button? found = FindButton(dep, content);
+            if (found != null) return found;
+        }
+        if (root is not Visual && root is not System.Windows.Media.Media3D.Visual3D) return null;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            Button? found = FindButton(VisualTreeHelper.GetChild(root, i), content);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /// <summary>点按钮触发模态 ConfirmDialog 时自动点指定按钮；inspect 在关闭前检查确认框。</summary>
+    private static void ClickWithConfirm(Button? button, string confirmButton, Action<Window>? inspect = null)
+    {
+        if (button == null) return;
+        DispatcherTimer? timer = null;
+        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Send, (_, _) =>
+        {
+            Window? dlg = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType().Name == "ConfirmDialog" && w.IsVisible);
+            if (dlg == null) return;
+            timer!.Stop();
+            try { inspect?.Invoke(dlg); }
+            catch (Exception ex) { Check("驱动确认框未抛异常", false, ex.ToString()); }
+            finally
+            {
+                (dlg.FindName(confirmButton) as Button)?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+        }, Dispatcher.CurrentDispatcher);
+        timer.Start();
+        try { button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+        finally { timer.Stop(); }
+        Pump(100);
+    }
 
     private static Dictionary<string, string> WaitChildFile(Process child, string path, string what, int timeoutMs)
     {

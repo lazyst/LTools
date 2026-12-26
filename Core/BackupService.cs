@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -22,7 +23,7 @@ namespace LTools.Core;
 /// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
 /// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>api/</c>、<c>logs/</c>、<c>trash/</c> 这类运行数据永远不进备份。
 /// 导入为整体替换（仅替换备份包含的项），先将所有新目录复制到同卷临时目录并校验，再逐个原子换入；
-/// 旧数据改名为 <c>.bak-时间戳</c>，任一步失败按反序回滚。
+/// 旧数据按次归组移入 <c>backups/import/时间戳-短id/</c>，任一步失败按反序回滚；成功后每组只保留最近 3 组。
 /// 导入前由 <see cref="Inspect"/> 扫描可执行文件并列出引用 <c>resources</c> 的动作，
 /// 交给调用方弹警告——导入备份等于可能以管理员权限运行外来脚本。
 /// 另有 <see cref="ExportAction"/>：只打包一个动作目录（<c>.ltact</c>）。
@@ -42,6 +43,31 @@ internal static class BackupService
     private const string FormatId = "ltools-backup";
     private const string ActionFormatId = "ltools-action";
     private const int FormatVersion = 1;
+    private const string ImportBackupMetaFile = "info.json";
+    private const int ImportBackupsToKeep = 3;
+
+    /// <summary>旧备份目录名（被替换域在数据根下的文件夹名）→ 界面上显示的中文域名称。</summary>
+    private static readonly Dictionary<string, string> ImportDomainLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["configs"] = "配置",
+        ["actions"] = "动作",
+        ["resources"] = "资源目录",
+        ["速记"] = "速记",
+        ["guides"] = "操作指南",
+        ["staging"] = "草稿暂存区",
+        ["state"] = "跨动作状态",
+        ["subactions"] = "全局子动作",
+        ["captures"] = "采集历史",
+        ["pins"] = "贴图历史",
+        ["icons"] = "自定义图标",
+    };
+
+    /// <summary>导入备份摘要里域的展示顺序（配置 / 动作在前，未知目录排最后）。</summary>
+    private static readonly string[] ImportDomainOrder =
+    {
+        "configs", "actions", "resources", "速记", "guides", "staging", "state",
+        "subactions", "captures", "pins", "icons",
+    };
 
     /// <summary>单动作包格式版本：v2 起带 <c>dependencies</c> 与 <c>subactions/</c>；v3 起带自定义图标 <c>icons/</c>。</summary>
     private const int ActionFormatVersion = 3;
@@ -139,6 +165,9 @@ internal static class BackupService
     public sealed class ImportPreview
     {
         public string StagingDir { get; init; } = "";
+
+        /// <summary>备份来源文件名（仅用于导入备份说明展示，不参与读写）。</summary>
+        public string SourceName { get; init; } = "";
         public BackupManifestInfo Manifest { get; init; } = new();
         public bool IncludeResources { get; init; }
         public bool IncludeNotes { get; init; }
@@ -178,9 +207,37 @@ internal static class BackupService
     public sealed class ImportResult
     {
         public string Timestamp { get; init; } = "";
+
+        /// <summary><c>backups/import/</c> 下的本次组名；没有旧数据需要备份时为空。</summary>
+        public string BackupGroup { get; init; } = "";
+
         public List<string> Domains { get; init; } = new();
         public int ActionCount { get; init; }
         public int SceneCount { get; init; }
+    }
+
+    /// <summary>一次导入产生的旧数据备份组（<c>backups/import/&lt;组名&gt;/</c>）的摘要，供设置页列表展示。</summary>
+    public sealed class ImportBackupInfo
+    {
+        public string Name { get; init; } = "";
+        public string FullPath { get; init; } = "";
+        public DateTime CreatedAt { get; init; }
+        public string SourceName { get; init; } = "";
+
+        /// <summary>组内实际包含的旧数据文件夹名（如 <c>configs</c>、<c>actions</c>、<c>速记</c>）。</summary>
+        public List<string> Domains { get; init; } = new();
+
+        /// <summary>域名称的中文摘要（如「配置、动作、速记」）。</summary>
+        public string DomainsText { get; init; } = "";
+
+        public long SizeBytes { get; init; }
+        public int FileCount { get; init; }
+    }
+
+    private sealed class ImportBackupMeta
+    {
+        public string CreatedAt { get; set; } = "";
+        public string Source { get; set; } = "";
     }
 
     // ============ 导出 ============
@@ -1054,6 +1111,7 @@ internal static class BackupService
             return new ImportPreview
             {
                 StagingDir = staging,
+                SourceName = Path.GetFileName(srcPath),
                 Manifest = new BackupManifestInfo
                 {
                     AppVersion = manifest.AppVersion,
@@ -1101,7 +1159,8 @@ internal static class BackupService
 
     /// <summary>
     /// 执行整体替换（仅替换备份包含的项）；完成后由 <see cref="Cleanup"/> 清理临时目录。
-    /// 先全部复制到目标同卷的 <c>.import-*</c> 并校验，再逐个换入；失败按反序回滚。
+    /// 先全部复制到目标同卷的 <c>.import-*</c> 并校验，再逐个换入；被替换的旧目录按次归组移进
+    /// <c>backups/import/&lt;时间戳-短id&gt;/&lt;域文件夹&gt;</c>，失败按反序回滚并清掉空组。
     /// </summary>
     public static ImportResult Import(ImportPreview preview)
     {
@@ -1139,8 +1198,9 @@ internal static class BackupService
             throw new InvalidOperationException("导入准备失败（现有数据未改动）：" + ex.Message, ex);
         }
 
-        // (target, backup)：换入过程中一旦有失败，按反序删除新目录并把 .bak 移回
+        // (target, backup)：换入过程中一旦有失败，按反序删除新目录并把导入备份组里的旧目录移回
         var swaps = new List<(string Target, string? Backup)>();
+        string? groupDir = null;
         try
         {
             foreach (var item in staged)
@@ -1149,7 +1209,8 @@ internal static class BackupService
                 string? backup = null;
                 if (Directory.Exists(target))
                 {
-                    backup = UniqueBackupPath(target, ts);
+                    groupDir ??= CreateImportBackupGroup(ts, token);
+                    backup = ImportBackupPath(groupDir, target);
                     Directory.Move(target, backup); // 同卷改名，原子
                 }
                 else if (File.Exists(target))
@@ -1184,6 +1245,7 @@ internal static class BackupService
         {
             List<string> failures = RollbackImport(swaps);
             foreach (var item in staged) TryDeleteDirectory(item.Path);
+            if (groupDir != null) TryDeleteEmptyImportBackupGroup(groupDir);
             if (failures.Count > 0)
             {
                 throw new InvalidOperationException(
@@ -1193,12 +1255,19 @@ internal static class BackupService
         }
 
         foreach (var item in staged) TryDeleteDirectory(item.Path);
-        // 导入成功后再清理更早的残留备份：回滚还需要本次的 .bak，所以放在 try 之后。
-        PruneOldBackups();
+        string groupName = "";
+        if (groupDir != null)
+        {
+            groupName = Path.GetFileName(groupDir);
+            WriteImportBackupMeta(groupDir, preview.SourceName);
+        }
+        // 导入成功后再清理更早的导入备份：回滚还需要本组旧目录，所以放在 try 之后。
+        PruneOldBackups(ImportBackupsToKeep, groupName.Length > 0 ? groupName : null);
 
         return new ImportResult
         {
             Timestamp = ts,
+            BackupGroup = groupName,
             Domains = domains.Select(d => d.Key).ToList(),
             ActionCount = preview.ActionCount,
             SceneCount = preview.SceneCount,
@@ -1380,10 +1449,14 @@ internal static class BackupService
         }
     }
 
-    /// <summary>跳过现场备份（.bak- / .bad-）、写了一半的 .tmp 与本机链路令牌，避免把旧副本嵌进新备份。</summary>
+    /// <summary>
+    /// 跳过现场备份（.bak- / .bad- / .import-）、写了一半的 .tmp 与本机链路令牌，避免把旧副本嵌进新备份。
+    /// 导入备份统一在 <c>backups/import/</c> 下，<c>backups/</c> 不在备份白名单里，不会进包。
+    /// </summary>
     private static bool ShouldSkip(string name)
         => name.Contains(".bak-", StringComparison.OrdinalIgnoreCase)
            || name.Contains(".bad-", StringComparison.OrdinalIgnoreCase)
+           || name.Contains(".import-", StringComparison.OrdinalIgnoreCase)
            || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
            || string.Equals(name, "worker.token", StringComparison.OrdinalIgnoreCase);
 
@@ -1399,50 +1472,309 @@ internal static class BackupService
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
 
     /// <summary>
-    /// 导入成功后的清理：每导入一次就多一份 <c>.bak-时间戳</c>（resources 可能有几十 MB），
-    /// 按「被替换的原路径」分组只留最近 <paramref name="keep"/> 份，其余删除。
+    /// 导入成功后的清理：每次导入在 <c>backups/import/</c> 下生成一组旧数据（resources 可能有几十 MB），
+    /// 只留最近 <paramref name="keep"/> 组（当前组用 <paramref name="keepName"/> 保护），其余删除。
+    /// 旧版散落在数据根的 <c>&lt;域&gt;.bak-*</c> 不迁移、不自动删除。
     /// </summary>
-    private static void PruneOldBackups(int keep = 3)
+    internal static int PruneOldBackups(int keep = ImportBackupsToKeep, string? keepName = null)
     {
+        int removed = 0;
         try
         {
-            var groups = new Dictionary<string, List<FileSystemInfo>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in new DirectoryInfo(AppPaths.DataRoot).EnumerateFileSystemInfos())
+            string root = AppPaths.ImportBackupsDir;
+            if (!Directory.Exists(root)) return 0;
+            if (keep < 1) keep = 1;
+            var dirs = new DirectoryInfo(root).EnumerateDirectories()
+                .Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0)
+                .OrderByDescending(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            for (int i = 0; i < dirs.Count; i++)
             {
-                int i = entry.Name.IndexOf(".bak-", StringComparison.OrdinalIgnoreCase);
-                if (i <= 0) continue;
-                string key = entry.Name[..i];
-                if (!groups.TryGetValue(key, out var list))
-                    groups[key] = list = new List<FileSystemInfo>();
-                list.Add(entry);
-            }
-
-            foreach (var list in groups.Values)
-            {
-                // 名字里的时间戳是 yyyyMMdd-HHmmss，按名字倒序即「最新在前」
-                foreach (var old in list.OrderByDescending(e => e.Name, StringComparer.OrdinalIgnoreCase).Skip(keep))
+                DirectoryInfo dir = dirs[i];
+                if (i < keep) continue;
+                if (!string.IsNullOrEmpty(keepName)
+                    && string.Equals(dir.Name, keepName, StringComparison.OrdinalIgnoreCase)) continue;
+                try
                 {
-                    try
-                    {
-                        if (old is DirectoryInfo d) d.Delete(recursive: true);
-                        else old.Delete();
-                    }
-                    catch { /* 被占用等：跳过 */ }
+                    dir.Delete(recursive: true);
+                    removed++;
                 }
+                catch { /* 被占用等：跳过 */ }
             }
         }
         catch { /* 清理失败不影响导入结果 */ }
+        return removed;
     }
 
-    /// <summary>生成不与现有文件 / 目录冲突的 .bak-时间戳 路径。</summary>
-    private static string UniqueBackupPath(string path, string ts)
+    /// <summary>创建本次导入的旧数据备份组目录（<c>backups/import/&lt;时间戳-短id&gt;</c>，重名加序号）。</summary>
+    private static string CreateImportBackupGroup(string ts, string token)
     {
-        string baseName = path + ".bak-" + ts;
-        string candidate = baseName;
+        string root = AppPaths.ImportBackupsDir;
+        Directory.CreateDirectory(root);
+        string candidate = Path.Combine(root, token);
         int n = 0;
-        while (File.Exists(candidate) || Directory.Exists(candidate))
-            candidate = baseName + "-" + (++n);
+        while (Directory.Exists(candidate) || File.Exists(candidate))
+            candidate = Path.Combine(root, token + "-" + (++n));
+        Directory.CreateDirectory(candidate);
         return candidate;
+    }
+
+    /// <summary>组内按被替换域的文件夹名（<c>configs</c> / <c>actions</c> / <c>速记</c>…）放旧目录。</summary>
+    private static string ImportBackupPath(string groupDir, string targetDir)
+    {
+        string folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(targetDir));
+        string candidate = Path.Combine(groupDir, folder);
+        int n = 0;
+        while (Directory.Exists(candidate) || File.Exists(candidate))
+            candidate = Path.Combine(groupDir, folder + "-" + (++n));
+        return candidate;
+    }
+
+    private static void WriteImportBackupMeta(string groupDir, string sourceName)
+    {
+        try
+        {
+            var meta = new ImportBackupMeta
+            {
+                CreatedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                Source = sourceName ?? "",
+            };
+            File.WriteAllText(Path.Combine(groupDir, ImportBackupMetaFile),
+                JsonSerializer.Serialize(meta, ManifestOpt), new UTF8Encoding(false));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Backup", $"写导入备份说明失败：{ex.Message}");
+        }
+    }
+
+    private static ImportBackupMeta? ReadImportBackupMeta(string groupDir)
+    {
+        try
+        {
+            string path = Path.Combine(groupDir, ImportBackupMetaFile);
+            if (!File.Exists(path)) return null;
+            return JsonSerializer.Deserialize<ImportBackupMeta>(File.ReadAllText(path, Encoding.UTF8), ManifestOpt);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>回滚后清掉空备份组 / 空 <c>backups/import/</c>；组里还有移不回去的旧目录时保留不动。</summary>
+    private static void TryDeleteEmptyImportBackupGroup(string groupDir)
+    {
+        try
+        {
+            if (Directory.Exists(groupDir) && !Directory.EnumerateFileSystemEntries(groupDir).Any())
+                Directory.Delete(groupDir);
+        }
+        catch { /* 清理失败忽略 */ }
+        TryCleanupEmptyImportRoot();
+    }
+
+    private static void TryCleanupEmptyImportRoot()
+    {
+        try
+        {
+            string root = AppPaths.ImportBackupsDir;
+            if (Directory.Exists(root) && !Directory.EnumerateFileSystemEntries(root).Any())
+                Directory.Delete(root);
+        }
+        catch { /* 清理失败忽略 */ }
+    }
+
+    private static DateTime? ParseImportTokenTime(string name)
+    {
+        if (name.Length < 15) return null;
+        return DateTime.TryParseExact(name[..15], "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out DateTime parsed) ? parsed : null;
+    }
+
+    private static DateTime? ParseImportMetaTime(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        return DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed)
+            ? parsed : null;
+    }
+
+    private static string ImportDomainLabel(string folder) =>
+        ImportDomainLabels.TryGetValue(folder, out string? label) ? label : folder;
+
+    private static int ImportDomainRank(string folder)
+    {
+        int index = Array.FindIndex(ImportDomainOrder,
+            name => string.Equals(name, folder, StringComparison.OrdinalIgnoreCase));
+        return index >= 0 ? index : int.MaxValue;
+    }
+
+    // ============ 导入备份管理（设置页列表 / 打开 / 删除） ============
+
+    /// <summary>列出 <c>backups/import/</c> 下的导入备份组（最新在前）；目录不存在返回空表。</summary>
+    public static List<ImportBackupInfo> ListImportBackups()
+    {
+        var result = new List<ImportBackupInfo>();
+        string root = AppPaths.ImportBackupsDir;
+        if (!Directory.Exists(root)) return result;
+
+        List<DirectoryInfo> dirs;
+        try { dirs = new DirectoryInfo(root).EnumerateDirectories().ToList(); }
+        catch { return result; }
+
+        foreach (DirectoryInfo dir in dirs)
+        {
+            try
+            {
+                if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                ImportBackupMeta? meta = ReadImportBackupMeta(dir.FullName);
+                DateTime created = ParseImportTokenTime(dir.Name)
+                    ?? ParseImportMetaTime(meta?.CreatedAt)
+                    ?? SafeDirectoryCreationTime(dir);
+                List<string> domains = dir.EnumerateDirectories()
+                    .Where(d => (d.Attributes & FileAttributes.ReparsePoint) == 0)
+                    .Select(d => d.Name)
+                    .OrderBy(ImportDomainRank)
+                    .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                long size = 0;
+                int files = 0;
+                string metaPath = Path.Combine(dir.FullName, ImportBackupMetaFile);
+                foreach (FileInfo file in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    if (string.Equals(file.FullName, metaPath, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        size += file.Length;
+                        files++;
+                    }
+                    catch { /* 单个文件读取失败不影响列表 */ }
+                }
+
+                result.Add(new ImportBackupInfo
+                {
+                    Name = dir.Name,
+                    FullPath = dir.FullName,
+                    CreatedAt = created,
+                    SourceName = meta?.Source ?? "",
+                    Domains = domains,
+                    DomainsText = domains.Count == 0
+                        ? "（无域目录）"
+                        : string.Join("、", domains.Select(ImportDomainLabel)),
+                    SizeBytes = size,
+                    FileCount = files,
+                });
+            }
+            catch { /* 单个目录读失败跳过，不影响其余列表 */ }
+        }
+
+        return result
+            .OrderByDescending(i => i.CreatedAt)
+            .ThenByDescending(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static DateTime SafeDirectoryCreationTime(DirectoryInfo dir)
+    {
+        try { return dir.CreationTime; }
+        catch { return DateTime.MinValue; }
+    }
+
+    /// <summary>
+    /// 把导入备份名解析成 <c>backups/import/</c> 下的直接子目录路径；空名、<c>.</c> / <c>..</c>、
+    /// 含分隔符 / 非法字符 / 首尾异常或解析后不在该根下的路径一律拒绝（删除前必须过这一关）。
+    /// </summary>
+    public static bool TryResolveImportBackupPath(string? name, out string fullPath)
+    {
+        fullPath = "";
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (!string.Equals(name, name.Trim(), StringComparison.Ordinal)) return false;
+        if (name is "." or "..") return false;
+        if (name.EndsWith('.') || name.EndsWith(' ')) return false;
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        if (name.Contains(Path.DirectorySeparatorChar) || name.Contains(Path.AltDirectorySeparatorChar))
+            return false;
+
+        string root;
+        try { root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppPaths.ImportBackupsDir)); }
+        catch { return false; }
+
+        string candidate;
+        try { candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(root, name))); }
+        catch { return false; }
+
+        if (string.Equals(candidate, root, StringComparison.OrdinalIgnoreCase)) return false;
+        string? parent = Path.GetDirectoryName(candidate);
+        if (string.IsNullOrEmpty(parent)
+            || !string.Equals(Path.TrimEndingDirectorySeparator(parent), root, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        fullPath = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// 删除一个导入备份组；只允许删除 <c>backups/import/</c> 下的直接普通子目录。
+    /// 被占用 / 权限失败返回 false 并带可读原因，不抛异常。
+    /// </summary>
+    public static bool DeleteImportBackup(string? name, out string? error)
+    {
+        error = null;
+        if (!TryResolveImportBackupPath(name, out string path))
+        {
+            error = "导入备份名称不合法或路径超出导入备份目录，已拒绝删除";
+            return false;
+        }
+
+        var dir = new DirectoryInfo(path);
+        if (!dir.Exists)
+        {
+            error = "导入备份不存在（可能已被手动删除），请刷新列表";
+            return false;
+        }
+
+        try
+        {
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                error = "该目录是链接，不能在设置里删除";
+                return false;
+            }
+            dir.Delete(recursive: true);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            error = "没有权限删除该导入备份：" + ex.Message;
+            return false;
+        }
+        catch (IOException ex)
+        {
+            error = "删除导入备份失败（可能被其他程序占用）：" + ex.Message;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            error = "删除导入备份失败：" + ex.Message;
+            return false;
+        }
+
+        TryCleanupEmptyImportRoot();
+        return true;
+    }
+
+    /// <summary>删除 <c>backups/import/</c> 下的全部导入备份组，返回成功删除的组数；失败的组写进 <paramref name="failures"/>。</summary>
+    public static int DeleteAllImportBackups(out List<string> failures)
+    {
+        failures = new List<string>();
+        int deleted = 0;
+        foreach (ImportBackupInfo info in ListImportBackups())
+        {
+            if (DeleteImportBackup(info.Name, out string? error)) deleted++;
+            else failures.Add($"{info.Name}：{error ?? "删除失败"}");
+        }
+        TryCleanupEmptyImportRoot();
+        return deleted;
     }
 
     private static void CopyDir(string src, string dest)

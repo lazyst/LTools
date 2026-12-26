@@ -189,6 +189,12 @@ internal static class AppPaths
     /// <summary>「立即备份」动作单元没指定目标时的默认导出目录（<c>backups/</c>；不进备份、可整个删）。</summary>
     public static string BackupsDir => Path.Combine(DataRoot, "backups");
 
+    /// <summary>
+    /// 完整备份导入产生的旧数据备份根目录（<c>backups/import/</c>；每次导入一组，组内按域放旧目录）。
+    /// 位于 <see cref="BackupsDir"/> 下，同样不进备份；列表 / 删除经 <c>BackupService</c>。
+    /// </summary>
+    public static string ImportBackupsDir => Path.Combine(BackupsDir, "import");
+
     /// <summary>PP-OCRv6 下载模型，位于数据根下，不进备份。</summary>
     public static string OcrModelsDir => Path.Combine(DataRoot, "ocr-models");
 

@@ -145,6 +145,43 @@
             </Setter>
         </Style>
 
+        <!-- 导入备份一行：时间 / 来源与包含域 / 体积 + 打开位置 / 删除 -->
+        <DataTemplate x:Key="BackupImportRowTemplate">
+            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="2,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MinWidth="160"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}"/>
+                        <TextBlock Text="{Binding Meta}" Margin="0,3,0,0"
+                                   FontSize="{StaticResource FontSizeHint}"
+                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Meta}"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center"
+                               Margin="0,0,10,0" FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource SecondaryTextBrush}"/>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource BtnGhost}" Content="打开"
+                                Height="26" Padding="9,1" FontSize="12" MinWidth="0"
+                                Tag="{Binding}" Click="BackupImportOpenRow_Click"
+                                ToolTip="在资源管理器中打开这一组导入备份"/>
+                        <Button Style="{StaticResource BtnGhostDanger}" Content="删除" Margin="6,0,0,0"
+                                Height="26" Padding="9,1" FontSize="12" MinWidth="0"
+                                Tag="{Binding}" Click="BackupImportDeleteRow_Click"
+                                ToolTip="删除这一组导入备份（不能恢复）"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <!-- 设置搜索的一行：设置项名字 + 它在哪一页哪一张卡片 -->
         <DataTemplate x:Key="SearchResultTemplate">
             <StackPanel Margin="6,4">
@@ -3284,12 +3321,55 @@
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
-                                           Text="导入会整体替换备份里包含的内容（配置、动作、全局子动作、暂存区草稿、状态，以及导出时勾选的 resources / 速记等目录），备份未包含的目录保持不动；旧数据自动备份为 .bak-时间戳，失败会回滚。导入完成后界面与主程序立即重读新配置。备份含可执行文件，导入后可能以管理员权限执行——仅导入来源可信的备份。"
+                                           Text="导入会整体替换备份里包含的内容（配置、动作、全局子动作、暂存区草稿、状态，以及导出时勾选的 resources / 速记等目录），备份未包含的目录保持不动；被替换的旧数据按组备份到 backups/import/ 下（保留最近 3 组），失败会回滚。导入完成后界面与主程序立即重读新配置。备份含可执行文件，导入后可能以管理员权限执行——仅导入来源可信的备份。"
                                            Margin="0,0,0,8"/>
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource BtnPrimary}" Content="导入…"
                                             MinWidth="104" Click="BackupImport_Click"/>
                                 </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="导入备份" Margin="0,12,0,8"/>
+                        <Border Style="{StaticResource CardBox}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                           Text="导入前的旧数据统一保存在 backups/import/ 下，每次导入一组，成功后只保留最近 3 组。旧版本散落在数据根目录的 .bak-* 文件夹不会自动迁移或删除，确认无用后可手动清理。"
+                                           Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="BackupOpenFolderButton" Style="{StaticResource Btn}"
+                                                Content="打开备份位置" MinWidth="104"
+                                                Click="BackupOpenFolder_Click"
+                                                ToolTip="在资源管理器中打开 backups/import/ 导入备份目录"/>
+                                        <Button x:Name="BackupImportRefreshButton" Style="{StaticResource Btn}"
+                                                Content="刷新" MinWidth="64" Margin="8,0,0,0"
+                                                Click="BackupImportRefresh_Click"
+                                                ToolTip="重新读取 backups/import/ 下的导入备份"/>
+                                        <Button x:Name="BackupImportEmptyButton" Style="{StaticResource BtnGhostDanger}"
+                                                Content="清空全部导入备份" MinWidth="120" Margin="8,0,0,0"
+                                                Click="BackupImportEmpty_Click"
+                                                ToolTip="删除 backups/import/ 下的全部导入备份（会先确认，不能恢复）"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="BackupImportSummaryText" Grid.Column="1"
+                                               Style="{StaticResource HintLabel}"
+                                               VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                </Grid>
+                                <Grid>
+                                    <ListBox x:Name="BackupImportList" BorderThickness="0" Background="Transparent"
+                                             ItemTemplate="{StaticResource BackupImportRowTemplate}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             MaxHeight="260" Padding="0"/>
+                                    <TextBlock x:Name="BackupImportEmptyText" Margin="4,6,4,4" TextWrapping="Wrap"
+                                               VerticalAlignment="Top"
+                                               FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource HintTextBrush}"
+                                               Text="还没有导入备份。导入一次完整备份后，被替换的旧数据会按组保存在这里。"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
 

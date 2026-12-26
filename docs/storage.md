@@ -18,7 +18,7 @@
 `Core/AtomicFile`：建目录 → 写 `.tmp` → 整体替换 → 失败删 tmp。数据根落盘都用它，别再手写这三行。
 
 配置文件：`ConfigBundle.WriteJson` 一处；坏文件按域备份为 `.bad-<时间戳>`（每域只留 3 份）。
-备份导入的 `.bak-*` 也只留 3 份。
+备份导入的旧数据按次归组存到 `backups/import/<时间戳-短id>/`（只留最近 3 组，详见第 5 节）。
 
 `state/` 下的运行期状态：`values.json` / `run-history.jsonl` / `trigger-history.jsonl` / `action-params.json` /
 `job-state.json` / `worker.token` 等。`job-state.json`（值守重启次数 / 最近结束原因，最多 20 条）只是展示与诊断，
@@ -102,17 +102,23 @@
   （`icons/` 是动作 `custom:<sha16>` 引用的用户资产，存在就总是带上，不像 `resources/` 可选）。
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
-  （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。
+  （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。`backups/import/` 是完整备份导入的统一备份根（见下），同样不进任何 `.ltbak`。
 - 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）；
   `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们；
-  `state/worker.token` 与现场备份 `.bak-*` / `.bad-*` / 写了一半的 `.tmp` 也跳过。
+  `state/worker.token` 与现场备份 `.bak-*` / `.bad-*` / `.import-*` / 写了一半的 `.tmp` 也跳过。
   `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌与审计）。这些文件受
   `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
 - 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 七个域齐全且 `AppConfig.Load` 不失败；缺域 / 坏配置直接拒绝。
 - `Import` 只替换备份包含的域（manifest `includes`，目录存在也算），先全部复制到目标同卷的 `<目标>.import-<时间戳>-<id>`
-  并校验目录树与文件长度（`state/` 的 `worker.token` 保留本机当前值、不校验它）；再逐个把旧目录改名为同卷
-  `<目标>.bak-<时间戳>`、原子改名换入；任何一步失败按反序回滚并清理 `.import-*`；换入后用 `AppConfig.LoadStrict` 复验配置。
-  成功后清掉 `.import-*`，`.bak-*` 每组只留最近 3 份。
+  并校验目录树与文件长度（`state/` 的 `worker.token` 保留本机当前值、不校验它）；再逐个把旧目录移入同卷的
+  `backups/import/<时间戳-短id>/<域文件夹>/`（一次导入的所有旧域在同一组目录里，如 `configs/` / `actions/` / `速记/`）、
+  原子换入新目录；任何一步失败按反序把旧目录移回、删空组并清理 `.import-*`；换入后用 `AppConfig.LoadStrict` 复验配置。
+  成功后清掉 `.import-*`，组内写 `info.json`（来源文件名），`backups/import/` 只保留最近 3 组、其余自动清理。
+  旧版本散落在数据根的同级 `<域>.bak-*` 目录不在迁移范围内，**保留不自动删除**，确认无用后可手动清理。
+- 导入备份管理：设置 →「备份与恢复」的「导入备份」区域经 `BackupService.ListImportBackups` 列出
+  `backups/import/` 下的组（时间 / 来源 / 包含域 / 大小 / 文件数），支持「打开备份位置」、行内「打开 / 删除」与「清空全部导入备份」。
+  删除先弹危险确认，只接受 `backups/import/` 下的直接普通子目录（拒绝路径穿越 / 越界 / 链接），被占用或权限失败给提示不崩溃；
+  路径解析与删除逻辑统一在 `BackupService.TryResolveImportBackupPath / DeleteImportBackup / DeleteAllImportBackups`。
 - 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读并刷新面板 / 速记 / 贴图页；宿主发 `config.changed`（Reason=`reload`），
   执行器 `ConfigStore.ReloadRuntime("reload")` 按整份重读（面板、日志配置、运行期缓存），不会把旧默认写回磁盘。
 - 导出先写 `.part-*` 再替换，失败不留半个 zip。
@@ -150,4 +156,6 @@
 - 别在 `Config/` 源码目录旁边建单数 `config/`（Windows 大小写不敏感，会撞源码目录）。
 - 回收站的列表 / 恢复 / 删除只经 `TrashStore`（批次 + 相对路径定位，校验是否仍在 `trash/` 下）；
   别在 UI 里直接拼 `trash/` 路径，也别把绝对路径交给链路。
+- 导入备份的列表 / 删除只经 `BackupService`（校验名字仍在 `backups/import/` 下且是普通目录）；
+  别在 UI 里直接拼 `backups/import/` 路径或递归删目录。
 - 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest` 与相关冒烟。
