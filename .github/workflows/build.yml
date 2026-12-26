@@ -15,6 +15,29 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+
+      # tag 发布只能恢复默认分支或同 tag 缓存；由默认分支（master）构建预热 NuGet / snow 引擎缓存。
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json', '**/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Cache snow stitch engine
+        id: snow-cache
+        uses: actions/cache@v4
+        with:
+          path: runtime/snow/snow_stitch_images_c.dll
+          key: snow-engine-${{ runner.os }}-${{ hashFiles('vendor/snow-engine/**', 'tools/fetch-snow-engine.ps1') }}
+
+      # 构建本身不用拼接引擎；master 上顺带预热缓存给 tag 发布，未命中时才编译。
+      - name: Build snow stitch engine
+        if: steps.snow-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./tools/fetch-snow-engine.ps1
+
       - run: dotnet restore
       - run: dotnet build -c Release --no-restore
       # 回归门禁：跑构建产物里的自测入口（纯逻辑，不碰键鼠 / 网络 / 用户配置）。

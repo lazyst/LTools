@@ -17,6 +17,22 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # tag 只能恢复默认分支或同 tag 缓存，跨 tag 不复用；由 build.yml 在 master 上预热这两个缓存。
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/packages.lock.json', '**/Directory.Packages.props') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Cache snow stitch engine
+        id: snow-cache
+        uses: actions/cache@v4
+        with:
+          path: runtime/snow/snow_stitch_images_c.dll
+          key: snow-engine-${{ runner.os }}-${{ hashFiles('vendor/snow-engine/**', 'tools/fetch-snow-engine.ps1') }}
+
       # 录屏用的 ffmpeg 不进仓库（约 100 MB），发布前临时下载到 runtime/ffmpeg/
       # 再由 csproj 的 Content 通配拷进输出目录。下载失败就直接让 job 失败：
       # 少这一份的包会让「录屏」在用户机器上报错。
@@ -24,10 +40,11 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-ffmpeg.ps1
 
-      # 长截图的拼接引擎不进仓库（约 6 MB，Snow Shot 的 snow-stitch-images-c），发布前现编。
+      # 长截图的拼接引擎不进仓库（约 6 MB，Snow Shot 的 snow-stitch-images-c）。
       # 缺了它长截图会退回 C# 实现（快滚容易漏段），所以编不出来就让 job 失败，别发出残缺的包。
-      # windows-latest 自带 rustup 与 MinGW gcc；工具链由脚本自己装。
+      # 默认分支构建会预热缓存；未命中时再用 windows-latest 自带的 rustup / MinGW gcc 现编。
       - name: Build snow stitch engine
+        if: steps.snow-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./tools/fetch-snow-engine.ps1
 
@@ -42,8 +59,18 @@ jobs:
       # 发布目录才是用户真正拿到的包：开发构建走共享框架，少个把框架程序集在 CI 的 selftest 里
       # 根本看不出来（AvalonEdit 要 WinForms、Roslyn 的 TPA 引用要 Design），到用户手里才炸。
       # 先跑一遍发布目录里的 selftest，缺件 / 坏了就让 job 直接失败，别打包上传。
+      # LTools.exe 是 WinExe：直接 ./publish/LTools.exe 时 PowerShell 不等待进程退出，必须 Start-Process -Wait。
       - name: Self-test published package
-        run: ./publish/LTools.exe --selftest
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:TEMP 'ltools-selftest/report.txt'
+          Remove-Item $report -ErrorAction SilentlyContinue
+          $proc = Start-Process -FilePath './publish/LTools.exe' -ArgumentList '--selftest' -Wait -PassThru -NoNewWindow
+          if (Test-Path $report) { Get-Content $report }
+          if ($proc.ExitCode -ne 0) {
+            Write-Error "selftest 失败（退出码 $($proc.ExitCode)）"
+            exit $proc.ExitCode
+          }
 
       - name: Pack archives
         shell: pwsh
@@ -63,7 +90,7 @@ jobs:
           # 所以先进到 staging 里再打，包内才是 LTools\…（zip 那边 Compress-Archive 只取末段，不必改）。
           Push-Location staging
           try {
-            & $sevenZip a -t7z -mx=9 -ms=on -mmt=on "..\LTools-$ver-win-x64.7z" LTools | Out-Null
+            & $sevenZip a -t7z -mx=6 -ms=on -mmt=on "..\LTools-$ver-win-x64.7z" LTools | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "7z 打包失败（退出码 $LASTEXITCODE）" }
           }
           finally { Pop-Location }

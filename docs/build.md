@@ -39,12 +39,12 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true \
 
 ## 2. CI
 
-- `build.yml`：push / PR 到 `master` → `dotnet restore` → `dotnet build -c Release --no-restore` →
+- `build.yml`：push / PR 到 `master` → 缓存 NuGet 与 snow 拼接引擎（按依赖哈希失效；默认分支构建顺带预热缓存，tag 只能恢复默认分支或同 tag 缓存）→ `dotnet restore` → `dotnet build -c Release --no-restore` →
   `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
-- `release.yml`：推 `v*` tag → `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish`
+- `release.yml`：推 `v*` tag → 恢复 NuGet / snow 引擎缓存（未命中时才跑 `tools/fetch-snow-engine.ps1`）→ `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish`
   （`PublishReadyToRun=true`、复合 R2R 关）→
-  **在 publish 目录里跑一遍 `LTools.exe --selftest`**（发布包缺框架程序集只有这里能测出来）→
-  打包 `LTools-<tag>-win-x64.zip` 与 `.7z` 上传到该 tag 的 Release；发布说明自动取 commits。
+  **在 publish 目录里用 `Start-Process -Wait` 跑一遍 `LTools.exe --selftest`**（`LTools.exe` 是 WinExe，直接调用 PowerShell 不会等待进程退出；发布包缺框架程序集只有这里能测出来，校验退出码并打印报告）→
+  打包 `LTools-<tag>-win-x64.zip` 与 `.7z`（`-mx=6 -ms=on`）上传到该 tag 的 Release；发布说明自动取 commits。
 - 发版靠打 tag，不手工传包。
 
 ## 3. 发布包构成
