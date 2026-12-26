@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.Linq.Expressions;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -1166,9 +1167,10 @@ internal static class UiSmoke
         Type transfersType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareTransfers", true)!;
         object board = transfersType.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
         Type boardType = board.GetType();
-        object rxHandle = boardType.GetMethod("StartReceive")!.Invoke(board, new object[]
+        object rxHandle = boardType.GetMethod("StartReceive")!.Invoke(board, new object?[]
         {
             "ui-transfer-demo", "UI 演示文件.bin", "演示手机", 10L * 1024 * 1024, 2L * 1024 * 1024,
+            "sess-ui-demo", "client-ui", null,
         })!;
         rxHandle.GetType().GetMethod("Report")!.Invoke(rxHandle, new object[] { 3L * 1024 * 1024 });
         Pump(TimeSpan.FromMilliseconds(320));
@@ -1245,6 +1247,51 @@ internal static class UiSmoke
               && ((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中",
             "任务结束后回到空状态（不误报完成）");
 
+        Console.WriteLine("== 界面：主机取消清理残留文件与重试按钮 ==");
+        {
+            string residualPart = Path.Combine(tempRoot, "ui-residual.part");
+            File.WriteAllBytes(residualPart, new byte[4]);
+            var cleanupState = new ResidualCleanupState(residualPart);
+            MethodInfo startReceiveMethod = boardType.GetMethod("StartReceive")!;
+            Type cleanupDelegateType = startReceiveMethod.GetParameters()[7].ParameterType;
+            Type cleanupResultType = cleanupDelegateType.GetGenericArguments()[0];
+            MethodInfo runCleanup = typeof(UiSmoke).GetMethod(nameof(RunResidualCleanup),
+                BindingFlags.NonPublic | BindingFlags.Static)!;
+            System.Linq.Expressions.Expression cleanupBody = System.Linq.Expressions.Expression.Convert(
+                System.Linq.Expressions.Expression.Call(runCleanup,
+                    System.Linq.Expressions.Expression.Constant(cleanupState)), cleanupResultType);
+            Delegate cleanup = System.Linq.Expressions.Expression.Lambda(cleanupDelegateType, cleanupBody).Compile();
+            object resHandle = startReceiveMethod.Invoke(board, new object?[]
+            {
+                "ui-residual", "残留文件.bin", "演示手机", 100L, 40L, "sess-ui-res", "client-ui", cleanup,
+            })!;
+            string resId = Prop(resHandle, "Id");
+            var resCancelBtn = new Button { CommandParameter = resId };
+            Invoke(_window, "CancelTransfer_Click", resCancelBtn, new RoutedEventArgs());
+            Pump(TimeSpan.FromMilliseconds(350));
+            var resRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+            object? resRow = resRows.FirstOrDefault(r => Prop(r, "Id") == resId);
+            check(resRow != null && Prop(resRow, "StatusLine").Contains("残留文件待删除", StringComparison.Ordinal)
+                  && Prop(resRow, "CancelText") == "删除残留文件"
+                  && Prop(resRow, "CancelEnabled") == "True"
+                  && Prop(resRow, "ErrorLine") == "文件被占用",
+                "主机取消删除失败保留残留行与「删除残留文件」按钮");
+            check(((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中"
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility == Visibility.Visible
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Text.Contains("1", StringComparison.Ordinal),
+                "残留记录不计入进行中，单独显示残留提示");
+            check(File.Exists(residualPart), "删除失败时半截文件仍在等待用户重试");
+            cleanupState.Locked = false;
+            var retryBtn = new Button { CommandParameter = resId };
+            Invoke(_window, "CancelTransfer_Click", retryBtn, new RoutedEventArgs());
+            Pump(TimeSpan.FromMilliseconds(350));
+            check(transferList.Items.Count == 0
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility != Visibility.Visible
+                  && ((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中"
+                  && !File.Exists(residualPart),
+                "点击「删除残留文件」成功后记录移除、文件删除");
+        }
+
         Console.WriteLine("== 界面：右栏紧凑布局（1040×700 / 3 地址 / 1 任务）==");
         {
             FieldInfo endpointsField = ServerType.GetField("_endpoints", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -1263,9 +1310,10 @@ internal static class UiSmoke
                 lanType.GetProperty("Name")!.SetValue(ep, name);
                 fakeEndpoints.Add(ep);
             }
-            object layoutTask = boardType.GetMethod("StartReceive")!.Invoke(board, new object[]
+            object layoutTask = boardType.GetMethod("StartReceive")!.Invoke(board, new object?[]
             {
                 "ui-layout-task", "布局演示.bin", "布局手机", 100L * 1024 * 1024, 40L * 1024 * 1024,
+                "sess-ui-layout", "client-ui", null,
             })!;
             layoutTask.GetType().GetMethod("Report")!.Invoke(layoutTask, new object[] { 60L * 1024 * 1024 });
             try
@@ -1449,6 +1497,28 @@ internal static class UiSmoke
 
     private static bool IsSelected(object row) =>
         (bool)row.GetType().GetProperty("Selected")!.GetValue(row)!;
+
+    private sealed class ResidualCleanupState
+    {
+        public ResidualCleanupState(string partPath) => PartPath = partPath;
+        public string PartPath { get; }
+        public bool Locked { get; set; } = true;
+    }
+
+    private static object RunResidualCleanup(ResidualCleanupState state)
+    {
+        Type resultType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareFileCleanupResult", true)!;
+        if (state.Locked) return resultType.GetMethod("Failed")!.Invoke(null, new object[] { "文件被占用" })!;
+        try
+        {
+            if (File.Exists(state.PartPath)) File.Delete(state.PartPath);
+            return resultType.GetProperty("Success")!.GetValue(null)!;
+        }
+        catch (Exception ex)
+        {
+            return resultType.GetMethod("Failed")!.Invoke(null, new object[] { ex.Message })!;
+        }
+    }
 
     private static string Prop(object row, string name) =>
         row.GetType().GetProperty(name)!.GetValue(row)!.ToString()!;

@@ -29,6 +29,7 @@
          不拷过来的话冒烟只会拿到「页面缺失」的兜底页，等于没验。 -->
     <Content Include="..\..\Assets\Share\index.html" Link="Assets\Share\index.html"
              CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="mobile-web-smoke.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

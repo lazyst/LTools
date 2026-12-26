@@ -680,6 +680,10 @@
                                                            Text="0 个进行中"/>
                                             </Border>
                                         </Grid>
+                                        <TextBlock x:Name="TransferResidualText" Margin="0,0,0,4"
+                                                   FontSize="{StaticResource FontSizeHint}"
+                                                   Foreground="{StaticResource DangerBrush}"
+                                                   Visibility="Collapsed"/>
                                         <TextBlock x:Name="TransferEmptyText" Style="{StaticResource ShareSoftHint}"
                                                    Text="当前没有进行中的传输。"/>
                                         <ScrollViewer x:Name="TransferScroll" MaxHeight="280"
@@ -741,7 +745,7 @@
                                                                             Style="{StaticResource ShareActionBtn}"
                                                                             Height="22" Padding="6,0"
                                                                             HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                                            ToolTip="取消此传输任务"/>
+                                                                            ToolTip="{Binding CancelTooltip}"/>
                                                                 </Grid>
                                                                 <TextBlock Text="{Binding ErrorLine}" Margin="0,2,0,0"
                                                                            FontSize="{StaticResource FontSizeHint}"

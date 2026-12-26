@@ -34,11 +34,12 @@
 | `GET /api/state` | 清单 + 设置摘要（含 `deviceName`、`maxUploadBytes`、`uploadLimitText`、`freeBytes`、`freeText`、`peers`；`freeBytes` / `freeText` 为主机接收目录所在磁盘剩余空间，读取失败为 `0` / `未知`；接收的条目带 `from` / `fromClientId`） |
 | `GET /api/raw/item/{id}` / `GET /api/raw/inbox/{name}` | 下载原件 / 接收清单内文件（支持 `Accept-Ranges` 与单段 Range，返回 206；inbox 仅认清单；`preview=1` 只预览，不建任务、不写 `Content-Disposition`） |
 | `POST /api/text` | 发送文本（仅进入接收清单，不进入「发送」；记录来源昵称） |
-| `POST /api/upload/init` | 开始一次文件接收（返回 `uploadId` 与已存在的 `offset`，可续传）；按 `MaxUploadBytes` 校验，`0` 不限；超限返回 `413` JSON `{ ok:false, error:"too_large", limitBytes, limitText }` |
-| `POST /api/upload/append` | 追加分片（超过上限返回 `413 too_large`；磁盘写入失败返回 `507 storage`；接收已取消返回 `409 cancelled`） |
-| `POST /api/upload/finish` | 收尾并校验大小 / 可选 `sha256`（不一致返回 `422 size_mismatch` / `checksum`；写入失败返回 `507 storage`），移入接收目录并登记来源 |
-| `GET /api/upload/pending` | 查询当前连接端自己的未完成接收（按 `.partial/<id>.json` 的 `ClientId` 隔离；无 `ClientId` 的旧 meta 与无主 `.part` 不返回） |
-| `POST /api/upload/pending/clear` | 清除当前连接端自己的未完成接收：JSON `{ uploadId }` 清除单项，`{}` 清除全部自己名下未完成项；只删除 `.partial/<id>.part` 与对应 `.json`，不触碰接收文件；正在接收中的 `uploadId` 返回 `409 { error:"active" }`，非本人 / 不存在返回 `404 { error:"not_found" }`，删除失败返回 `500 { error:"delete_failed" }`；整体清除跳过活跃项并在 `blocked` 中返回 |
+| `POST /api/upload/init` | 开始一次文件接收（返回 `uploadId`、新生成的 `sessionId` 与已存在的 `offset`，可续传；同一 `uploadId` 重新 `init` 生成新会话并替换旧接收任务）；按 `MaxUploadBytes` 校验，`0` 不限；超限返回 `413` JSON `{ ok:false, error:"too_large", limitBytes, limitText }`；主机残留记录存在时返回 `409 { error:"residual" }` |
+| `POST /api/upload/append` | 追加分片（必须带匹配当前会话的 `sessionId`；旧会话 / 未初始化返回 `409 stale`，主机残留返回 `409 residual`，已取消返回 `409 cancelled`；超过上限返回 `413 too_large`；磁盘写入失败返回 `507 storage`）；请求体断线 / 空闲超时或发送方取消时保留 `.part` 供续传，主机取消时释放文件流后删除半截文件 |
+| `POST /api/upload/finish` | 收尾（必须带匹配当前会话的 `sessionId`，旧会话返回 `409 stale`）并校验大小 / 可选 `sha256`（不一致返回 `422 size_mismatch` / `checksum` 并清理 `.part` + `.json`；写入失败返回 `507 storage`），移入接收目录并登记来源，完成后清理空 `.partial` 目录 |
+| `POST /api/upload/cancel` | 发送方显式取消当前接收：JSON `{ uploadId, sessionId }`；校验归属连接端与当前会话（非本人 / 不存在返回 `404 not_found`，旧会话返回 `409 stale`，主机残留返回 `409 residual`），标记发送方取消、终止在途请求并**保留** `.part` + `.json` 供之后续传，返回 `200` |
+| `GET /api/upload/pending` | 查询当前连接端自己的未完成接收（按 `.partial/<id>.json` 的 `ClientId` 隔离；无 `ClientId` 的旧 meta 与无主 `.part` 不返回）；仍活跃 / 正在取消 / 主机残留待删除 / 正在删除残留的 `uploadId` 不作为可续传项返回 |
+| `POST /api/upload/pending/clear` | 清除当前连接端自己的未完成接收：JSON `{ uploadId }` 清除单项，`{}` 清除全部自己名下未完成项；按 `uploadId` 串行、有界等待取消中的请求释放文件，已不存在按幂等成功返回（`cleared:0, already:true`）；只删除 `.partial/<id>.part` 与对应 `.json` 并仅删除空 `.partial` 目录，不触碰接收文件；真正活跃（未取消）的 `uploadId` 返回 `409 { error:"active" }`，主机残留返回 `409 { error:"residual" }`，非本人 / 不存在返回 `404 { error:"not_found" }`，删除失败返回 `500 { error:"delete_failed", detail }`；整体清除返回 `ok / cleared / clearedIds / blocked / residual / failed`（有失败时 `500 delete_failed`），其中 `blocked` 为活跃项、`residual` 为须在主机窗口处理的残留项 |
 
 - 仅服务清单内 / 接收清单内的路径（防路径穿越）。
 - 令牌校验使用定长比较；`RequireToken` 且路径不在 `/s` 下时返回提示页，无令牌返回 401。
@@ -49,14 +50,18 @@
 ### 2.1 传输任务与取消
 
 - `Core/Share/ShareTransfers.cs` 维护进程内（UiHost）内存任务表 `ShareTransfers.Default`（类型为 `ShareTransferBoard`，线程安全；任务不跨服务重启持久化）。
-- 任务字段：`Id`、`Kind`（`Receive` 连接端发往主机 / `Send` 主机共享内容被连接端下载 / `SaveAs` 主机另存为）、`Name`、`PeerName`（来源或去往临时昵称；另存为记本机）、`TotalBytes`、`DoneBytes`、`State`（`Active` / `Cancelling` / `Completed` / `Failed` / `Cancelled`）、`Error`、`StartedAt`、速度与剩余时间（由滑动窗口速度计约 3 秒窗口计算；样本跨度不足 0.25 秒或缺少总量时显示「计算中」）。
+- 任务字段：`Id`、`Kind`（`Receive` 连接端发往主机 / `Send` 主机共享内容被连接端下载 / `SaveAs` 主机另存为）、`Name`、`PeerName`（来源或去往临时昵称；另存为记本机）、`SessionId`、`TotalBytes`、`DoneBytes`、`State`（`Active` / `Cancelling` / `Cleaning` / `Residual` / `Completed` / `Failed` / `Cancelled`）、`CancelReason`（`Host` / `Peer` / `Disconnected` / `Timeout`）、`Error`、`StartedAt`、速度与剩余时间（由滑动窗口速度计约 3 秒窗口计算；样本跨度不足 0.25 秒或缺少总量时显示「计算中」）。
 - 进度通知节流至约 200ms 一次；状态变化立即通知。窗口仅更新传输卡片行，不重建列表、不打断输入框、勾选与滚动。
-- **任务代际**：句柄绑定创建时的任务代；同一 `uploadId` 重新 `init` 会替换旧接收任务，旧代句柄的 `Report` / `Complete` / `Fail` / `Cancelled` / `AbortByPeer` 均为空操作，旧代取消的 1.2 秒兜底定时器也只收尾旧代，不影响新任务。
-- 停止 / 重启共享服务会取消并清空全部网络任务（接收 / 发送），但保留本机另存为任务；客户端断开（`RequestAborted`）时安静移除任务，不残留僵尸任务。
-- **接收进度**：`upload/init` 成功并经接收确认后建立 `Receive` 任务，确认等待期间不建立任务也不计字节。`append` 以 1 MiB 缓冲流式写入（`ArrayPool` 复用缓冲，`FileStream` 用 `Asynchronous | SequentialScan`，热路径不创建 `FileInfo`）并上报进度（保留 8MB 分片、offset 校验、断点续传、落盘字节与跨分片累计）；`finish` 仍校验大小 / `sha256` / 清单 / 来源昵称。主机取消：停止写入、保留 `.part` 供续传；主机先丢弃当前请求剩余请求体再返回 `409 { error:"cancelled" }`，确保连接端收到可读的取消原因；已取消的 `uploadId` 在下次 `init` 前保持拒绝，重新 `init` 后按断点续传。
+- **任务代际与会话**：每次 `upload/init` 生成新的 `sessionId`，`append` / `finish` / `cancel` 必须与任务当前 `SessionId` 一致，并用请求租约统计在途 `append` / `finish`；同一 `uploadId` 重新 `init` 会替换旧接收任务，旧代句柄的 `Report` / `Complete` / `Fail` / `Cancelled` / `AbortByPeer` 均为空操作，旧代取消 / 晚到的取消请求不影响新会话，旧代取消的 1.2 秒兜底定时器也只收尾旧代。
+- 停止 / 重启共享服务会取消并清空全部网络任务（接收 / 发送），但保留本机另存为任务；接收任务在停止时清理失败会留在 `Residual` 供窗口重试，发送 / 下载任务安静移除。客户端断开（`RequestAborted`）时按断连取消接收并保留断点，不残留僵尸任务；无在途请求的空闲接收任务约每 2 秒扫描一次，超过 15 秒无活动按 `Timeout` 取消并保留断点。
+- **接收进度**：`upload/init` 成功并经接收确认后建立 `Receive` 任务，确认等待期间不建立任务也不计字节。`append` 以 1 MiB 缓冲流式写入（`ArrayPool` 复用缓冲，`FileStream` 用 `Asynchronous | SequentialScan`，热路径不创建 `FileInfo`）并上报进度（保留 8MB 分片、offset 校验、断点续传、落盘字节与跨分片累计）；`finish` 仍校验大小 / `sha256` / 清单 / 来源昵称。
+  - **主机取消**：停止写入并进入 `Cancelling`，等待在途请求关闭文件流后由任务表清理委托删除 `.part` + `.json` 并触发「已取消接收」Toast；有在途请求时先关流，再丢弃当前请求剩余请求体并返回 `409 { error:"cancelled" }`，确保连接端收到可读的取消原因；删除失败进入 `Residual` 保留记录与原因，窗口行显示「删除残留文件」按钮重试（`Cleaning` → 成功移除并 Toast / 失败回 `Residual`）；已取消的 `uploadId` 在下次 `init` 前保持拒绝，重新 `init` 后生成新会话。
+  - **发送方取消 / 断连 / 超时**：`/api/upload/cancel`、连接断开或 `append` 读取停顿 20 秒按 `Peer` / `Disconnected` / `Timeout` 结束当前代，保留 `.partial` 的 `.part` + `.json` 供之后续传，并在任务终态触发对应来源的「连接端已取消 / 已断开 / 长时间未继续传输」Toast；记录在 `pending` 中重新可见。
+  - **校验 / 落盘失败**：`finish` 大小不符或校验失败通过清理委托删除 `.part` + `.json`；清理失败同样进入 `Residual`；提交接收文件时若清单写入失败，`ShareStore.CommitInboxFile` 尽量把文件移回 `.part` 再返回失败，不把未登记文件留在接收目录。
+  - **空 `.partial` 目录**：`EnsureLayout` 只创建 `files/` 与接收目录，`.partial/` 仅在 `init` / 实际写入时创建；完成、主机取消、清除、失败与残留清理后只删除空的 `.partial/`（非递归），非空目录、共享中的目录与用户接收目录本身永不删除。
 - **下载进度**：`/api/raw/item/{id}` 与 `/api/raw/inbox/{name}` 经自定义 `DownloadResult` 流式写出（保留 200 / 206 / `Content-Range` / `Accept-Ranges` / 字节一致），按本次响应 `Content-Length` 建立 `Send` 任务并上报实际写出字节；主机取消会中止响应流，连接端断开则安静清理任务。缩略图 / 预览请求带 `preview=1`：只返回字节，不建传输任务、不写 `Content-Disposition`、不触发完成 Toast；仅真实下载（无 `preview=1`）建任务。
 - **另存为**：`Core/Share/ShareSaveAs.cs` 在目标目录写入唯一临时文件（`.{目标名}.ltools-save-{随机}.tmp`），以 1MB 缓冲异步复制并上报进度 / 速度 / 剩余时间；完成后在任务表锁内原子改名到目标（保留覆盖语义；目标被占用或写入失败给出原因）；取消或异常删除临时文件，不污染目标。同一目标已有进行中的另存为任务时拒绝重复启动并提示。成功后 Toast 提供「打开所在位置」动作；任务不依赖窗口存活。
-- **未完成传输（续传清理）**：未完成接收的 `.part` 与 `.partial/<id>.json` 记录 `name / size / clientId / fromName`。`GET /api/upload/pending` 与 `POST /api/upload/pending/clear` 都只处理当前连接端的 `clientId`（优先 `X-Share-Client`，其次 `client` 查询参数）名下的条目；无 `ClientId` 的旧 meta 不归任何连接端、不暴露也不可经接口清除（如需回收在本机接收目录的 `.partial/` 里手工处理）。清除接口只接受纯 `uploadId` 并仅删除 `.partial/` 内的 `.part` / `.json`，不触碰 `received.json` 与已完成的接收文件；`IsReceiveActive` 为真（任务表里仍有该 `uploadId` 的 `Active` / `Cancelling` Receive 任务）时拒绝清除并返回 `active`，避免与在途请求竞争。
+- **未完成传输（续传清理）**：发送方取消 / 断连 / 超时留下的接收分片为 `.part` 与 `.partial/<id>.json` 记录 `name / size / clientId / fromName`（主机取消不保留：删除或进入 `Residual` 残留文件）。`GET /api/upload/pending` 与 `POST /api/upload/pending/clear` 都只处理当前连接端的 `clientId`（优先 `X-Share-Client`，其次 `client` 查询参数）名下的条目；无 `ClientId` 的旧 meta 不归任何连接端、不暴露也不可经接口清除（如需回收在本机接收目录的 `.partial/` 里手工处理）。`pending` 排除活跃 / 取消中 / 残留 / 删除残留中的任务。清除接口只接受纯 `uploadId` 并仅删除 `.partial/` 内的 `.part` / `.json` 与空 `.partial/`，不触碰 `received.json` 与已完成的接收文件；同一 `uploadId` 清除按信号量串行，取消中 / 释放中的任务有界等待后删除，已不存在按幂等成功返回 `already`；真正活跃（未取消）返回 `409 active`，主机残留返回 `409 residual`，删除失败返回 `500 delete_failed` 并带原因，避免在途请求竞争与 500 噪声。
 
 ## 3. 界面
 
@@ -71,7 +76,7 @@
 - 列表行操作：「发送」「接收」两个列表的每一行（文件 / 文本，含已失效发送行）都有「打开文件位置」按钮，与「另存为」同样使用弱化 `ShareActionBtn` 样式与箭头光标；点击经 `TryRevealInExplorer` 以 `explorer.exe /select,"<完整路径>"` 打开所在目录并选中文件（发送项用 `item.Path`，接收项用 `InboxDir\文件名`）；路径为空 / 文件不存在 / 启动失败给明确 Toast，不打开错误目录；批量勾选模式下点击只打开位置、不影响勾选。测试可注入 `RevealLauncher`。
 - 右栏接收目录卡：标题「接收目录」+ 右侧小字「本机 · 默认 / 本机 · 自定义」；单行路径（截断 + 完整 ToolTip）；按钮行「打开接收目录」（浅主色主按钮）、「更改…」，非默认目录时显示「默认」。
 - 右栏接收方式卡：标题「接收方式」+ 三档分段（自动接收 / 需要确认 / 不接受，单选即时保存）+ 单行说明。
-- 右栏传输卡：标题「传输」+ 右侧胶囊「N 个进行中」；无任务时一行「当前没有进行中的传输。」；有任务时每行紧凑显示：类型图标 + 名称、状态行「正在接收 / 正在发送 / 正在另存为 · 速度」与右侧「还剩 N 秒 / 计算中 / 即将完成」、细进度条、字节比「340 / 500 MB」与「取消」按钮。任务模型、速度 / 剩余时间（约 3 秒滑动窗口，样本不足 0.25 秒或缺少总量显示「计算中」）、约 200ms 节流与句柄代际保护保持不变；取消后立即显示「正在取消…」与禁用的「取消中…」，终态移除任务并 Toast（完成 / 失败 / 已取消）。
+- 右栏传输卡：标题「传输」+ 右侧胶囊「N 个进行中」（只计 `Active` / `Cancelling`，残留 / 删除残留不计入）；有残留时另显示「残留文件待删除 N 项」；无任务时一行「当前没有进行中的传输。」；有任务时每行紧凑显示：类型图标 + 名称、状态行「正在接收 / 正在发送 / 正在另存为 · 速度 / 正在取消… / 正在删除残留文件… / 已取消 · 残留文件待删除」与右侧「还剩 N 秒 / 计算中 / 即将完成」、细进度条、字节比「340 / 500 MB」与操作按钮。任务模型、速度 / 剩余时间（约 3 秒滑动窗口，样本不足 0.25 秒或缺少总量显示「计算中」）、约 200ms 节流与句柄代际保护保持不变；取消后立即显示「正在取消…」与禁用的「取消中…」；主机取消清理成功后移除任务并 Toast，清理失败保留 `Residual` 行、显示失败原因与可点击的「删除残留文件」按钮（重试中显示「正在删除残留文件… / 正在删除…」）；终态 Toast 区分主机取消、发送方取消、连接端断开与超时并分来源显示文案（完成 / 失败 / 已取消 / 已删除残留文件）。
 - 主机端视角：主机自己的清单称「发送」，连接端发来的清单称「接收」；接收的每行显示「来自 <临时昵称>」；发送区标明「发送给连接端」，说明发送后连接端可在浏览器中查看 / 下载；接收新内容时提示「已接收来自「<昵称>」的 …」（可点击「打开接收目录」）。
 - 「设置」页签：共享服务 / 端口（回车或「应用端口」提交，非法输入就地红字提示并保留原端口，失焦不静默吞错）、单文件上限、接收方式与令牌、目录（共享目录 / 接收目录 + 打开接收目录 / 更改… / 默认）、主机临时昵称。所有成功与失败操作均走 ToastService 轻提示（复制、移除 / 删除、添加跳过、设置保存、另存为、打开接收目录、打开地址失败等）。
 - 单文件上限：预设 200 MB / 1 / 4 / 16 / 64 GB / 不限；自定义输入支持任意大小与自由写法（`4mb`、`4MB`、`4 MB`、`1.5GB`、`512KB`、`2tb`、`3B`、`1024` 等）：带单位优先于旁侧单位（`B / KB / MB / GB / TB`，大小写不敏感，空格可省略），纯数字按旁侧单位（默认 MB），小数按字节四舍五入；`0` = 不限，范围 1 字节..`long.MaxValue`，无隐藏上限或最低档位。点「应用」或回车提交并落盘；非法值保留输入、显示持久行内红字 + Toast 且不落盘。有未应用编辑（含焦点移到单位下拉 / 应用按钮）时，1 秒轮询不覆盖输入框与单位；仅在初始载入、无未应用编辑且服务端被其它入口改变、保存成功或 Esc 时同步；成功 Toast 与摘要显示实际生效值。
@@ -98,11 +103,12 @@
 `Assets/Share/index.html`：手机优先的响应式单页（浅冷灰底、白卡片、6–8px 圆角、1px 细边框、靛蓝主按钮、触控目标 ≥40px、不引外部资源）；桌面宽屏（≥900px）为「内容流（主机共享 / 主机接收）+ 右侧粘性常驻发送区」两栏，窄屏为单列三页签。
 
 - **顶部与页签**：顶部为连接点 + 「LTools 共享」/「主机「<主机昵称>」」+ 连接状态（已连接 / 连接中断，正在重试… / 令牌已更新，需重新扫码）与右上「本端昵称：<昵称>」。桌面宽屏（≥900px）只显示 **主机共享 / 主机接收** 两个页签（`role=tablist` / `tab` / `tabpanel`、`aria-selected`、数量角标；「发送」页签隐藏且不参与键盘顺序，`activeTab` 为 `send` 时回落「主机共享」，默认「主机共享」），发送区作为右侧粘性常驻栏始终可见；窄屏（<900px）保留 **发送 / 主机共享 / 主机接收** 三个页签（默认「发送」），发送区只在「发送」页签显示。方向键 / Home / End 按当前可见页签循环，跨断点 resize 自动重算。发送区显示「发送给主机「<主机昵称>」」。
-- **昵称弹层**：点击右上本端昵称打开页内弹层（不再使用原生 `prompt()`）：连接端首次打开且本地无昵称时默认生成「形容词的名词」随机昵称（自写 48 个形容词 × 40 个名词，localStorage 保存；已有本地昵称不迁移）。说明写出该默认规则、「换一个」只把新的随机结果填入输入框草稿并清除错误，不写 localStorage、不请求主机、不改顶栏；点「保存」才按现有流程清洗（最长 40 字符并去首尾 / 连续空白）、写入 localStorage 并调用 / 等待下一轮 `poll` 同步主机注册表，保存成功 / 取消 / 失败均有书面提示。自动默认名首次同步遇到其它 `clientId` 同名时，改用避开当前 `peers` 其它名字的新随机名并立即再 `poll`（最多 8 次，仍冲突则接受并停止自动避重），手动保存立即清除自动标记、手动同名保留；取消 / Esc / 点击遮罩丢弃草稿，按钮触控 ≥40px，390px 窄屏不横向溢出。
+- **昵称弹层**：点击右上本端昵称打开页内弹层（不再使用原生 `prompt()`）：连接端首次打开且本地无昵称时默认生成「形容词的名词」随机昵称（自写 48 个形容词 × 40 个名词，localStorage 保存；已有本地昵称不迁移）。说明写出该默认规则、「换一个」只把新的随机结果填入输入框草稿并清除错误，不写 localStorage、不请求主机、不改顶栏；点「保存」才按现有流程清洗（最长 40 字符并去首尾 / 连续空白）、写入 localStorage 并调用 / 等待下一轮 `poll` 同步主机注册表，保存成功 / 取消 / 失败均有书面提示。自动默认名首次同步遇到其它 `clientId` 同名时，改用避开当前 `peers` 其它名字的新随机名并立即再 `poll`（最多 8 次，仍冲突则接受并停止自动避重），手动保存立即清除自动标记、手动同名保留；取消 / Esc / 点击遮罩丢弃草稿，按钮触控 ≥40px，390px 窄屏不横向溢出。**手机触屏**：本端昵称入口及弹层「换一个 / 取消 / 保存」经统一 `bindTap` 绑定——`touchend`（单指、位移 ≤10px）调用 `preventDefault` 后直接执行并拦截随后的合成 click，消除 300ms 延迟与关闭弹层后的穿透点击，桌面鼠标 / 键盘 / 读屏仍走 `click`；`renderDevice` 内容未变时不重写 `textContent`，轮询不打断触摸；顶栏与弹层使用 `env(safe-area-inset-*)` 避开刘海 / 圆角，弹层可纵向滚动且输入框在窄屏为 16px 防止 iOS 自动缩放，打开时同步聚焦输入框。「本端昵称」按钮带 `aria-label`、`touch-action: manipulation`。`ShareSmoke` 增加本机 Edge/Chrome headless + CDP 的手机视口触摸冒烟（390×844 / 320×640，触摸点击打开、换一个、输入保存、取消与再次打开），Node 或浏览器缺失时跳过。
 - **发送区**：拖放 / 选择文件 / 拍照区、文本框（按回车发送 · Shift+回车换行）、待发送列表（逐项移除 / 清空，失败项保留原因与「重试」）、发送 / 取消按钮、进度区。仍遵守先攒后发：选文件 / 填写文本仅加入待发送，点击「发送」后才开始传输；发送进度区显示第 `i/n` 项、目标主机昵称、文件名或文本、百分比进度条、已发送 / 总量、速度、剩余时间与取消按钮；分片追加使用 `XMLHttpRequest` 的 `upload.onprogress` 在 8MB 分片内平滑更新进度（DOM 更新约 80ms 节流）；速度不可测时显示「速度计算中」；保留断点续传与 8MB 分片协议。
 - **批量结果**：发送结束后在持久结果区列出本次成功项与失败项（直到下次发送 / 清空待发送 / 关闭结果才更新）：每个文件项都显示大小（成功「已发送：<name> · 1.2 MB」；重命名冲突时「已保存为 <实际保存名> · 1.2 MB」+ 原文件副行；失败「发送失败：<name> · 1.2 MB」+ 原因），文本项显示字数；成功项从待发送列表移除，失败项保留在待发送列表并可逐项「重试」；全部成功也显示简短成功态「已向主机「<昵称>」发送 N 项」；取消后未发送项保留并可续传；不自动重试。
 - **文件预检与超限弹窗**：`/api/state` 的 `maxUploadBytes` / `uploadLimitText` 与 `freeBytes` / `freeText` 随轮询更新。选择文件 / 拖放 / 拍照加入待发送时，超过 `maxUploadBytes`（>0）的文件不加入待发送，其余有效文件照常加入；若存在超限文件，弹出页内 `role=alertdialog` 弹层（复用 `.modal-backdrop` / `.modal`、`aria-modal="true"`、`aria-labelledby` / `aria-describedby`）：标题「文件超过主机单文件上限」，正文列出超限文件名与大小（最多前 5 个，其余显示「还有 N 个超限文件未列出」）、主机上限文案「主机单文件上限：<limit>」与建议「请选择不超过 <limit> 的文件；未加入待发送列表。」，单个主按钮「知道了」。点击「发送」时发送前预检发现待发送文件超过当前主机上限，同样阻止发送并弹出该弹窗、不发起请求；服务端 `413 too_large`（init 或 append，例如主机中途调低上限）在保留失败项与批量结果的同时弹出同一弹窗，上限取响应 `limitText` / `limitBytes`（缺省用当前 state 上限）；主机不限（0）不触发；主机磁盘空间不足仍用现有 Toast / 批量失败，不混入此弹窗。弹窗支持「知道了」、Esc、点击遮罩关闭；打开时焦点移到「知道了」，关闭后回到之前的输入 / 按钮（或发送按钮）；弹窗打开期间轮询不重建弹窗内容、不抢焦点；桌面与 390px 移动端均不横向溢出。其它错误码（`storage / cancelled / paused / declined / timeout / busy / size_mismatch / checksum / offset` 等）仍映射为可读中文说明 / Toast。
-- **未完成传输**：发送区显示「未完成传输 N 项」提示区（只含当前连接端自己的条目）：说明重新选择同名文件并点击「发送」可继续传输；每项可「清除未完成」、整体可「全部清除」，成功 / 失败 / 活跃保护（`active` →「该传输正在进行中，无法清除」）均以提示反馈并刷新列表；清除只删本端 `.partial/` 里的未完成分片，不触碰接收文件；旧无主分片不显示也不可经接口清除。
+- **未完成传输**：发送区显示「未完成传输 N 项」提示区（只含当前连接端自己的条目）：说明重新选择同名文件并点击「发送」可继续传输；本批重试的文件在开始发送时立即从提示区隐藏，成功 / 失败 / 取消后再按服务端实际断点恢复。每项可「清除未完成」、整体可「全部清除」：清除请求带超时并在成功后乐观移除该项，再刷新列表对账（`not_found` 后刷新确认项已消失视为成功，取消中竞态短暂重试，真正活跃提示「该传输仍在进行中，请等待结束或先取消后再清除」，残留提示到主机窗口点击「删除残留文件」）；整体清除按 `clearedIds / blocked / residual / failed` 给出明细，唤醒后不会卡住全局清除状态；清除只删本端 `.partial/` 里的未完成分片，不触碰接收文件；旧无主分片不显示也不可经接口清除。
+- **取消与阶段同步**：`uploadFile` 使用 `init` 返回的 `sessionId`，`append` / `finish` 透传；点击「取消」先带会话调用 `/api/upload/cancel`（`keepalive`，短延迟后再中止 XHR / fetch），页面 `pagehide` 时用 `sendBeacon` / `keepalive` 尽力通知服务端，失败由断连 / 空闲清理兜底；发送方取消保留 `.part` 供续传，`stale / residual / cancelled` 等错误映射为明确中文说明，真实失败仍保留失败项与批量结果提示。
 - **主机共享 / 主机接收**：主机共享列出主机共享内容（文本可复制、图片缩略图可点开大图、文件可下载，meta 为「来自 <主机昵称> · 大小 · 时间」）；主机接收列出主机接收的内容（meta 为「来自 <来源临时昵称> · 大小 · 时间」，可下载）。两个分区标题固定为「主机共享」「主机接收」，不加「的」，不出现「电脑 / 设备 / 上传 / 主机发来的 / 主机收到的 / 主机共享的 / 主机接收的 / 副本 / 原地」等字样。
 - **握手与可访问性**：下载链接与缩略图通过 `rawUrl` 附带本端 `client` / `device` 查询参数（原生导航无法带自定义头），缩略图另带 `preview=1`；轮询按列表签名（主机昵称 + 共享项 + 接收项）判断，签名未变时不重建列表 DOM，避免重载缩略图与打断输入 / 弹层 / 滚动；Toasts 与连接状态使用 `aria-live`，按钮有可读文字或 `aria-label`，图片有 `alt`；断线、401 令牌更新、主机「不接受」均有明确提示。
 - 临时昵称不作为认证依据。
@@ -118,7 +124,8 @@
 - 临时昵称仅做显示、不参与权限判断；注册表仅驻留内存，重启即清空。
 - 连接端随机昵称只在本地无昵称时生成，已有本地昵称不迁移；自动避重只作用于首次同步的自动默认名；历史 `received.json` 与已创建传输任务的来源昵称快照不改写。
 - 服务端不做来源 IP 白名单或网段过滤；暴露范围由用户防火墙 / 网络配置控制，令牌为可选应用层校验（先于业务校验）。
-- 传输任务仅驻留进程内存，不持久化；停止 / 重启服务取消网络任务，客户端断开不得留下僵尸任务。
-- 未完成传输只按当前连接端 `clientId` 隔离与清除；旧无主（无 `ClientId`）分片不暴露、不归任何连接端、不可经接口清除；正在接收中的 `uploadId` 不可清除。
+- 传输任务仅驻留进程内存，不持久化；停止 / 重启服务取消网络任务，客户端断开不得留下僵尸任务；主机取消接收必须删除 `.part` + `.json`（失败留在主机窗口 `Residual` 行重试「删除残留文件」），发送方取消 / 断连 / 超时保留断点供续传。
+- 未完成传输只按当前连接端 `clientId` 隔离与清除；旧无主（无 `ClientId`）分片不暴露、不归任何连接端、不可经接口清除；真正正在接收（未取消）的 `uploadId` 不可清除，主机残留不能经清除接口删除；清除按 `uploadId` 串行且幂等，只删 `.partial` 内文件并在目录为空时清理空 `.partial`（不删非空目录或接收目录本身）。
+- append / finish 必须校验每次 `init` 生成的 `sessionId`，旧会话不得影响新代接收；新增上传相关接口与状态必须同步页面、`ShareSuite` 与 `ShareSmoke`。
 - 新增接口需同步页面、`ShareSmoke` 与安全边界（路径 / 大小 / 令牌 / 确认 / 清单来源）。
 - 验证：`tests/ShareSmoke`（真 Kestrel + 真窗口 + 真拖放；`--uihost` 验证跨进程）；纯逻辑在 `ShareSuite`。

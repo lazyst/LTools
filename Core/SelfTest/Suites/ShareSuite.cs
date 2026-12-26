@@ -37,6 +37,7 @@ internal static class ShareSuite
         cases.Add(new("share", "地址列表与优先级", Addresses));
         cases.Add(new("share", "配置规则：上限非负 / 主机昵称长度", ConfigRules));
         cases.Add(new("share", "传输任务：百分比 / 速度 / 剩余时间 / 状态流转与取消", Transfers));
+        cases.Add(new("share", "传输任务：主机取消清理残留 / 显式取消 / 空闲回收 / 空目录", TransferCleanup));
         cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
     }
 
@@ -423,7 +424,7 @@ internal static class ShareSuite
         var board = new ShareTransferBoard();
         int finished = 0;
         board.Finished += _ => finished++;
-        ShareTransferHandle rx = board.StartReceive("up-1", "a.bin", "手机", 1000, 0);
+        ShareTransferHandle rx = board.StartReceive("up-1", "a.bin", "手机", 1000, 0, "s-1", "client-1", null);
         Check.Equal(1, board.Snapshot().Count, "接收任务建立");
         Check.Equal(ShareTransferKind.Receive, board.Snapshot()[0].Kind, "类型 Receive");
         Check.True(board.IsReceiveActive("up-1"), "活跃接收任务 IsReceiveActive 为真");
@@ -463,8 +464,8 @@ internal static class ShareSuite
         var genBoard = new ShareTransferBoard();
         int genFinished = 0;
         genBoard.Finished += _ => genFinished++;
-        ShareTransferHandle oldRx = genBoard.StartReceive("up-dup", "a.bin", "旧手机", 1000, 0);
-        ShareTransferHandle newRx = genBoard.StartReceive("up-dup", "a.bin", "新手机", 1000, 0);
+        ShareTransferHandle oldRx = genBoard.StartReceive("up-dup", "a.bin", "旧手机", 1000, 0, "s-old", "旧端", null);
+        ShareTransferHandle newRx = genBoard.StartReceive("up-dup", "a.bin", "新手机", 1000, 0, "s-new", "新端", null);
         oldRx.Report(900);
         Check.Equal(0L, genBoard.Snapshot().Single().DoneBytes, "旧代句柄进度上报不影响新任务");
         Check.False(oldRx.Fail("旧失败"), "旧代失败不影响新任务");
@@ -481,9 +482,9 @@ internal static class ShareSuite
         Check.Equal(1, genFinished, "只有新任务触发一次终态通知");
 
         // 旧代取消的 1.2 秒兜底定时器也只能收尾旧代，不得移除同 uploadId 的新任务。
-        ShareTransferHandle timedOld = genBoard.StartReceive("up-timer", "t.bin", "旧手机", 100, 0);
+        ShareTransferHandle timedOld = genBoard.StartReceive("up-timer", "t.bin", "旧手机", 100, 0, "s-told", "旧端", null);
         Check.True(genBoard.Cancel(timedOld.Id), "旧代接收任务进入取消中");
-        ShareTransferHandle timedNew = genBoard.StartReceive("up-timer", "t.bin", "新手机", 100, 0);
+        ShareTransferHandle timedNew = genBoard.StartReceive("up-timer", "t.bin", "新手机", 100, 0, "s-tnew", "新端", null);
         Check.False(timedOld.Cancelled("已取消"), "被替换后旧代取消收尾为空操作");
         System.Threading.Thread.Sleep(1400);
         ShareTransferSnapshot afterGrace = genBoard.Snapshot().Single();
@@ -491,6 +492,128 @@ internal static class ShareSuite
         Check.Equal(1, genFinished, "旧代兜底定时器不触发终态通知");
         Check.True(timedNew.Complete(), "新一代任务可正常完成");
         Check.Equal(2, genFinished, "新一代完成只通知一次");
+    }
+
+    private static void TransferCleanup()
+    {
+        string root = TempDir();
+        try
+        {
+            string partialDir = Path.Combine(root, ".partial");
+            Directory.CreateDirectory(partialDir);
+            string part = Path.Combine(partialDir, "up-host.part");
+
+            // 主机取消：删除半截文件成功，任务进入 Cancelled(Host) 并触发终态提示。
+            var board = new ShareTransferBoard();
+            var finished = new List<ShareTransferSnapshot>();
+            board.Finished += s => finished.Add(s);
+            File.WriteAllBytes(part, new byte[4]);
+            ShareTransferHandle host = board.StartReceive("up-host", "a.bin", "手机", 100, 0,
+                "s-host", "c-host", () =>
+                {
+                    try { if (File.Exists(part)) File.Delete(part); return ShareFileCleanupResult.Success; }
+                    catch (Exception ex) { return ShareFileCleanupResult.Failed(ex.Message); }
+                });
+            ShareTransferRequestLease? lease = host.TryBeginRequest();
+            Check.True(lease != null, "接收请求租约可进入");
+            Check.True(board.Cancel(host.Id), "主机取消在途接收任务");
+            System.Threading.Thread.Sleep(80);
+            Check.True(board.Snapshot().Any(s => s.State == ShareTransferState.Cancelling && s.CancelReason == ShareTransferCancelReason.Host),
+                "有在途请求时先进入正在取消，不提前移除");
+            Check.True(File.Exists(part), "文件流未释放前不删除半截文件");
+            lease!.Dispose();
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().Count == 0, 2000),
+                "关闭文件流后自动删除并移除任务");
+            Check.False(File.Exists(part), "主机取消删除 .part");
+            Check.True(finished.LastOrDefault() is { State: ShareTransferState.Cancelled, CancelReason: ShareTransferCancelReason.Host },
+                "主机取消终态来源是 Host");
+            Check.False(board.IsReceiveActive("up-host"), "主机取消后不再是活跃接收");
+
+            // 删除失败：保留 Residual 记录；重试删除成功后移除。
+            string part2 = Path.Combine(partialDir, "up-res.part");
+            File.WriteAllBytes(part2, new byte[2]);
+            bool allowDelete = false;
+            int cleanupCalls = 0;
+            ShareTransferHandle residual = board.StartReceive("up-res", "res.bin", "手机", 100, 0,
+                "s-res", "c-res", () =>
+                {
+                    cleanupCalls++;
+                    if (!allowDelete) return ShareFileCleanupResult.Failed("文件被占用");
+                    try { if (File.Exists(part2)) File.Delete(part2); return ShareFileCleanupResult.Success; }
+                    catch (Exception ex) { return ShareFileCleanupResult.Failed(ex.Message); }
+                });
+            Check.True(board.Cancel(residual.Id), "取消进入清理");
+            Check.True(System.Threading.SpinWait.SpinUntil(
+                () => board.Snapshot().Any(s => s.State == ShareTransferState.Residual), 2000),
+                "删除失败进入残留记录");
+            ShareTransferSnapshot resSnap = board.Snapshot().Single(s => s.Id == residual.Id);
+            Check.True(resSnap.State == ShareTransferState.Residual && resSnap.Error == "文件被占用",
+                "残留记录保留删除失败原因");
+            Check.True(board.IsReceiveResidual("up-res") && !board.IsReceiveActive("up-res"),
+                "残留状态 IsReceiveResidual=true / IsReceiveActive=false");
+            Check.True(File.Exists(part2), "删除失败时半截文件仍在 .partial");
+            Check.True(board.RetryResidualCleanup(residual.Id), "可重试删除残留文件");
+            Check.True(System.Threading.SpinWait.SpinUntil(
+                () => board.Snapshot().Any(s => s.State == ShareTransferState.Residual), 2000) && cleanupCalls == 2,
+                "再次删除失败仍回到残留记录且原因更新");
+            allowDelete = true;
+            Check.True(board.RetryResidualCleanup(residual.Id), "占用解除后再次重试");
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().Count == 0, 2000),
+                "残留文件删除成功后记录移除");
+            Check.False(File.Exists(part2), "残留文件最终被删除");
+            Check.False(board.IsReceiveResidual("up-res"), "清除后不再标记残留");
+
+            // 发送方显式取消：校验归属与会话；保留 .part；断线/取消终态来源正确。
+            string peerPart = Path.Combine(partialDir, "up-peer.part");
+            File.WriteAllBytes(peerPart, new byte[3]);
+            ShareTransferHandle peer = board.StartReceive("up-peer", "peer.bin", "手机", 100, 0,
+                "s-peer", "c-peer", () => ShareFileCleanupResult.Success);
+            Check.True(board.CancelReceiveByPeer("up-peer", "s-peer", "other", ShareTransferCancelReason.Peer, out _)
+                       == SharePeerCancelResult.NotFound, "其它连接端不能取消");
+            Check.True(board.CancelReceiveByPeer("up-peer", "wrong", "c-peer", ShareTransferCancelReason.Peer, out _)
+                       == SharePeerCancelResult.Stale, "过期 session 不能取消新会话");
+            Check.True(board.CancelReceiveByPeer("up-peer", "s-peer", "c-peer", ShareTransferCancelReason.Peer, out Task peerSettled)
+                       == SharePeerCancelResult.Accepted, "归属与会话匹配可取消");
+            peerSettled.Wait(1000);
+            Check.True(board.Snapshot().All(s => s.Id != peer.Id), "显式取消任务移除");
+            Check.True(File.Exists(peerPart), "发送方取消保留 .part 供续传");
+            Check.True(board.IsReceiveCancelled("up-peer"), "取消后的 uploadId 标记拒绝旧继续");
+            Check.False(board.CancelReceiveByPeer("up-peer", "s-peer", "c-peer", ShareTransferCancelReason.Peer, out _)
+                        == SharePeerCancelResult.Accepted, "重复取消不重复生效");
+
+            // 空闲回收：无在途请求超时自动终态（保留断点）；有在途请求不回收。
+            ShareTransferHandle idle = board.StartReceive("up-idle", "idle.bin", "手机", 100, 0,
+                "s-idle", "c-idle", null);
+            Check.Equal(0, board.SweepIdleReceives(DateTime.UtcNow, TimeSpan.FromSeconds(10)), "未超时不回收");
+            ShareTransferRequestLease? idleLease = idle.TryBeginRequest();
+            Check.Equal(0, board.SweepIdleReceives(DateTime.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(10)),
+                "有在途请求不回收");
+            idleLease!.Dispose();
+            Check.Equal(1, board.SweepIdleReceives(DateTime.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(10)),
+                "无请求超时回收一次");
+            Check.True(board.Snapshot().All(s => s.Id != idle.Id), "空闲超时任务移除");
+            Check.True(finished.Any(s => s.Id == idle.Id && s.CancelReason == ShareTransferCancelReason.Timeout),
+                "空闲回收终态来源是 Timeout");
+
+            // 空目录清理：只删空目录，不删非空或父目录。
+            string custom = Path.Combine(root, "inbox-custom");
+            Directory.CreateDirectory(custom);
+            var store = new ShareStore(root);
+            store.UseInbox(custom);
+            store.EnsurePartialDir();
+            Check.True(Directory.Exists(store.PartialDir), "需要时才创建 .partial");
+            File.WriteAllText(Path.Combine(store.PartialDir, "x.json"), "{}");
+            Check.False(store.TryDeleteEmptyPartialDir(), "非空 .partial 不删除");
+            File.Delete(Path.Combine(store.PartialDir, "x.json"));
+            Check.True(store.TryDeleteEmptyPartialDir(), "空 .partial 删除");
+            Check.False(Directory.Exists(store.PartialDir), "空临时分片目录不残留");
+            Check.True(Directory.Exists(custom), "不删除接收目录本身");
+            Check.False(store.TryDeleteEmptyPartialDir(), "重复清理幂等");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
     }
 
     private static void ConfigRules()

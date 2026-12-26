@@ -153,7 +153,29 @@ internal sealed class ShareStore
     {
         Directory.CreateDirectory(FilesDir);
         Directory.CreateDirectory(InboxDir);
-        Directory.CreateDirectory(PartialDir);
+    }
+
+    /// <summary>只在真正开始接收分片时创建临时分片目录。</summary>
+    public void EnsurePartialDir() => Directory.CreateDirectory(PartialDir);
+
+    /// <summary>分片目录为空时删除它；不删接收目录本身，也不碰非空目录。</summary>
+    public bool TryDeleteEmptyPartialDir() => TryDeleteEmptyDirectory(PartialDir);
+
+    /// <summary>只删除空目录（非递归）；目录不存在、非空或删除失败都安静返回 false。</summary>
+    public static bool TryDeleteEmptyDirectory(string? dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return false;
+        try
+        {
+            if (!Directory.Exists(dir)) return false;
+            if (Directory.EnumerateFileSystemEntries(dir).Any()) return false;
+            Directory.Delete(dir, recursive: false);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     // ============ 本机发送的清单 ============
@@ -258,9 +280,23 @@ internal sealed class ShareStore
             string dirKey = ReceivedDirKey(InboxDir);
             string path = UniqueInboxPathLocked(SafeName(name), dirKey, out string finalName);
             File.Move(partialPath, path);
-            var info = new FileInfo(path);
-            RecordReceivedLocked(finalName, info.Length, info.LastWriteTime, dirKey,
-                fromClientId, fromName, DateTime.Now);
+            try
+            {
+                var info = new FileInfo(path);
+                RecordReceivedLocked(finalName, info.Length, info.LastWriteTime, dirKey,
+                    fromClientId, fromName, DateTime.Now);
+            }
+            catch
+            {
+                // 清单登记失败：尽量把文件移回 .part，不把未登记文件留在接收目录冒充完整文件。
+                try
+                {
+                    if (File.Exists(path) && !File.Exists(partialPath))
+                        File.Move(path, partialPath);
+                }
+                catch { /* 回滚失败交给上层返回失败；文件未登记，不会出现在清单 */ }
+                throw;
+            }
             return path;
         }
     }

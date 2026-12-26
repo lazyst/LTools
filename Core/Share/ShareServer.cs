@@ -39,8 +39,19 @@ internal static class ShareServer
     /// <summary>分片追加的流式读写缓冲：1 MiB 降低 syscall 与调度开销，用 ArrayPool 避免大对象堆分配。</summary>
     private const int AppendBufferSize = 1024 * 1024;
 
+    /// <summary>接收任务无在途请求且长时间无活动时自动取消（保留断点），避免僵尸任务卡住清除。</summary>
+    private static readonly TimeSpan ReceiveIdleTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>在途 append 读取长时间没有新字节（半开连接）时按超时断开。</summary>
+    private const int ReceiveReadStallMs = 20_000;
+
+    /// <summary>清除接口等待正在取消/释放的接收任务进入可清除状态的上限。</summary>
+    private const int PendingClearWaitMs = 2_000;
+
     private static readonly object Gate = new();
     private static readonly object ApplyGate = new();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> PendingClearLocks = new(StringComparer.Ordinal);
+    private static System.Threading.Timer? _receiveSweep;
 
     private static readonly JsonSerializerOptions JsonOut = new()
     {
@@ -277,6 +288,8 @@ internal static class ShareServer
     private static void StopCore()
     {
         _running = false;
+        _receiveSweep?.Dispose();
+        _receiveSweep = null;
         ShareTransfers.Default.CancelAllNetwork();
         Registry.Clear();
         _lastDevice = null;
@@ -374,6 +387,7 @@ internal static class ShareServer
         app.MapPost("/api/upload/init", (Delegate)(Func<HttpContext, Task<IResult>>)PostUploadInit);
         app.MapPost("/api/upload/append", (Delegate)(Func<HttpContext, Task<IResult>>)PostUploadAppend);
         app.MapPost("/api/upload/finish", (Delegate)(Func<HttpContext, Task<IResult>>)PostUploadFinish);
+        app.MapPost("/api/upload/cancel", (Delegate)(Func<HttpContext, Task<IResult>>)PostUploadCancel);
         app.MapGet("/api/upload/pending", GetUploadPending);
         app.MapPost("/api/upload/pending/clear", (Delegate)(Func<HttpContext, Task<IResult>>)PostUploadPendingClear);
 
@@ -389,6 +403,12 @@ internal static class ShareServer
         }
         _app = app;
         _running = true;
+        _receiveSweep?.Dispose();
+        _receiveSweep = new System.Threading.Timer(_ =>
+        {
+            try { ShareTransfers.Default.SweepIdleReceives(DateTime.UtcNow, ReceiveIdleTimeout); }
+            catch { /* 清理扫描失败不影响服务 */ }
+        }, null, 2000, 2000);
 
         _ = app.WaitForShutdownAsync().ContinueWith(t =>
         {
@@ -754,6 +774,12 @@ internal static class ShareServer
         public string? UploadId { get; set; }
     }
 
+    private sealed class CancelBody
+    {
+        public string? UploadId { get; set; }
+        public string? SessionId { get; set; }
+    }
+
     private static async Task<IResult> PostUploadInit(HttpContext ctx)
     {
         ShareOptions o = Options;
@@ -782,31 +808,53 @@ internal static class ShareServer
 
         SharePeer peer = PeerOf(ctx);
 
+        if (ShareTransfers.Default.IsReceiveResidual(id))
+            return Refuse(StatusCodes.Status409Conflict, "residual");
+
         // 「需要确认」就卡在这里：允许之后才开始传字节，拒绝 / 超时都不落半截文件。
         if (GateInbound(ctx, $"文件「{body.Name}」（{ShareStore.FormatSize(body.Size)}）", id) is { } refused)
             return refused;
+        if (ctx.RequestAborted.IsCancellationRequested) return Results.Empty;
 
+        string partialDir = store.PartialDir;
+        store.EnsurePartialDir();
         string part = store.PartialPath(id);
+        string metaPath = Path.Combine(partialDir, id + ".json");
         long offset = File.Exists(part) ? new FileInfo(part).Length : 0;
         if (offset > body.Size)
         {
-            TryDelete(part);
+            ShareFileCleanupResult cleanup = DeleteReceiveFiles(part, metaPath, partialDir);
+            if (!cleanup.Ok)
+                return Refuse(StatusCodes.Status409Conflict, "residual");
             offset = 0;
+            store.EnsurePartialDir();
         }
 
         try
         {
-            File.WriteAllText(Path.Combine(store.PartialDir, id + ".json"),
+            File.WriteAllText(metaPath,
                 JsonSerializer.Serialize(new PartialMeta
                 {
                     Name = body.Name, Size = body.Size, ClientId = peer.ClientId, FromName = peer.Name,
                 }, JsonOut));
         }
-        catch { /* 元数据只服务「未完成」提示，写不进不影响接收 */ }
+        catch
+        {
+            // 元数据只服务「未完成」提示，写不进不影响接收；空目录不保留。
+            ShareStore.TryDeleteEmptyDirectory(partialDir);
+        }
+
+        string sessionId = ShareOptions.NewToken();
+        if (ctx.RequestAborted.IsCancellationRequested)
+        {
+            ShareStore.TryDeleteEmptyDirectory(partialDir);
+            return Results.Empty;
+        }
 
         // 经接收确认后建立接收任务；等待确认期间不建立任务，也不记字节。
-        ShareTransfers.Default.StartReceive(id, body.Name!, peer.Name, body.Size, offset);
-        return WriteJson(new { ok = true, uploadId = id, offset });
+        ShareTransfers.Default.StartReceive(id, body.Name!, peer.Name, body.Size, offset, sessionId, peer.ClientId,
+            () => DeleteReceiveFiles(part, metaPath, partialDir));
+        return WriteJson(new { ok = true, uploadId = id, offset, sessionId });
     }
 
     private static async Task<IResult> PostUploadAppend(HttpContext ctx)
@@ -817,110 +865,196 @@ internal static class ShareServer
         string id = ctx.Request.Query["uploadId"].ToString();
         if (!long.TryParse(ctx.Request.Query["offset"].ToString(), out long offset) || offset < 0)
             return BadRequest("offset");
+        string sessionId = ctx.Request.Query["sessionId"].ToString();
 
         if (!UploadApproved(id)) return Refuse(StatusCodes.Status403Forbidden, "unapproved");
+        if (ShareTransfers.Default.IsReceiveResidual(id))
+            return Refuse(StatusCodes.Status409Conflict, "residual");
         if (ShareTransfers.Default.IsReceiveCancelled(id))
         {
             await DrainRequestBodyAsync(ctx).ConfigureAwait(false);
             return Refuse(StatusCodes.Status409Conflict, "cancelled");
         }
 
-        ShareStore store = ShareStore.Default;
-        store.EnsureLayout();
-        string part = store.PartialPath(id);
-        bool existed = File.Exists(part);
-        if (!existed && offset != 0) return Refuse(StatusCodes.Status409Conflict, "offset");
-        if (!existed && o.MaxUploadBytes > 0 && ctx.Request.ContentLength is { } initialLength
-            && initialLength > o.MaxUploadBytes)
-            return TooLargeResult(o);
-
         ShareTransferHandle? handle = ShareTransfers.Default.FindReceiveHandle(id);
-        FileStream fs;
-        try
+        if (handle == null || !string.Equals(handle.SessionId, sessionId, StringComparison.Ordinal))
+            return Refuse(StatusCodes.Status409Conflict, "stale");
+        ShareTransferRequestLease? lease = handle.TryBeginRequest();
+        if (lease == null)
         {
-            fs = existed
-                ? new FileStream(part, FileMode.Open, FileAccess.Write, FileShare.None,
-                    AppendBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan)
-                : new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    AppendBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        }
-        catch (Exception ex)
-        {
-            if (ctx.RequestAborted.IsCancellationRequested)
+            if (ShareTransfers.Default.IsReceiveResidual(id))
+                return Refuse(StatusCodes.Status409Conflict, "residual");
+            if (ShareTransfers.Default.IsReceiveCancelled(id))
             {
-                handle?.AbortByPeer();
-                return Results.Empty;
-            }
-            AppLog.Warn("Share", $"分片写入失败：{ex.Message}");
-            handle?.Fail("storage");
-            return Refuse(StatusCodes.Status507InsufficientStorage, "storage");
-        }
-
-        await using (fs)
-        {
-            long current = fs.Length;
-            if (current != offset) return Refuse(StatusCodes.Status409Conflict, "offset");
-            if (o.MaxUploadBytes > 0 && ctx.Request.ContentLength is { } length
-                && current + length > o.MaxUploadBytes)
-                return TooLargeResult(o);
-
-            using var linked = handle != null
-                ? CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, handle.Token)
-                : CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-            CancellationToken token = linked.Token;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(AppendBufferSize);
-            long written = 0;
-
-            try
-            {
-                fs.Seek(0, SeekOrigin.End);
-                while (true)
-                {
-                    token.ThrowIfCancellationRequested();
-                    // 请求体读取只跟随客户端断开：取消读取会中止 Kestrel 连接，连接端就收不到 409 回执了。
-                    int read = await ctx.Request.Body.ReadAsync(buffer.AsMemory(0, AppendBufferSize), ctx.RequestAborted)
-                        .ConfigureAwait(false);
-                    if (read <= 0) break;
-                    token.ThrowIfCancellationRequested();
-                    await fs.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                    written += read;
-                    handle?.Report(current + written);
-                }
-
-                await fs.FlushAsync(token).ConfigureAwait(false);
-                long newLength = current + written;
-                handle?.Report(newLength);
-                return WriteJson(new { ok = true, offset = newLength });
-            }
-            catch (OperationCanceledException)
-            {
-                if (ctx.RequestAborted.IsCancellationRequested)
-                {
-                    handle?.AbortByPeer();
-                    return Results.Empty;
-                }
-
-                handle?.Cancelled("已取消");
-                // 先读完当前分片剩余请求体再回执，避免连接被重置导致连接端收不到可读的取消原因。
                 await DrainRequestBodyAsync(ctx).ConfigureAwait(false);
                 return Refuse(StatusCodes.Status409Conflict, "cancelled");
             }
-            catch (Exception ex)
-            {
-                if (ctx.RequestAborted.IsCancellationRequested)
-                {
-                    handle?.AbortByPeer();
-                    return Results.Empty;
-                }
+            return Refuse(StatusCodes.Status409Conflict, "stale");
+        }
 
-                AppLog.Warn("Share", $"分片写入失败：{ex.Message}");
-                handle?.Fail("storage");
-                return Refuse(StatusCodes.Status507InsufficientStorage, "storage");
+        using (lease)
+        {
+            ShareStore store = ShareStore.Default;
+            store.EnsureLayout();
+            string part = store.PartialPath(id);
+            bool existed = File.Exists(part);
+            if (!existed && offset != 0) return Refuse(StatusCodes.Status409Conflict, "offset");
+            if (!existed && o.MaxUploadBytes > 0 && ctx.Request.ContentLength is { } initialLength
+                && initialLength > o.MaxUploadBytes)
+                return TooLargeResult(o);
+
+            FileStream? fs = null;
+            bool hostCancel = false;
+            bool peerCancel = false;
+            bool readTimeout = false;
+            string? failure = null;
+            try
+            {
+                try
+                {
+                    store.EnsurePartialDir();
+                    fs = existed
+                        ? new FileStream(part, FileMode.Open, FileAccess.Write, FileShare.None,
+                            AppendBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan)
+                        : new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                            AppendBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+                    long current = fs.Length;
+                    if (current != offset) return Refuse(StatusCodes.Status409Conflict, "offset");
+                    if (o.MaxUploadBytes > 0 && ctx.Request.ContentLength is { } length
+                        && current + length > o.MaxUploadBytes)
+                        return TooLargeResult(o);
+
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, handle.Token);
+                    CancellationToken token = linked.Token;
+                    byte[] buffer = ArrayPool<byte>.Shared.Rent(AppendBufferSize);
+                    long written = 0;
+
+                    try
+                    {
+                        fs.Seek(0, SeekOrigin.End);
+                        while (true)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            int read;
+                            // 请求体读取跟随客户端断开；另加无数据超时，避免半开连接永久占住 .part 句柄。
+                            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                            readCts.CancelAfter(ReceiveReadStallMs);
+                            try
+                            {
+                                read = await ctx.Request.Body.ReadAsync(buffer.AsMemory(0, AppendBufferSize), readCts.Token)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested
+                                                                     && !token.IsCancellationRequested)
+                            {
+                                readTimeout = true;
+                                break;
+                            }
+                            if (read <= 0) break;
+                            token.ThrowIfCancellationRequested();
+                            await fs.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                            written += read;
+                            handle.Report(current + written);
+                        }
+
+                        if (readTimeout)
+                        {
+                            handle.MarkPeerStopped(ShareTransferCancelReason.Timeout);
+                            ctx.Abort();
+                            return Results.Empty;
+                        }
+
+                        await fs.FlushAsync(token).ConfigureAwait(false);
+                        long newLength = current + written;
+                        handle.Report(newLength);
+                        return WriteJson(new { ok = true, offset = newLength });
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    if (ctx.RequestAborted.IsCancellationRequested)
+                    {
+                        handle.MarkPeerStopped(ShareTransferCancelReason.Disconnected);
+                        return Results.Empty;
+                    }
+                    if (handle.Token.IsCancellationRequested)
+                    {
+                        ShareTransferCancelReason reason = handle.CancelReason;
+                        if (reason == ShareTransferCancelReason.Host)
+                        {
+                            hostCancel = true;
+                        }
+                        else
+                        {
+                            handle.MarkPeerStopped(reason == ShareTransferCancelReason.None
+                                ? ShareTransferCancelReason.Peer
+                                : reason);
+                            peerCancel = true;
+                        }
+                    }
+                    else
+                    {
+                        failure = "storage";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (ctx.RequestAborted.IsCancellationRequested)
+                    {
+                        handle.MarkPeerStopped(ShareTransferCancelReason.Disconnected);
+                        return Results.Empty;
+                    }
+                    if (handle.Token.IsCancellationRequested)
+                    {
+                        if (handle.CancelReason == ShareTransferCancelReason.Host) hostCancel = true;
+                        else
+                        {
+                            ShareTransferCancelReason reason = handle.CancelReason;
+                            handle.MarkPeerStopped(reason == ShareTransferCancelReason.None
+                                ? ShareTransferCancelReason.Peer
+                                : reason);
+                            peerCancel = true;
+                        }
+                    }
+                    else
+                    {
+                        AppLog.Warn("Share", $"分片写入失败：{ex.Message}");
+                        failure = "storage";
+                    }
+                }
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                if (fs != null)
+                {
+                    try { await fs.DisposeAsync().ConfigureAwait(false); } catch { /* 已结束 */ }
+                }
             }
+
+            if (hostCancel)
+            {
+                // 先关流释放 .part，再读完当前分片剩余请求体并回执，确保连接端收到可读取消原因；
+                // lease 释放时任务表才执行主机取消的临时文件删除。
+                await DrainRequestBodyAsync(ctx).ConfigureAwait(false);
+                return Refuse(StatusCodes.Status409Conflict, "cancelled");
+            }
+            if (peerCancel)
+            {
+                ctx.Abort();
+                return Results.Empty;
+            }
+            if (failure == "storage")
+            {
+                store.TryDeleteEmptyPartialDir();
+                handle.Fail("storage");
+                return Refuse(StatusCodes.Status507InsufficientStorage, "storage");
+            }
+            return Refuse(StatusCodes.Status409Conflict, "offset");
         }
     }
 
@@ -961,62 +1095,134 @@ internal static class ShareServer
         string id = ctx.Request.Query["uploadId"].ToString();
         string name = ctx.Request.Query["name"].ToString();
         string sha = ctx.Request.Query["sha256"].ToString();
+        string sessionId = ctx.Request.Query["sessionId"].ToString();
         long size = long.TryParse(ctx.Request.Query["size"].ToString(), out long s) ? s : -1;
 
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name) || size < 0)
             return BadRequest("params");
 
         if (!UploadApproved(id)) return Refuse(StatusCodes.Status403Forbidden, "unapproved");
+        if (ShareTransfers.Default.IsReceiveResidual(id))
+            return Refuse(StatusCodes.Status409Conflict, "residual");
         if (ShareTransfers.Default.IsReceiveCancelled(id))
             return Refuse(StatusCodes.Status409Conflict, "cancelled");
 
         ShareTransferHandle? handle = ShareTransfers.Default.FindReceiveHandle(id);
-        ShareStore store = ShareStore.Default;
-        string part = store.PartialPath(id);
-        if (!File.Exists(part))
+        if (handle == null || !string.Equals(handle.SessionId, sessionId, StringComparison.Ordinal))
+            return Refuse(StatusCodes.Status409Conflict, "stale");
+        ShareTransferRequestLease? lease = handle.TryBeginRequest();
+        if (lease == null)
         {
-            handle?.Fail("not_found");
-            return Results.NotFound();
+            if (ShareTransfers.Default.IsReceiveCancelled(id))
+                return Refuse(StatusCodes.Status409Conflict, "cancelled");
+            return Refuse(StatusCodes.Status409Conflict, "stale");
         }
 
-        var info = new FileInfo(part);
-        if (info.Length != size)
+        using (lease)
         {
-            TryDelete(part);
-            handle?.Fail("size_mismatch");
-            return Refuse(StatusCodes.Status422UnprocessableEntity, "size_mismatch");
+            ShareStore store = ShareStore.Default;
+            string part = store.PartialPath(id);
+            string metaPath = Path.Combine(store.PartialDir, id + ".json");
+            if (!File.Exists(part))
+            {
+                handle.FailWithCleanup("not_found");
+                return Results.NotFound();
+            }
+
+            var info = new FileInfo(part);
+            if (info.Length != size)
+            {
+                handle.FailWithCleanup("size_mismatch");
+                return Refuse(StatusCodes.Status422UnprocessableEntity, "size_mismatch");
+            }
+
+            if (!string.IsNullOrWhiteSpace(sha) && !Sha256Matches(part, sha))
+            {
+                handle.FailWithCleanup("checksum");
+                return Refuse(StatusCodes.Status422UnprocessableEntity, "checksum");
+            }
+
+            SharePeer peer = PeerOf(ctx);
+            PartialMeta? meta = TryReadMeta(store, id);
+            string sourceId = !string.IsNullOrWhiteSpace(meta?.ClientId) ? meta!.ClientId! : peer.ClientId;
+            string sourceName = !string.IsNullOrWhiteSpace(meta?.FromName) ? meta!.FromName! : peer.Name;
+
+            string dest = "";
+            bool committed;
+            try
+            {
+                committed = handle.CompleteWithResult(() =>
+                {
+                    dest = store.CommitInboxFile(part, name, sourceId, sourceName);
+                    return Path.GetFileName(dest);
+                });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Share", $"接收落盘失败：{ex.Message}");
+                handle.Fail("storage");
+                return Refuse(StatusCodes.Status507InsufficientStorage, "storage");
+            }
+
+            if (!committed)
+            {
+                if (ShareTransfers.Default.IsReceiveResidual(id))
+                    return Refuse(StatusCodes.Status409Conflict, "residual");
+                return Refuse(StatusCodes.Status409Conflict, "cancelled");
+            }
+
+            TryDelete(metaPath);
+            store.TryDeleteEmptyPartialDir();
+            ApprovedUploads.TryRemove(id, out _);
+            Ui.Post(RaiseChanged);
+            return WriteJson(new { ok = true, name = Path.GetFileName(dest) });
         }
+    }
 
-        if (!string.IsNullOrWhiteSpace(sha) && !Sha256Matches(part, sha))
-        {
-            TryDelete(part);
-            handle?.Fail("checksum");
-            return Refuse(StatusCodes.Status422UnprocessableEntity, "checksum");
-        }
+    private static async Task<IResult> PostUploadCancel(HttpContext ctx)
+    {
+        CancelBody? body = await ReadJson<CancelBody>(ctx);
+        string id = (body?.UploadId ?? "").Trim();
+        string sessionId = (body?.SessionId ?? "").Trim();
+        if (!IsSafeUploadId(id) || !IsSafeUploadId(sessionId))
+            return WriteJson(new { ok = false, error = "params" }, StatusCodes.Status400BadRequest);
 
-        SharePeer peer = PeerOf(ctx);
-        PartialMeta? meta = TryReadMeta(store, id);
-        string sourceId = !string.IsNullOrWhiteSpace(meta?.ClientId) ? meta!.ClientId! : peer.ClientId;
-        string sourceName = !string.IsNullOrWhiteSpace(meta?.FromName) ? meta!.FromName! : peer.Name;
+        string me = ClientIdOf(ctx);
+        if (me.Length == 0)
+            return WriteJson(new { ok = false, error = "not_found" }, StatusCodes.Status404NotFound);
 
-        string dest;
+        SharePeerCancelResult result = ShareTransfers.Default.CancelReceiveByPeer(
+            id, sessionId, me, ShareTransferCancelReason.Peer, out Task settled);
+        if (result == SharePeerCancelResult.NotFound)
+            return WriteJson(new { ok = false, error = "not_found" }, StatusCodes.Status404NotFound);
+        if (result == SharePeerCancelResult.Stale)
+            return WriteJson(new { ok = false, error = "stale" }, StatusCodes.Status409Conflict);
+        if (result == SharePeerCancelResult.Residual)
+            return WriteJson(new { ok = false, error = "residual" }, StatusCodes.Status409Conflict);
+
         try
         {
-            dest = store.CommitInboxFile(part, name, sourceId, sourceName);
+            await settled.WaitAsync(TimeSpan.FromSeconds(2), ctx.RequestAborted).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            AppLog.Warn("Share", $"接收落盘失败：{ex.Message}");
-            handle?.Fail("storage");
-            return Refuse(StatusCodes.Status507InsufficientStorage, "storage");
+            // 仍在收尾/断连；任务已标记取消，后续清除会等待或按 active 准确反馈。
         }
 
-        TryDelete(Path.Combine(store.PartialDir, id + ".json"));
-        ApprovedUploads.TryRemove(id, out _);
-        handle?.Complete(Path.GetFileName(dest));
-        Ui.Post(RaiseChanged);
-        return WriteJson(new { ok = true, name = Path.GetFileName(dest) });
+        return WriteJson(new { ok = true, cancelled = true });
     }
+
+    private enum PendingClearStatus
+    {
+        Cleared,
+        AlreadyGone,
+        NotFound,
+        Active,
+        Residual,
+        Failed,
+    }
+
+    private readonly record struct PendingClearOutcome(PendingClearStatus Status, string Detail);
 
     private static async Task<IResult> PostUploadPendingClear(HttpContext ctx)
     {
@@ -1032,39 +1238,64 @@ internal static class ShareServer
             if (!IsSafeUploadId(requested) || me.Length == 0)
                 return WriteJson(new { ok = false, error = "not_found" }, StatusCodes.Status404NotFound);
 
-            PartialMeta? meta = TryReadMeta(store, requested);
-            string? ownError = ClearPendingOwnCheck(requested, meta, me);
-            if (ownError != null)
-                return WriteJson(new { ok = false, error = ownError }, StatusCodes.Status404NotFound);
-            if (ShareTransfers.Default.IsReceiveActive(requested))
-                return WriteJson(new { ok = false, error = "active" }, StatusCodes.Status409Conflict);
-            if (!File.Exists(store.PartialPath(requested)))
-                return WriteJson(new { ok = false, error = "not_found" }, StatusCodes.Status404NotFound);
-
-            if (!TryDeletePending(store, requested))
-                return WriteJson(new { ok = false, error = "delete_failed" }, StatusCodes.Status500InternalServerError);
-            return WriteJson(new { ok = true, cleared = 1 });
+            PendingClearOutcome outcome = await ClearPendingOneAsync(store, requested, me, ctx.RequestAborted)
+                .ConfigureAwait(false);
+            return outcome.Status switch
+            {
+                PendingClearStatus.Cleared => WriteJson(new { ok = true, cleared = 1 }),
+                PendingClearStatus.AlreadyGone => WriteJson(new { ok = true, cleared = 0, already = true }),
+                PendingClearStatus.Active => WriteJson(new { ok = false, error = "active", uploadId = requested },
+                    StatusCodes.Status409Conflict),
+                PendingClearStatus.Residual => WriteJson(new { ok = false, error = "residual", uploadId = requested },
+                    StatusCodes.Status409Conflict),
+                PendingClearStatus.Failed => WriteJson(new
+                {
+                    ok = false, error = "delete_failed", detail = outcome.Detail, uploadId = requested,
+                }, StatusCodes.Status500InternalServerError),
+                _ => WriteJson(new { ok = false, error = "not_found" }, StatusCodes.Status404NotFound),
+            };
         }
 
         // 不指定 uploadId：清除当前连接端名下所有不在活跃接收中的未完成项。
         var cleared = new List<string>();
         var blocked = new List<string>();
+        var residual = new List<string>();
         var failed = new List<string>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         if (me.Length > 0 && Directory.Exists(store.PartialDir))
         {
-            foreach (string path in Directory.EnumerateFiles(store.PartialDir, "*.part"))
+            foreach (string path in Directory.EnumerateFiles(store.PartialDir))
             {
-                string id = Path.GetFileNameWithoutExtension(path);
-                if (!IsSafeUploadId(id)) continue;
-                PartialMeta? meta = TryReadMeta(store, id);
-                if (ClearPendingOwnCheck(id, meta, me) != null) continue;
-                if (ShareTransfers.Default.IsReceiveActive(id))
-                {
-                    blocked.Add(id);
+                string name = Path.GetFileName(path);
+                string id;
+                if (name.EndsWith(".part", StringComparison.Ordinal))
+                    id = name[..^5];
+                else if (name.EndsWith(".json", StringComparison.Ordinal))
+                    id = name[..^5];
+                else
                     continue;
-                }
-                if (TryDeletePending(store, id)) cleared.Add(id);
-                else failed.Add(id);
+                if (IsSafeUploadId(id)) ids.Add(id);
+            }
+        }
+
+        foreach (string id in ids.OrderBy(x => x, StringComparer.Ordinal))
+        {
+            PendingClearOutcome outcome = await ClearPendingOneAsync(store, id, me, ctx.RequestAborted)
+                .ConfigureAwait(false);
+            switch (outcome.Status)
+            {
+                case PendingClearStatus.Cleared:
+                    cleared.Add(id);
+                    break;
+                case PendingClearStatus.Active:
+                    blocked.Add(id);
+                    break;
+                case PendingClearStatus.Residual:
+                    residual.Add(id);
+                    break;
+                case PendingClearStatus.Failed:
+                    failed.Add(id);
+                    break;
             }
         }
 
@@ -1074,9 +1305,87 @@ internal static class ShareServer
             ok,
             error = ok ? null : "delete_failed",
             cleared = cleared.Count,
+            clearedIds = cleared,
             blocked,
+            residual,
             failed,
         }, ok ? StatusCodes.Status200OK : StatusCodes.Status500InternalServerError);
+    }
+
+    private static async Task<PendingClearOutcome> ClearPendingOneAsync(ShareStore store, string id, string me,
+        CancellationToken ct)
+    {
+        SemaphoreSlim clearLock = PendingClearLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        try
+        {
+            await clearLock.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new PendingClearOutcome(PendingClearStatus.Active, "");
+        }
+
+        try
+        {
+            string part = store.PartialPath(id);
+            string metaPath = Path.Combine(store.PartialDir, id + ".json");
+            PartialMeta? meta = TryReadMeta(store, id);
+            if (meta == null)
+            {
+                if (File.Exists(part) || File.Exists(metaPath))
+                    return new PendingClearOutcome(PendingClearStatus.NotFound, "");
+                return new PendingClearOutcome(PendingClearStatus.AlreadyGone, "");
+            }
+            if (ClearPendingOwnCheck(id, meta, me) != null)
+                return new PendingClearOutcome(PendingClearStatus.NotFound, "");
+
+            // 取消/断线后任务可能仍在收尾：等待正在取消的代际释放流并进入终态；
+            // 真正还在 Active 上传（未取消）立即返回 active，不能误杀。
+            DateTime started = DateTime.UtcNow;
+            while (true)
+            {
+                if (ShareTransfers.Default.IsReceiveResidual(id))
+                    return new PendingClearOutcome(PendingClearStatus.Residual, "");
+                bool active = ShareTransfers.Default.IsReceiveActive(id);
+                bool requests = ShareTransfers.Default.HasActiveRequests(id);
+                if (!active && !requests) break;
+
+                ShareTransfers.Default.TryGetReceiveState(id, out ShareTransferState state, out _);
+                if (state == ShareTransferState.Active && !ShareTransfers.Default.IsReceiveCancelled(id))
+                    return new PendingClearOutcome(PendingClearStatus.Active, "");
+                if ((DateTime.UtcNow - started).TotalMilliseconds >= PendingClearWaitMs)
+                    return new PendingClearOutcome(PendingClearStatus.Active, "");
+                try
+                {
+                    await Task.Delay(40, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new PendingClearOutcome(PendingClearStatus.Active, "");
+                }
+            }
+
+            if (ShareTransfers.Default.IsReceiveResidual(id))
+                return new PendingClearOutcome(PendingClearStatus.Residual, "");
+            meta = TryReadMeta(store, id);
+            if (meta == null)
+            {
+                if (File.Exists(part) || File.Exists(metaPath))
+                    return new PendingClearOutcome(PendingClearStatus.NotFound, "");
+                return new PendingClearOutcome(PendingClearStatus.AlreadyGone, "");
+            }
+            if (ClearPendingOwnCheck(id, meta, me) != null)
+                return new PendingClearOutcome(PendingClearStatus.NotFound, "");
+
+            ShareFileCleanupResult cleanup = DeleteReceiveFiles(part, metaPath, store.PartialDir);
+            return cleanup.Ok
+                ? new PendingClearOutcome(PendingClearStatus.Cleared, "")
+                : new PendingClearOutcome(PendingClearStatus.Failed, cleanup.Error);
+        }
+        finally
+        {
+            clearLock.Release();
+        }
     }
 
     /// <summary>校验 meta 存在且确实属于当前连接端；不满足返回错误码（不泄露别人的文件名）。</summary>
@@ -1088,19 +1397,36 @@ internal static class ShareServer
         return null;
     }
 
-    private static bool TryDeletePending(ShareStore store, string id)
+    /// <summary>删除一个未完成接收的 .part 与 .json（任一步失败都报告），并在目录为空时删掉 .partial。</summary>
+    private static ShareFileCleanupResult DeleteReceiveFiles(string partPath, string metaPath, string partialDir)
     {
+        var errors = new List<string>();
+        DeleteOneFile(partPath, errors);
+        DeleteOneFile(metaPath, errors);
+        ShareStore.TryDeleteEmptyDirectory(partialDir);
+        return errors.Count == 0
+            ? ShareFileCleanupResult.Success
+            : ShareFileCleanupResult.Failed(string.Join("；", errors));
+    }
+
+    private static void DeleteOneFile(string path, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
         try
         {
-            string part = store.PartialPath(id);
-            string meta = Path.Combine(store.PartialDir, id + ".json");
-            if (File.Exists(part)) File.Delete(part);
-            if (File.Exists(meta)) File.Delete(meta);
-            return true;
+            if (File.Exists(path)) File.Delete(path);
         }
-        catch
+        catch (FileNotFoundException)
         {
-            return false;
+            // 已经不存在视为删除成功。
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // 已经不存在视为删除成功。
+        }
+        catch (Exception ex)
+        {
+            errors.Add(Path.GetFileName(path) + "：" + ex.Message);
         }
     }
 
@@ -1131,6 +1457,9 @@ internal static class ShareServer
                 PartialMeta? meta = TryReadMeta(store, id);
                 if (meta == null || string.IsNullOrEmpty(meta.ClientId)
                     || !string.Equals(meta.ClientId, me, StringComparison.Ordinal))
+                    continue;
+                // 活跃/取消中/主机残留清理中的条目不是可续传的「未完成传输」。
+                if (ShareTransfers.Default.IsReceiveActive(id) || ShareTransfers.Default.IsReceiveResidual(id))
                     continue;
                 var f = new FileInfo(path);
                 if (!f.Exists) continue;
@@ -1335,7 +1664,7 @@ internal static class ShareServer
 
     private static void TryDelete(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { /* 下次启动清理 */ }
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* 删除失败不影响已提交结果 */ }
     }
 
     private const string TokenHintHtml =

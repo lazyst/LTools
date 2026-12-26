@@ -27,6 +27,8 @@
   .topbar{
     display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--surface);
     border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20;
+    padding:max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+            12px max(16px, env(safe-area-inset-left));
   }
   .brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--success);flex:0 0 auto}
@@ -38,9 +40,10 @@
   .conn-text{font-size:12px;color:var(--sec);margin-top:1px}
   .conn-text.bad{color:var(--danger)}
   .chip{
-    min-height:40px;font-size:12.5px;color:var(--sec);background:var(--alt);border:1px solid var(--border);
-    border-radius:999px;padding:0 12px;white-space:nowrap;flex:0 0 auto;max-width:52vw;
-    overflow:hidden;text-overflow:ellipsis;
+    position:relative;z-index:1;min-height:40px;font-size:12.5px;color:var(--sec);background:var(--alt);
+    border:1px solid var(--border);border-radius:999px;padding:0 12px;white-space:nowrap;flex:0 0 auto;
+    max-width:52vw;overflow:hidden;text-overflow:ellipsis;touch-action:manipulation;
+    -webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;
   }
   .chip:hover{border-color:var(--border2);color:var(--text)}
 
@@ -102,6 +105,7 @@
     display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:38px;padding:0 12px;
     font-size:12.5px;border:1px solid var(--border2);background:var(--surface);color:var(--text);
     border-radius:6px;white-space:nowrap;text-decoration:none;line-height:1.2;
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent;
   }
   .btn:hover{background:var(--alt)}
   .btn:focus-visible,.chip:focus-visible,.tab:focus-visible,.pitem .px:focus-visible,.pitem .pretry:focus-visible{
@@ -204,12 +208,14 @@
   .viewer img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}
 
   .modal-backdrop{
-    position:fixed;inset:0;background:rgba(15,20,28,.45);display:flex;align-items:center;justify-content:center;
-    padding:16px;z-index:70;
+    position:fixed;inset:0;background:rgba(15,20,28,.45);display:flex;align-items:flex-start;justify-content:center;
+    padding:16px;z-index:70;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    padding:max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+            max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
   .modal{
     width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-    padding:16px;box-shadow:0 18px 40px rgba(15,20,28,.18);
+    padding:16px;box-shadow:0 18px 40px rgba(15,20,28,.18);margin:auto 0;
   }
   .modal h2{margin:0 0 6px;font-size:15px;font-weight:600}
   .modal .field-label{margin-top:12px}
@@ -246,8 +252,12 @@
     .send{padding:16px}
   }
   @media (max-width:899px){
-    .topbar{padding:10px 12px;gap:8px}
-    .chip{max-width:48vw;padding:0 10px;font-size:12px}
+    .topbar{
+      padding:10px 12px;gap:8px;
+      padding:max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+              10px max(12px, env(safe-area-inset-left));
+    }
+    .chip{max-width:48vw;padding:0 10px;font-size:12px;min-height:42px}
     .tabs{padding:10px 12px 0}
     .workspace{padding:0 12px 16px}
     .banner{margin:10px 12px 0}
@@ -257,6 +267,9 @@
     .btn.ghost{min-height:38px}
     .pitem .px,.pitem .pretry,.rrow .btn.small,.btn.small{min-height:38px}
     .btn,.chip,.tab,.px,.pretry,.rrow .btn.small{touch-action:manipulation}
+    .modal{padding:14px}
+    .modal input[type="text"]{font-size:16px}
+    .modal-actions .btn{min-height:44px}
   }
   @media (prefers-reduced-motion:reduce){ .bar i{transition:none} .toast{transition:none} }
 </style>
@@ -422,12 +435,29 @@
   let progress = null;        // 当前发送项的进度状态
   let activeTab = 'send';
   let lastBatch = null;       // 本次发送结果（失败项 + 成功项，持久到下次发送 / 清空 / 关闭）
-  let resumeItems = [];
+  let pendingItems = [];      // 服务端返回的未完成传输（原始列表）
   let resumeSig = '';
   let clearingPending = false;
+  let clearingIds = new Set();        // 正在清除/删除的 uploadId（按项防重入）
+  let retryingUploadIds = new Set();  // 本批已开始重试的文件：重试期间从「未完成传输」隐藏
+  let currentUpload = null;           // 当前正在发送的 { uploadId, sessionId }
+  let cancelRequested = false;
+  let activeCancelPromise = null;
+  let cancellingUploads = new Map();  // uploadId -> 取消请求 Promise（清除前等待其结算）
+  let recentCancelAt = new Map();     // uploadId -> 最近取消时间戳（active 时短暂重试清除）
 
   const $ = (id) => document.getElementById(id);
   const clock = () => (window.performance && performance.now) ? performance.now() : Date.now();
+  const sleepMs = (ms) => new Promise(function (resolve) { setTimeout(resolve, ms); });
+
+  // 带超时的 fetch：清除/取消等操作异常时不能永远占住全局 busy 标志。
+  function fetchWithTimeout(path, opts, ms) {
+    const c = new AbortController();
+    const timer = setTimeout(function () { try { c.abort(); } catch (e) { /* 已结束 */ } }, ms || 5000);
+    const base = opts || {};
+    const merged = Object.assign({}, base, { signal: c.signal });
+    return fetch(api(path), merged).finally(function () { clearTimeout(timer); });
+  }
 
   function api(path) {
     if (!TOKEN) return path;
@@ -541,7 +571,12 @@
     return cleanNick(data.deviceName) || cleanNick(data.title) || '主机';
   }
   function renderDevice() {
-    $('device').textContent = '本端昵称：' + device();
+    const btn = $('device');
+    const label = '本端昵称：' + device();
+    // 轮询每 2 秒调用一次：内容未变时不重写 textContent，避免触摸期间替换文本节点导致移动端点击丢失。
+    if (btn.textContent !== label) btn.textContent = label;
+    const aria = label + '，修改本端昵称';
+    if (btn.getAttribute('aria-label') !== aria) btn.setAttribute('aria-label', aria);
   }
   function otherPeerNames() {
     const selfId = clientId();
@@ -578,6 +613,36 @@
     return true;
   }
 
+  // 触摸屏在 touchend 直接触发（阻止兼容鼠标事件，避免 300ms 延迟与关闭弹层后的穿透点击）；
+  // 同一手势的后续 click 被时间戳拦截，桌面鼠标 / 键盘 / 读屏仍走 click。
+  function bindTap(el, handler) {
+    let touchStart = null;
+    let lastTouchAt = 0;
+    el.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) { touchStart = null; return; }
+      const t = e.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    el.addEventListener('touchmove', function (e) {
+      if (!touchStart || !e.touches || !e.touches.length) return;
+      const t = e.touches[0];
+      if (Math.abs(t.clientX - touchStart.x) > 10 || Math.abs(t.clientY - touchStart.y) > 10)
+        touchStart = null;
+    }, { passive: true });
+    el.addEventListener('touchcancel', function () { touchStart = null; lastTouchAt = Date.now(); }, { passive: true });
+    el.addEventListener('touchend', function (e) {
+      if (!touchStart) { lastTouchAt = Date.now(); return; }
+      touchStart = null;
+      lastTouchAt = Date.now();
+      if (e.cancelable) e.preventDefault();
+      handler(e);
+    }, { passive: false });
+    el.addEventListener('click', function (e) {
+      if (Date.now() - lastTouchAt < 800) { e.preventDefault(); return; }
+      handler(e);
+    });
+  }
+
   // ---------- 本端昵称弹层 ----------
   let nickReturnFocus = null;
   function showNickError(msg) {
@@ -589,8 +654,12 @@
     showNickError('');
     $('nickModal').hidden = false;
     renderDevice();
+    const input = $('nickInput');
+    try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
     setTimeout(function () {
-      try { $('nickInput').focus(); $('nickInput').select(); } catch (e) { /* 忽略 */ }
+      if (document.activeElement !== input) {
+        try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
+      }
     }, 0);
   }
   function closeNickModal(showCancel) {
@@ -607,6 +676,7 @@
     showNickError('');
   }
   async function saveNickname() {
+    if ($('nickSave').disabled) return;
     const next = cleanNick($('nickInput').value);
     if (!next) { showNickError('本端昵称不能为空，请输入昵称。'); return; }
     if (next === device()) {
@@ -638,10 +708,10 @@
       toast(msg);
     }
   }
-  $('device').addEventListener('click', openNickModal);
-  $('nickSwap').addEventListener('click', swapNickname);
-  $('nickCancel').addEventListener('click', function () { closeNickModal(true); });
-  $('nickSave').addEventListener('click', saveNickname);
+  bindTap($('device'), openNickModal);
+  bindTap($('nickSwap'), swapNickname);
+  bindTap($('nickCancel'), function () { closeNickModal(true); });
+  bindTap($('nickSave'), saveNickname);
   $('nickInput').addEventListener('input', function () { showNickError(''); });
   $('nickInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveNickname(); }
@@ -1325,6 +1395,8 @@
       too_large: '文件超过主机单文件上限' + (limit ? '（' + limit + '）' : ''),
       offset: '断点位置不一致，请重新发送',
       cancelled: '主机已取消本次接收',
+      stale: '本次传输已失效，请重新发送',
+      residual: '主机端有残留文件待删除，请在主机窗口处理',
       size: '文件大小不符，请重新选择文件',
       size_mismatch: '文件未传输完成，请重新发送',
       checksum: '文件校验失败，请重新发送',
@@ -1332,7 +1404,7 @@
       empty: '内容为空，请重新填写',
       params: '发送参数不完整，请刷新页面后重试',
       name: '文件名为空，请重新选择文件',
-      active: '该传输正在进行中，无法清除',
+      active: '该传输仍在进行中，请等待结束或先取消后再清除',
       not_found: '未找到对应的未完成传输，可能已被清除',
       delete_failed: '清除失败，请稍后重试'
     };
@@ -1437,10 +1509,19 @@
   async function uploadFile(item) {
     const file = item.file;
     const id = uploadIdFor(file);
+    if (cancelRequested) throw abortError();
     setProgressPhase(inboundMode() === 'confirm' ? '等待主机确认…' : '准备发送');
     const init = await postJson('/api/upload/init', {
       name: file.name, size: file.size, uploadId: id
     });
+    if (cancelRequested) {
+      if (init && init.uploadId && init.sessionId)
+        startCancelUpload(init.uploadId, init.sessionId);
+      throw abortError();
+    }
+    const realId = init.uploadId || id;
+    const sessionId = init.sessionId || '';
+    currentUpload = { uploadId: realId, sessionId: sessionId };
 
     let offset = init.offset || 0;
     progress.totalBytes = file.size;
@@ -1449,21 +1530,45 @@
     if (offset > 0) toast('从断点继续发送给主机「' + computerName() + '」：' + fmtSize(offset));
 
     while (offset < file.size) {
+      if (cancelRequested) throw abortError();
       const end = Math.min(offset + CHUNK, file.size);
       progress.baseDone = offset;
       const res = await xhrAppend(
-        '/api/upload/append?uploadId=' + encodeURIComponent(init.uploadId) + '&offset=' + offset,
+        '/api/upload/append?uploadId=' + encodeURIComponent(realId) +
+        '&offset=' + offset + '&sessionId=' + encodeURIComponent(sessionId),
         file.slice(offset, end));
+      if (cancelRequested) throw abortError();
       offset = typeof res.offset === 'number' ? res.offset : end;
       updateProgress(offset, '发送中');
     }
 
+    if (cancelRequested) throw abortError();
     setProgressPhase('正在完成');
     const fin = await postJson(
-      '/api/upload/finish?uploadId=' + encodeURIComponent(init.uploadId) +
+      '/api/upload/finish?uploadId=' + encodeURIComponent(realId) +
       '&name=' + encodeURIComponent(file.name) +
-      '&size=' + file.size, {});
+      '&size=' + file.size +
+      '&sessionId=' + encodeURIComponent(sessionId), {});
     return (fin && typeof fin.name === 'string' && fin.name) ? fin.name : file.name;
+  }
+
+  function startCancelUpload(uploadId, sessionId) {
+    if (!uploadId || !sessionId) return Promise.resolve();
+    const key = uploadId;
+    recentCancelAt.set(key, Date.now());
+    const p = fetchWithTimeout('/api/upload/cancel', {
+      method: 'POST',
+      headers: headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ uploadId: uploadId, sessionId: sessionId }),
+      keepalive: true
+    }, 2500).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, data: j }; });
+    }).catch(function () { return { ok: false, status: 0, data: {} }; });
+    cancellingUploads.set(key, p);
+    p.then(function () {
+      if (cancellingUploads.get(key) === p) cancellingUploads.delete(key);
+    });
+    return p;
   }
 
   function oversizeFilesOf(list) {
@@ -1590,6 +1695,19 @@
     sending = true;
     abort = new AbortController();
     activeXhr = null;
+    cancelRequested = false;
+    activeCancelPromise = null;
+    currentUpload = null;
+    // 本批要重试的文件立即从「未完成传输」提示里移除；失败/取消后再按服务端实际断点恢复显示。
+    list.forEach(function (it) {
+      if (it.kind === 'file' && it.file) {
+        const uid = uploadIdFor(it.file);
+        retryingUploadIds.add(uid);
+        cancellingUploads.delete(uid);
+        recentCancelAt.delete(uid);
+      }
+    });
+    renderResume();
     $('cancel').disabled = false;
     refreshPending();
 
@@ -1600,6 +1718,7 @@
 
     try {
       for (let i = 0; i < list.length; i++) {
+        if (cancelRequested) throw abortError();
         const item = list[i];
         startProgress(i + 1, list.length, item);
         try {
@@ -1611,6 +1730,10 @@
             batchItems.push({ id: 'text', kind: 'text', name: '文本', ok: true, actualName: '', chars: item.text.length });
           } else {
             const actualName = await uploadFile(item);
+            const uid = uploadIdFor(item.file);
+            pendingItems = pendingItems.filter(function (p) { return p.uploadId !== uid && p.uploadId !== (currentUpload && currentUpload.uploadId); });
+            retryingUploadIds.delete(uid);
+            renderResume();
             removeFile(item.id);
             itemErrors.delete(item.id);
             batchItems.push({ id: item.id, kind: 'file', name: item.file.name, ok: true, actualName: actualName, size: item.file.size });
@@ -1619,11 +1742,17 @@
         } catch (e) {
           const failSize = item.kind === 'file' && item.file ? item.file.size : 0;
           const failChars = item.kind === 'text' ? String(item.text || '').length : 0;
-          if (e && e.name === 'AbortError') {
+          const itemUid = item.kind === 'file' && item.file ? uploadIdFor(item.file) : '';
+          if ((e && e.name === 'AbortError') || cancelRequested) {
             cancelled = true;
+            if (itemUid) {
+              retryingUploadIds.delete(itemUid);
+              renderResume();
+            }
             itemErrors.set(item.id, '已取消，点击「发送」可继续传输');
             batchItems.push({ id: item.id, kind: item.kind, name: item.name, ok: false, error: '已取消，可点击「重试」继续传输', size: failSize, chars: failChars });
             refreshPending();
+            renderResume();
             break;
           }
           const msg = (e && e.message) || '发送失败';
@@ -1631,21 +1760,35 @@
             oversizeFails.push({ name: item.kind === 'file' && item.file ? item.file.name : item.name, size: failSize });
             if (!oversizeLimit) oversizeLimit = e.limit || limitText();
           }
+          if (itemUid) {
+            retryingUploadIds.delete(itemUid);
+            renderResume();
+            checkPending();
+          }
           itemErrors.set(item.id, msg);
           batchItems.push({ id: item.id, kind: item.kind, name: item.name, ok: false, error: msg, size: failSize, chars: failChars });
           refreshPending();
         }
       }
     } finally {
+      if (activeCancelPromise) {
+        try { await Promise.race([activeCancelPromise, sleepMs(1200)]); } catch (e) { /* 已结束 */ }
+      }
       sending = false;
       abort = null;
       activeXhr = null;
+      cancelRequested = false;
+      activeCancelPromise = null;
+      currentUpload = null;
+      retryingUploadIds.clear();
       hideProgress();
       $('cancel').disabled = true;
       refreshPending();
+      renderResume();
       renderBatchResult(batchItems, cancelled);
       if (oversizeFails.length) openOversizeModal(oversizeFails, oversizeLimit || limitText());
       poll();
+      checkPending();
     }
 
     const okCount = batchItems.filter(function (i) { return i.ok; }).length;
@@ -1657,10 +1800,20 @@
   }
 
   $('cancel').addEventListener('click', function () {
-    if (activeXhr) {
-      try { activeXhr.abort(); } catch (e) { /* 已结束 */ }
+    if (!sending) return;
+    cancelRequested = true;
+    $('cancel').disabled = true;
+    if (currentUpload && currentUpload.uploadId && currentUpload.sessionId) {
+      activeCancelPromise = startCancelUpload(currentUpload.uploadId, currentUpload.sessionId);
     }
-    if (abort) abort.abort();
+    // 先发出显式取消请求，给服务端一个短暂窗口识别为发送方取消，再中止本地 XHR/fetch；
+    // 即使取消请求失败，中止连接后服务端也会按断连清理。
+    setTimeout(function () {
+      if (activeXhr) {
+        try { activeXhr.abort(); } catch (e) { /* 已结束 */ }
+      }
+      if (abort) abort.abort();
+    }, 50);
   });
 
   // ---------- 选择文件 ----------
@@ -1700,27 +1853,35 @@
   });
 
   // ---------- 未完成传输（只显示 / 清除当前连接端自己的未完成项） ----------
-  function renderResume(list) {
-    resumeItems = list || [];
-    const sig = (clearingPending ? '1' : '0') + '§' + resumeItems.map(function (p) {
+  function visibleResume() {
+    return pendingItems.filter(function (p) {
+      return p && p.uploadId && !retryingUploadIds.has(p.uploadId);
+    });
+  }
+
+  function renderResume() {
+    const list = visibleResume();
+    const clearingSig = Array.from(clearingIds).sort().join(',');
+    const sig = (clearingPending ? '1' : '0') + '§' + clearingSig + '§' + list.map(function (p) {
       return (p.uploadId || '') + '|' + (p.name || '') + '|' + (p.size || 0) + '|' + (p.received || 0);
     }).join('§');
     if (sig === resumeSig) return;
     resumeSig = sig;
-    $('resumeBox').hidden = resumeItems.length === 0;
-    $('resumeCount').textContent = resumeItems.length;
+    $('resumeBox').hidden = list.length === 0;
+    $('resumeCount').textContent = list.length;
     const host = $('resumeList');
     host.textContent = '';
-    resumeItems.forEach(function (p) {
+    list.forEach(function (p) {
       const row = el('div', 'rrow unsaved');
       const text = el('div', 'rtext');
       text.appendChild(el('div', 'rname', p.name || p.uploadId));
       const total = p.size > 0 ? fmtSize(p.size) : '未知大小';
       text.appendChild(el('div', 'rmeta', '已接收 ' + fmtSize(p.received || 0) + ' / ' + total));
       row.appendChild(text);
-      const btn = el('button', 'btn small', '清除未完成');
+      const busy = clearingPending || clearingIds.has(p.uploadId);
+      const btn = el('button', 'btn small', busy ? '正在清除…' : '清除未完成');
       btn.type = 'button';
-      btn.disabled = clearingPending;
+      btn.disabled = busy;
       btn.setAttribute('aria-label', '清除未完成：' + (p.name || p.uploadId));
       btn.addEventListener('click', function () { clearPendingItem(p); });
       row.appendChild(btn);
@@ -1730,22 +1891,22 @@
 
   async function checkPending() {
     try {
-      const r = await fetch(api('/api/upload/pending'), { cache: 'no-store', headers: headers() });
+      const r = await fetchWithTimeout('/api/upload/pending', { cache: 'no-store', headers: headers() }, 5000);
       if (!r.ok) return;
       const j = await r.json();
-      const list = (j.pending || []).slice().sort(function (a, b) {
+      pendingItems = (j.pending || []).slice().sort(function (a, b) {
         return String(a.name || a.uploadId || '').localeCompare(String(b.name || b.uploadId || ''), 'zh-CN');
       });
-      renderResume(list);
+      renderResume();
     } catch (e) { /* 提示失败不影响使用 */ }
   }
 
   async function clearPendingRequest(body) {
-    const r = await fetch(api('/api/upload/pending/clear'), {
+    const r = await fetchWithTimeout('/api/upload/pending/clear', {
       method: 'POST',
       headers: headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {})
-    });
+    }, 5000);
     let text = '';
     try { text = await r.text(); } catch (e) { /* 忽略 */ }
     let j = {};
@@ -1753,54 +1914,142 @@
     return { ok: r.ok && j.ok !== false, status: r.status, data: j };
   }
 
-  function clearErrorText(res) {
+  function clearErrorText(res, p) {
     const code = (res.data && res.data.error) || '';
-    if (code === 'active') return '该传输正在进行中，无法清除';
+    const name = p && (p.name || p.uploadId) ? '「' + (p.name || p.uploadId) + '」' : '';
+    if (code === 'active') return '传输' + name + '仍在进行中，暂时无法清除；请等待结束或先取消后再试';
+    if (code === 'residual') return '主机端有残留文件待删除，请在主机窗口点击「删除残留文件」';
     if (code === 'not_found') return '未找到对应的未完成传输，可能已被清除';
-    if (code === 'delete_failed') return '清除失败，请稍后重试';
+    if (code === 'delete_failed') {
+      const detail = res.data && res.data.detail ? '：' + res.data.detail : '，请稍后重试';
+      return '清除失败' + detail;
+    }
     return mapError(res.status || 0, code, '');
   }
 
+  function wasRecentlyCancelled(uploadId) {
+    if (cancellingUploads.has(uploadId)) return true;
+    const at = recentCancelAt.get(uploadId) || 0;
+    return at > 0 && (Date.now() - at) < 5000;
+  }
+
+  async function waitCancelSettled(uploadId) {
+    const p = cancellingUploads.get(uploadId);
+    if (!p) return;
+    try { await Promise.race([p, sleepMs(1200)]); } catch (e) { /* 已结束 */ }
+  }
+
   async function clearPendingItem(p) {
-    if (clearingPending) return;
+    if (clearingPending || clearingIds.has(p.uploadId)) return;
+    clearingIds.add(p.uploadId);
     clearingPending = true;
-    renderResume(resumeItems);
+    renderResume();
     try {
-      const res = await clearPendingRequest({ uploadId: p.uploadId });
-      if (res.ok) toast('已清除未完成传输：' + (p.name || p.uploadId));
-      else toast(clearErrorText(res));
+      await waitCancelSettled(p.uploadId);
+      let res = await clearPendingRequest({ uploadId: p.uploadId });
+      // 刚取消的服务端可能还在关闭文件/收尾：短暂重试，避免一次 active 就永久报错；
+      // 真正仍在活跃传输（没有任何本地取消迹象）时不重试，直接给准确提示。
+      const retryActive = wasRecentlyCancelled(p.uploadId);
+      for (let attempt = 0; retryActive && res.status === 409 && res.data && res.data.error === 'active' && attempt < 3; attempt++) {
+        await sleepMs(150 * Math.pow(2, attempt));
+        await waitCancelSettled(p.uploadId);
+        res = await clearPendingRequest({ uploadId: p.uploadId });
+      }
+      if (res.ok) {
+        pendingItems = pendingItems.filter(function (x) { return x.uploadId !== p.uploadId; });
+        renderResume();
+        toast('已清除未完成传输：' + (p.name || p.uploadId));
+      } else if (res.data && res.data.error === 'not_found') {
+        await checkPending();
+        if (!pendingItems.some(function (x) { return x.uploadId === p.uploadId; })) {
+          toast('已清除未完成传输：' + (p.name || p.uploadId));
+        } else {
+          toast(clearErrorText(res, p));
+        }
+      } else {
+        toast(clearErrorText(res, p));
+      }
     } catch (e) {
-      toast('清除失败：与主机连接中断，请稍后重试');
-    } finally {
-      clearingPending = false;
+      // 超时/断网时服务端可能已经删除：刷新对账后再决定成功或失败。
       await checkPending();
-      renderResume(resumeItems);
+      if (!pendingItems.some(function (x) { return x.uploadId === p.uploadId; })) {
+        toast('已清除未完成传输：' + (p.name || p.uploadId));
+      } else {
+        toast('清除失败：与主机连接中断或超时，请稍后重试');
+      }
+    } finally {
+      clearingIds.delete(p.uploadId);
+      clearingPending = false;
+      renderResume();
+      checkPending();
     }
   }
 
   async function clearAllPending() {
-    if (clearingPending || !resumeItems.length) return;
+    const list = visibleResume();
+    if (clearingPending || !list.length) return;
     clearingPending = true;
-    renderResume(resumeItems);
+    renderResume();
     try {
+      await Promise.race([
+        Promise.all(list.map(function (p) { return waitCancelSettled(p.uploadId); })),
+        sleepMs(1500)
+      ]);
       const res = await clearPendingRequest({});
+      const ids = Array.isArray(res.data.clearedIds) ? res.data.clearedIds : [];
+      if (ids.length) {
+        pendingItems = pendingItems.filter(function (p) { return ids.indexOf(p.uploadId) < 0; });
+        renderResume();
+      }
       if (res.ok) {
         const cleared = Number(res.data.cleared) || 0;
         const blocked = Array.isArray(res.data.blocked) ? res.data.blocked.length : 0;
-        if (blocked > 0) toast('已清除 ' + cleared + ' 项；' + blocked + ' 项正在传输，无法清除');
-        else toast('已清除 ' + cleared + ' 项未完成传输');
+        const residual = Array.isArray(res.data.residual) ? res.data.residual.length : 0;
+        let msg = '已清除 ' + cleared + ' 项未完成传输';
+        if (blocked > 0) msg += '；' + blocked + ' 项仍在传输，结束后可清除';
+        if (residual > 0) msg += '；' + residual + ' 项残留文件需在主机窗口删除';
+        toast(msg);
       } else {
-        toast(clearErrorText(res));
+        const failed = Array.isArray(res.data.failed) ? res.data.failed.length : 0;
+        const cleared = Number(res.data.cleared) || 0;
+        let msg = clearErrorText(res);
+        if (cleared > 0) msg = '已清除 ' + cleared + ' 项；' + (failed > 0 ? failed + ' 项清除失败' : msg);
+        toast(msg);
       }
     } catch (e) {
-      toast('清除失败：与主机连接中断，请稍后重试');
+      await checkPending();
+      if (!visibleResume().length) toast('已清除未完成传输');
+      else toast('清除失败：与主机连接中断或超时，请稍后重试');
     } finally {
       clearingPending = false;
-      await checkPending();
-      renderResume(resumeItems);
+      renderResume();
+      checkPending();
     }
   }
   $('resumeClearAll').addEventListener('click', clearAllPending);
+
+  // 页面关闭/跳转时尽力通知服务端显式取消当前传输；失败还有断连/空闲清理兜底。
+  window.addEventListener('pagehide', function () {
+    if (!currentUpload || !currentUpload.uploadId || !currentUpload.sessionId) return;
+    const path = '/api/upload/cancel?client=' + encodeURIComponent(clientId()) +
+      '&device=' + encodeURIComponent(device());
+    const url = api(path);
+    const payload = JSON.stringify({ uploadId: currentUpload.uploadId, sessionId: currentUpload.sessionId });
+    try {
+      if (navigator.sendBeacon) {
+        const blob = new Blob([payload], { type: 'application/json' });
+        if (navigator.sendBeacon(url, blob)) return;
+      }
+    } catch (e) { /* 回退 fetch keepalive */ }
+    try {
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(function () { /* 页面正在关闭 */ });
+    } catch (e) { /* 忽略 */ }
+  });
 
   // ---------- 启动 ----------
   renderDevice();

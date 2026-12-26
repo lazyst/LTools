@@ -22,6 +22,7 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
     private double _percent;
     private string _cancelText = "取消";
     private bool _cancelEnabled = true;
+    private string _cancelTooltip = "取消此传输任务";
     private string _errorLine = "";
     private Visibility _errorVisibility = Visibility.Collapsed;
 
@@ -45,6 +46,7 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
     public double Percent { get => _percent; private set => Set(ref _percent, value); }
     public string CancelText { get => _cancelText; private set => Set(ref _cancelText, value); }
     public bool CancelEnabled { get => _cancelEnabled; private set => Set(ref _cancelEnabled, value); }
+    public string CancelTooltip { get => _cancelTooltip; private set => Set(ref _cancelTooltip, value); }
     public string ErrorLine { get => _errorLine; private set => Set(ref _errorLine, value); }
     public Visibility ErrorVisibility { get => _errorVisibility; private set => Set(ref _errorVisibility, value); }
 
@@ -78,10 +80,16 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
         };
 
         bool cancelling = s.State == ShareTransferState.Cancelling;
-        StatusLine = cancelling
-            ? "正在取消…"
-            : $"{action} · {ShareTransferMath.FormatSpeed(s.SpeedBytesPerSec)}";
-        EtaLine = cancelling
+        bool cleaning = s.State == ShareTransferState.Cleaning;
+        bool residual = s.State == ShareTransferState.Residual;
+        StatusLine = residual
+            ? "已取消 · 残留文件待删除"
+            : cleaning
+                ? "正在删除残留文件…"
+                : cancelling
+                    ? "正在取消…"
+                    : $"{action} · {ShareTransferMath.FormatSpeed(s.SpeedBytesPerSec)}";
+        EtaLine = cancelling || cleaning || residual
             ? ""
             : s.EtaSeconds == null
                 ? "计算中"
@@ -91,8 +99,15 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
         BytesLine = FormatBytesRatio(s.DoneBytes, s.TotalBytes);
 
         Percent = s.Percent;
-        CancelText = s.State == ShareTransferState.Active ? "取消" : "取消中…";
-        CancelEnabled = s.State == ShareTransferState.Active;
+        CancelText = residual
+            ? "删除残留文件"
+            : cleaning
+                ? "正在删除…"
+                : s.State == ShareTransferState.Active
+                    ? "取消"
+                    : "取消中…";
+        CancelEnabled = residual || s.State == ShareTransferState.Active;
+        CancelTooltip = residual ? "重试删除未完成的残留文件" : "取消此传输任务";
         ErrorLine = s.Error;
         ErrorVisibility = string.IsNullOrWhiteSpace(s.Error) ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -182,7 +197,11 @@ public partial class ShareWindow : Window
             _transferRows[i].Update(snapshots[i]);
 
         bool empty = snapshots.Count == 0;
-        TransferCountText.Text = $"{snapshots.Count} 个进行中";
+        int activeCount = snapshots.Count(s => s.State is ShareTransferState.Active or ShareTransferState.Cancelling);
+        int residualCount = snapshots.Count(s => s.State is ShareTransferState.Residual or ShareTransferState.Cleaning);
+        TransferCountText.Text = $"{activeCount} 个进行中";
+        TransferResidualText.Text = $"残留文件待删除 {residualCount} 项";
+        TransferResidualText.Visibility = residualCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         TransferEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         TransferScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -190,11 +209,18 @@ public partial class ShareWindow : Window
     private void CancelTransfer_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { CommandParameter: string id }) return;
-        string name = ShareTransfers.Default.Snapshot()
-            .FirstOrDefault(t => t.Id == id)?.Name ?? "传输任务";
+        ShareTransferSnapshot? task = ShareTransfers.Default.Snapshot().FirstOrDefault(t => t.Id == id);
+        if (task == null) return;
+        if (task.State == ShareTransferState.Residual)
+        {
+            if (ShareTransfers.Default.RetryResidualCleanup(id))
+                ToastService.Show($"正在删除残留文件「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
+            return;
+        }
+        if (task.State != ShareTransferState.Active) return;
         if (ShareTransfers.Default.Cancel(id))
         {
-            ToastService.Show($"正在取消「{name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
+            ToastService.Show($"正在取消「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
         }
     }
 
@@ -216,8 +242,23 @@ public partial class ShareWindow : Window
             }
             else if (task.State == ShareTransferState.Cancelled)
             {
-                ToastService.Show($"已取消接收「{name}」", "接收", 3200, ToastKind.warning,
+                string message = task.Error == "residual_removed"
+                    ? $"已删除残留文件「{name}」"
+                    : task.CancelReason switch
+                    {
+                        ShareTransferCancelReason.Peer => $"连接端已取消发送「{name}」",
+                        ShareTransferCancelReason.Disconnected => $"连接端连接已断开，已取消接收「{name}」",
+                        ShareTransferCancelReason.Timeout => $"连接端长时间未继续传输，已取消接收「{name}」",
+                        _ => $"已取消接收「{name}」",
+                    };
+                ToastService.Show(message, "接收", 3200, ToastKind.warning,
                     key: "share:tx:" + task.Id);
+            }
+            else if (task.State == ShareTransferState.Residual)
+            {
+                string detail = string.IsNullOrWhiteSpace(task.Error) ? "文件仍被占用或无法删除" : task.Error;
+                ToastService.Show($"接收「{name}」未完成，残留文件未删除：{detail}", "接收",
+                    ToastService.LongMs, ToastKind.warning, key: "share:tx:" + task.Id);
             }
             else if (task.State == ShareTransferState.Failed)
             {
@@ -236,7 +277,10 @@ public partial class ShareWindow : Window
             }
             else if (task.State == ShareTransferState.Cancelled)
             {
-                ToastService.Show($"已取消发送「{name}」", "发送", 3200, ToastKind.warning,
+                string message = task.CancelReason == ShareTransferCancelReason.Disconnected
+                    ? $"连接端连接已断开，已取消发送「{name}」"
+                    : $"已取消发送「{name}」";
+                ToastService.Show(message, "发送", 3200, ToastKind.warning,
                     key: "share:tx:" + task.Id);
             }
             else if (task.State == ShareTransferState.Failed)

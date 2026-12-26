@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Linq.Expressions;
 using System.Net;
@@ -248,12 +249,26 @@ try
           && page.Contains(">换一个</button>", StringComparison.Ordinal)
           && page.Contains("function swapNickname()", StringComparison.Ordinal)
           && page.Contains("$('nickInput').value = randomAliasDraft($('nickInput').value);", StringComparison.Ordinal)
-          && page.Contains("$('nickSwap').addEventListener('click', swapNickname);", StringComparison.Ordinal)
+          && page.Contains("bindTap($('nickSwap'), swapNickname);", StringComparison.Ordinal)
           && page.Contains("首次打开会自动生成「形容词 + 的 + 名词」", StringComparison.Ordinal)
           && page.Contains("输入本端昵称，或点「换一个」", StringComparison.Ordinal)
           && page.Contains(".modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap}", StringComparison.Ordinal)
           && page.Contains(".modal-actions .btn{min-height:42px;min-width:88px}", StringComparison.Ordinal),
         "昵称弹层新增「换一个」草稿按钮与书面说明，按钮触控 ≥40px 且窄屏可换行");
+    Check(page.Contains("function bindTap(el, handler)", StringComparison.Ordinal)
+          && page.Contains("bindTap($('device'), openNickModal);", StringComparison.Ordinal)
+          && page.Contains("bindTap($('nickSwap'), swapNickname);", StringComparison.Ordinal)
+          && page.Contains("bindTap($('nickCancel'), function () { closeNickModal(true); });", StringComparison.Ordinal)
+          && page.Contains("bindTap($('nickSave'), saveNickname);", StringComparison.Ordinal)
+          && page.Contains("el.addEventListener('touchend'", StringComparison.Ordinal)
+          && page.Contains("if (e.cancelable) e.preventDefault();", StringComparison.Ordinal)
+          && page.Contains("if (Date.now() - lastTouchAt < 800)", StringComparison.Ordinal)
+          && page.Contains("if (btn.textContent !== label) btn.textContent = label;", StringComparison.Ordinal)
+          && page.Contains(".modal-backdrop{", StringComparison.Ordinal)
+          && page.Contains("overflow-y:auto", StringComparison.Ordinal)
+          && page.Contains(".modal input[type=\"text\"]{font-size:16px}", StringComparison.Ordinal)
+          && page.Contains("env(safe-area-inset-top)", StringComparison.Ordinal),
+        "手机触屏点击本端昵称：touchend 直接打开（阻止 300ms 延迟与穿透）、轮询不重写未变文本、弹层可滚动且输入框 16px 防缩放、安全区不遮挡");
     Check(page.Contains("function reconcileAutoNick()", StringComparison.Ordinal)
           && page.Contains("const renamed = reconcileAutoNick();", StringComparison.Ordinal)
           && page.Contains("p.clientId === selfId", StringComparison.Ordinal)
@@ -293,8 +308,19 @@ try
           && page.Contains("清除未完成", StringComparison.Ordinal)
           && page.Contains("全部清除", StringComparison.Ordinal)
           && page.Contains("/api/upload/pending/clear", StringComparison.Ordinal)
-          && page.Contains("该传输正在进行中，无法清除", StringComparison.Ordinal),
+          && page.Contains("该传输仍在进行中，请等待结束或先取消后再清除", StringComparison.Ordinal),
         "未完成传输区说明续传并支持清除（含活跃接收保护），速度不可测显示「速度计算中」");
+    Check(page.Contains("/api/upload/cancel", StringComparison.Ordinal)
+          && page.Contains("sessionId", StringComparison.Ordinal)
+          && page.Contains("pagehide", StringComparison.Ordinal)
+          && page.Contains("sendBeacon", StringComparison.Ordinal)
+          && page.Contains("keepalive", StringComparison.Ordinal)
+          && page.Contains("retryingUploadIds", StringComparison.Ordinal)
+          && page.Contains("fetchWithTimeout", StringComparison.Ordinal)
+          && page.Contains("AbortController", StringComparison.Ordinal)
+          && page.Contains("wasRecentlyCancelled", StringComparison.Ordinal)
+          && page.Contains("residual", StringComparison.Ordinal),
+        "浏览器端显式取消带会话与 keepalive/离页通知，重试隐藏未完成项，清除带超时与残留/取消竞态处理");
     Check(page.Contains("role=\"status\"", StringComparison.Ordinal)
           && page.Contains("aria-live=\"polite\"", StringComparison.Ordinal)
           && page.Contains("aria-label=", StringComparison.Ordinal)
@@ -339,17 +365,20 @@ try
     byte[] payload = RandomNumberGenerator.GetBytes(40_000);
     string sha = Convert.ToHexString(SHA256.HashData(payload));
 
+    string smokeSession = "";
     using (var init = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "接收.bin", size = payload.Length, uploadId = "smoke-upload" },
                "upload-client", "拍照手机"))
     {
         Check(init.RootElement.GetProperty("ok").GetBoolean(), "init ok");
         Check(init.RootElement.GetProperty("offset").GetInt64() == 0, "首次 offset = 0");
+        smokeSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+        Check(smokeSession.Length >= 8, "init 返回会话 sessionId");
     }
 
     int half = payload.Length / 2;
-    Check(await Append(http, "smoke-upload", 0, payload[..half]), "第一段写入");
-    Check(await Append(http, "smoke-upload", half, payload[half..]), "第二段从断点追加");
+    Check(await Append(http, "smoke-upload", smokeSession, 0, payload[..half]), "第一段写入");
+    Check(await Append(http, "smoke-upload", smokeSession, half, payload[half..]), "第二段从断点追加");
 
     using (var pending = await GetJson(http, "/api/upload/pending"))
     {
@@ -359,7 +388,7 @@ try
     }
 
     using (var finish = await PostJsonDoc(http,
-               $"/api/upload/finish?uploadId=smoke-upload&name={Uri.EscapeDataString("接收.bin")}&size={payload.Length}&sha256={sha}",
+               $"/api/upload/finish?uploadId=smoke-upload&sessionId={smokeSession}&name={Uri.EscapeDataString("接收.bin")}&size={payload.Length}&sha256={sha}",
                new { }))
     {
         Check(finish.RootElement.GetProperty("ok").GetBoolean(), "finish ok");
@@ -384,8 +413,8 @@ try
     }
 
     Check((await PostJson(http,
-              $"/api/upload/finish?uploadId=smoke-upload&name=x.bin&size={payload.Length}",
-              new { })).StatusCode == HttpStatusCode.NotFound, "重复 finish 找不到临时文件");
+              $"/api/upload/finish?uploadId=smoke-upload&sessionId={smokeSession}&name=x.bin&size={payload.Length}",
+              new { })).StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict, "重复 finish 找不到临时文件/会话已失效");
 
     Console.WriteLine("== 未完成传输隔离与清除 ==");
     string partialDir = Path.Combine(tempRoot, "inbox", ".partial");
@@ -400,11 +429,19 @@ try
         }
     }
 
-    // 活跃接收：init 建任务后不允许清除同一 uploadId。
+    // 活跃接收：init 建任务后不允许清除同一 uploadId（pending 列表也不列活跃项）。
+    string activeSession = "";
     using (var activeInit = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "正在接收.bin", size = 8, uploadId = "pending-active" },
                "pending-a", "甲方手机"))
+    {
         Check(activeInit.RootElement.GetProperty("ok").GetBoolean(), "活跃接收 init 成功");
+        activeSession = activeInit.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
+    using (var activePending = await GetJsonAs(http, "/api/upload/pending", "pending-a", "甲方手机"))
+        Check(!activePending.RootElement.GetProperty("pending").EnumerateArray()
+                .Any(e => e.GetProperty("uploadId").GetString() == "pending-active"),
+            "活跃接收不作为未完成传输列出");
     using (var activeClear = await PostJsonAs(http, "/api/upload/pending/clear",
                new { uploadId = "pending-active" }, "pending-a", "甲方手机"))
     {
@@ -412,10 +449,12 @@ try
         using var doc = JsonDocument.Parse(await activeClear.Content.ReadAsStringAsync());
         Check(doc.RootElement.GetProperty("error").GetString() == "active", "活跃接收清除返回 active 错误码");
     }
-    Check(await Append(http, "pending-active", 0, new byte[8]), "活跃接收仍可正常追加分片");
+    Check(await Append(http, "pending-active", activeSession, 0, new byte[8]), "活跃接收仍可正常追加分片");
     using (var activeFinish = await PostJson(http,
-               $"/api/upload/finish?uploadId=pending-active&name={Uri.EscapeDataString("正在接收.bin")}&size=8", new { }))
+               $"/api/upload/finish?uploadId=pending-active&sessionId={activeSession}&name={Uri.EscapeDataString("正在接收.bin")}&size=8", new { }))
         Check(activeFinish.IsSuccessStatusCode, "活跃接收 finish 正常收尾");
+    Check(!Directory.Exists(partialDir), "完成收尾后空 .partial 目录被清理");
+    Directory.CreateDirectory(partialDir);
 
     SeedPartial("pending-a-file", "甲方未完成.bin", 3000, 1200, "pending-a");
     SeedPartial("pending-b-file", "乙方未完成.bin", 5000, 800, "pending-b");
@@ -478,6 +517,15 @@ try
         Check(doc.RootElement.GetProperty("cleared").GetInt32() == 1, "清除返回 cleared = 1");
     }
     Check(!File.Exists(partA) && !File.Exists(metaA), "清除自己的未完成项会删除 .part 与 .json");
+    using (var clearARepeat = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "pending-a-file" }, "pending-a", "甲方手机"))
+    {
+        Check(clearARepeat.StatusCode == HttpStatusCode.OK, "重复清除同一已删除项幂等成功");
+        using var doc = JsonDocument.Parse(await clearARepeat.Content.ReadAsStringAsync());
+        Check(doc.RootElement.GetProperty("ok").GetBoolean()
+              && doc.RootElement.GetProperty("cleared").GetInt32() == 0,
+            "重复清除返回 cleared=0 而非 not_found/delete_failed");
+    }
     using (var paAfter = await GetJsonAs(http, "/api/upload/pending", "pending-a", "甲方手机"))
         Check(paAfter.RootElement.GetProperty("pending").GetArrayLength() == 0, "清除后自己名下未完成列表为空");
 
@@ -501,11 +549,26 @@ try
         Check(pbAfter.RootElement.GetProperty("pending").GetArrayLength() == 0, "B 清除后列表为空");
     Check(File.Exists(partLegacy) && File.Exists(partOldMeta), "旧无主分片与 meta 仍需在本机目录处理");
 
+    // 并发清除同一未完成项：串行化 + 幂等，不能出现 delete_failed/500。
+    SeedPartial("pending-dup", "并发清除.bin", 100, 30, "pending-a");
+    Task<HttpResponseMessage> dup1 = PostJsonAs(http, "/api/upload/pending/clear",
+        new { uploadId = "pending-dup" }, "pending-a", "甲方手机");
+    Task<HttpResponseMessage> dup2 = PostJsonAs(http, "/api/upload/pending/clear",
+        new { uploadId = "pending-dup" }, "pending-a", "甲方手机");
+    HttpResponseMessage[] dupResponses = await Task.WhenAll(dup1, dup2);
+    Check(dupResponses.All(r => r.StatusCode == HttpStatusCode.OK),
+        "并发重复清除同一项均成功（不报 active/delete_failed）");
+    Check(!File.Exists(Path.Combine(partialDir, "pending-dup.part"))
+          && !File.Exists(Path.Combine(partialDir, "pending-dup.json")),
+        "并发清除后 .part/.json 均删除");
+
     // 清理测试用旧无主分片，避免影响后续断言。
     foreach (string p in new[] { partLegacy, partOldMeta, metaOldMeta })
     {
         try { if (File.Exists(p)) File.Delete(p); } catch { /* 临时目录 */ }
     }
+    storeType.GetMethod("TryDeleteEmptyDirectory", BindingFlags.Public | BindingFlags.Static)?
+        .Invoke(null, new object[] { partialDir });
 
     Console.WriteLine("== 手机发来的文字 ==");
     MethodInfo itemsMethod = storeType.GetMethod("Items")!;
@@ -612,13 +675,17 @@ try
     using (var state = await GetJson(http, "/api/state"))
         Check(state.RootElement.GetProperty("maxUploadBytes").GetInt64() == 0, "状态里报 0 = 不限");
     byte[] unbounded = RandomNumberGenerator.GetBytes(2048);
-    using (var init = await PostJsonAs(http, "/api/upload/init",
+    string unlimitSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "不限.bin", size = unbounded.Length, uploadId = "unlimited" },
                "unlimit-client", "不限连接端"))
-        Check(init.IsSuccessStatusCode, "0 = 不限时超过旧硬顶的文件也能 init");
-    Check(await Append(http, "unlimited", 0, unbounded), "0 = 不限时能追加");
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "0 = 不限时超过旧硬顶的文件也能 init");
+        unlimitSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
+    Check(await Append(http, "unlimited", unlimitSession, 0, unbounded), "0 = 不限时能追加");
     using (var finish = await PostJsonAs(http,
-               $"/api/upload/finish?uploadId=unlimited&name={Uri.EscapeDataString("不限.bin")}&size={unbounded.Length}",
+               $"/api/upload/finish?uploadId=unlimited&sessionId={unlimitSession}&name={Uri.EscapeDataString("不限.bin")}&size={unbounded.Length}",
                new { }, "unlimit-client", "不限连接端"))
         Check(finish.StatusCode == HttpStatusCode.OK, "0 = 不限时能收尾");
     Check(File.Exists(Path.Combine(tempRoot, "inbox", "不限.bin")), "不限模式收下的文件落盘");
@@ -718,12 +785,16 @@ try
     Type boardType = transferBoard.GetType();
 
     byte[] progressPayload = RandomNumberGenerator.GetBytes(256 * 1024);
-    using (var init = await PostJsonAs(http, "/api/upload/init",
+    string progressSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "进度.bin", size = progressPayload.Length, uploadId = "progress-upload" },
                "progress-client", "进度手机"))
-        Check(init.IsSuccessStatusCode, "P2 接收：init 成功");
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "P2 接收：init 成功");
+        progressSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
     using (var appendReq = new HttpRequestMessage(HttpMethod.Post,
-               "/api/upload/append?uploadId=progress-upload&offset=0")
+               $"/api/upload/append?uploadId=progress-upload&offset=0&sessionId={progressSession}")
            {
                Content = new SlowByteContent(progressPayload, 16 * 1024, 70),
            })
@@ -767,108 +838,339 @@ try
         Check(etaConsistent, "P2 接收：速度 / 剩余时间字段合理（无速度时显示计算中）");
     }
     using (var finish = await PostJsonAs(http,
-               $"/api/upload/finish?uploadId=progress-upload&name={Uri.EscapeDataString("进度.bin")}&size={progressPayload.Length}",
+               $"/api/upload/finish?uploadId=progress-upload&sessionId={progressSession}&name={Uri.EscapeDataString("进度.bin")}&size={progressPayload.Length}",
                new { }, "progress-client", "进度手机"))
         Check(finish.IsSuccessStatusCode, "P2 接收：完成后收尾成功");
     Check(File.Exists(Path.Combine(tempRoot, "inbox", "进度.bin")), "P2 接收：文件落盘");
     Check(SnapOf(boardType, transferBoard, name: "进度.bin", kind: "Receive") == null,
         "P2 接收：完成后任务从进行中移除");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "P2 接收：完成后不存在空 .partial 目录");
 
-    Console.WriteLine("== P2：取消接收保留断点并可续传 ==");
-    byte[] cancelPayload = RandomNumberGenerator.GetBytes(256 * 1024);
-    using (var init = await PostJsonAs(http, "/api/upload/init",
+    Console.WriteLine("== P2：主机取消接收删除半截文件 ==");
+    byte[] hostCancelPayload = RandomNumberGenerator.GetBytes(64 * 1024);
+    string hostCancelSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "主机取消.bin", size = hostCancelPayload.Length, uploadId = "host-cancel-upload" },
+               "host-cancel-client", "主机取消手机"))
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "主机取消：init 成功");
+        hostCancelSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
+    object? hostCancelSnap = null;
+    HttpResponseMessage? hostCancelResp = null;
+    using (var cancelReq = new HttpRequestMessage(HttpMethod.Post,
+               $"/api/upload/append?uploadId=host-cancel-upload&sessionId={hostCancelSession}&offset=0")
+           {
+               Content = new SlowByteContent(hostCancelPayload, 16 * 1024, 60),
+           })
+    {
+        cancelReq.Headers.TryAddWithoutValidation("X-Share-Client", "host-cancel-client");
+        cancelReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("主机取消手机"));
+        Task<HttpResponseMessage> hostCancelSend = http.SendAsync(cancelReq);
+        for (int i = 0; i < 80; i++)
+        {
+            await Task.Delay(25);
+            hostCancelSnap = SnapOf(boardType, transferBoard, name: "主机取消.bin", kind: "Receive");
+            if (hostCancelSnap != null && SnapLong(hostCancelSnap, "DoneBytes") > 0) break;
+        }
+        string hostCancelTaskId = hostCancelSnap == null ? "" : SnapStr(hostCancelSnap, "Id");
+        bool accepted = hostCancelTaskId.Length > 0
+            && (bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { hostCancelTaskId })!;
+        Check(hostCancelSnap != null && accepted, "主机取消：任务出现且任务表接受取消");
+        try { hostCancelResp = await hostCancelSend; }
+        catch (Exception ex)
+        {
+            Check(false, "主机取消：追加请求应返回 409 cancelled，但出现异常：" + ex);
+        }
+        if (hostCancelResp != null)
+        {
+            string body = await hostCancelResp.Content.ReadAsStringAsync();
+            Check(hostCancelResp.StatusCode == HttpStatusCode.Conflict
+                  && body.Contains("\"error\":\"cancelled\"", StringComparison.Ordinal),
+                $"主机取消：追加返回 409 cancelled（实际 {(int)hostCancelResp.StatusCode}：{body}）");
+        }
+    }
+    hostCancelResp?.Dispose();
+    bool hostCancelGone = await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "主机取消.bin", kind: "Receive") == null, 3000);
+    Check(hostCancelGone, "主机取消：任务从进行中移除");
+    string hostCancelPart = Path.Combine(tempRoot, "inbox", ".partial", "host-cancel-upload.part");
+    string hostCancelMeta = Path.Combine(tempRoot, "inbox", ".partial", "host-cancel-upload.json");
+    Check(!File.Exists(hostCancelPart) && !File.Exists(hostCancelMeta),
+        "主机取消：半截 .part 与 .json 已删除（不留下半截文件）");
+    Check(!File.Exists(Path.Combine(tempRoot, "inbox", "主机取消.bin")),
+        "主机取消：不会把半截文件放进接收目录");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "主机取消后空 .partial 目录已清理");
+    using (var hostPending = await GetJsonAs(http, "/api/upload/pending", "host-cancel-client", "主机取消手机"))
+        Check(hostPending.RootElement.GetProperty("pending").GetArrayLength() == 0,
+            "主机取消后不再出现在未完成传输");
+
+    Console.WriteLine("== P2：主机取消删除失败保留残留记录并可重试 ==");
+    byte[] residualPayload = RandomNumberGenerator.GetBytes(16 * 1024);
+    string residualSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "残留.bin", size = residualPayload.Length, uploadId = "host-residual-upload" },
+               "residual-client", "残留手机"))
+    {
+        residualSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "残留用例：init 成功");
+    }
+    Check(await Append(http, "host-residual-upload", residualSession, 0, residualPayload[..8192]),
+        "残留用例：先写入半截分片");
+    string residualPart = Path.Combine(tempRoot, "inbox", ".partial", "host-residual-upload.part");
+    string residualMeta = Path.Combine(tempRoot, "inbox", ".partial", "host-residual-upload.json");
+    object? residualSnap = SnapOf(boardType, transferBoard, name: "残留.bin", kind: "Receive");
+    string residualTaskId = residualSnap == null ? "" : SnapStr(residualSnap, "Id");
+    Check(!string.IsNullOrEmpty(residualTaskId), "残留用例：接收任务存在");
+    using (var hold = new FileStream(residualPart, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        Check((bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { residualTaskId })!,
+            "残留用例：主机取消任务");
+        bool becameResidual = await WaitUntilAsync(() =>
+            SnapOf(boardType, transferBoard, name: "残留.bin", kind: "Receive") is { } s
+            && SnapProp(s, "State")!.ToString() == "Residual", 3000);
+        Check(becameResidual, "残留用例：删除失败保留传输记录（Residual）");
+        Check(File.Exists(residualPart), "残留用例：被占用的半截文件仍在");
+        Check(!File.Exists(residualMeta), "残留用例：锁释放前仍尝试删除元数据");
+        using (var pendingResidual = await GetJsonAs(http, "/api/upload/pending", "residual-client", "残留手机"))
+            Check(pendingResidual.RootElement.GetProperty("pending").GetArrayLength() == 0,
+                "残留清理中的条目不当成未完成可续传项");
+        using (var retryInit = await PostJsonAs(http, "/api/upload/init",
+                   new { name = "残留.bin", size = residualPayload.Length, uploadId = "host-residual-upload" },
+                   "residual-client", "残留手机"))
+            Check(retryInit.StatusCode == HttpStatusCode.Conflict
+                  && (await retryInit.Content.ReadAsStringAsync()).Contains("\"error\":\"residual\"", StringComparison.Ordinal),
+                "残留记录存在时同 uploadId 新 init 被 residual 拒绝，避免续写半截文件");
+    }
+    bool retried = (bool)boardType.GetMethod("RetryResidualCleanup")!.Invoke(transferBoard, new object[] { residualTaskId })!;
+    Check(retried, "残留用例：触发删除残留文件重试");
+    Check(await WaitUntilAsync(
+        () => SnapOf(boardType, transferBoard, name: "残留.bin", kind: "Receive") == null, 3000),
+        "残留用例：重试删除成功后记录移除");
+    Check(!File.Exists(residualPart) && !File.Exists(residualMeta),
+        "残留用例：重试后 .part/.json 均删除");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "残留清理成功后空 .partial 目录已删除");
+
+    Console.WriteLine("== P2：发送端显式取消保留断点并可续传 ==");
+    byte[] cancelPayload = RandomNumberGenerator.GetBytes(128 * 1024);
+    string cancelSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "续传.bin", size = cancelPayload.Length, uploadId = "cancel-upload" },
                "cancel-client", "取消手机"))
-        Check(init.IsSuccessStatusCode, "取消接收：init 成功");
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "发送端取消：init 成功");
+        cancelSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
 
     object? cancelSnap = null;
-    HttpResponseMessage? cancelResp = null;
+    Task<HttpResponseMessage>? cancelSend = null;
     using (var cancelReq = new HttpRequestMessage(HttpMethod.Post,
-               "/api/upload/append?uploadId=cancel-upload&offset=0")
+               $"/api/upload/append?uploadId=cancel-upload&sessionId={cancelSession}&offset=0")
            {
-               Content = new SlowByteContent(cancelPayload, 16 * 1024, 100),
+               Content = new SlowByteContent(cancelPayload, 16 * 1024, 80),
            })
     {
         cancelReq.Headers.TryAddWithoutValidation("X-Share-Client", "cancel-client");
         cancelReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("取消手机"));
-        Task<HttpResponseMessage> cancelSend = http.SendAsync(cancelReq);
-        for (int i = 0; i < 60; i++)
+        cancelSend = http.SendAsync(cancelReq);
+        for (int i = 0; i < 80; i++)
         {
-            await Task.Delay(30);
+            await Task.Delay(25);
             cancelSnap = SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive");
             if (cancelSnap != null && SnapLong(cancelSnap, "DoneBytes") > 0) break;
         }
-        string cancelTaskId = cancelSnap == null ? "" : SnapStr(cancelSnap, "Id");
-        bool accepted = cancelTaskId.Length > 0
-            && (bool)boardType.GetMethod("Cancel")!.Invoke(transferBoard, new object[] { cancelTaskId })!;
-        Check(cancelSnap != null && accepted, "取消接收：任务出现且任务表接受取消");
-        try { cancelResp = await cancelSend; }
-        catch (Exception ex)
-        {
-            Check(false, "取消接收：追加请求应返回 409 cancelled，但出现异常：" + ex);
-        }
-        if (cancelResp != null)
-        {
-            string body = await cancelResp.Content.ReadAsStringAsync();
-            Check(cancelResp.StatusCode == HttpStatusCode.Conflict
-                  && body.Contains("\"error\":\"cancelled\"", StringComparison.Ordinal),
-                $"取消接收：追加返回 409 cancelled（实际 {(int)cancelResp.StatusCode}：{body}）");
-        }
+        Check(cancelSnap != null, "发送端取消：任务出现");
+        using var cancelCall = await PostJsonAs(http, "/api/upload/cancel",
+            new { uploadId = "cancel-upload", sessionId = cancelSession }, "cancel-client", "取消手机");
+        Check(cancelCall.StatusCode == HttpStatusCode.OK, "发送端显式取消接口返回 200");
+        try { using HttpResponseMessage ignored = await cancelSend; }
+        catch { /* 连接被中止是预期 */ }
     }
-    cancelResp?.Dispose();
-
-    string cancelPart = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.part");
-    long kept = File.Exists(cancelPart) ? new FileInfo(cancelPart).Length : 0;
-    Check(kept > 0 && kept < cancelPayload.Length, $"取消接收：保留部分文件供续传（已接收 {kept} 字节）");
     bool cancelGone = await WaitUntilAsync(
         () => SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive") == null, 3000);
-    Check(cancelGone, "取消接收：任务从进行中移除");
+    Check(cancelGone, "发送端取消：任务从进行中移除");
+    string cancelPart = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.part");
+    string cancelMeta = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.json");
+    long kept = File.Exists(cancelPart) ? new FileInfo(cancelPart).Length : 0;
+    Check(kept > 0 && kept < cancelPayload.Length && File.Exists(cancelMeta),
+        $"发送端取消：保留 .part + .json 供续传（已接收 {kept} 字节）");
+    using (var pendingCancel = await GetJsonAs(http, "/api/upload/pending", "cancel-client", "取消手机"))
+        Check(pendingCancel.RootElement.GetProperty("pending").EnumerateArray()
+                .Any(e => e.GetProperty("uploadId").GetString() == "cancel-upload"),
+            "发送端取消后可以重新看到未完成项");
 
     long resumeOffset = 0;
+    string cancelSession2 = "";
     using (var again = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "续传.bin", size = cancelPayload.Length, uploadId = "cancel-upload" },
                "cancel-client", "续传手机"))
+    {
         resumeOffset = again.RootElement.GetProperty("offset").GetInt64();
-    Check(resumeOffset == kept && resumeOffset > 0, $"取消接收：重新 init 返回断点 offset={resumeOffset}（保留 {kept}）");
-    using (var rest = new HttpRequestMessage(HttpMethod.Post,
-               $"/api/upload/append?uploadId=cancel-upload&offset={resumeOffset}")
+        cancelSession2 = again.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
+    Check(resumeOffset == kept && resumeOffset > 0, $"发送端取消：重新 init 返回断点 offset={resumeOffset}（保留 {kept}）");
+    Check(cancelSession2.Length > 0 && cancelSession2 != cancelSession, "重新 init 生成新会话");
+    using (var pendingDuring = await GetJsonAs(http, "/api/upload/pending", "cancel-client", "续传手机"))
+        Check(!pendingDuring.RootElement.GetProperty("pending").EnumerateArray()
+                .Any(e => e.GetProperty("uploadId").GetString() == "cancel-upload"),
+            "重试活跃期间不再显示为未完成传输");
+    using (var staleReq = new HttpRequestMessage(HttpMethod.Post,
+               $"/api/upload/append?uploadId=cancel-upload&sessionId={cancelSession}&offset={resumeOffset}")
            {
-               Content = new ByteArrayContent(cancelPayload[(int)resumeOffset..]),
+               Content = new ByteArrayContent(cancelPayload[(int)resumeOffset..((int)resumeOffset + 1)]),
            })
     {
-        rest.Headers.TryAddWithoutValidation("X-Share-Client", "cancel-client");
-        rest.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("续传手机"));
-        using HttpResponseMessage restResp = await http.SendAsync(rest);
-        Check(restResp.IsSuccessStatusCode, "取消接收：从断点续传成功");
+        staleReq.Headers.TryAddWithoutValidation("X-Share-Client", "cancel-client");
+        staleReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("续传手机"));
+        using HttpResponseMessage staleResp = await http.SendAsync(staleReq);
+        string staleBody = await staleResp.Content.ReadAsStringAsync();
+        Check(staleResp.StatusCode == HttpStatusCode.Conflict
+              && staleBody.Contains("\"error\":\"stale\"", StringComparison.Ordinal),
+            "旧 session 的 append 被 409 stale 拒绝，不污染新会话");
     }
+    using (var activeClear = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "cancel-upload" }, "cancel-client", "续传手机"))
+    {
+        string body = await activeClear.Content.ReadAsStringAsync();
+        Check(activeClear.StatusCode == HttpStatusCode.Conflict
+              && body.Contains("\"error\":\"active\"", StringComparison.Ordinal),
+            "真正活跃的续传任务仍拒绝清除并准确返回 active");
+    }
+    Check(await Append(http, "cancel-upload", cancelSession2, resumeOffset, cancelPayload[(int)resumeOffset..]),
+        "发送端取消：从断点续传成功");
     using (var finish = await PostJsonAs(http,
-               $"/api/upload/finish?uploadId=cancel-upload&name={Uri.EscapeDataString("续传.bin")}&size={cancelPayload.Length}",
+               $"/api/upload/finish?uploadId=cancel-upload&sessionId={cancelSession2}&name={Uri.EscapeDataString("续传.bin")}&size={cancelPayload.Length}",
                new { }, "cancel-client", "续传手机"))
-        Check(finish.IsSuccessStatusCode, "取消接收：续传后收尾成功");
+        Check(finish.IsSuccessStatusCode, "发送端取消：续传后收尾成功");
     string resumedPath = Path.Combine(tempRoot, "inbox", "续传.bin");
     Check(File.Exists(resumedPath) && File.ReadAllBytes(resumedPath).SequenceEqual(cancelPayload),
-        "取消接收：续传文件与原始字节一致");
+        "发送端取消：续传文件与原始字节一致");
+    Check(!File.Exists(cancelPart) && !File.Exists(cancelMeta) && !Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "续传完成：.part/.json 与空 .partial 目录均清理");
 
-    Console.WriteLine("== P2：连接端断开清理接收任务 ==");
-    byte[] abortPayload = RandomNumberGenerator.GetBytes(128 * 1024);
-    using (var init = await PostJsonAs(http, "/api/upload/init",
+    Console.WriteLine("== P2：取消后立即清除竞态 / 重复清除幂等 ==");
+    byte[] racePayload = RandomNumberGenerator.GetBytes(64 * 1024);
+    string raceSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "立即清除.bin", size = racePayload.Length, uploadId = "race-clear-upload" },
+               "race-client", "竞态手机"))
+    {
+        raceSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "竞态用例：init 成功");
+    }
+    using (var raceReq = new HttpRequestMessage(HttpMethod.Post,
+               $"/api/upload/append?uploadId=race-clear-upload&sessionId={raceSession}&offset=0")
+           {
+               Content = new SlowByteContent(racePayload, 16 * 1024, 90),
+           })
+    {
+        raceReq.Headers.TryAddWithoutValidation("X-Share-Client", "race-client");
+        raceReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("竞态手机"));
+        Task<HttpResponseMessage> raceSend = http.SendAsync(raceReq);
+        object? raceSnap = null;
+        for (int i = 0; i < 80; i++)
+        {
+            await Task.Delay(20);
+            raceSnap = SnapOf(boardType, transferBoard, name: "立即清除.bin");
+            if (raceSnap != null && SnapLong(raceSnap, "DoneBytes") > 0) break;
+        }
+        Check(raceSnap != null, "竞态用例：慢速 append 在途");
+        Task<HttpResponseMessage> raceCancel = PostJsonAs(http, "/api/upload/cancel",
+            new { uploadId = "race-clear-upload", sessionId = raceSession }, "race-client", "竞态手机");
+        bool sawCancelling = await WaitUntilAsync(() =>
+        {
+            object? s = SnapOf(boardType, transferBoard, name: "立即清除.bin", kind: "Receive");
+            return s == null || SnapProp(s, "State")!.ToString() == "Cancelling";
+        }, 3000);
+        Check(sawCancelling, "竞态用例：取消请求已标记正在取消");
+        // 不等取消响应结束，立刻发清除：服务端必须等待正在取消的请求释放文件后删除。
+        using HttpResponseMessage raceClear = await PostJsonAs(http, "/api/upload/pending/clear",
+            new { uploadId = "race-clear-upload" }, "race-client", "竞态手机");
+        using HttpResponseMessage raceCancelResp = await raceCancel;
+        Check(raceCancelResp.StatusCode == HttpStatusCode.OK, "取消后立即清除：取消请求成功");
+        Check(raceClear.StatusCode == HttpStatusCode.OK,
+            "取消后立即清除：清除请求成功（不报 active/delete_failed）");
+        try { using HttpResponseMessage ignored = await raceSend; }
+        catch { /* 连接被中止是预期 */ }
+    }
+    string racePart = Path.Combine(tempRoot, "inbox", ".partial", "race-clear-upload.part");
+    string raceMeta = Path.Combine(tempRoot, "inbox", ".partial", "race-clear-upload.json");
+    Check(!File.Exists(racePart) && !File.Exists(raceMeta), "取消后立即清除：分片与记录均已删除");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "取消后立即清除：空 .partial 目录已删除");
+
+    // 重复并发清除同一断点：两个请求都成功，无 delete_failed。
+    byte[] dupPayload = RandomNumberGenerator.GetBytes(16 * 1024);
+    string dupSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "重复清除.bin", size = dupPayload.Length, uploadId = "dup-clear-upload" },
+               "dup-client", "重复手机"))
+        dupSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    Check(await Append(http, "dup-clear-upload", dupSession, 0, dupPayload[..1024]), "重复清除用例：写入半截");
+    using (var cancelDup = await PostJsonAs(http, "/api/upload/cancel",
+               new { uploadId = "dup-clear-upload", sessionId = dupSession }, "dup-client", "重复手机"))
+        Check(cancelDup.StatusCode == HttpStatusCode.OK, "重复清除用例：发送端取消成功");
+    Task<HttpResponseMessage> dupClear1 = PostJsonAs(http, "/api/upload/pending/clear",
+        new { uploadId = "dup-clear-upload" }, "dup-client", "重复手机");
+    Task<HttpResponseMessage> dupClear2 = PostJsonAs(http, "/api/upload/pending/clear",
+        new { uploadId = "dup-clear-upload" }, "dup-client", "重复手机");
+    HttpResponseMessage[] dupClearResponses = await Task.WhenAll(dupClear1, dupClear2);
+    Check(dupClearResponses.All(r => r.StatusCode == HttpStatusCode.OK),
+        "取消后重复/并发清除同一项均幂等成功");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "重复清除后不残留空 .partial 目录");
+
+    Console.WriteLine("== P2：校验失败清理 .part/.meta 与空目录 ==");
+    string badSizeSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "坏大小.bin", size = 8, uploadId = "bad-size-upload" }, "bad-client", "校验手机"))
+        badSizeSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    Check(await Append(http, "bad-size-upload", badSizeSession, 0, new byte[4]), "坏大小用例：写入 4 字节");
+    using (var badFinish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId=bad-size-upload&sessionId={badSizeSession}&name={Uri.EscapeDataString("坏大小.bin")}&size=8",
+               new { }, "bad-client", "校验手机"))
+        Check(badFinish.StatusCode == HttpStatusCode.UnprocessableEntity, "大小不符 finish 返回 422");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "大小不符失败后 .part/.json 与空 .partial 目录均清理");
+    string badSumSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "坏校验.bin", size = 4, uploadId = "bad-sum-upload" }, "bad-client", "校验手机"))
+        badSumSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    Check(await Append(http, "bad-sum-upload", badSumSession, 0, new byte[4]), "坏校验用例：写入 4 字节");
+    using (var badFinish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId=bad-sum-upload&sessionId={badSumSession}&name={Uri.EscapeDataString("坏校验.bin")}&size=4&sha256=deadbeef",
+               new { }, "bad-client", "校验手机"))
+        Check(badFinish.StatusCode == HttpStatusCode.UnprocessableEntity, "校验失败 finish 返回 422");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "校验失败后 .part/.json 与空 .partial 目录均清理");
+
+    Console.WriteLine("== P2：连接端断开清理接收任务并保留断点 ==");
+    byte[] abortPayload = RandomNumberGenerator.GetBytes(64 * 1024);
+    string abortSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
                new { name = "断开.bin", size = abortPayload.Length, uploadId = "abort-upload" },
                "abort-client", "断开手机"))
-        Check(init.IsSuccessStatusCode, "断线清理：init 成功");
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "断线清理：init 成功");
+        abortSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
     using (var abortCts = new CancellationTokenSource())
     using (var abortReq = new HttpRequestMessage(HttpMethod.Post,
-               "/api/upload/append?uploadId=abort-upload&offset=0")
+               $"/api/upload/append?uploadId=abort-upload&sessionId={abortSession}&offset=0")
            {
-               Content = new SlowByteContent(abortPayload, 16 * 1024, 100),
+               Content = new SlowByteContent(abortPayload, 16 * 1024, 80),
            })
     {
         abortReq.Headers.TryAddWithoutValidation("X-Share-Client", "abort-client");
         abortReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("断开手机"));
         Task<HttpResponseMessage> abortSend = http.SendAsync(abortReq, abortCts.Token);
         object? abortSnap = null;
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 60; i++)
         {
-            await Task.Delay(30);
+            await Task.Delay(25);
             abortSnap = SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive");
             if (abortSnap != null) break;
         }
@@ -880,6 +1182,17 @@ try
     bool abortGone = await WaitUntilAsync(
         () => SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive") == null, 3000);
     Check(abortGone, "断线清理：连接端断开后不残留接收任务");
+    string abortPart = Path.Combine(tempRoot, "inbox", ".partial", "abort-upload.part");
+    Check(File.Exists(abortPart), "断线清理：保留 .part 供重试续传");
+    using (var abortPending = await GetJsonAs(http, "/api/upload/pending", "abort-client", "断开手机"))
+        Check(abortPending.RootElement.GetProperty("pending").EnumerateArray()
+                .Any(e => e.GetProperty("uploadId").GetString() == "abort-upload"),
+            "断线后未完成项可被重新发现");
+    using (var abortClear = await PostJsonAs(http, "/api/upload/pending/clear",
+               new { uploadId = "abort-upload" }, "abort-client", "断开手机"))
+        Check(abortClear.StatusCode == HttpStatusCode.OK, "断线后清除未完成成功");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
+        "断线后清除未完成：空 .partial 目录清理");
 
     Console.WriteLine("== P2：下载传输任务（Range / 取消 / 断线清理）==");
     byte[] bigPayload = RandomNumberGenerator.GetBytes(8 * 1024 * 1024);
@@ -1100,10 +1413,14 @@ try
         const int chunkSize = 4096;
         long chunkTotal = (long)manyChunks * chunkSize;
         byte[] chunk = new byte[chunkSize];
-        using (var manyInit = await PostJsonAs(http, "/api/upload/init",
+        string manySession;
+        using (var manyInit = await PostJsonAsDoc(http, "/api/upload/init",
                    new { name = "连续分片.bin", size = chunkTotal, uploadId = "many-chunks" },
                    "many-client", "连续发送手机"))
-            Check(manyInit.IsSuccessStatusCode, "连续分片：init 成功");
+        {
+            Check(manyInit.RootElement.GetProperty("ok").GetBoolean(), "连续分片：init 成功");
+            manySession = manyInit.RootElement.GetProperty("sessionId").GetString() ?? "";
+        }
 
         bool appendAllOk = true;
         bool interspersedStateOk = true;
@@ -1112,7 +1429,7 @@ try
         {
             using var content = new ByteArrayContent(chunk);
             using HttpResponseMessage resp = await http.PostAsync(
-                $"/api/upload/append?uploadId=many-chunks&offset={(long)i * chunkSize}", content);
+                $"/api/upload/append?uploadId=many-chunks&sessionId={manySession}&offset={(long)i * chunkSize}", content);
             if (resp.StatusCode != HttpStatusCode.OK)
             {
                 appendAllOk = false;
@@ -1127,7 +1444,7 @@ try
         Check(appendAllOk, $"同一分钟连续 {manyChunks} 次 append 全部 200（首个失败={appendBad}）");
         Check(interspersedStateOk, $"{manyChunks} 次 append 期间穿插 /api/state 全部 200");
         using (var manyFinish = await PostJson(http,
-                   "/api/upload/finish?uploadId=many-chunks&name=" + Uri.EscapeDataString("连续分片.bin")
+                   "/api/upload/finish?uploadId=many-chunks&sessionId=" + manySession + "&name=" + Uri.EscapeDataString("连续分片.bin")
                    + "&size=" + chunkTotal, new { }))
             Check(manyFinish.IsSuccessStatusCode, "连续分片：205 片后 finish 成功");
         Check(File.Exists(Path.Combine(tempRoot, "inbox", "连续分片.bin")),
@@ -1143,6 +1460,7 @@ try
 
         bool initAllOk = true;
         int initBad = -1;
+        string batchSession = "";
         for (int i = 1; i <= 35; i++)
         {
             using HttpResponseMessage resp = await PostJsonAs(http, "/api/upload/init",
@@ -1153,14 +1471,19 @@ try
                 initAllOk = false;
                 if (initBad < 0) initBad = i;
             }
+            else
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                batchSession = doc.RootElement.GetProperty("sessionId").GetString() ?? batchSession;
+            }
         }
         Check(initAllOk, $"连续 35 次 /api/upload/init 全部 200（不再有 30 次/分钟上限，首个失败={initBad}）");
         using (var initChunk = new ByteArrayContent(new byte[4]))
         using (HttpResponseMessage appended = await http.PostAsync(
-                   "/api/upload/append?uploadId=many-init&offset=0", initChunk))
+                   $"/api/upload/append?uploadId=many-init&offset=0&sessionId={batchSession}", initChunk))
             Check(appended.StatusCode == HttpStatusCode.OK, "批量初始化后追加成功");
         using (var initFinish = await PostJson(http,
-                   "/api/upload/finish?uploadId=many-init&name=" + Uri.EscapeDataString("批量初始化.bin")
+                   "/api/upload/finish?uploadId=many-init&sessionId=" + batchSession + "&name=" + Uri.EscapeDataString("批量初始化.bin")
                    + "&size=4", new { }))
             Check(initFinish.IsSuccessStatusCode, "批量初始化：finish 成功");
     }
@@ -1198,17 +1521,27 @@ try
         return what.Contains("确认.bin");
     }));
     const string confirmId = "confirm-upload";
+    string confirmSession = "";
     using (var init = await PostJsonAsDoc(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId },
                "confirm-client", "确认手机"))
+    {
         Check(init.RootElement.GetProperty("ok").GetBoolean(), "允许之后才 init");
+        confirmSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
     Check(promptDevice == "确认手机", "接收确认框显示发送端临时昵称（实际：" + (promptDevice ?? "空") + "）");
     Check(!File.Exists(Path.Combine(tempRoot, "inbox", ".partial", confirmId + ".part")),
         "允许之后也还没写字节（等 append）");
 
     // 已经允许过的同一个 uploadId 不再问：把回答改成「拒绝」也照样放行
     autoAnswer.SetValue(null, new Func<string, string, bool>((_, _) => false));
-    using (var again = await PostJson(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId }))
-        Check(again.StatusCode == HttpStatusCode.OK, "同一个 uploadId 不重复问");
+    string confirmSession2 = "";
+    using (var againInit = await PostJsonAsDoc(http, "/api/upload/init", new { name = "确认.bin", size = 8, uploadId = confirmId },
+               "confirm-client", "确认手机"))
+    {
+        Check(againInit.RootElement.GetProperty("ok").GetBoolean(), "同一个 uploadId 不重复问");
+        confirmSession2 = againInit.RootElement.GetProperty("sessionId").GetString() ?? "";
+        Check(confirmSession2 != confirmSession, "重新 init 生成新的会话");
+    }
 
     // 没经过 init 的接收请求（没被允许过）不许追加
     using (var rogue = await PostJson(http, "/api/upload/append?uploadId=rogue&offset=0", new { }))
@@ -1218,9 +1551,10 @@ try
             "回执写明 unapproved");
     }
 
-    Check(await Append(http, confirmId, 0, new byte[8]), "允许后能追加分片");
-    using (var finish = await PostJson(http,
-               $"/api/upload/finish?uploadId={confirmId}&name={Uri.EscapeDataString("确认.bin")}&size=8", new { }))
+    Check(await Append(http, confirmId, confirmSession2, 0, new byte[8]), "允许后能追加分片");
+    using (var finish = await PostJsonAs(http,
+               $"/api/upload/finish?uploadId={confirmId}&sessionId={confirmSession2}&name={Uri.EscapeDataString("确认.bin")}&size=8", new { },
+               "confirm-client", "确认手机"))
         Check(finish.StatusCode == HttpStatusCode.OK, "允许后能收尾");
     Check(File.Exists(Path.Combine(tempRoot, "inbox", "确认.bin")), "确认过的文件落进 inbox/");
     autoAnswer.SetValue(null, null);
@@ -1269,6 +1603,9 @@ try
             "令牌页是真正的共享页");
     }
 
+    Console.WriteLine("== 手机浏览器：移动视口触摸点击本端昵称 ==");
+    RunMobileWebSmoke($"http://127.0.0.1:{port}/s/{Uri.EscapeDataString(token)}", Check);
+
     Console.WriteLine("== 共享窗口 ==");
     UiSmoke.Run(Check, tempRoot, args.Contains("--explorer"));
 
@@ -1295,6 +1632,82 @@ Console.WriteLine($"通过 {passed} / 失败 {failed}");
 return failed == 0 ? 0 : 1;
 
 // ============ 工具 ============
+
+static void RunMobileWebSmoke(string url, Action<bool, string> check)
+{
+    string script = Path.Combine(AppContext.BaseDirectory, "mobile-web-smoke.mjs");
+    if (!File.Exists(script))
+    {
+        check(false, "移动端浏览器冒烟脚本缺失：" + script);
+        return;
+    }
+
+    var psi = new ProcessStartInfo("node", $"\"{script}\" \"{url}\"")
+    {
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        StandardOutputEncoding = Encoding.UTF8,
+        StandardErrorEncoding = Encoding.UTF8,
+    };
+
+    Process? proc;
+    try { proc = Process.Start(psi); }
+    catch (Exception ex)
+    {
+        Console.WriteLine("  · 跳过移动端浏览器冒烟（未找到 node）：" + ex.Message);
+        return;
+    }
+    if (proc == null)
+    {
+        Console.WriteLine("  · 跳过移动端浏览器冒烟（无法启动 node）");
+        return;
+    }
+
+    using (proc)
+    {
+        Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(90000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* 已退出 */ }
+            check(false, "移动端浏览器冒烟超时（90 秒）");
+            return;
+        }
+        string stdout = stdoutTask.GetAwaiter().GetResult();
+        string stderr = stderrTask.GetAwaiter().GetResult();
+        int assertions = 0;
+        foreach (string raw in stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("ASSERT|1|", StringComparison.Ordinal))
+            {
+                assertions++;
+                check(true, line[9..]);
+            }
+            else if (line.StartsWith("ASSERT|0|", StringComparison.Ordinal))
+            {
+                assertions++;
+                check(false, line[9..]);
+            }
+            else if (line.StartsWith("SKIP|", StringComparison.Ordinal))
+            {
+                Console.WriteLine("  · 跳过移动端浏览器冒烟：" + line[5..]);
+                return;
+            }
+        }
+        if (assertions == 0)
+        {
+            check(false, "移动端浏览器冒烟未输出断言（退出码 " + proc.ExitCode + "）：" +
+                         (stderr.Length > 0 ? stderr.Trim() : stdout.Trim()));
+        }
+        else if (proc.ExitCode != 0 && !stdout.Contains("ASSERT|0|", StringComparison.Ordinal))
+        {
+            check(false, "移动端浏览器冒烟异常退出（退出码 " + proc.ExitCode + "）：" + stderr.Trim());
+        }
+    }
+}
 
 static string FindRepoRoot()
 {
@@ -1370,10 +1783,11 @@ static async Task<JsonDocument> PostJsonDoc(HttpClient http, string path, object
     return JsonDocument.Parse(await r.Content.ReadAsStringAsync());
 }
 
-static async Task<bool> Append(HttpClient http, string uploadId, long offset, byte[] data)
+static async Task<bool> Append(HttpClient http, string uploadId, string sessionId, long offset, byte[] data)
 {
     using var content = new ByteArrayContent(data);
-    using var r = await http.PostAsync($"/api/upload/append?uploadId={uploadId}&offset={offset}", content);
+    using var r = await http.PostAsync(
+        $"/api/upload/append?uploadId={uploadId}&sessionId={Uri.EscapeDataString(sessionId)}&offset={offset}", content);
     if (!r.IsSuccessStatusCode) return false;
     using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
     return doc.RootElement.GetProperty("offset").GetInt64() == offset + data.Length;
