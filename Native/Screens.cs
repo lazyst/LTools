@@ -119,19 +119,34 @@ internal static class Screens
         List<ScreenGeometry> all = All();
         if (all.Count == 0) return Rect.Empty;
 
-        int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
         ScreenGeometry primary = all[0];
         foreach (ScreenGeometry screen in all)
+            if (screen.Primary) { primary = screen; break; }
+
+        Int32Rect bounds = UnionBounds(all);
+        double scale = primary.Scale;
+        return new Rect(bounds.X / scale, bounds.Y / scale,
+            bounds.Width / scale, bounds.Height / scale);
+    }
+
+    /// <summary>虚拟桌面（所有显示器物理矩形的并集，可能为负；空表返回空矩形）。定位 / 拖动统一用物理像素。</summary>
+    public static Int32Rect VirtualDesktopBounds() => UnionBounds(All());
+
+    /// <summary>把一组显示器几何求物理并集（纯函数，自测直接断言负坐标副屏的并集；空表返回空矩形）。</summary>
+    internal static Int32Rect UnionBounds(IReadOnlyList<ScreenGeometry> screens)
+    {
+        if (screens.Count == 0) return Int32Rect.Empty;
+
+        int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
+        foreach (ScreenGeometry screen in screens)
         {
             left = Math.Min(left, screen.Left);
             top = Math.Min(top, screen.Top);
             right = Math.Max(right, screen.Left + screen.Width);
             bottom = Math.Max(bottom, screen.Top + screen.Height);
-            if (screen.Primary) primary = screen;
         }
 
-        double scale = primary.Scale;
-        return new Rect(left / scale, top / scale, (right - left) / scale, (bottom - top) / scale);
+        return new Int32Rect(left, top, right - left, bottom - top);
     }
 
     /// <summary>当前所有显示器（顺序按系统枚举，至少一块）。</summary>

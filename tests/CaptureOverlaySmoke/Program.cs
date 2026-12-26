@@ -3438,28 +3438,34 @@ internal static partial class Program
         {
             manager.GetProperty("GroupMove")!.SetValue(null, true);
             pin.Left = 100; pin.Top = 100;
-            pin2.Left = 700; pin2.Top = 500;
+            pin2.Left = 600; pin2.Top = 300;
+            Pump(pin);
+            double groupScale = VisualTreeHelper.GetDpi(pin).DpiScaleX;
 
             manager.GetMethod("BeginMove")!.Invoke(null, new object[] { pin });
-            manager.GetMethod("MoveBy")!.Invoke(null, new object[] { pin, 24d, 16d });
-            Check(Math.Abs(pin.Left - 124) < 0.01 && Math.Abs(pin2.Left - 724) < 0.01,
+            manager.GetMethod("MoveBy")!.Invoke(null, new object[] { pin, 24d * groupScale, 16d * groupScale, groupScale });
+            Check(Math.Abs(pin.Left - 124) < 0.6 && Math.Abs(pin2.Left - 624) < 0.6,
                 $"成组移动：两张一起走 X（{pin.Left:0.#} / {pin2.Left:0.#}）");
-            Check(Math.Abs(pin.Top - 116) < 0.01 && Math.Abs(pin2.Top - 516) < 0.01,
+            Check(Math.Abs(pin.Top - 116) < 0.6 && Math.Abs(pin2.Top - 316) < 0.6,
                 $"成组移动：两张一起走 Y（{pin.Top:0.#} / {pin2.Top:0.#}）");
 
             manager.GetMethod("EndMove")!.Invoke(null, null);
             manager.GetProperty("GroupMove")!.SetValue(null, false);
         }
 
-        // 拖动 = 「现在 − 按下时」的**屏幕**坐标：窗口跟着光标走，用窗口内坐标会互相抵消
-        // （每帧只落下最后一个增量再回弹 = 用户说的「拖影严重」）。起点快照 + 绝对位移才是对的。
+        // 拖动 = 「现在 − 按下时」的**物理屏幕像素**坐标：位移与显示器 DPI 无关，
+        // 窗口跟着光标走；起点快照 + 绝对位移，跨异 DPI 屏幕也不会跳变或漂移。
         pin.Left = 300; pin.Top = 200;
-        type.GetField("_moveStart", Private)!.SetValue(pin, new Point(1000, 1000));
+        Pump(pin);
+        double dragScale = VisualTreeHelper.GetDpi(pin).DpiScaleX;
+        type.GetField("_moveStartPx", Private)!.SetValue(pin, new Point(1000, 1000));
         manager.GetMethod("BeginMove")!.Invoke(null, new object[] { pin });
-        type.GetMethod("DragTo", Private)!.Invoke(pin, new object[] { new Point(1100, 1050) });
-        // WPF 会把窗口位置吸到物理像素（250 DIP × 1.25 = 312.5 → 250.4），容差给 1 DIP
+        type.GetMethod("DragTo", Private)!.Invoke(pin, new object[]
+        {
+            new Point(Math.Round(1000 + 100 * dragScale), Math.Round(1000 + 50 * dragScale)),
+        });
         Check(Math.Abs(pin.Left - 400) < 1 && Math.Abs(pin.Top - 250) < 1,
-            $"拖到光标位置：右 100 / 下 50 → Left/Top = {pin.Left:0.#} / {pin.Top:0.#}");
+            $"拖到光标位置：物理右 100×缩放 / 下 50×缩放 → Left/Top = {pin.Left:0.#} / {pin.Top:0.#}");
         type.GetMethod("DragTo", Private)!.Invoke(pin, new object[] { new Point(1000, 1000) });
         Check(Math.Abs(pin.Left - 300) < 1 && Math.Abs(pin.Top - 200) < 1,
             $"拖回起点就回到原位（位移是绝对值，不是累加）：{pin.Left:0.#} / {pin.Top:0.#}");
@@ -3667,8 +3673,10 @@ internal static partial class Program
         Call("ClearSelection");
         Call("ToggleSelect", p1);
         Call("ToggleSelect", p2);
+        Pump(p1);
+        double multiScale = VisualTreeHelper.GetDpi(p1).DpiScaleX;
         Call("BeginMove", p1);
-        Call("MoveBy", p1, 30d, 20d);
+        Call("MoveBy", p1, 30d * multiScale, 20d * multiScale, multiScale);
         Check(Math.Abs(p1.Left - 130) < 1.5 && Math.Abs(p2.Left - 430) < 1.5,
             $"多选拖动：选中的两张一起走（{p1.Left:0.#} / {p2.Left:0.#}）");
         Check(Math.Abs(p3.Left - 700) < 1.5, $"没选中的不动（{p3.Left:0.#}）");
@@ -5768,11 +5776,13 @@ internal static partial class Program
             if (bar != null)
                 Check((int)bar.GetType().GetProperty("Percent")!.GetValue(bar)! == 30, "点穿：胶囊滑条同步到 30");
 
-            // ============ 移动按钮拖动贴图 ============
+            // ============ 移动按钮拖动贴图（事件坐标为物理像素） ============
+            double ctScale = VisualTreeHelper.GetDpi(pin).DpiScaleX;
             pin.Left = 300;
             pin.Top = 200;
+            Pump(pin);
             Call("OnClickThroughMoveStart", new Point(500, 500));
-            Call("OnClickThroughMove", new Point(540, 520));
+            Call("OnClickThroughMove", new Point(Math.Round(500 + 40 * ctScale), Math.Round(500 + 20 * ctScale)));
             Check(Math.Abs(pin.Left - 340) < 1 && Math.Abs(pin.Top - 220) < 1,
                 $"点穿：移动按钮把贴图带走（{pin.Left:0.#},{pin.Top:0.#}）");
             Call("OnClickThroughMoveEnd");
@@ -5793,8 +5803,9 @@ internal static partial class Program
             type.GetMethod("SetLocked")!.Invoke(pin, new object[] { true });
             pin.Left = 300;
             pin.Top = 200;
+            Pump(pin);
             Call("OnClickThroughMoveStart", new Point(500, 500));
-            Call("OnClickThroughMove", new Point(560, 560));
+            Call("OnClickThroughMove", new Point(Math.Round(500 + 60 * ctScale), Math.Round(500 + 60 * ctScale)));
             Check(Math.Abs(pin.Left - 300) < 0.5 && Math.Abs(pin.Top - 200) < 0.5, "点穿：锁定时移动按钮不动窗口");
             Call("OnClickThroughMoveEnd");
             type.GetMethod("SetLocked")!.Invoke(pin, new object[] { false });

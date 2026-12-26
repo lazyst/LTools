@@ -28,6 +28,19 @@
   - **拖动手势**：局部显示或普通贴图内容超出窗口时，默认拖动 = 平移内容；装得下时默认拖动仍是移动窗口。
     `Ctrl`+拖动普通贴图 = 拖出文件，局部显示里 = 移动窗口（既有手势）。平移夹取与缩放不改变内容：
     复制 / 另存 / 拖出 / OCR 始终用原图像素（`ComposeContent`），不是显示缩放后的尺寸。
+  - **拖动以物理像素为基准**：`CapturePinManager.BeginMove` 记下参与贴图（单张 / 多选 / 整组）的物理矩形
+    `WindowPlacement.PhysicalRect`；`DragTo` 用 `GetCursorPos` 物理增量，`MoveBy` 用
+    `PinMath.VirtualDesktopPhysical` + `ConstrainGroupMove` 夹整组、`KeepVisible` 按光标所在屏缩放换成物理留白
+    （`PinMath.KeepVisiblePixels`，100% 屏 = 40px），每帧 `WindowPlacement.MovePhysical` 挪窗口；
+    WPF 自动把 `Left/Top` 更新成落点所在屏 DIP，`EndMove`/`Sync` 仍按 DIP 落 `pins.json`、历史与剪贴板。
+    不再用窗口 `TransformFromDevice` 把光标折成 DIP；跨异 DPI 多屏拖动不跳变 / 漂移，拖回起点物理位置精确复位。
+    多选 `Ctrl` 移动门槛（4 DIP）与抖动采样按缩放从物理位移折回 DIP（`PinMath.DipFromPixels`，100% 与原值一致）；
+    拖动中 `DpiChanged` 不重排，松手后补 `ReflowForDisplay`。
+  - **点击穿透控制栏移动按钮**：`PinClickThroughBar` 的 `MoveStarted / MoveMoved` 传物理光标像素；
+    `OnClickThroughMoveStart` 记贴图物理矩形、`OnClickThroughMove` 调 `WindowPlacement.MovePhysical`，
+    抬起仍 `Sync`，锁定提示与控制栏几何（`SyncClickThroughGeometry` 的 DIP + 实时 `WorkAreaOf`）照旧。
+    恢复 / 替换 / 快捷键 / `View.PlaceWindow` 等其它调用点仍用 `PinMath.VirtualDesktop`（主屏缩放 DIP 口径），
+    与新物理拖动不冲突；不另建第二套显示器模型。
   - 标注覆盖层只能按物理像素 1:1 铺整张图：进标注前临时退出取景框 / 缩略图并回到 100%、窗口临时铺到内容全尺寸，
     取消或标完回到受工作区约束的普通视图。
 - **局部显示**仍是固定取景框（尺寸不跟缩放走），和普通贴图共用同一套 `ZoomTo` 锚点 / 平移夹取；
@@ -108,7 +121,7 @@
   - 与「显示文字」/ 缩略图 / 局部显示 / 点击穿透 / 收顶部互斥按既有模式：进入翻译先退出穿透 / 收顶部 / 缩略图；退出文字层 / 换图 / 缩略图 / 局部显示 / 穿透 / 收顶部会取消在途翻译（已完成的会话与译文保留，换图时 `ResetOcrCache` 清掉并清载荷）；空识别结果不建会话；关闭窗口取消在途并落盘。
   - 持久化（`PinStore` 记录 `Recognition` 字段 = `PinRecognitionPayload` JSON，`FormatVersion = 2`）：保存 OCR 行（文本 / quad / 方向 / 置信度 / 颜色 / 段落映射）、翻译单元（源文本 / 译文 / 状态 / 目标语言 / 版面处理）、可见视图（`source` / `translation`）与文字层可见状态；**单条载荷上限 256 KB**（`PinStore.MaxRecognitionPayloadBytes`，超限 `ToPayload()` 返回空、`UpdateRecognition` 按空串处理），`EntryBytes` 计入 `Annotations` + `Recognition` 字节。关闭重开 / 历史贴回由 `CapturePinManager.FinishRestore` → `pin.RestoreRecognition(record.Recognition)` 恢复 OCR 缓存 / 标注绑定 / 翻译会话（`TranslationSession` 恢复构造：`Pending` / `Streaming` 归一为 `Cancelled`，不重跑识别、不发网络请求），按 `View` / `Visible` 恢复显示状态（隐藏态仍保留会话，点「显示译文」重新进文字层）。
   - 指纹校验与隐私：载荷带**源图像素指纹**、**翻译配置指纹**（端点 / 模型 / 源 / 目标 / 断行 / 第二目标 / 门槛 / 并发）、OCR 指纹与译文指纹；源图 / OCR 指纹不匹配、载荷损坏或版本不符整份丢弃；配置 / 译文指纹不匹配只丢译文、保留 OCR（`WithoutTranslation()` 回落原文视图）；换图 `UpdateContent` 清空 `Recognition`。载荷只落在本机 `pins/pins.json`（随 `pins/` 目录一起进完整备份，见 `docs/storage.md`；配置指纹只是哈希，不含 API Key / 密钥），不写日志、不上传；文本内容属于用户截图内容，与贴图记录一起受保留策略 / 孤儿回收清理（`EntryBytes` 计入载荷字节）。透明图 / 缩略图 / 多选 / 分组不受影响。
-  - 自测：`CaptureProSuite.TranslationInteraction.cs` 覆盖选区 / 导出规则 / `OriginalImage` / 载荷往返 + 指纹 + 大小限制 / 状态机；冒烟 `CaptureOverlaySmoke` 的 `pintranslate` 段（本地假流式端点：识别 → 翻译 → 切换 → 划选复制 → 关闭重开恢复原文 / 译文 / 隐藏态 → 配置 / 源图不匹配与损坏 / 超限回退 → 部分失败重试 → 空结果 / 进行中取消 / 关闭安全）；`PinSmoke` 覆盖贴图文字层 `_zoom / _scale` 非 1 时真鼠标单击 / 拖动命中；`CaptureOverlaySmoke` 的 `b5merge` 段覆盖结果窗 GitHub 卡片样例语义合并 / 流式整句原位重绘 / 划选复制 / 导出 / 切原文，`b6timeline` 段覆盖时间线卡片 10 单元分组 / 每条原位重绘 / 时间线圆点竖线保留 / 导出 / 复制 / 切原文。
+  - 自测：`CaptureProSuite.TranslationInteraction.cs` 覆盖选区 / 导出规则 / `OriginalImage` / 载荷往返 + 指纹 + 大小限制 / 状态机；`ScreenSuite` 覆盖物理像素拖动（虚拟桌面并集、`KeepVisible` 物理换算、`DipFromPixels`、混合 DPI 整组夹取、跨屏位移不累积）；冒烟 `CaptureOverlaySmoke` 的 `pintranslate` 段（本地假流式端点：识别 → 翻译 → 切换 → 划选复制 → 关闭重开恢复原文 / 译文 / 隐藏态 → 配置 / 源图不匹配与损坏 / 超限回退 → 部分失败重试 → 空结果 / 进行中取消 / 关闭安全）；`PinSmoke` 覆盖贴图文字层 `_zoom / _scale` 非 1 时真鼠标单击 / 拖动命中 + 物理成组 / 多选拖动 / `DragTo` 绝对位移 / 夹边留白 / 穿透控制栏物理移动；`CaptureOverlaySmoke` 的 `b5merge` 段覆盖结果窗 GitHub 卡片样例语义合并 / 流式整句原位重绘 / 划选复制 / 导出 / 切原文，`b6timeline` 段覆盖时间线卡片 10 单元分组 / 每条原位重绘 / 时间线圆点竖线保留 / 导出 / 复制 / 切原文。
 
 ## 2. 全屏画布
 

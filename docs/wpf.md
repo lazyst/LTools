@@ -66,6 +66,12 @@
   `ScreenPlacement.PlaceContextMenuPhysical` 算物理位置 + `SetWindowPos` 夹取（越右左移、越下上移，兼容负坐标副屏与任务栏换边）。
   **不要调用库的 `ShowContextMenu`，也不要让静态 `DpiFactor / ScaleWithDpi` 参与任何最终定位**；
   菜单条目 / 刷新 / 左键双击仍沿用 `TrayMenu` 与 H.NotifyIcon 原机制。
+- 光标拖动（贴图移动 / 成组与多选拖动 / 穿透控制栏移动）统一以**物理像素**为基准：起点取
+  `WindowPlacement.CursorPixels` 与 `PhysicalRect`，位移用 `PinMath.VirtualDesktopPhysical` +
+  `ConstrainGroupMove`（`KeepVisible` 按光标所在屏缩放换成物理像素）约束，每帧 `WindowPlacement.MovePhysical`
+  （`SetWindowPos`，不改尺寸 / Z 序 / 焦点），WPF 自己把 `Left/Top` 更新成所在屏 DIP。**不要再用窗口的
+  `TransformFromDevice` 把光标物理坐标折成 DIP 再做位移**（跨异 DPI 屏会混两套比例而跳变 / 漂移）；
+  多选的 4 DIP 门槛与抖动采样用 `PinMath.DipFromPixels` 从物理位移折回 DIP（按开始拖动 / 当前光标屏缩放）。
 - 多进程边界：跨进程坐标保持物理像素（`panel.show` 的 X/Y 由提权侧 `GetCursorPos` 取得）；DIP 换算只在窗口所在进程内按目标显示器实时做。
 - 进程 DPI 感知：`LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` 都声明 `PerMonitorV2`（见 `docs/build.md` §5）；
   新进程 / 新宿主必须带清单，不能靠被引用程序集的模块初始化器兜底。

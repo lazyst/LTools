@@ -57,11 +57,12 @@ public partial class CapturePinWindow : Window
     private bool _dragging;
     private bool _panning;
     private Point _dragStart;                // 平移：按下的**窗口内**位置（窗口不动，够用）
-    private Point _moveStart;                // 移动窗口：按下的**屏幕**位置（DIP）
+    private Point _moveStartPx;              // 移动窗口：按下的**物理**屏幕像素（跨异 DPI 屏幕不失真）
     private Vector _panStart;
 
     private bool _maybeSelect;                // Ctrl 按下但还没挪动：松手算「多选」，挪了算「拖」
-    private Point _selectAt;                  // 上面那一下按下的屏幕位置（DIP）
+    private Point _selectAtPx;               // 上面那一下按下的物理屏幕像素
+    private bool _reflowAfterDrag;           // 拖动中 DPI 变化：先走完物理拖动，松手后再重排
 
     private string _group = PinGroups.Default;
     private bool _selected;
@@ -176,7 +177,16 @@ public partial class CapturePinWindow : Window
             if (_ocrMode) RefreshSelectionBar();
         };
         DpiChanged += (_, _) =>
+        {
+            // 拖动（含穿透控制栏移动）中先不重排：WPF 自己会按新 DPI 更新 Left/Top，物理基准不依赖 DIP 比例，
+            // 这时 ReflowForDisplay 再改几何会跟物理拖动抢位置；松手后统一补一次。
+            if (_dragging || _ctMoveBase != null)
+            {
+                _reflowAfterDrag = true;
+                return;
+            }
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ReflowForDisplay));
+        };
         IsVisibleChanged += (_, _) =>
         {
             _thumbLayer?.SetShown(IsVisible);

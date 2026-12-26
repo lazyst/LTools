@@ -45,4 +45,15 @@ internal static class WindowPlacement
         return Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0,
             Win32.SwpNozorder | Win32.SwpNoactivate | Win32.SwpNosize);
     }
+
+    /// <summary>
+    /// 光标当前位置（物理屏幕像素）。<c>GetCursorPos</c> 失败时退回窗口当前物理左上角；不改窗口、不抢焦点。
+    /// 贴图拖动 / 穿透控制栏移动都直接传物理像素，不再经窗口 <c>TransformFromDevice</c> 折 DIP。
+    /// </summary>
+    internal static Point CursorPixels(Window window)
+    {
+        if (Win32.GetCursorPos(out var pt)) return new Point(pt.X, pt.Y);
+        if (PhysicalRect(window) is Int32Rect rect) return new Point(rect.X, rect.Y);
+        return new Point(window.Left, window.Top);
+    }
 }

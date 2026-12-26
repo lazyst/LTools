@@ -253,8 +253,39 @@ internal static class PinMath
     /// <summary>拖动 / 成组移动时至少留多少 DIP 在桌面里（拖出去就找不回来了）。</summary>
     public const double KeepVisible = 40;
 
-    /// <summary>虚拟桌面（DIP）：贴图拖动的边界（多屏时 <c>Left</c> / <c>Top</c> 可能为负）。实时按显示器枚举计算。</summary>
+    /// <summary>虚拟桌面（DIP）：其它按 DIP 夹取的调用方用的边界（多屏时可能为负）。实时按显示器枚举计算。</summary>
     public static Rect VirtualDesktop => Screens.VirtualDesktopDip();
+
+    /// <summary>虚拟桌面并集（物理像素）：物理像素拖动 / 穿透栏移动的边界（多屏时可能为负）。实时按显示器枚举计算。</summary>
+    public static Rect VirtualDesktopPhysical
+    {
+        get
+        {
+            Int32Rect bounds = Screens.VirtualDesktopBounds();
+            return bounds.Width > 0 && bounds.Height > 0
+                ? new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height)
+                : Rect.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 成组移动的可见留白换算成物理像素：<see cref="KeepVisible"/> DIP × 光标所在显示器的有效缩放。
+    /// 100% 屏上正好是 40 像素（与 DIP 口径一致）；缩放无效按 100% 算。
+    /// </summary>
+    public static double KeepVisiblePixels(double scale) => KeepVisible * (scale > 0 ? scale : 1);
+
+    /// <summary>
+    /// 物理像素长度折成 DIP（按所在显示器的有效缩放；缩放无效按 100%）。
+    /// 多选的 4 DIP 位移门槛与抖动的 48 DIP 识别门槛都用它从物理位移折算，100% 屏上与原先一致。
+    /// </summary>
+    public static double DipFromPixels(double pixels, double scale) => pixels / (scale > 0 ? scale : 1);
+
+    /// <summary>物理点所在显示器的实时有效缩放（96 DPI = 1）；读不到显示器按 1。</summary>
+    public static double ScaleAt(Point physical)
+    {
+        ScreenGeometry? screen = Screens.At((int)Math.Round(physical.X), (int)Math.Round(physical.Y));
+        return screen != null && screen.Scale > 0 ? screen.Scale : 1;
+    }
 
     /// <summary>
     /// 局部显示里内容的偏移夹紧：内容比取景框大就限制在「始终盖住取景框」的范围里（不露出空白），

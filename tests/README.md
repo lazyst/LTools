@@ -480,12 +480,12 @@ DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`sy
 `screen.pickPoint` 的右键取消同性质（都不失败、`found=false`、`color` 为空串）。遮罩截图在
 `%TEMP%\opencode\window-screen-smoke\pickcolor-overlay.png`。
 
-### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图 / 贴图文字层命中）
+### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图 / 贴图文字层命中 / 物理像素拖动）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品
 cd tests\PinSmoke
-dotnet run                                # 27 条，约 5 秒
+dotnet run                                # 35 条，约 9 秒
 ```
 
 进程内同时扮演宿主（`LinkServer` + `PinHost`）与执行器（`LinkWorker` + 动作引擎），真跑
@@ -493,7 +493,10 @@ dotnet run                                # 27 条，约 5 秒
 与输出逐项一致；居中贴图尺寸 = 原图像素；图片不存在 → `notFound`、不是图片 / 只给 X 不给 Y → `precondition`。
 再验孤儿图两条：步骤引用着 `files/pin.png` 时回收不动它，去掉这一步后同一张图被移进 `trash/`。
 B4 追加贴图文字层真鼠标命中：`_zoom / _scale` 非 1（125% 屏为 0.8）时单击三行与跨行拖动选区均与
-`CaptureOcrCanvas.HitTest` 同一份排版几何一致。
+`CaptureOcrCanvas.HitTest` 同一份排版几何一致。真窗口物理像素拖动（`SetWindowPos`）：成组移动两张物理位移一致且
+WPF `Left/Top` 同步为 DIP、多选同位移、`DragTo` 绝对位移且拖回物理起点精确复位、夹边按当前屏 `KeepVisible` DIP
+折物理留白、穿透控制栏事件传物理像素移动贴图；跨屏位移不累积与混合 DPI 整组夹取在
+`LTools.exe --selftest --filter screen` 的纯逻辑断言里（真实双屏异 DPI 仍需双屏环境手测）。
 截图在 `%TEMP%\opencode\pin-smoke\pin-positioned.png`。
 
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）

@@ -591,6 +591,7 @@ public partial class CapturePinWindow
             _panning = false;
             _maybeSelect = false;
             EndShake(true);
+            FlushReflowAfterDrag();
             CapturePinManager.EndMove();
             try { ReleaseMouseCapture(); } catch { /* 未捕获 */ }
         }

@@ -41,16 +41,18 @@ public partial class CapturePinWindow
     /// <summary>穿透态的不透明度（0–100，默认 50，滑条改）。</summary>
     private int _clickThroughOpacity = PinClickThrough.DefaultOpacity;
 
-    // 抖动：位置是「拖动起点起的累计位移」（DIP），时间用 Stopwatch，全部由鼠标事件驱动。
+    // 抖动：位置是「拖动起点起的累计物理位移」，采样时按开始拖动时所在屏缩放折成 DIP（100% 屏 = 1:1），
+    // 时间用 Stopwatch，全部由鼠标事件驱动；跨屏不改换算基准，不会把缩放切换误判成甩动。
     private readonly PinShakeDetector _shake = new();
     private readonly Stopwatch _shakeClock = new();
-    private Point _shakePointer;
-    private Vector _shakeOffset;
+    private Point _shakePointer;             // 物理屏幕像素
+    private Vector _shakeOffset;             // 物理像素
+    private double _shakeScale = 1;          // 开始拖动时所在显示器缩放
     private bool _shakeActive;
 
-    // 穿透态下用移动按钮拖动：起点光标 + 起点窗口位置（DIP）。
+    // 穿透态下用移动按钮拖动：起点光标（物理像素）+ 起点窗口物理矩形。
     private Point _ctDragStart;
-    private Point _ctMoveBase;
+    private Int32Rect? _ctMoveBase;
     private bool _ctLockedHint;
 
     /// <summary>现在是不是点击穿透态（鼠标点不到贴图本身）。</summary>
@@ -219,6 +221,7 @@ public partial class CapturePinWindow
         _shake.Reset();
         _shakeActive = false;
         _shakeClock.Stop();
+        _ctMoveBase = null;
 
         if (_ctBar != null)
         {
@@ -237,7 +240,8 @@ public partial class CapturePinWindow
 
     private void OnClickThroughExit() => SetClickThrough(false);
 
-    private void OnClickThroughMoveStart(Point cursor)
+    /// <summary>控制栏移动按钮按下；<paramref name="cursorPixels"/> 是光标物理屏幕像素。</summary>
+    private void OnClickThroughMoveStart(Point cursorPixels)
     {
         _ctLockedHint = false;
         if (_locked)
@@ -252,29 +256,34 @@ public partial class CapturePinWindow
             return;
         }
 
-        _ctDragStart = cursor;
-        _ctMoveBase = new Point(Left, Top);
+        if (WindowPlacement.PhysicalRect(this) is not Int32Rect baseRect) return;
+        _ctDragStart = cursorPixels;
+        _ctMoveBase = baseRect;
         RaiseToTop();
     }
 
-    private void OnClickThroughMove(Point cursor)
+    /// <summary>控制栏移动按钮拖动中：按物理位移直接挪贴图（跨异 DPI 屏不跳变），WPF 同步 Left/Top 与事件。</summary>
+    private void OnClickThroughMove(Point cursorPixels)
     {
-        if (_locked) return;
+        if (_locked || _ctMoveBase is not Int32Rect box) return;
 
-        Left = _ctMoveBase.X + (cursor.X - _ctDragStart.X);
-        Top = _ctMoveBase.Y + (cursor.Y - _ctDragStart.Y);
+        int dx = (int)Math.Round(cursorPixels.X - _ctDragStart.X);
+        int dy = (int)Math.Round(cursorPixels.Y - _ctDragStart.Y);
+        WindowPlacement.MovePhysical(this, box.X + dx, box.Y + dy);
     }
 
     private void OnClickThroughMoveEnd()
     {
         _ctLockedHint = false;
+        _ctMoveBase = null;
+        FlushReflowAfterDrag();          // 拖动中 DPI 变化先补重排，再把最终落点写回
         CapturePinManager.Sync(this);
     }
 
     // ============ 抖动隐藏同组其他贴图 ============
 
-    /// <summary>开始一段拖动时调（非平移手势）。条件不满足就不武装。</summary>
-    private void BeginShake(Point cursor)
+    /// <summary>开始一段拖动时调（非平移手势），<paramref name="cursorPixels"/> 是物理屏幕像素。条件不满足就不武装。</summary>
+    private void BeginShake(Point cursorPixels)
     {
         _shake.Reset();
         _shakeActive = false;
@@ -283,21 +292,23 @@ public partial class CapturePinWindow
         if (!IsVisible || !PinToScreenStore.ShakeWindowToHideOthers) return;
 
         _shakeActive = true;
-        _shakePointer = cursor;
+        _shakePointer = cursorPixels;
         _shakeOffset = default;
+        _shakeScale = PinMath.ScaleAt(cursorPixels);
         _shake.Begin(0, 0, 0);
         _shakeClock.Restart();
     }
 
-    /// <summary>拖动中每次鼠标移动调；识别到抖动就切换一次同组其他贴图的可见性。</summary>
-    private void SampleShake(Point cursor)
+    /// <summary>拖动中每次鼠标移动调（物理屏幕像素）；折回 DIP 后识别到抖动就切换一次同组其他贴图的可见性。</summary>
+    private void SampleShake(Point cursorPixels)
     {
         if (!_shakeActive) return;
 
-        _shakeOffset += cursor - _shakePointer;
-        _shakePointer = cursor;
+        _shakeOffset += cursorPixels - _shakePointer;
+        _shakePointer = cursorPixels;
 
-        if (!_shake.Sample(_shakeOffset.X, _shakeOffset.Y, _shakeClock.ElapsedMilliseconds)) return;
+        if (!_shake.Sample(PinMath.DipFromPixels(_shakeOffset.X, _shakeScale),
+                PinMath.DipFromPixels(_shakeOffset.Y, _shakeScale), _shakeClock.ElapsedMilliseconds)) return;
 
         _shakeActive = false;
         _shakeClock.Stop();
@@ -331,6 +342,7 @@ public partial class CapturePinWindow
         _dragging = false;
         _panning = false;
         _maybeSelect = false;
+        FlushReflowAfterDrag();
         CapturePinManager.EndMove();
         try { ReleaseMouseCapture(); } catch { /* 没捕获 */ }
     }

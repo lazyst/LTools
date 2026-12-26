@@ -162,6 +162,7 @@ internal static class Program
 
         OrphanFacts();
         PinOcrHitFacts();
+        PinDragFacts(png);
         Check(Application.Current.Windows.OfType<CapturePinWindow>().Count() == 0, "测试结束没有残留贴图窗口");
 
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
@@ -338,6 +339,138 @@ internal static class Program
         finally
         {
             pin.OcrFixture = null;
+            CapturePinManager.CloseAll();
+            Pump(150);
+        }
+    }
+
+    /// <summary>
+    /// 贴图物理像素拖动：成组 / 多选 / DragTo 绝对位移 / 夹边留白 / 穿透控制栏移动。
+    /// 真窗口 + <c>SetWindowPos</c>，只用当前显示器（真实双屏异 DPI 跨屏仍需双屏环境手测，
+    /// 跨屏位移不累积与混合 DPI 夹取由 <c>--selftest --filter screen</c> 的纯逻辑断言守住）。
+    /// </summary>
+    private static void PinDragFacts(string png)
+    {
+        const BindingFlags Inst = BindingFlags.Instance | BindingFlags.NonPublic;
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.UriSource = new Uri(png);
+        image.EndInit();
+        image.Freeze();
+
+        void Place(CapturePinWindow pin, double left, double top)
+        {
+            pin.Left = left;
+            pin.Top = top;
+            Pump(60);
+        }
+
+        CapturePinManager.CloseAll();
+        CapturePinWindow p1 = CapturePinManager.Pin(image, new Int32Rect(200, 150, 160, 90), "screenshot", null);
+        CapturePinWindow p2 = CapturePinManager.Pin(image, new Int32Rect(500, 250, 160, 90), "screenshot", null);
+        try
+        {
+            Pump(250);
+            Check(p1.IsVisible && p2.IsVisible, "物理拖动夹具：两张贴图出现");
+            double scale = System.Windows.Media.VisualTreeHelper.GetDpi(p1).DpiScaleX;
+            if (scale <= 0) scale = 1;
+            var dragTo = typeof(CapturePinWindow).GetMethod("DragTo", Inst)!;
+            var moveStartField = typeof(CapturePinWindow).GetField("_moveStartPx", Inst)!;
+
+            // ---- 成组移动：两张按同一物理位移走，WPF Left/Top 同步成所在屏 DIP ----
+            Place(p1, 100, 100);
+            Place(p2, 500, 300);
+            RECT g1 = WindowRect(p1), g2 = WindowRect(p2);
+            int gx = (int)Math.Round(24 * scale), gy = (int)Math.Round(16 * scale);
+            CapturePinManager.GroupMove = true;
+            CapturePinManager.BeginMove(p1);
+            CapturePinManager.MoveBy(p1, 24 * scale, 16 * scale, scale);
+            RECT g1a = WindowRect(p1), g2a = WindowRect(p2);
+            CapturePinManager.EndMove();
+            CapturePinManager.GroupMove = false;
+            Check(g1a.Left - g1.Left == gx && g1a.Top - g1.Top == gy &&
+                  g2a.Left - g2.Left == gx && g2a.Top - g2.Top == gy,
+                $"物理成组移动：两张位移一致（{g1a.Left - g1.Left},{g1a.Top - g1.Top} / {g2a.Left - g2.Left},{g2a.Top - g2.Top}）");
+            Check(Math.Abs(p1.Left - 124) < 0.6 && Math.Abs(p2.Left - 524) < 0.6,
+                $"物理成组移动：WPF Left 同步为 DIP（{p1.Left:0.#} / {p2.Left:0.#}）");
+
+            // ---- 多选拖动：选中的两张一起走，物理位移相同 ----
+            Place(p1, 100, 100);
+            Place(p2, 400, 300);
+            CapturePinManager.ClearSelection();
+            CapturePinManager.ToggleSelect(p1);
+            CapturePinManager.ToggleSelect(p2);
+            RECT m1 = WindowRect(p1), m2 = WindowRect(p2);
+            int mx = (int)Math.Round(30 * scale), my = (int)Math.Round(20 * scale);
+            CapturePinManager.BeginMove(p1);
+            CapturePinManager.MoveBy(p1, 30 * scale, 20 * scale, scale);
+            RECT m1a = WindowRect(p1), m2a = WindowRect(p2);
+            CapturePinManager.EndMove();
+            CapturePinManager.ClearSelection();
+            Check(m1a.Left - m1.Left == mx && m1a.Top - m1.Top == my &&
+                  m2a.Left - m2.Left == mx && m2a.Top - m2.Top == my,
+                "物理多选拖动：选中的两张同位移");
+
+            // ---- DragTo：物理位移绝对值，回到起点精确复位（不累积） ----
+            Place(p1, 300, 200);
+            RECT d0 = WindowRect(p1);
+            double cursorScale = PinMath.ScaleAt(new System.Windows.Point(1000, 1000));
+            moveStartField.SetValue(p1, new System.Windows.Point(1000, 1000));
+            CapturePinManager.BeginMove(p1);
+            dragTo.Invoke(p1, new object[]
+            {
+                new System.Windows.Point(Math.Round(1000 + 100 * cursorScale), Math.Round(1000 + 50 * cursorScale)),
+            });
+            RECT d1 = WindowRect(p1);
+            dragTo.Invoke(p1, new object[] { new System.Windows.Point(1000, 1000) });
+            RECT d2 = WindowRect(p1);
+            CapturePinManager.EndMove();
+            Check(d1.Left - d0.Left == (int)Math.Round(100 * cursorScale) &&
+                  d1.Top - d0.Top == (int)Math.Round(50 * cursorScale),
+                $"DragTo 物理位移：右 100×缩放 / 下 50×缩放（{d1.Left - d0.Left},{d1.Top - d0.Top}）");
+            Check(d2.Left == d0.Left && d2.Top == d0.Top,
+                "DragTo 回到物理起点：窗口精确复位（不是累加）");
+
+            // ---- 夹边：物理桌面右 / 下缘至少留 KeepVisible DIP（按光标屏缩放换成物理像素） ----
+            Place(p1, 100, 100);
+            Rect desktop = PinMath.VirtualDesktopPhysical;
+            double margin = PinMath.KeepVisiblePixels(scale);
+            CapturePinManager.BeginMove(p1);
+            CapturePinManager.MoveBy(p1, 100000, 100000, scale);
+            RECT edge = WindowRect(p1);
+            CapturePinManager.EndMove();
+            Check(desktop.Width > 0 &&
+                  Math.Abs(edge.Left - (desktop.Right - margin)) <= 1 &&
+                  Math.Abs(edge.Top - (desktop.Bottom - margin)) <= 1,
+                $"物理拖动夹边：停在桌面右/下缘 − {margin:0.#}px（可见 {PinMath.KeepVisible:0} DIP）");
+
+            // ---- 穿透控制栏：事件传物理像素，贴图按物理位移走 ----
+            Place(p1, 300, 200);
+            CapturePinManager.ClearSelection();
+            p1.SetClickThrough(true);
+            Pump(150);
+            RECT c0 = WindowRect(p1);
+            var ctStart = typeof(CapturePinWindow).GetMethod("OnClickThroughMoveStart", Inst)!;
+            var ctMove = typeof(CapturePinWindow).GetMethod("OnClickThroughMove", Inst)!;
+            var ctEnd = typeof(CapturePinWindow).GetMethod("OnClickThroughMoveEnd", Inst)!;
+            double ctScale = PinMath.ScaleAt(new System.Windows.Point(c0.Left + 8, c0.Top + 8));
+            ctStart.Invoke(p1, new object[] { new System.Windows.Point(500, 500) });
+            ctMove.Invoke(p1, new object[]
+            {
+                new System.Windows.Point(Math.Round(500 + 40 * ctScale), Math.Round(500 + 20 * ctScale)),
+            });
+            RECT c1 = WindowRect(p1);
+            ctEnd.Invoke(p1, null);
+            p1.SetClickThrough(false);
+            Pump(120);
+            Check(c1.Left - c0.Left == (int)Math.Round(40 * ctScale) &&
+                  c1.Top - c0.Top == (int)Math.Round(20 * ctScale),
+                $"穿透控制栏物理拖动：位移 {c1.Left - c0.Left},{c1.Top - c0.Top}px");
+        }
+        finally
+        {
+            try { p1.SetClickThrough(false); } catch { /* 已退出 */ }
             CapturePinManager.CloseAll();
             Pump(150);
         }

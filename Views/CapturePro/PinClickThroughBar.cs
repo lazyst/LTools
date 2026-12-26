@@ -55,10 +55,10 @@ internal sealed class PinClickThroughBar : Window
     /// <summary>点了退出按钮（贴图据此退出穿透态）。</summary>
     public event Action? ExitClicked;
 
-    /// <summary>移动按钮按下（参数是光标屏幕位置，DIP）。</summary>
+    /// <summary>移动按钮按下（参数是光标物理屏幕像素，与 <see cref="WindowPlacement.MovePhysical"/> 同一口径）。</summary>
     public event Action<Point>? MoveStarted;
 
-    /// <summary>移动按钮拖动中（参数是光标屏幕位置，DIP）。</summary>
+    /// <summary>移动按钮拖动中（参数是光标物理屏幕像素）。</summary>
     public event Action<Point>? MoveMoved;
 
     /// <summary>移动按钮松开。</summary>
@@ -214,7 +214,7 @@ internal sealed class PinClickThroughBar : Window
     {
         e.Handled = true;
         _moveButton.CaptureMouse();
-        MoveStarted?.Invoke(ScreenDip());
+        MoveStarted?.Invoke(WindowPlacement.CursorPixels(this));
     }
 
     private void MoveMove(object sender, MouseEventArgs e)
@@ -222,7 +222,7 @@ internal sealed class PinClickThroughBar : Window
         if (!_moveButton.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
 
         e.Handled = true;
-        MoveMoved?.Invoke(ScreenDip());
+        MoveMoved?.Invoke(WindowPlacement.CursorPixels(this));
     }
 
     private void MoveUp(object sender, MouseButtonEventArgs e)
@@ -232,23 +232,6 @@ internal sealed class PinClickThroughBar : Window
         e.Handled = true;
         _moveButton.ReleaseMouseCapture();
         MoveEnded?.Invoke();
-    }
-
-    /// <summary>光标位置换成屏幕 DIP（与贴图 <c>Left</c> / <c>Top</c> 同一套）。</summary>
-    private Point ScreenDip()
-    {
-        if (!Win32.GetCursorPos(out var pt)) return new Point(Left, Top);
-
-        double sx = 1, sy = 1;
-        var src = PresentationSource.FromVisual(this);
-        if (src != null)
-        {
-            var tfd = src.CompositionTarget.TransformFromDevice;
-            if (tfd.M11 > 0) sx = tfd.M11;
-            if (tfd.M22 > 0) sy = tfd.M22;
-        }
-
-        return new Point(pt.X * sx, pt.Y * sy);
     }
 
     // ============ 图标 ============

@@ -4,7 +4,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using LTools.Features.CapturePro;
-using LTools.Native;
 
 namespace LTools.Views.CapturePro;
 
@@ -67,7 +66,7 @@ public partial class CapturePinWindow
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             _maybeSelect = true;
-            _selectAt = CursorScreenDip();
+            _selectAtPx = WindowPlacement.CursorPixels(this);
             CaptureMouse();
             e.Handled = true;
             return;
@@ -116,9 +115,9 @@ public partial class CapturePinWindow
         else
         {
             _dragging = true;
-            _moveStart = CursorScreenDip();
+            _moveStartPx = WindowPlacement.CursorPixels(this);
             CapturePinManager.BeginMove(this);
-            BeginShake(_moveStart);
+            BeginShake(_moveStartPx);
             Cursor = Cursors.SizeAll;
         }
     }
@@ -130,32 +129,22 @@ public partial class CapturePinWindow
                                    && !_thumb && (_viewport || ContentOverflow);
 
     /// <summary>
-    /// 拖到光标的这个**屏幕**位置（DIP）。位移一律是「现在 − 按下时」，
-    /// 与 <see cref="Window.Left"/> / <see cref="Window.Top"/> 同一坐标系，
-    /// 所以窗口正好停在光标带走的那段距离上，不会一顿一顿地回弹。
+    /// 拖到光标的这个**物理屏幕像素**位置。位移一律是「现在 − 按下时」（物理像素），
+    /// 与显示器 DPI / <c>TransformFromDevice</c> 无关；跨异 DPI 显示器时窗口不再跳变或漂移，
+    /// 落点由 WPF 自己换算成所在屏的 DIP。
     /// </summary>
-    internal void DragTo(Point screenDip)
+    internal void DragTo(Point cursorPixels)
     {
-        CapturePinManager.MoveBy(this, screenDip.X - _moveStart.X, screenDip.Y - _moveStart.Y);
+        double scale = PinMath.ScaleAt(cursorPixels);
+        CapturePinManager.MoveBy(this, cursorPixels.X - _moveStartPx.X, cursorPixels.Y - _moveStartPx.Y, scale);
     }
 
-    /// <summary>
-    /// 光标在「屏幕 DIP」里的位置：<c>GetCursorPos</c> 给物理像素，
-    /// 按窗口自己的 <c>TransformFromDevice</c> 换成 DIP（与 <c>Left/Top</c> 同一套换算）。
-    /// </summary>
-    private Point CursorScreenDip()
+    /// <summary>拖动中攒下的 DPI 变化重排：手势结束后补一次，避免中途改几何跟物理拖动抢位置。</summary>
+    private void FlushReflowAfterDrag()
     {
-        if (!Win32.GetCursorPos(out var pt)) return new Point(Left, Top);
-
-        double sx = 1, sy = 1;
-        var src = PresentationSource.FromVisual(this);
-        if (src != null)
-        {
-            var tfd = src.CompositionTarget.TransformFromDevice;
-            if (tfd.M11 > 0) sx = tfd.M11;
-            if (tfd.M22 > 0) sy = tfd.M22;
-        }
-        return new Point(pt.X * sx, pt.Y * sy);
+        if (!_reflowAfterDrag) return;
+        _reflowAfterDrag = false;
+        ReflowForDisplay();
     }
 
     /// <summary>事件源是不是某个按钮（贴图里的 ✕）：按钮的点击不能当成拖动。</summary>
@@ -173,11 +162,13 @@ public partial class CapturePinWindow
 
     private void Window_MouseMove(object sender, MouseEventArgs e)
     {
-        // Ctrl 按下还没挪：挪过 4 DIP 就作废「多选」，改判成拖动 / 平移
+        // Ctrl 按下还没挪：挪过 4 DIP（按当前光标屏缩放从物理位移折算，100% 屏等于 4 像素）就作废「多选」，改判成拖动 / 平移
         if (_maybeSelect)
         {
-            Point now = CursorScreenDip();
-            if (Math.Abs(now.X - _selectAt.X) < 4 && Math.Abs(now.Y - _selectAt.Y) < 4)
+            Point now = WindowPlacement.CursorPixels(this);
+            double scale = PinMath.ScaleAt(now);
+            if (Math.Abs(PinMath.DipFromPixels(now.X - _selectAtPx.X, scale)) < 4 &&
+                Math.Abs(PinMath.DipFromPixels(now.Y - _selectAtPx.Y, scale)) < 4)
             {
                 e.Handled = true;
                 return;
@@ -222,9 +213,9 @@ public partial class CapturePinWindow
             return;
         }
 
-        // 移动窗口一律交给登记处：单张时它只夹自己，成组移动时按「整组一个位移」夹。
-        // 同一份光标位置顺手喂给抖动识别（拖动中快速来回甩 = 隐藏同组其他贴图）。
-        Point cursor = CursorScreenDip();
+        // 移动窗口一律交给登记处：单张时它只夹自己，成组移动时按「整组一个物理位移」夹。
+        // 同一份光标物理位置顺手喂给抖动识别（拖动中快速来回甩 = 隐藏同组其他贴图）。
+        Point cursor = WindowPlacement.CursorPixels(this);
         DragTo(cursor);
         SampleShake(cursor);
         e.Handled = true;
@@ -246,6 +237,7 @@ public partial class CapturePinWindow
         _dragging = false;
         _panning = false;
         EndShake(false);
+        FlushReflowAfterDrag();          // 拖动中 DPI 变化先补重排，再把最终落点写回
         CapturePinManager.EndMove();
         ApplyCursor();
         try { ReleaseMouseCapture(); } catch { /* 未捕获 */ }

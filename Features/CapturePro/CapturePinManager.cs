@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using LTools.Core.Link;
 using LTools.Native;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro;
@@ -37,8 +38,11 @@ internal static class CapturePinManager
     /// <summary>多选中的贴图（批量操作的接收方）。</summary>
     private static readonly List<CapturePinWindow> Selection = new();
 
-    /// <summary>拖动开始时的落点快照（成组移动按「起点 + 同一个位移」算，逐次累加会攒误差）。</summary>
-    private static readonly List<(CapturePinWindow Pin, Rect Box)> MoveBase = new();
+    /// <summary>
+    /// 拖动开始时的物理落点快照（物理像素；成组移动按「起点 + 同一个物理位移」算，
+    /// 跨异 DPI 显示器时不会被窗口 DIP 比例切换带偏，逐次累加也不会攒误差）。
+    /// </summary>
+    private static readonly List<(CapturePinWindow Pin, Int32Rect Box)> MoveBase = new();
 
     private static CapturePinWindow? _moving;
 
@@ -794,7 +798,7 @@ internal static class CapturePinManager
     // ============ 拖动 / 成组移动 ============
 
     /// <summary>
-    /// 拖动开始：记下这次的参与者与它们的落点。三种情况一条路径（<see cref="MoveBy"/> 只认快照）：
+    /// 拖动开始：记下这次的参与者与它们的物理落点。三种情况一条路径（<see cref="MoveBy"/> 只认快照）：
     /// 拖的那张在多选里 = 只动选中的那些；否则成组移动开着 = 看得见的全组；再否则只有自己。
     /// </summary>
     public static void BeginMove(CapturePinWindow source)
@@ -813,28 +817,35 @@ internal static class CapturePinManager
                 : new[] { source };
 
         foreach (var pin in participants)
-            MoveBase.Add((pin, new Rect(pin.Left, pin.Top, pin.Width, pin.Height)));
+            if (WindowPlacement.PhysicalRect(pin) is Int32Rect box)
+                MoveBase.Add((pin, box));
     }
 
     /// <summary>
-    /// 拖到哪：位移先按整组夹一次（谁都不许被推出桌面），再按「起点 + 位移」写回。
-    /// 松手前重复调用也只累一个位移，不会越拖越飘。
+    /// 拖到哪：<paramref name="dxPixels"/> / <paramref name="dyPixels"/> 是相对按下时的物理像素位移
+    /// （与显示器 DPI 无关，跨屏不会混两套 DIP 比例）。先按整组夹一次（谁都不许被推出桌面，
+    /// 至少留 <see cref="PinMath.KeepVisiblePixels"/> 可见），再按「起点 + 位移」用
+    /// <see cref="WindowPlacement.MovePhysical"/> 摆回物理位置；WPF 自己把 <c>Left/Top</c> 更新成
+    /// 落点所在显示器的 DIP。松手前重复调用也只累一个位移，不会越拖越飘。
     /// </summary>
-    public static void MoveBy(CapturePinWindow source, double dx, double dy)
+    /// <param name="scale">拖动光标所在显示器的有效缩放（把 <see cref="PinMath.KeepVisible"/> DIP 换成物理留白）。</param>
+    public static void MoveBy(CapturePinWindow source, double dxPixels, double dyPixels, double scale)
     {
         if (!ReferenceEquals(_moving, source) || MoveBase.Count == 0) return;
 
         var boxes = new Rect[MoveBase.Count];
-        for (int i = 0; i < boxes.Length; i++) boxes[i] = MoveBase[i].Box;
+        for (int i = 0; i < boxes.Length; i++)
+            boxes[i] = new Rect(MoveBase[i].Box.X, MoveBase[i].Box.Y, MoveBase[i].Box.Width, MoveBase[i].Box.Height);
 
-        Vector delta = PinMath.ConstrainGroupMove(new Vector(dx, dy), boxes, PinMath.VirtualDesktop,
-            PinMath.KeepVisible);
+        Vector delta = PinMath.ConstrainGroupMove(new Vector(dxPixels, dyPixels), boxes,
+            PinMath.VirtualDesktopPhysical, PinMath.KeepVisiblePixels(scale));
 
+        // 位移先取整成同一个物理像素整数再逐张「物理起点 + 位移」：
+        // 各张起点奇偶不同，若各自对 box + 小数位移取整会差 1 像素，整组相对位置会抖 / 散。
+        int dx = (int)Math.Round(delta.X);
+        int dy = (int)Math.Round(delta.Y);
         foreach (var (pin, box) in MoveBase)
-        {
-            pin.Left = box.Left + delta.X;
-            pin.Top = box.Top + delta.Y;
-        }
+            WindowPlacement.MovePhysical(pin, box.X + dx, box.Y + dy);
     }
 
     /// <summary>松手：丢掉快照（下一次拖动重新取起点）。顺手把落点写回贴图历史。</summary>

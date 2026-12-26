@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Windows;
+using LTools.Features.CapturePro;
 using LTools.Native;
 using LTools.Views;
 
@@ -20,6 +21,7 @@ internal static class ScreenSuite
         cases.Add(new("screen", "窗口夹取：整块/宽松夹取在不同缩放与工作区下保持既有语义", WindowClamping));
         cases.Add(new("screen", "DPI 历史不累积：同一 DIP 尺寸经过 96→144→192→96 物理尺寸只跟当前 DPI 走", DpiHistoryNoAccumulation));
         cases.Add(new("screen", "进程 DPI 感知：当前进程 PerMonitorAware，UiHost 清单 asInvoker + PerMonitorV2（若随包构建）", ProcessAwareness));
+        cases.Add(new("screen", "物理像素拖动：虚拟桌面并集、KeepVisible 物理换算、跨屏位移不累积、混合 DPI 整组夹取", PhysicalPinning));
         cases.Add(new("screen", "物理提示堆叠：96/120/144/192、六方向、物理边距 12×scale / 间距 8×scale、负坐标副屏", PhysicalToastStacking));
         cases.Add(new("screen", "托盘菜单物理夹取：右下翻转、负坐标副屏、菜单大于工作区、任务栏换边", ContextMenuPlacement));
     }
@@ -185,6 +187,76 @@ internal static class ScreenSuite
             trackedDipH = back.Y;
             Check.True(Near(trackedDipW, panelDipW, 0.01) && Near(trackedDipH, panelDipH, 0.01),
                 $"DPI {dpi}：物理→DIP 回到偏好 DIP 不膨胀");
+        }
+    }
+
+    private static void PhysicalPinning()
+    {
+        // 右主屏 2560×1440@144 DPI + 左侧负坐标副屏 1920×1080@96：物理并集覆盖全部，保留负原点。
+        var right = Screen(0, 0, 2560, 1440, 0, 0, 2560, 1400, 144);
+        var left = Screen(-1920, -200, 1920, 1080, -1920, -200, 1920, 1040, 96);
+        Int32Rect union = Screens.UnionBounds(new[] { right, left });
+        Check.Equal(new Int32Rect(-1920, -200, 4480, 1640), union, "物理虚拟桌面并集保留副屏负坐标（-1920,-200 → 2560,1440）");
+        Check.Equal(Int32Rect.Empty, Screens.UnionBounds(Array.Empty<ScreenGeometry>()), "没有显示器时物理并集为空矩形");
+        var desktop = new Rect(union.X, union.Y, union.Width, union.Height);
+
+        // KeepVisible 40 DIP → 物理：100% = 40px（与旧 DIP 行为一致），125/150/200% 同步放大；无效缩放按 100%。
+        foreach ((double scale, double expected) in new[]
+                 {
+                     (1.0, 40.0), (1.25, 50.0), (1.5, 60.0), (2.0, 80.0), (0.0, 40.0), (-1.0, 40.0),
+                 })
+            Check.True(Near(PinMath.KeepVisiblePixels(scale), expected),
+                $"KeepVisible 物理换算：{scale:0.##} 倍 → {expected}px");
+
+        // 物理像素长度折回 DIP（多选 4 DIP / 抖动 48 DIP 门槛）：100% 1:1，150% 下 72px = 48 DIP。
+        Check.Equal(48d, PinMath.DipFromPixels(48, 1), "100%：物理 48px = 48 DIP");
+        Check.True(Near(PinMath.DipFromPixels(72, 1.5), 48) && Near(PinMath.DipFromPixels(60, 1.25), 48),
+            "125/150%：物理位移折回同一 DIP 距离");
+        Check.True(Near(PinMath.DipFromPixels(6, 1.5), 4), "150%：6px 吞掉多选 4 DIP 门槛");
+
+        // 单张物理框：150% 光标在右主屏、96% 在负坐标副屏，分别按所在屏留白 60px / 40px 可见。
+        var box = new Rect(500, 300, 800, 600);
+        Vector right15 = PinMath.ConstrainGroupMove(new Vector(5000, 5000), new[] { box }, desktop,
+            PinMath.KeepVisiblePixels(1.5));
+        Check.True(Near(right15.X, 2560 - 60 - 500) && Near(right15.Y, 1440 - 60 - 300),
+            "150% 屏拖到右下：左缘贴到「桌面右缘 − 60px」（40 DIP × 1.5）");
+        Vector right10 = PinMath.ConstrainGroupMove(new Vector(5000, 5000), new[] { box }, desktop,
+            PinMath.KeepVisiblePixels(1.0));
+        Check.True(Near(right10.X, 2560 - 40 - 500) && Near(right10.Y, 1440 - 40 - 300),
+            "100% 屏拖到右下：左缘贴到「桌面右缘 − 40px」（与原 DIP 行为一致）");
+
+        var leftBox = new Rect(-1500, 0, 600, 400);
+        Vector leftClamped = PinMath.ConstrainGroupMove(new Vector(-5000, 0), new[] { leftBox }, desktop,
+            PinMath.KeepVisiblePixels(1.0));
+        Check.True(Near(leftClamped.X, -980) && Near(leftBox.Left + leftClamped.X + leftBox.Width, -1920 + 40),
+            "负坐标副屏拖到最左：右缘贴到「副屏左缘 + 40px」（还露 40px）");
+
+        // 物理框一个在副屏、一个在主屏：物理空间统一，整组共用一个位移、相对位置不变。
+        var group = new[] { new Rect(-1500, 100, 400, 300), new Rect(800, 100, 400, 300) };
+        double groupOffset = group[1].Left - group[0].Left;
+        Vector groupMove = PinMath.ConstrainGroupMove(new Vector(3000, 0), group, desktop, 40);
+        Check.True(Near(groupMove.X, 2560 - 40 - 800), "混合 DPI 两屏整组移动：被右屏那张卡住");
+        Check.True(Near(group[1].Left + groupMove.X, 2560 - 40) &&
+                   Near(group[1].Left + groupMove.X - (group[0].Left + groupMove.X), groupOffset),
+            "混合 DPI 两屏整组移动：相对位置不变（左屏那张没被压扁）");
+
+        // 跨屏路径（100% ↔ 150% 光标屏切换）位移始终是「当前物理光标 − 起点物理光标」：
+        // 中途夹边不改变基准，回到起点时物理框精确回原位，不累积漂移。
+        var startBox = new Rect(100, 200, 700, 500);
+        foreach ((double dx, double dy) in new[]
+                 {
+                     (0.0, 0.0), (300.0, 150.0), (-2400.0, 120.0), (-3450.0, -180.0), (0.0, 0.0),
+                 })
+        {
+            double scale = dx < -2000 ? 1.0 : 1.5;
+            double margin = PinMath.KeepVisiblePixels(scale);
+            Vector delta = PinMath.ConstrainGroupMove(new Vector(dx, dy), new[] { startBox }, desktop, margin);
+            var end = new Rect(startBox.X + delta.X, startBox.Y + delta.Y, startBox.Width, startBox.Height);
+            Check.True(end.Right >= desktop.Left + margin - 0.001 && end.Left <= desktop.Right - margin + 0.001 &&
+                       end.Bottom >= desktop.Top + margin - 0.001 && end.Top <= desktop.Bottom - margin + 0.001,
+                $"跨屏位移（{dx:0},{dy:0}）：至少 margin 宽留在物理桌面内");
+            if (dx == 0 && dy == 0)
+                Check.Equal(startBox, end, "光标回到起点：物理框精确回原位（跨屏缩放不累积）");
         }
     }
 
