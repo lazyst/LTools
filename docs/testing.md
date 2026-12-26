@@ -11,6 +11,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
 ```
 
 - 代码在 `Core/SelfTest/`（`Suites/*.cs`，按功能分文件）；报告写到 `%TEMP%\ltools-selftest\report.txt`。
+- 自测的数据根隔离到 `%TEMP%\ltools-selftest\data-<id>\`（跑完即删）：测试里的 `configs/` / `logs/` / `actions/` / `ai/` / `cache/` 等只写这次临时目录，绝不碰 exe 所在目录、仓库根或用户配置。
 - 纯逻辑：几何、像素、归一化、解析、字节序列、序列化往返、声明校验。不碰真窗口 / 真鼠标 / 真实剪贴板。
 - 主要分组：`engine` / `model` / `validator` / `steptext` / `structure` / `contract` / `declaration` /
   `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /

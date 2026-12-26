@@ -26,6 +26,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "选区取词：模拟复制的前台判定 / 轮询预算 / 剪贴板备份还原", SelectionFallbackRules));
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
+        cases.Add(new("helpers", "自测数据根隔离到临时目录，不写 exe 目录", SelftestDataRootIsolated));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
         cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
@@ -233,6 +234,25 @@ internal static class HelperSuite
         {
             try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
         }
+    }
+
+    /// <summary>
+    /// 自测的数据根必须落在 %TEMP%\ltools-selftest\ 下，不能是 exe 所在目录（发布包自测曾把
+    /// configs / logs / actions 等运行期数据写进 publish，随后被打进压缩包覆盖用户配置）。
+    /// </summary>
+    private static void SelftestDataRootIsolated()
+    {
+        string root = Path.GetFullPath(AppPaths.DataRoot);
+        string expectedBase = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "ltools-selftest"))
+            + Path.DirectorySeparatorChar;
+        string appDir = Path.GetFullPath(AppPaths.AppDirectory);
+
+        Check.True(root.StartsWith(expectedBase, StringComparison.OrdinalIgnoreCase),
+            "数据根位于临时自测目录下");
+        Check.False(root.Equals(appDir, StringComparison.OrdinalIgnoreCase),
+            "数据根不是 exe 所在目录");
+        Check.False(root.StartsWith(appDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+            "数据根不在 exe 所在目录之下");
     }
 
     /// <summary>

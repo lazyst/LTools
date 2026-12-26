@@ -401,13 +401,16 @@ internal static partial class CaptureProSuite
         // 六、429 停派与恢复：冷却期间不派新单元、保留已完成，Retry-After 后自动恢复
         {
             var calls = 0;
+            var aCalls = 0;
+            var bCalls = 0;
             var first429 = new TaskCompletionSource<TranslationResult>();
             var secondGate = new TaskCompletionSource<TranslationResult>();
-            var client = new StubUnitClient((text, index, _, _) =>
+            var client = new StubUnitClient((text, _, _, _) =>
             {
-                int n = Interlocked.Increment(ref calls);
-                if (n == 1) return first429.Task;
-                if (n == 2) return secondGate.Task;
+                Interlocked.Increment(ref calls);
+                // 按源文本分派（Task.Run 的启动顺序不固定，按调用序号会把 B 的闸门套到 A 上）。
+                if (text == "A" && Interlocked.Increment(ref aCalls) == 1) return first429.Task;
+                if (text == "B" && Interlocked.Increment(ref bCalls) == 1) return secondGate.Task;
                 return Task.FromResult(TranslationResult.Success(new[] { "T:" + text }));
             });
             TranslationSession session = new(config with { Concurrency = 2 }, "en",

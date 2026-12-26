@@ -43,8 +43,10 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true \
   `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
 - `release.yml`：推 `v*` tag → 恢复 NuGet / snow 引擎缓存（未命中时才跑 `tools/fetch-snow-engine.ps1`）→ `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish`
   （`PublishReadyToRun=true`、复合 R2R 关）→
-  **在 publish 目录里用 `Start-Process -Wait` 跑一遍 `LTools.exe --selftest`**（`LTools.exe` 是 WinExe，直接调用 PowerShell 不会等待进程退出；发布包缺框架程序集只有这里能测出来，校验退出码并打印报告）→
-  打包 `LTools-<tag>-win-x64.zip` 与 `.7z`（`-mx=6 -ms=on`）上传到该 tag 的 Release；发布说明自动取 commits。
+  `tools/release-package.ps1 -Phase Selftest`：**直接跑 `publish/LTools.exe --selftest`**（`Start-Process -Wait` 等 WinExe 退出并校验退出码），
+  自测数据根由 LTools 自己隔离到 `%TEMP%\ltools-selftest\data-*`（跑完即删）；自测前后比对 `publish` 快照并要求零新增 / 零改动 / 零运行期数据 →
+  `tools/release-package.ps1 -Phase Pack`：按白名单组装 `obj/release-package/staging/LTools`（不碰仓库根的运行期 `staging/`），打 `LTools-<tag>-win-x64.zip` 与 `.7z`（`-mx=6 -ms=on`）上传到该 tag 的 Release；发布说明自动取 commits。staging 与两个压缩包生成后都逐条校验：出现 `configs/` `logs/` `actions/` `ai/` `api/` `staging/` `ui-host/` `cache/` `browser/` `pins/` `captures/` `state/` `trash/` `subactions/` `guides/` `share/` `resources/` `backups/` `ocr-models/` `icons/` `速记/`、`LTools.json*` 或 `.tmp` / `.log` / `.bad-*` / `.bak-*` 立即失败。
+  发布包自测绝不写 exe 所在目录（v2.6.83 事故：旧流程在 `publish/` 原地跑自测，CI 生成的默认 `configs/`、`logs/`、`actions/`、`cache/`、`ai/` 被打进包，用户解压覆盖后配置被默认配置覆盖）。
 - 发版靠打 tag，不手工传包。
 
 ## 3. 发布包构成

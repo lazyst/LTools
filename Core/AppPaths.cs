@@ -33,8 +33,16 @@ internal static class AppPaths
     /// <summary>开发布局：仓库根含 LTools.csproj。</summary>
     public static bool IsDevLayout => File.Exists(Path.Combine(RepoRoot, "LTools.csproj"));
 
-    /// <summary>用户数据根：dev=仓库根，prod=exe 同级。</summary>
-    public static string DataRoot => IsDevLayout ? RepoRoot : AppDirectory;
+    /// <summary>用户数据根：dev=仓库根，prod=exe 同级；自测时隔离到临时目录（见 <see cref="IsolateDataRoot"/>）。</summary>
+    public static string DataRoot => _isolatedRoot ?? (IsDevLayout ? RepoRoot : AppDirectory);
+
+    private static string? _isolatedRoot;
+
+    /// <summary>
+    /// 自测隔离：把数据根切到临时目录，后续 <c>configs/</c> / <c>logs/</c> / <c>actions/</c> /
+    /// <c>ai/</c> / <c>cache/</c> 等全部落在这里，绝不写 exe 所在目录或仓库根（用户配置 / 发布包都不碰）。
+    /// </summary>
+    internal static void IsolateDataRoot(string root) => _isolatedRoot = Path.GetFullPath(root);
 
     private static string? _instanceKey;
 

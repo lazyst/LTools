@@ -58,43 +58,20 @@ jobs:
 
       # 发布目录才是用户真正拿到的包：开发构建走共享框架，少个把框架程序集在 CI 的 selftest 里
       # 根本看不出来（AvalonEdit 要 WinForms、Roslyn 的 TPA 引用要 Design），到用户手里才炸。
-      # 先跑一遍发布目录里的 selftest，缺件 / 坏了就让 job 直接失败，别打包上传。
-      # LTools.exe 是 WinExe：直接 ./publish/LTools.exe 时 PowerShell 不等待进程退出，必须 Start-Process -Wait。
+      # 直接跑 publish 里的真实二进制做 selftest（数据根由 LTools 自己隔离到 %TEMP%），
+      # 并用脚本比对自测前后的 publish 快照：待打包目录零新增 / 零改动 / 零运行期数据，否则直接失败。
       - name: Self-test published package
         shell: pwsh
-        run: |
-          $report = Join-Path $env:TEMP 'ltools-selftest/report.txt'
-          Remove-Item $report -ErrorAction SilentlyContinue
-          $proc = Start-Process -FilePath './publish/LTools.exe' -ArgumentList '--selftest' -Wait -PassThru -NoNewWindow
-          if (Test-Path $report) { Get-Content $report }
-          if ($proc.ExitCode -ne 0) {
-            Write-Error "selftest 失败（退出码 $($proc.ExitCode)）"
-            exit $proc.ExitCode
-          }
+        run: ./tools/release-package.ps1 -Phase Selftest -PublishDir publish
 
       - name: Pack archives
         shell: pwsh
         run: |
-          # 两种压缩、内容一样：
-          # - zip 谁都能解；
-          # - 7z（LZMA2 + solid）比 zip 小一截，Win11 24H2+ 资源管理器能直接解，Win10 要装 7-Zip。
-          # 两个都传，用户按自己的机器挑。
-          New-Item -ItemType Directory -Path staging/LTools -Force | Out-Null
-          Copy-Item publish/* staging/LTools/ -Recurse
-          $ver = ${env:GITHUB_REF_NAME}   # 如 v2.2.0
-          Compress-Archive -Path staging/LTools -DestinationPath "LTools-$ver-win-x64.zip" -CompressionLevel Optimal
-          $sevenZip = @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe") |
-                      Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $sevenZip) { $sevenZip = '7z' }
-          # 7z 按「当前目录」记包内路径：直接传 staging\LTools 会在包里多出一层 staging\。
-          # 所以先进到 staging 里再打，包内才是 LTools\…（zip 那边 Compress-Archive 只取末段，不必改）。
-          Push-Location staging
-          try {
-            & $sevenZip a -t7z -mx=6 -ms=on -mmt=on "..\LTools-$ver-win-x64.7z" LTools | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "7z 打包失败（退出码 $LASTEXITCODE）" }
-          }
-          finally { Pop-Location }
-          Get-Item "LTools-$ver-win-x64.zip","LTools-$ver-win-x64.7z" | Format-List Name,Length
+          # 白名单组装 staging（不碰仓库根的运行期 staging/），打 zip 与 7z（LZMA2 + solid），
+          # 两个包打完都逐条校验：只含发布文件，出现 configs / logs / actions 等运行期路径立即失败。
+          ./tools/release-package.ps1 -Phase Pack -PublishDir publish -Version $env:GITHUB_REF_NAME
+          Get-Item -LiteralPath "LTools-$($env:GITHUB_REF_NAME)-win-x64.zip","LTools-$($env:GITHUB_REF_NAME)-win-x64.7z" |
+            Format-List Name,Length
 
       - name: Create/Update release & upload assets
         uses: softprops/action-gh-release@v2

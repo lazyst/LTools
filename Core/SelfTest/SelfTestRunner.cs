@@ -36,6 +36,24 @@ internal static class SelfTestRunner
         bool verbose = HasFlag(args, "--verbose");
         string reportPath = ArgValue(args, "--out") ?? DefaultReportPath();
 
+        // 自测只跑临时数据根：configs / logs / actions / ai / cache 等都落在 %TEMP% 下，
+        // 发布包目录与用户数据根一个字都不写；跑完即删。
+        string isolatedRoot = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "data-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(isolatedRoot);
+        AppPaths.IsolateDataRoot(isolatedRoot);
+        try
+        {
+            return RunIsolated(filter, verbose, reportPath);
+        }
+        finally
+        {
+            CleanupDataRoot(isolatedRoot);
+        }
+    }
+
+    private static int RunIsolated(string? filter, bool verbose, string reportPath)
+    {
         EnsureStdout();
         Check.Reset();
 
@@ -189,6 +207,24 @@ internal static class SelfTestRunner
         Console.WriteLine("报告：" + reportPath);
 
         return Check.Failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>删掉本次自测的临时数据根；日志写线程没退干净时重试几次，删不掉也不影响退出码。</summary>
+    private static void CleanupDataRoot(string path)
+    {
+        try { AppLog.Shutdown(); } catch { }
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+                return;
+            }
+            catch
+            {
+                Thread.Sleep(100);
+            }
+        }
     }
 
     private static bool Matches(SelfTestCase testCase, string? filter)
