@@ -92,7 +92,7 @@ public partial class ActionEditorWindow
                 return;
             }
 
-            if (!TryAutoSaveOnLeaveNow("关闭编辑器"))
+            if (!TryAutoSaveOnLeaveNow("关闭编辑器", atExit: true))
             {
                 // 校验失败 / 写盘失败：留在编辑器里，别把改动关掉。
                 e.Cancel = true;

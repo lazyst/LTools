@@ -352,14 +352,15 @@ public partial class ActionEditorWindow
 
             // 表单只管参数 / 选项、不动分支：分支结构以列表里的实时内容为准。
             // （抽屉开着时把步骤拖进了块体，表单里那份克隆还是空的，直接写回会把子步骤弄丢。）
-            AdoptChildren(owner[index], result);
+            Step previous = owner[index];
+            AdoptChildren(previous, result);
             owner[index] = result;
 
             // 抽屉不关：表单继续编辑的是同一格，下一次保存要按新对象再认一次。
             frame.Owner = owner;
             frame.Index = index;
             frame.Original = result;
-            ReplaceStepRow(result);
+            ReplaceStepRow(previous, result);
 
             // 「保存并继续添加」：这一步已经落位，接着在它后面再放一个同单元的空步骤，
             // 参数继续在抽屉里填；关掉抽屉这些步骤都还在。

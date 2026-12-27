@@ -75,13 +75,25 @@ public partial class ActionEditorWindow
     /// <summary>
     /// 保存一步后只换这一行（不重建整张表：上万步时省掉一次全表扫描 + 重新实化）。
     /// 结构没变（子步骤由 <see cref="AdoptChildren"/> 保住），行号也不会变。
+    /// 按步骤**引用**记住当前选中项再恢复：自动保存替换行对象时不能把用户刚点的新步骤
+    /// 强行选回正在保存的那一步（也不会触发整表重建）。
     /// </summary>
-    private void ReplaceStepRow(Step step)
+    private void ReplaceStepRow(Step previous, Step step)
     {
-        StepRow? row = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
+        // 替换行对象会让 ListBox 丢掉 / 重置选中项：先按 Step 引用记下当前选中。
+        List<Step> selected = StepList.SelectedItems.OfType<StepRow>()
+            .Where(r => r.Step != null)
+            .Select(r => r.Step!)
+            .ToList();
+
+        StepRow? row = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, previous))
+                       ?? _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
         if (row == null)
         {
-            ReloadRows(step);
+            // 行此刻不在列表里（例如所在块被折叠）：整表重建，再按原选中恢复。
+            ReloadRows();
+            StepRow? rebuilt = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
+            RestoreStepSelection(selected, previous, rebuilt);
             return;
         }
 
@@ -95,12 +107,35 @@ public partial class ActionEditorWindow
         var fresh = MakeRow(step, row.Owner!, row.Index, row.Depth, number, row.Rails,
             row.HasChildren, row.IsCollapsed);
         _rows[at] = fresh;
-
-        StepList.SelectedItems.Clear();
-        StepList.SelectedItems.Add(fresh);
+        RestoreStepSelection(selected, previous, fresh);
 
         SyncOutputVariablesSoon(_stepCount);
         UpdateMacroPanel();
+    }
+
+    /// <summary>
+    /// 替换行后把 StepList 选中项按步骤引用还原（旧行换成新行，其余按引用重新找回）。
+    /// 只增删有变化的项，不清空重选：没被替换的选中行连焦点一起原样留着。
+    /// </summary>
+    private void RestoreStepSelection(List<Step> selected, Step previous, StepRow? fresh)
+    {
+        var desired = new List<StepRow>(selected.Count);
+        foreach (Step kept in selected)
+        {
+            StepRow? target = ReferenceEquals(kept, previous)
+                ? fresh
+                : _rows.FirstOrDefault(r => ReferenceEquals(r.Step, kept));
+            if (target != null && !desired.Contains(target)) desired.Add(target);
+        }
+
+        foreach (StepRow stale in StepList.SelectedItems.OfType<StepRow>()
+                     .Where(r => r.Step != null && !desired.Contains(r)).ToList())
+            StepList.SelectedItems.Remove(stale);
+        foreach (StepRow target in desired)
+        {
+            if (!StepList.SelectedItems.Contains(target))
+                StepList.SelectedItems.Add(target);
+        }
     }
 
     /// <summary>整张表里一共有多少步（标记行不算）；快速追加时靠它给步号。</summary>

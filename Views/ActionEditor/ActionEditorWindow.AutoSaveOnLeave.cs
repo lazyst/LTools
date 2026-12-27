@@ -166,8 +166,13 @@ public partial class ActionEditorWindow
                && !string.Equals(_subBaseline, Signature(_subDef), StringComparison.Ordinal);
     }
 
-    /// <summary>执行一次切走自动保存；返回 false 时调用方必须取消切换 / 关闭，保留用户改动。</summary>
-    private bool TryAutoSaveOnLeaveNow(string reason)
+    /// <summary>
+    /// 执行一次切走自动保存；返回 false 时调用方必须取消切换 / 关闭，保留用户改动。
+    /// <paramref name="atExit"/> = 退出动作编辑器 / 关闭窗口等离开边界：此时必须校验名称（空名称定位名称框并拦下）。
+    /// 编辑器内部边界（切换步骤 / 目标、离开参数表单、切走窗口等）遇到空名称只延后正式落盘：
+    /// 不写非法数据、不更新基线、不弹名称错误，也不拦住内部操作。
+    /// </summary>
+    private bool TryAutoSaveOnLeaveNow(string reason, bool atExit = false)
     {
         if (!_autoSaveOnLeave) return true;
         if (!CanAutoSave) return true;
@@ -208,7 +213,7 @@ public partial class ActionEditorWindow
 
             // 独立子动作窗口（子动作库 / 子动作草稿）：只写它自己的存储。
             if (_actionProgram == null && _isSubAction)
-                return TryAutoSaveStandaloneSub(reason);
+                return TryAutoSaveStandaloneSub(reason, atExit);
 
             bool savedGlobal = false;
             if (GlobalSubsChanged())
@@ -225,19 +230,21 @@ public partial class ActionEditorWindow
                     StringComparison.Ordinal);
                 if (actionChanged)
                 {
-                    if (!TryPrepareActionForAutoSave(out ActionDto? dto)) return false;
-
-                    string? error = AutoSaveActionHandler?.Invoke(dto!);
-                    if (!string.IsNullOrWhiteSpace(error))
+                    if (!TryPrepareActionForAutoSave(atExit, out ActionDto? dto)) return false;
+                    if (dto != null)
                     {
-                        SetAutoSaveResult("自动保存失败：" + error, error: true);
-                        return false;
-                    }
+                        string? error = AutoSaveActionHandler?.Invoke(dto);
+                        if (!string.IsNullOrWhiteSpace(error))
+                        {
+                            SetAutoSaveResult("自动保存失败：" + error, error: true);
+                            return false;
+                        }
 
-                    if (AutoSaveActionHandler != null) persisted = true;
-                    _actionBaseline = Signature(_actionProgram);
-                    _draft.Name = _actionProgram.Name;
-                    _draft.Icon = _actionProgram.Icon;
+                        if (AutoSaveActionHandler != null) persisted = true;
+                        _actionBaseline = Signature(_actionProgram);
+                        _draft.Name = _actionProgram.Name;
+                        _draft.Icon = _actionProgram.Icon;
+                    }
                 }
             }
 
@@ -251,11 +258,12 @@ public partial class ActionEditorWindow
         }
     }
 
-    private bool TryAutoSaveStandaloneSub(string reason)
+    private bool TryAutoSaveStandaloneSub(string reason, bool atExit)
     {
-        if (!TryPrepareSubForAutoSave(out SubActionDef? dto)) return false;
+        if (!TryPrepareSubForAutoSave(atExit, out SubActionDef? dto)) return false;
+        if (dto == null) return true;
 
-        string? error = AutoSaveSubActionHandler?.Invoke(dto!);
+        string? error = AutoSaveSubActionHandler?.Invoke(dto);
         if (!string.IsNullOrWhiteSpace(error))
         {
             SetAutoSaveResult("自动保存失败：" + error, error: true);
@@ -270,7 +278,11 @@ public partial class ActionEditorWindow
 
     // ============ 保存前校验与快照 ============
 
-    private bool TryPrepareActionForAutoSave(out ActionDto? dto)
+    /// <summary>
+    /// 自动保存前整理动作快照。返回 true 且 <paramref name="dto"/> 为 null 表示内部边界遇到空名称、
+    /// 本次先延后正式落盘（不调用持久化回调，也不改基线）；返回 false 表示校验失败要拦下。
+    /// </summary>
+    private bool TryPrepareActionForAutoSave(bool atExit, out ActionDto? dto)
     {
         dto = null;
         if (_actionProgram == null || _draft == null)
@@ -290,6 +302,7 @@ public partial class ActionEditorWindow
             string name = ActionNameRules.Normalize(NameBox.Text);
             if (ActionNameRules.Problem(name, isSubAction: false) is string nameProblem)
             {
+                if (!atExit) return true;
                 ShowNameError(nameProblem);
                 SetAutoSaveResult("自动保存失败：" + nameProblem, error: true);
                 return false;
@@ -329,6 +342,7 @@ public partial class ActionEditorWindow
             string name = ActionNameRules.Normalize(_actionProgram.Name);
             if (ActionNameRules.Problem(name, isSubAction: false) is string nameProblem)
             {
+                if (!atExit) return true;
                 SetAutoSaveResult("自动保存失败：" + nameProblem, error: true);
                 return false;
             }
@@ -378,7 +392,7 @@ public partial class ActionEditorWindow
         if (added && ReferenceEquals(program, _program)) BuildVariableRows();
     }
 
-    private bool TryPrepareSubForAutoSave(out SubActionDef? dto)
+    private bool TryPrepareSubForAutoSave(bool atExit, out SubActionDef? dto)
     {
         dto = null;
         if (_subDef == null)
@@ -396,6 +410,7 @@ public partial class ActionEditorWindow
         string name = ActionNameRules.Normalize(NameBox.Text);
         if (ActionNameRules.Problem(name, isSubAction: true) is string nameProblem)
         {
+            if (!atExit) return true;
             ShowNameError(nameProblem);
             SetAutoSaveResult("自动保存失败：" + nameProblem, error: true);
             return false;
