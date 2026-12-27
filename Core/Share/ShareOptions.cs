@@ -240,6 +240,20 @@ public sealed class ShareOptions
         DeviceName = CleanDeviceName(DeviceName, ""),
     };
 
+    /// <summary>两项配置归一后是否等价（重读 / 写盘后用来决定要不要重新 <c>ShareServer.Apply</c>）。</summary>
+    public bool SameAs(ShareOptions? other)
+    {
+        if (other == null) return false;
+        return Port == other.Port
+               && Running == other.Running
+               && Inbound == other.Inbound
+               && string.Equals(InboxDir, other.InboxDir, StringComparison.OrdinalIgnoreCase)
+               && MaxUploadBytes == other.MaxUploadBytes
+               && RequireToken == other.RequireToken
+               && string.Equals(Token, other.Token, StringComparison.Ordinal)
+               && string.Equals(DeviceName, other.DeviceName, StringComparison.Ordinal);
+    }
+
     /// <summary>目录参数归一：空串保持空（= 跟着数据根），不是绝对路径的丢掉（回到默认）。</summary>
     public static string NormalizeDir(string? dir)
     {

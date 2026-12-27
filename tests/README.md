@@ -681,19 +681,24 @@ dotnet run                                # 59 条，约 5 秒（真开窗口，
 dotnet build -p:NoWin32Manifest=true
 cd tests\BackupSmoke
 dotnet build -v q
-dotnet run --no-build                              # 合成备份，59 条，约 4 秒
+dotnet run --no-build                              # 合成备份，74 条，约 6 秒
 dotnet run --no-build -- --backup <路径.ltbak>     # 用指定备份在临时数据根验证（只读源文件）
 ```
 
 临时数据根里先构造 4 场景多分组面板、5 个动作（含 `files/` 与 `history/`）、resources / 速记 / guides / staging / state /
-subactions / captures / pins / icons 的完整备份，目标数据根先放默认单场景配置。父进程真开 `ConfigHelperWindow` 与真
-`SuperPanelWindow`（导入前让旧导航页写入停在 300ms 防抖里），走生产路径 `Inspect` + `ApplyBackupImportAsync` +
-`RefreshAfterBackupImportAsync`：断言备份内每个文件逐字节还原、旧数据统一归组到 `backups/import/<组>/`、
-`worker.token` 保持本机当前值、设置窗控件与面板场景标签 / 分组 / 磁贴立即重建、关窗不把旧 `ui.json` 写回；
+subactions / captures / pins / icons 的完整备份，以及非默认 AI 接入 / 本地接口偏好（含令牌 / 最近错误 / 知识包 / 审计）、
+`settings.json` 的共享偏好（端口 / 接收方式 / 令牌 / 昵称 / 上传上限）；目标数据根先放默认单场景配置、关闭的 AI / 接口偏好、
+本机令牌与本地知识包 / 审计。父进程真开 `ConfigHelperWindow` 与真 `SuperPanelWindow`（导入前让旧导航页写入停在 300ms 防抖里），
+走生产路径 `Inspect` + `ApplyBackupImportAsync` + `RefreshAfterBackupImportAsync`：断言备份脱敏（包内 `ai/mcp.json` / `api/api.json`
+只有偏好字段、无令牌 / 最近错误，知识包 / 审计不进包）、备份内每个文件逐字节还原、旧数据统一归组到
+`backups/import/<组>/`（摘要含 AI 接入配置 / 本地接口配置）、`worker.token` 保持本机当前值、AI / 接口偏好恢复且本机令牌与
+本地知识包 / 审计保留、`ShareServer.Options` 重读后跟随备份共享设置（`ai/mcp.json` / `api/api.json` 因合并本机令牌改为逐字段断言）、
+设置窗控件与面板场景标签 / 分组 / 磁贴立即重建、关窗不把旧 `ui.json` 写回；
 再切到设置「备份与恢复」页验导入备份列表摘要、「打开备份位置」/ 行内打开（注入启动器，不真弹资源管理器）、
 外部新增后刷新、删除危险确认取消 / 确认后列表与目录刷新、缺失目录打开提示。
-子进程先 `ConfigStore.Initialize` 持有旧配置，收到 `ReloadRuntime("reload")` 后重读并保存面板，断言场景 / 动作数与内存
-不被旧默认顶回去。`--backup` 模式只读外部 `.ltbak`（不改源文件、不碰真实数据根）；截图写到 `%TEMP%\opencode\backup-smoke\out\`。
+子进程先 `ConfigStore.Initialize` 持有旧配置（旧 AI / 接口端口），收到 `ReloadRuntime("reload")` 后重读并保存面板，
+断言场景 / 动作数与内存不被旧默认顶回去，AI / 接口配置按备份重读，且 MCP / 本地接口 Kestrel 服务真实重启并监听
+`48766` / `48767`（测试工程因此引用 `Microsoft.AspNetCore.App` 共享框架）。`--backup` 模式只读外部 `.ltbak`（不改源文件、不碰真实数据根）；截图写到 `%TEMP%\opencode\backup-smoke\out\`。
 
 ### `TableSmoke`（表格识别 `screen.table`）
 

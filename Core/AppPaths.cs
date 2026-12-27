@@ -162,13 +162,13 @@ internal static class AppPaths
     /// <summary>跨动作状态目录（「存状态 / 读状态」动作单元），位于数据根下，进备份。</summary>
     public static string StateDir => Path.Combine(DataRoot, "state");
 
-    /// <summary>AI 接入的配置 / 审计 / 知识包，位于数据根下，不进备份。</summary>
+    /// <summary>AI 接入的配置 / 审计 / 知识包，位于数据根下：偏好字段随完整备份，令牌 / 审计 / 知识包 / 调试点志不进备份。</summary>
     public static string AiDir => Path.Combine(DataRoot, "ai");
 
-    /// <summary>本地接口配置 / 令牌 / 审计：定位在数据根，<b>永不进备份</b>。</summary>
+    /// <summary>本地接口配置 / 令牌 / 审计：位于数据根；偏好字段随完整备份，令牌 / 审计不进备份。</summary>
     public static string ApiDir => Path.Combine(DataRoot, "api");
 
-    /// <summary>AI 草稿暂存区（采纳后才进 <c>actions/</c>），位于数据根下，不进备份。</summary>
+    /// <summary>AI 草稿暂存区（采纳后才进 <c>actions/</c>），位于数据根下，进备份。</summary>
     public static string StagingDir => Path.Combine(DataRoot, "staging");
 
     /// <summary>操作指南（一个指南一个目录：<c>guide.json</c> + <c>images/</c>），位于数据根下，进备份。</summary>

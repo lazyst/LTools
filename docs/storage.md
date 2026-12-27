@@ -97,30 +97,38 @@
 
 `Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
 
-- 无条件：`configs/` 七域（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers`；导出前缺域先按当前配置补齐）。
+- 始终带：`configs/` 七域（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers`；导出前缺域先按当前配置补齐）。
+- 本机服务偏好（源文件存在才带）：`ai/mcp.json`（只含 `enabled` / `port` / `allowRealRun`）与 `api/api.json`（只含 `enabled` / `port` / `allowExec`），不导出令牌 / `lastError`。
 - 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/` / `icons/`
   （`icons/` 是动作 `custom:<sha16>` 引用的用户资产，存在就总是带上，不像 `resources/` 可选）。
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
   （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。`backups/import/` 是完整备份导入的统一备份根（见下），同样不进任何 `.ltbak`。
-- 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）；
+- 永不进包：`cache/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）；
+  `share/`（运行期共享清单 / 文件 / 收件箱）；`ai/` 只导出偏好，令牌、`lastError`、知识包 `knowledge/`、审计 `audit.log`、调试日志 `mcp-debug.log` 都不进包；
+  `api/` 只导出偏好，令牌、`lastError`、审计 `audit.jsonl` 不进包；
   `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们；
-  `state/worker.token` 与现场备份 `.bak-*` / `.bad-*` / `.import-*` / 写了一半的 `.tmp` 也跳过。
-  `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌与审计）。这些文件受
-  `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
-- 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 七个域齐全且 `AppConfig.Load` 不失败；缺域 / 坏配置直接拒绝。
+  `state/worker.token`、根级应急暂停标记 `disable-auto-trigger.txt` 与现场备份 `.bak-*` / `.bad-*` / `.import-*` / 写了一半的 `.tmp` 也跳过。
+  `api/api.json` 落盘后经 `ApiAcl` 收紧到「当前用户 + Administrators」；**令牌 / 审计永远不进备份、不进动作导出**（令牌进备份等于交出管理员动作执行权）。
+- 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 七个域齐全且 `AppConfig.Load` 不失败；声明了 `ai` / `api` 域时还要求 `ai/mcp.json` / `api/api.json` 存在且能解析；缺域 / 坏配置 / 坏偏好直接拒绝。
 - `Import` 只替换备份包含的域（manifest `includes`，目录存在也算），先全部复制到目标同卷的 `<目标>.import-<时间戳>-<id>`
   并校验目录树与文件长度（`state/` 的 `worker.token` 保留本机当前值、不校验它）；再逐个把旧目录移入同卷的
-  `backups/import/<时间戳-短id>/<域文件夹>/`（一次导入的所有旧域在同一组目录里，如 `configs/` / `actions/` / `速记/`）、
+  `backups/import/<时间戳-短id>/<域文件夹>/`（一次导入的所有旧域在同一组目录里，如 `configs/` / `ai/` / `api/` / `actions/` / `速记/`）、
   原子换入新目录；任何一步失败按反序把旧目录移回、删空组并清理 `.import-*`；换入后用 `AppConfig.LoadStrict` 复验配置。
+  `ai` / `api` 特殊合并：偏好字段来自备份，令牌优先保留本机 `mcp.json` / `api.json` 现有值（缺失或读坏则生成新令牌），
+  目标目录里的本地知识包 / 审计 / 调试日志等非偏好文件原样带进新目录；备份里的令牌 / 知识包 / 审计永不落地，换入后重新 `ApiAcl.Protect`。
   成功后清掉 `.import-*`，组内写 `info.json`（来源文件名），`backups/import/` 只保留最近 3 组、其余自动清理。
   旧版本散落在数据根的同级 `<域>.bak-*` 目录不在迁移范围内，**保留不自动删除**，确认无用后可手动清理。
 - 导入备份管理：设置 →「备份与恢复」的「导入备份」区域经 `BackupService.ListImportBackups` 列出
   `backups/import/` 下的组（时间 / 来源 / 包含域 / 大小 / 文件数），支持「打开备份位置」、行内「打开 / 删除」与「清空全部导入备份」。
   删除先弹危险确认，只接受 `backups/import/` 下的直接普通子目录（拒绝路径穿越 / 越界 / 链接），被占用或权限失败给提示不崩溃；
   路径解析与删除逻辑统一在 `BackupService.TryResolveImportBackupPath / DeleteImportBackup / DeleteAllImportBackups`。
-- 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读并刷新面板 / 速记 / 贴图页；宿主发 `config.changed`（Reason=`reload`），
-  执行器 `ConfigStore.ReloadRuntime("reload")` 按整份重读（面板、日志配置、运行期缓存），不会把旧默认写回磁盘。
+- 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读七域并把 `settings.json` 的 `Share` 段同步给 `ShareServer`（归一后不同才 `Apply`），
+  刷新面板 / 速记 / 贴图 / 指南等页面并通知已打开的贴图与采集历史窗口重读（速记窗口同步置顶 / 上次分类）；
+  `DataHost.RefreshRuntime("settings.json")` 与宿主收到配置重读事件时也同步共享设置。
+  宿主发 `config.changed`（Reason=`reload`），执行器 `ConfigStore.ReloadRuntime("reload")` 按整份重读（面板、日志配置、运行期缓存），
+  作废 `state/` 的进程内缓存（参数记忆 / 跨动作状态 / 运行与触发历史 / 贴图前后序），并后台重启 MCP 与本地接口服务按新开关 / 端口监听，
+  不会把旧默认写回磁盘；`state/` 缓存也在 `BackupService.Import` 成功时立即作废。
 - 导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）= `manifest.json` + `action.json` + `files/` +
   可选 `subactions/<key>/subaction.json + files/` + 可选 `icons/<slug>-<sha16>.png`。

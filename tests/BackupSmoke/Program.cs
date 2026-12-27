@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core.Actions;
+using LTools.Core.Share;
 using LTools.Features;
 using LTools.Views;
 
@@ -43,6 +44,10 @@ internal static class Program
     };
 
     private const string OldToken = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private const string OldAiToken = "lt_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    private const string OldApiToken = "la_dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+    private const string SourceAiToken = "lt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string SourceApiToken = "la_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private const string OldActionId = "01b3k7m9p2q4r6s8t0v2w4x6y8";
     private const string OldSceneId = "01c5m7p9q2r4s6t8v0w2x4y6z9";
     private const string OldGroupId = "01d7p9q2r4s6t8v0w2x4y6z8b4";
@@ -131,6 +136,16 @@ internal static class Program
             ShowRunIndicator = false,
             Logging = new LogConfig { Enabled = false },
             Screenshot = new ScreenshotFile { DelaySeconds = 9 },
+            Share = new ShareOptions
+            {
+                Running = false,
+                Port = 45867,
+                Inbound = ShareInbound.confirm,
+                MaxUploadBytes = 123456789,
+                RequireToken = true,
+                Token = "0123456789abcdef",
+                DeviceName = "导入共享名",
+            },
         });
         WriteConfig(root, "ui.json", new UiStateFile
         {
@@ -242,6 +257,15 @@ internal static class Program
         WriteText(Path.Combine(root, "pins", "pins.json"), "{\"Records\":[]}");
         WriteBytes(Path.Combine(root, "pins", "assets", "pin1.png"), new byte[] { 4, 5, 6 });
         WriteBytes(Path.Combine(root, "icons", "rocket-0123456789abcdef.png"), new byte[] { 137, 80, 78, 71 });
+        WriteText(Path.Combine(root, "ai", "mcp.json"),
+            "{\"enabled\":true,\"port\":48766,\"token\":\"" + SourceAiToken +
+            "\",\"allowRealRun\":true,\"lastError\":\"source\"}");
+        WriteText(Path.Combine(root, "ai", "knowledge", "source.md"), "source knowledge");
+        WriteText(Path.Combine(root, "ai", "audit.log"), "source audit");
+        WriteText(Path.Combine(root, "api", "api.json"),
+            "{\"enabled\":true,\"allowExec\":true,\"port\":48767,\"token\":\"" + SourceApiToken +
+            "\",\"lastError\":\"source\"}");
+        WriteText(Path.Combine(root, "api", "audit.jsonl"), "source audit");
     }
 
     // ============ 核心场景：真窗口 + 真子进程 ============
@@ -252,6 +276,7 @@ internal static class Program
         if (!File.Exists(archivePath))
             throw new FileNotFoundException("备份文件不存在", archivePath);
         HashSet<string> includes = ReadArchiveIncludes(archivePath);
+        AssertArchivePreferenceSanitized(archivePath);
         Directory.CreateDirectory(targetRoot);
         BuildOldTarget(targetRoot);
 
@@ -345,6 +370,47 @@ internal static class Program
                     && settingsOnDisk.Screenshot.DelaySeconds == expectedSettings.Screenshot.DelaySeconds,
                     $"{settingsOnDisk.ShowRunIndicator}/{settingsOnDisk.Screenshot.DelaySeconds}");
 
+                // Share / AI 接入 / 本地接口：配置来自备份，令牌保留本机，本地资产不丢
+                Check("导入后 settings.json 的 Share 偏好来自备份",
+                    settingsOnDisk.Share?.Port == 45867
+                    && settingsOnDisk.Share.Inbound == ShareInbound.confirm
+                    && settingsOnDisk.Share.DeviceName == "导入共享名"
+                    && settingsOnDisk.Share.MaxUploadBytes == 123456789
+                    && settingsOnDisk.Share.RequireToken
+                    && settingsOnDisk.Share.Token == "0123456789abcdef",
+                    $"port={settingsOnDisk.Share?.Port} inbound={settingsOnDisk.Share?.Inbound} name={settingsOnDisk.Share?.DeviceName}");
+                object? shareOptions = GetStatic(Lt.GetType("LTools.Core.Share.ShareServer", true)!, "Options");
+                Check("导入后 ShareServer.Options 跟随新配置（重读时应用）",
+                    shareOptions != null
+                    && Convert.ToInt32(Prop(shareOptions, "Port")) == 45867
+                    && Prop(shareOptions, "Inbound")?.ToString() == "confirm"
+                    && Prop(shareOptions, "DeviceName")?.ToString() == "导入共享名"
+                    && Convert.ToInt64(Prop(shareOptions, "MaxUploadBytes")) == 123456789,
+                    $"port={Prop(shareOptions, "Port")} inbound={Prop(shareOptions, "Inbound")} name={Prop(shareOptions, "DeviceName")}");
+
+                Check("导入后 ai/mcp.json 偏好来自备份",
+                    AiPrefGet(targetRoot, "enabled") is true
+                    && AiPrefGet(targetRoot, "allowRealRun") is true
+                    && AiPrefGetInt(targetRoot, "port") == 48766,
+                    $"enabled={AiPrefGet(targetRoot, "enabled")} realRun={AiPrefGet(targetRoot, "allowRealRun")} port={AiPrefGetInt(targetRoot, "port")}");
+                Check("导入后 ai/mcp.json 保留本机令牌、不导出来源令牌",
+                    AiPrefGetText(targetRoot, "token") == OldAiToken
+                    && AiPrefGetText(targetRoot, "token") != SourceAiToken,
+                    AiPrefGetText(targetRoot, "token"));
+                Check("导入后保留本机 AI 知识包与审计（未导入备份源里的）",
+                    File.Exists(Path.Combine(targetRoot, "ai", "knowledge", "local.md"))
+                    && File.Exists(Path.Combine(targetRoot, "ai", "audit.log"))
+                    && !File.Exists(Path.Combine(targetRoot, "ai", "knowledge", "source.md")),
+                    "ai local/excluded files");
+                Check("导入后 api/api.json 偏好来自备份并保留本机令牌",
+                    ApiPrefGet(targetRoot, "enabled") is true
+                    && ApiPrefGet(targetRoot, "allowExec") is true
+                    && ApiPrefGetInt(targetRoot, "port") == 48767
+                    && ApiPrefGetText(targetRoot, "token") == OldApiToken
+                    && ApiPrefGetText(targetRoot, "token") != SourceApiToken
+                    && File.Exists(Path.Combine(targetRoot, "api", "audit.jsonl")),
+                    $"enabled={ApiPrefGet(targetRoot, "enabled")} allowExec={ApiPrefGet(targetRoot, "allowExec")} port={ApiPrefGetInt(targetRoot, "port")}");
+
                 // 真设置窗控件已刷新
                 var showIndicator = (CheckBox)settings.FindName("ShowRunIndicatorBox")!;
                 Check("导入后设置窗开关立即反映新配置", showIndicator.IsChecked == settingsOnDisk.ShowRunIndicator,
@@ -410,6 +476,24 @@ internal static class Program
                 Check("主进程 ReloadRuntime(reload) 后动作数已更新",
                     newMain.GetValueOrDefault("actions") == actions.ToString(),
                     newMain.GetValueOrDefault("actions") ?? "(missing)");
+                Check("主进程 ReloadRuntime(reload) 后 AI 接入配置已重读",
+                    newMain.GetValueOrDefault("aiEnabled") == "true"
+                    && newMain.GetValueOrDefault("aiAllowRealRun") == "true"
+                    && newMain.GetValueOrDefault("aiPort") == "48766",
+                    $"enabled={newMain.GetValueOrDefault("aiEnabled")} realRun={newMain.GetValueOrDefault("aiAllowRealRun")} port={newMain.GetValueOrDefault("aiPort")}");
+                Check("主进程 ReloadRuntime(reload) 后本地接口配置已重读",
+                    newMain.GetValueOrDefault("apiEnabled") == "true"
+                    && newMain.GetValueOrDefault("apiAllowExec") == "true"
+                    && newMain.GetValueOrDefault("apiPort") == "48767",
+                    $"enabled={newMain.GetValueOrDefault("apiEnabled")} exec={newMain.GetValueOrDefault("apiAllowExec")} port={newMain.GetValueOrDefault("apiPort")}");
+                Check("主进程 ReloadRuntime(reload) 后 MCP 服务按新端口重启",
+                    newMain.GetValueOrDefault("mcpRunning") == "true"
+                    && newMain.GetValueOrDefault("mcpRunningPort") == "48766",
+                    $"running={newMain.GetValueOrDefault("mcpRunning")} port={newMain.GetValueOrDefault("mcpRunningPort")}");
+                Check("主进程 ReloadRuntime(reload) 后本地接口服务按新端口重启",
+                    newMain.GetValueOrDefault("apiRunning") == "true"
+                    && newMain.GetValueOrDefault("apiRunningPort") == "48767",
+                    $"running={newMain.GetValueOrDefault("apiRunning")} port={newMain.GetValueOrDefault("apiRunningPort")}");
                 Check("主进程内存不再含旧场景",
                     !newMain.GetValueOrDefault("sceneNames", "").Contains("旧场景", StringComparison.Ordinal),
                     newMain.GetValueOrDefault("sceneNames"));
@@ -610,7 +694,7 @@ internal static class Program
         string configPath = Path.Combine(targetRoot, "LTools.json");
         CallStatic(configStore, "Initialize", configPath);
 
-        string oldFacts = Facts(panelLibrary, registry, saved: null);
+        string oldFacts = Facts(panelLibrary, registry, targetRoot, saved: null);
         File.WriteAllText(readyFile, oldFacts, new UTF8Encoding(false));
 
         var sw = Stopwatch.StartNew();
@@ -621,20 +705,42 @@ internal static class Program
         }
 
         CallStatic(configStore, "ReloadRuntime", "reload");
+        WaitForRestart(Lt.GetType("LTools.Core.Link.McpHost", true)!, "LastRestart", 20000);
+        WaitForRestart(Lt.GetType("LTools.Core.Link.ApiLinkHost", true)!, "LastRestart", 20000);
         bool saved = (bool)CallStatic(panelLibrary, "Save")!;
-        File.WriteAllText(doneFile, Facts(panelLibrary, registry, saved), new UTF8Encoding(false));
+        File.WriteAllText(doneFile, Facts(panelLibrary, registry, targetRoot, saved), new UTF8Encoding(false));
         return 0;
     }
 
-    private static string Facts(Type panelLibrary, Type registry, bool? saved)
+    private static void WaitForRestart(Type hostType, string property, int timeoutMs)
+    {
+        object? value = GetStatic(hostType, property);
+        if (value is not Task task) throw new InvalidOperationException(hostType.Name + "." + property + " 不是 Task");
+        if (!task.Wait(timeoutMs)) throw new TimeoutException("等待服务重启超时：" + hostType.Name);
+        if (task.IsFaulted) throw new InvalidOperationException("服务重启失败：" + hostType.Name, task.Exception);
+    }
+
+    private static string Facts(Type panelLibrary, Type registry, string root, bool? saved)
     {
         var panel = (PanelConfig)GetStatic(panelLibrary, "Current")!;
         var actions = ((IEnumerable<ActionDto>)GetStatic(registry, "All")!).ToList();
+        Type mcpServer = Lt.GetType("LTools.Core.Ai.McpServer", true)!;
+        Type apiHost = Lt.GetType("LTools.Features.Api.ApiHost", true)!;
         var sb = new StringBuilder();
         sb.AppendLine("scenes=" + panel.Global.Scenes.Count);
         sb.AppendLine("actions=" + actions.Count);
         sb.AppendLine("sceneNames=" + string.Join(",", panel.Global.Scenes.Select(s => s.Name)));
         sb.AppendLine("actionNames=" + string.Join(",", actions.Select(a => a.Name)));
+        sb.AppendLine("aiEnabled=" + (AiPrefGet(root, "enabled") == true ? "true" : "false"));
+        sb.AppendLine("aiAllowRealRun=" + (AiPrefGet(root, "allowRealRun") == true ? "true" : "false"));
+        sb.AppendLine("aiPort=" + AiPrefGetInt(root, "port"));
+        sb.AppendLine("apiEnabled=" + (ApiPrefGet(root, "enabled") == true ? "true" : "false"));
+        sb.AppendLine("apiAllowExec=" + (ApiPrefGet(root, "allowExec") == true ? "true" : "false"));
+        sb.AppendLine("apiPort=" + ApiPrefGetInt(root, "port"));
+        sb.AppendLine("mcpRunning=" + (Convert.ToBoolean(GetStatic(mcpServer, "IsRunning")) ? "true" : "false"));
+        sb.AppendLine("mcpRunningPort=" + Convert.ToInt32(GetStatic(mcpServer, "RunningPort")));
+        sb.AppendLine("apiRunning=" + (Convert.ToBoolean(GetStatic(apiHost, "IsRunning")) ? "true" : "false"));
+        sb.AppendLine("apiRunningPort=" + Convert.ToInt32(GetStatic(apiHost, "RunningPort")));
         if (saved != null) sb.AppendLine("saved=" + (saved.Value ? "true" : "false"));
         return sb.ToString();
     }
@@ -651,6 +757,8 @@ internal static class Program
             if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
             if (entry.FullName.Replace('\\', '/').EndsWith("worker.token", StringComparison.OrdinalIgnoreCase))
                 continue;
+            // AI / 本地接口偏好文件导入时合并本机令牌，按字段单独断言（见上方）
+            if (entry.FullName is "ai/mcp.json" or "api/api.json") continue;
             string path = Path.Combine(targetRoot, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
             files++;
             if (!File.Exists(path)) { missing++; continue; }
@@ -685,6 +793,82 @@ internal static class Program
                 Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
     }
 
+    private static void AssertArchivePreferenceSanitized(string archivePath)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(archivePath);
+        ZipArchiveEntry? ai = zip.GetEntry("ai/mcp.json");
+        ZipArchiveEntry? api = zip.GetEntry("api/api.json");
+        Check("备份包含 ai/mcp.json 偏好", ai != null);
+        Check("备份包含 api/api.json 偏好", api != null);
+        string aiText = ReadEntryText(ai);
+        string apiText = ReadEntryText(api);
+        Check("备份里的 AI 偏好不带令牌 / 最近错误",
+            !aiText.Contains("lt_", StringComparison.Ordinal)
+            && !aiText.Contains("token", StringComparison.OrdinalIgnoreCase)
+            && !aiText.Contains("lastError", StringComparison.OrdinalIgnoreCase)
+            && aiText.Contains("allowRealRun", StringComparison.OrdinalIgnoreCase),
+            aiText);
+        Check("备份里的本地接口偏好不带令牌 / 最近错误",
+            !apiText.Contains("la_", StringComparison.Ordinal)
+            && !apiText.Contains("token", StringComparison.OrdinalIgnoreCase)
+            && !apiText.Contains("lastError", StringComparison.OrdinalIgnoreCase)
+            && apiText.Contains("allowExec", StringComparison.OrdinalIgnoreCase),
+            apiText);
+        Check("知识包 / 审计 / 调试日志不进备份",
+            zip.Entries.All(e => !e.FullName.StartsWith("ai/knowledge", StringComparison.OrdinalIgnoreCase)
+                                 && !e.FullName.Equals("ai/audit.log", StringComparison.OrdinalIgnoreCase)
+                                 && !e.FullName.Equals("api/audit.jsonl", StringComparison.OrdinalIgnoreCase)),
+            string.Join(",", zip.Entries.Select(e => e.FullName).Where(n => n.StartsWith("ai/") || n.StartsWith("api/"))));
+    }
+
+    private static string ReadEntryText(ZipArchiveEntry? entry)
+    {
+        if (entry == null) return "";
+        using Stream stream = entry.Open();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private static bool? AiPrefGet(string root, string name) => PrefBool(root, "ai", "mcp.json", name);
+    private static bool? ApiPrefGet(string root, string name) => PrefBool(root, "api", "api.json", name);
+    private static int AiPrefGetInt(string root, string name) => PrefInt(root, "ai", "mcp.json", name);
+    private static int ApiPrefGetInt(string root, string name) => PrefInt(root, "api", "api.json", name);
+    private static string AiPrefGetText(string root, string name) => PrefText(root, "ai", "mcp.json", name);
+    private static string ApiPrefGetText(string root, string name) => PrefText(root, "api", "api.json", name);
+
+    private static JsonElement PrefElement(string root, string dir, string file)
+    {
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, dir, file), Encoding.UTF8));
+        return doc.RootElement.Clone();
+    }
+
+    private static bool? PrefBool(string root, string dir, string file, string name)
+    {
+        JsonElement rootEl = PrefElement(root, dir, file);
+        return rootEl.TryGetProperty(name, out JsonElement value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : null;
+    }
+
+    private static int PrefInt(string root, string dir, string file, string name)
+    {
+        JsonElement rootEl = PrefElement(root, dir, file);
+        return rootEl.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetInt32()
+            : -1;
+    }
+
+    private static string PrefText(string root, string dir, string file, string name)
+    {
+        JsonElement rootEl = PrefElement(root, dir, file);
+        return rootEl.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+    }
+
+    private static object? Prop(object? target, string name) =>
+        target?.GetType().GetProperty(name, Any)?.GetValue(target);
+
     private static HashSet<string> ReadArchiveIncludes(string archivePath)
     {
         using ZipArchive zip = ZipFile.OpenRead(archivePath);
@@ -708,6 +892,13 @@ internal static class Program
             ShowRunIndicator = true,
             Logging = new LogConfig { Enabled = true },
             Screenshot = new ScreenshotFile { DelaySeconds = 3 },
+            Share = new ShareOptions
+            {
+                Running = false,
+                Port = 45868,
+                Inbound = ShareInbound.allow,
+                DeviceName = "旧共享名",
+            },
         });
         WriteConfig(root, "ui.json", new UiStateFile { LastNavPage = "actions" });
         WriteConfig(root, "hotkeys.json", new HotkeyFile { SeedVersion = 1 });
@@ -749,6 +940,14 @@ internal static class Program
         WriteText(Path.Combine(root, "staging", "old-draft", "program.json"), "{}");
         WriteText(Path.Combine(root, "state", "old.txt"), "old");
         WriteText(Path.Combine(root, "state", "worker.token"), OldToken);
+        WriteText(Path.Combine(root, "ai", "mcp.json"),
+            "{\"enabled\":false,\"port\":48776,\"token\":\"" + OldAiToken +
+            "\",\"allowRealRun\":false}");
+        WriteText(Path.Combine(root, "ai", "knowledge", "local.md"), "local knowledge");
+        WriteText(Path.Combine(root, "ai", "audit.log"), "local audit");
+        WriteText(Path.Combine(root, "api", "api.json"),
+            "{\"enabled\":false,\"allowExec\":false,\"port\":48777,\"token\":\"" + OldApiToken + "\"}");
+        WriteText(Path.Combine(root, "api", "audit.jsonl"), "local audit");
         WriteText(Path.Combine(root, "subactions", "old.json"), "{}");
         WriteText(Path.Combine(root, "captures", "old", "old.txt"), "old");
         WriteText(Path.Combine(root, "pins", "old", "old.txt"), "old");

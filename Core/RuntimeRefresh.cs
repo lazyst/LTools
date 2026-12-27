@@ -1,6 +1,8 @@
 using System;
+using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
+using LTools.Features.Units.Data;
 
 namespace LTools.Core;
 
@@ -19,12 +21,19 @@ namespace LTools.Core;
 /// 漏一个的表现都是「设置里改了，另一个进程 / 下一次仍按旧值」，所以新增设置项时
 /// 它背后的缓存类必须在这里登记一行。
 /// </para>
+/// <para>
+/// 整份重读（<c>changedFile</c> 为空 / <c>reload</c>，如导入备份）还要作废 <c>state/</c> 背后的内存缓存：
+/// 参数记忆 / 跨动作状态 / 运行与触发历史 / 贴图前后序，否则导入后的文件读不到，下一次写入还会把旧值盖回去。
+/// </para>
 /// </remarks>
 internal static class RuntimeRefresh
 {
     /// <summary>按被写的域文件名作废缓存；<paramref name="changedFile"/> 为 null = 整份重读。</summary>
     public static void Invalidate(string? changedFile)
     {
+        if (string.IsNullOrEmpty(changedFile))
+            InvalidateDataCaches();
+
         if (Is(changedFile, "settings.json"))
         {
             // 截图 / 录屏那一整套「读一次就记住」的设置
@@ -63,6 +72,19 @@ internal static class RuntimeRefresh
             FloatingLibrary.Reload();
             FloatingManager.RefreshAll();
         }
+    }
+
+    /// <summary>
+    /// 整份数据换过（导入备份 / 重新加载）：作废 <c>state/</c> 文件背后的进程内缓存。
+    /// 导入方也会在替换完成后直接调一次，避免在 Reload 之前读到旧值。
+    /// </summary>
+    internal static void InvalidateDataCaches()
+    {
+        ActionParamMemory.Invalidate();
+        ActionStateStore.Invalidate();
+        RunHistory.Invalidate();
+        TriggerHistory.Invalidate();
+        PinStore.InvalidateOrder();
     }
 
     private static bool Is(string? name, string domainFile) =>

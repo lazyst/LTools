@@ -155,6 +155,9 @@ internal static class RunHistory
     /// <summary>当前记录（倒序快照）。界面只读展示用。</summary>
     public static IReadOnlyList<RunRecord> Load() => History.Load();
 
+    /// <summary>整份文件被外部替换（导入备份 / 重新加载）后丢掉内存副本。</summary>
+    public static void Invalidate() => History.Invalidate();
+
     /// <summary>
     /// 记一次运行（后台线程在 <c>AutomationRunner.RunCore</c> 的 finally 里调用）。
     /// 写不出来只记一条警告，绝不影响运行结果。

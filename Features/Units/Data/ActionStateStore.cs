@@ -84,6 +84,12 @@ internal static class ActionStateStore
         }
     }
 
+    /// <summary>清掉进程内缓存（导入备份 / 整份重载后下一次读盘取新表）。</summary>
+    public static void Invalidate()
+    {
+        lock (Gate) _values = null;
+    }
+
     private static Dictionary<string, Value> Load()
     {
         if (_values != null) return _values;

@@ -16,7 +16,7 @@
 | `RequireToken` / `Token` | 地址变为 `/s/<token>`；令牌为 16 位小写十六进制 |
 | `DeviceName` | 主机端临时昵称；空 = 使用机器名；最长 40 字符。仅用于显示来源，**不作为安全认证依据** |
 
-- 数据：`share/items.json`（主机「发送」清单）+ `share/received.json`（接收文件清单，记录 name / size / mtime / dir / 来源 client + 临时昵称 / receivedAt）+ `share/files/` + `inbox/`（默认的「接收目录」）。`share/` 不参与备份。
+- 数据：`share/items.json`（主机「发送」清单）+ `share/received.json`（接收清单，记录 name / size / mtime / dir / 来源 client + 临时昵称 / receivedAt）+ `share/files/` + `inbox/`（默认的「接收目录」）。`share/` 不参与备份；`Share` 偏好本身在 `configs/settings.json` 随完整备份，导入 / 重读时宿主经 `ShareServer.Apply` 同步（运行中且端口不变则原地热更新）；`SharePeerRegistry` 仅在内存，重启即清空。
 - `ShareStore.UseInbox` 是更换接收目录的唯一入口（`PartialDir` 随之切换）；界面「更改…」先经 `CheckInboxDir` 探测可写性。
 - **暴露范围**：浏览器列表与 `/api/raw/inbox/{name}` 只识别 `share/received.json` 中登记在当前 `InboxDir` 下且文件仍存在的条目；自定义目录内原有的其他文件既不会列出，也无法下载。首次建立清单时，仅将默认 `inbox/` 中既有文件登记为「未知连接端」（保留升级前已接收文件）；自定义目录首次建立清单不扫描目录。重名自动追加 ` (2)`。
 - 浏览器连接端的身份是持久 `clientId`（存入 localStorage）；请求携带 `X-Share-Client` 与临时昵称头 `X-Share-Device`（昵称按 UTF-8 经 `encodeURIComponent` 编码，HTTP 头仅允许 ASCII；主机解码后清洗）。原生 `<a download>` / `<img>` 导航无法带自定义头，改由页面 `rawUrl` 附带查询参数 `client`、`device`（`encodeURIComponent`，保留令牌参数 `k`）；主机优先请求头、其次查询参数，清洗与长度限制同请求头，仅用于显示、不作鉴权。

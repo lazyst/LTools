@@ -1,10 +1,14 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
+using LTools.Core.Api;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Units.Data;
 
 namespace LTools.Core.SelfTest;
 
@@ -16,6 +20,8 @@ internal static class BackupSuite
         cases.Add(new("backup", "完整备份：导出全部域 → 预检 → 导入还原配置/面板/动作/资产并保留当前链路令牌", FullRoundTrip));
         cases.Add(new("backup", "完整备份：导入失败按反序回滚，不留临时目录、导入备份组与半成品", ImportRollback));
         cases.Add(new("backup", "完整备份：配置不完整 / 旧格式坏包在预检被拒绝", InspectRejectsIncomplete));
+        cases.Add(new("backup", "AI 接入 / 本地接口偏好备份：脱敏导出、保留本机令牌、新环境生成令牌与坏包拒绝", AiApiPreferencesBackup));
+        cases.Add(new("backup", "导入备份：state 缓存（参数记忆 / 跨动作状态 / 历史 / 贴图前后序）随导入作废", ImportInvalidatesDataCaches));
         cases.Add(new("backup", "导入备份：统一目录归组、列表摘要与只保留最近 3 组（旧 .bak 不迁移）", ImportBackupLayoutAndPrune));
         cases.Add(new("backup", "导入备份：单个/全部删除、占用失败提示与路径越界校验", ImportBackupDeleteAndValidation));
         cases.Add(new("backup", "配置重读：reload 视为整份重读（含面板）", ReloadReasonFull));
@@ -36,11 +42,27 @@ internal static class BackupSuite
                 BackupService.Export(archive, includeResources: true, includeNotes: true);
             }
 
+            Dictionary<string, byte[]> sourceConfigs = ConfigBundle.DomainFiles
+                .ToDictionary(f => f, f => File.ReadAllBytes(Path.Combine(src, "configs", f)));
+
             Check.True(File.Exists(archive), "导出文件已生成");
             using (ZipArchive zip = ZipFile.OpenRead(archive))
             {
                 Check.True(zip.GetEntry("manifest.json") != null, "manifest.json 在包内");
                 Check.True(zip.GetEntry("configs/panel.json") != null, "包内有 configs/panel.json");
+                string[] expectedIncludes =
+                {
+                    "config", "ai", "api", "actions", "resources", "notes", "guides", "staging", "state",
+                    "subactions", "captures", "pins", "icons",
+                };
+                using (JsonDocument manifestDoc = JsonDocument.Parse(ReadZipText(zip, "manifest.json")))
+                {
+                    string[] actualIncludes = manifestDoc.RootElement.GetProperty("includes").EnumerateArray()
+                        .Select(e => e.GetString() ?? "").ToArray();
+                    Check.True(expectedIncludes.All(k => actualIncludes.Contains(k, StringComparer.OrdinalIgnoreCase))
+                               && actualIncludes.Length == expectedIncludes.Length,
+                        "manifest includes 覆盖全部备份域且无多余域：" + string.Join(",", actualIncludes));
+                }
                 Check.True(zip.GetEntry($"actions/{source.ActionIds[0]}/action.json") != null, "包内有动作目录");
                 Check.True(zip.GetEntry($"actions/{source.ActionIds[0]}/history/20260101-000000-000-abcdef12.json") != null,
                     "包内有动作历史");
@@ -54,6 +76,26 @@ internal static class BackupSuite
                 {
                     Check.True(zip.GetEntry(entry) != null, "包内包含 " + entry);
                 }
+
+                Check.True(zip.GetEntry("ai/mcp.json") != null, "包内有 ai/mcp.json 偏好");
+                Check.True(zip.GetEntry("api/api.json") != null, "包内有 api/api.json 偏好");
+                string aiBackupJson = ReadZipText(zip, "ai/mcp.json");
+                string apiBackupJson = ReadZipText(zip, "api/api.json");
+                Check.True(!aiBackupJson.Contains("lt_", StringComparison.Ordinal)
+                           && !aiBackupJson.Contains("token", StringComparison.OrdinalIgnoreCase)
+                           && !aiBackupJson.Contains("lastError", StringComparison.OrdinalIgnoreCase),
+                    "AI 备份只含偏好字段，不带令牌 / 最近错误");
+                Check.True(!apiBackupJson.Contains("la_", StringComparison.Ordinal)
+                           && !apiBackupJson.Contains("token", StringComparison.OrdinalIgnoreCase)
+                           && !apiBackupJson.Contains("lastError", StringComparison.OrdinalIgnoreCase),
+                    "本地接口备份只含偏好字段，不带令牌 / 最近错误");
+                AssertPreferenceKeys(aiBackupJson, "AI 接入", "enabled", "port", "allowRealRun");
+                AssertPreferenceKeys(apiBackupJson, "本地接口", "enabled", "port", "allowExec");
+                Check.True(zip.Entries.All(e => !e.FullName.StartsWith("ai/knowledge", StringComparison.OrdinalIgnoreCase)
+                                                && !e.FullName.Equals("ai/audit.log", StringComparison.OrdinalIgnoreCase)
+                                                && !e.FullName.Equals("ai/mcp-debug.log", StringComparison.OrdinalIgnoreCase)
+                                                && !e.FullName.Equals("api/audit.jsonl", StringComparison.OrdinalIgnoreCase)),
+                    "知识包 / 审计 / 调试日志不进备份");
 
                 Check.True(zip.Entries.All(e => !e.FullName.Contains("worker.token", StringComparison.OrdinalIgnoreCase)),
                     "本机链路令牌不进备份");
@@ -71,16 +113,35 @@ internal static class BackupSuite
                     Check.Equal(4, preview.SceneCount, "预检读到 4 个全局场景");
                     Check.Equal(5, preview.ActionCount, "预检读到 5 个动作");
                     Check.True(preview.IncludeConfig && preview.IncludeActions && preview.IncludeGuides
-                               && preview.IncludeCaptures && preview.IncludePins && preview.IncludeIcons,
-                        "预检声明全部应还原域");
+                               && preview.IncludeCaptures && preview.IncludePins && preview.IncludeIcons
+                               && preview.IncludeAi && preview.IncludeApi
+                               && preview.Manifest.HasAi && preview.Manifest.HasApi
+                               && preview.Manifest.HasGuides && preview.Manifest.HasCaptures
+                               && preview.Manifest.HasPins && preview.Manifest.HasIcons,
+                        "预检声明全部应还原域（含 AI / 本地接口偏好）");
 
                     BackupService.ImportResult result = BackupService.Import(preview);
                     Check.Equal(4, result.SceneCount, "导入结果报告 4 个全局场景");
                     Check.Equal(5, result.ActionCount, "导入结果报告 5 个动作");
                     Check.True(result.Timestamp.Length > 0, "导入结果带备份时间戳");
+                    foreach (string key in new[]
+                             {
+                                 "config", "ai", "api", "actions", "resources", "notes", "guides", "staging",
+                                 "state", "subactions", "captures", "pins", "icons",
+                             })
+                    {
+                        Check.True(result.Domains.Contains(key), "导入结果列出域：" + key);
+                    }
 
                     // 配置：七个域全部来自备份，未被 %TEMP%\configs 或旧默认顶替
                     Check.True(ConfigBundle.IsFullySplit(anchor), "导入后七个配置域齐全");
+                    foreach (string file in ConfigBundle.DomainFiles)
+                    {
+                        string restoredPath = Path.Combine(dst, "configs", file);
+                        Check.True(File.Exists(restoredPath), "导入后配置域存在：" + file);
+                        Check.True(sourceConfigs[file].AsSpan().SequenceEqual(File.ReadAllBytes(restoredPath)),
+                            "配置域字节级还原：" + file);
+                    }
                     AppConfig cfg = AppConfig.Load(anchor);
                     Check.False(cfg.LoadFailed, "导入后的配置可解析");
                     Check.Equal(5, cfg.Actions.Count, "导入后动作清单 5 个（配置聚合视图）");
@@ -127,6 +188,26 @@ internal static class BackupSuite
                     AssertRestoredDomain(dst, "pins", Path.Combine("assets", "pin1.png"));
                     AssertRestoredDomain(dst, "icons", "rocket-0123456789abcdef.png");
 
+                    // AI 接入 / 本地接口：偏好恢复，本机令牌保留（备份令牌不覆盖），本地知识包 / 审计保留
+                    AiSettings aiRestored = AiSettings.LoadStrict();
+                    Check.True(aiRestored.Enabled && aiRestored.AllowRealRun && aiRestored.Port == 18999,
+                        "AI 接入偏好（Enabled / AllowRealRun / Port）来自备份");
+                    Check.Equal("lt_" + new string('c', 64), aiRestored.Token, "导入保留本机 AI 令牌");
+                    Check.True(aiRestored.LastError == null, "导入不恢复 AI 最近错误");
+                    Check.Equal("local knowledge", File.ReadAllText(Path.Combine(dst, "ai", "knowledge", "local.md")),
+                        "导入保留本机 AI 知识包");
+                    Check.Equal("local audit", File.ReadAllText(Path.Combine(dst, "ai", "audit.log")),
+                        "导入保留本机 AI 审计");
+                    Check.False(File.Exists(Path.Combine(dst, "ai", "knowledge", "rules.md")),
+                        "备份里的 AI 知识包不导入");
+                    ApiSettings apiRestored = ApiSettings.LoadStrict();
+                    Check.True(apiRestored.Enabled && apiRestored.AllowExec && apiRestored.Port == 18998,
+                        "本地接口偏好（Enabled / AllowExec / Port）来自备份");
+                    Check.Equal("la_" + new string('d', 64), apiRestored.Token, "导入保留本机本地接口令牌");
+                    Check.True(apiRestored.LastError == null, "导入不恢复本地接口最近错误");
+                    Check.Equal("local audit", File.ReadAllText(Path.Combine(dst, "api", "audit.jsonl")),
+                        "导入保留本机本地接口审计");
+
                     Check.False(File.Exists(Path.Combine(dst, "resources", "OLD.txt")),
                         "旧资源目录内容被整体替换");
                     Check.False(Directory.Exists(Path.Combine(dst, "guides", "old-guide")),
@@ -143,7 +224,7 @@ internal static class BackupSuite
                     // 旧数据统一归组到 backups/import/<时间戳-短id>/<域文件夹>，数据根不再散落 .bak-*
                     string[] bakDomains =
                     {
-                        "configs", "actions", "resources", "速记", "guides", "staging", "state",
+                        "configs", "ai", "api", "actions", "resources", "速记", "guides", "staging", "state",
                         "subactions", "captures", "pins", "icons",
                     };
                     Check.True(result.BackupGroup.Length > 0, "导入结果带导入备份组名");
@@ -172,6 +253,8 @@ internal static class BackupSuite
                     foreach (string domain in bakDomains)
                         Check.True(listed[0].Domains.Contains(domain), $"列表摘要包含域：{domain}");
                     Check.Contains(listed[0].DomainsText, "配置", "域摘要显示中文名称");
+                    Check.Contains(listed[0].DomainsText, "AI 接入配置", "域摘要显示 AI 接入中文名");
+                    Check.Contains(listed[0].DomainsText, "本地接口配置", "域摘要显示本地接口中文名");
 
                     // 导入备份位于 backups/ 下，再次导出不得把它们打回 .ltbak
                     string afterArchive = Path.Combine(root, "after-import.ltbak");
@@ -226,6 +309,10 @@ internal static class BackupSuite
                 string oldGuide = File.ReadAllText(Path.Combine(dst, "guides", "old-guide", "old.txt"));
                 string oldCapture = File.ReadAllText(Path.Combine(dst, "captures", "old", "old.txt"));
                 string oldSub = File.ReadAllText(Path.Combine(dst, "state", "old.txt"));
+                string oldAi = File.ReadAllText(Path.Combine(dst, "ai", "mcp.json"));
+                string oldApi = File.ReadAllText(Path.Combine(dst, "api", "api.json"));
+                string oldAiKnowledge = File.ReadAllText(Path.Combine(dst, "ai", "knowledge", "local.md"));
+                string oldApiAudit = File.ReadAllText(Path.Combine(dst, "api", "audit.jsonl"));
 
                 BackupService.ImportPreview preview = BackupService.Inspect(archive);
                 try
@@ -252,6 +339,12 @@ internal static class BackupSuite
                 Check.Equal(oldCapture, File.ReadAllText(Path.Combine(dst, "captures", "old", "old.txt")),
                     "captures 已回滚");
                 Check.Equal(oldSub, File.ReadAllText(Path.Combine(dst, "state", "old.txt")), "state 已回滚");
+                Check.Equal(oldAi, File.ReadAllText(Path.Combine(dst, "ai", "mcp.json")), "ai 偏好已回滚");
+                Check.Equal(oldApi, File.ReadAllText(Path.Combine(dst, "api", "api.json")), "api 偏好已回滚");
+                Check.Equal(oldAiKnowledge, File.ReadAllText(Path.Combine(dst, "ai", "knowledge", "local.md")),
+                    "ai 本地知识包已回滚");
+                Check.Equal(oldApiAudit, File.ReadAllText(Path.Combine(dst, "api", "audit.jsonl")),
+                    "api 本地审计已回滚");
                 Check.Equal(0, Directory.GetDirectories(dst, "*.import-*").Length, "失败后没有遗留 .import-* 目录");
                 Check.Equal(0, Directory.GetDirectories(dst, "*.bak-*").Length, "回滚后没有残留 .bak-* 目录");
                 string importRoot = AppPaths.ImportBackupsDir;
@@ -432,6 +525,141 @@ internal static class BackupSuite
         Check.False(ConfigStore.IsFullReload("ui.json"), "单域文件名不当作整份重读");
     }
 
+    private static void AiApiPreferencesBackup()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-backup-selftest", Guid.NewGuid().ToString("N")[..8]);
+        string src = Path.Combine(root, "src");
+        string dst = Path.Combine(root, "dst");
+        string archive = Path.Combine(root, "full.ltbak");
+        try
+        {
+            using (AppPaths.UseDataRootForTests(src))
+            {
+                BuildSource(src);
+                BackupService.Export(archive, includeResources: false, includeNotes: false);
+            }
+
+            // 坏包：清单声明了 ai 但缺 ai/mcp.json，或偏好 JSON 损坏，都在预检拒绝
+            string missingAi = Path.Combine(root, "missing-ai.ltbak");
+            RewriteArchive(archive, missingAi, skipEntry: "ai/mcp.json");
+            InvalidDataException missingEx = Check.Throws<InvalidDataException>(
+                () => BackupService.Inspect(missingAi), "缺少 ai/mcp.json 的备份在预检被拒绝");
+            Check.Contains(missingEx.Message, "ai", "缺文件提示指出域");
+
+            string brokenAi = Path.Combine(root, "broken-ai.ltbak");
+            RewriteArchive(archive, brokenAi, replaceEntry: "ai/mcp.json", replacement: "{not-json");
+            InvalidDataException brokenEx = Check.Throws<InvalidDataException>(
+                () => BackupService.Inspect(brokenAi), "ai/mcp.json 损坏的备份在预检被拒绝");
+            Check.Contains(brokenEx.Message, "无法解析", "坏文件拒绝原因写明无法解析");
+
+            // 全新数据根：没有旧 ai/api 文件时生成新令牌，且不把本机状态文件（知识包 / 审计）带过来
+            Directory.CreateDirectory(dst);
+            using (AppPaths.UseDataRootForTests(dst))
+            {
+                BackupService.ImportPreview preview = BackupService.Inspect(archive);
+                try
+                {
+                    BackupService.ImportResult result = BackupService.Import(preview);
+                    Check.True(result.Domains.Contains("ai") && result.Domains.Contains("api"),
+                        "导入结果列出 ai / api 域");
+                }
+                finally
+                {
+                    BackupService.Cleanup(preview);
+                }
+
+                AiSettings ai = AiSettings.LoadStrict();
+                Check.True(ai.Enabled && ai.AllowRealRun && ai.Port == 18999,
+                    "全新数据根恢复 AI 接入偏好");
+                Check.True(ai.Token.StartsWith("lt_", StringComparison.Ordinal) && ai.Token.Length > 10,
+                    "全新数据根生成 AI 令牌");
+                Check.False(ai.Token.Contains(new string('a', 64), StringComparison.Ordinal),
+                    "不把备份里的 AI 令牌拷到新数据根");
+                ApiSettings api = ApiSettings.LoadStrict();
+                Check.True(api.Enabled && api.AllowExec && api.Port == 18998,
+                    "全新数据根恢复本地接口偏好");
+                Check.True(api.Token.StartsWith("la_", StringComparison.Ordinal) && api.Token.Length > 10,
+                    "全新数据根生成本地接口令牌");
+                Check.False(api.Token.Contains(new string('b', 64), StringComparison.Ordinal),
+                    "不把备份里的本地接口令牌拷到新数据根");
+                Check.False(File.Exists(Path.Combine(dst, "ai", "knowledge", "rules.md")),
+                    "AI 知识包不进备份也不导入");
+                Check.False(File.Exists(Path.Combine(dst, "ai", "audit.log")),
+                    "AI 审计不进备份也不导入");
+                Check.False(File.Exists(Path.Combine(dst, "api", "audit.jsonl")),
+                    "本地接口审计不进备份也不导入");
+            }
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    private static void ImportInvalidatesDataCaches()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-backup-selftest", Guid.NewGuid().ToString("N")[..8]);
+        string src = Path.Combine(root, "src");
+        string dst = Path.Combine(root, "dst");
+        string archive = Path.Combine(root, "full.ltbak");
+        try
+        {
+            using (AppPaths.UseDataRootForTests(src))
+            {
+                BuildSource(src);
+                WriteText(Path.Combine(src, "state", "values.json"), "{\"k\":\"imported\"}");
+                WriteText(Path.Combine(src, "state", "action-params.json"),
+                    "{\"act-cache\":{\"x\":\"imported\"}}");
+                BackupService.Export(archive, includeResources: true, includeNotes: true);
+            }
+
+            // JsonlHistory 直接换文件后 Invalidate 应重新读盘
+            string histPath = Path.Combine(root, "history.jsonl");
+            File.WriteAllLines(histPath, new[] { "\"old-record\"" }, new UTF8Encoding(false));
+            var history = new JsonlHistory<string>(histPath, 10, "Test", "测试历史");
+            Check.Equal("old-record", history.Load().FirstOrDefault(), "JsonlHistory 首次读盘");
+            File.WriteAllLines(histPath, new[] { "\"imported-record\"" }, new UTF8Encoding(false));
+            history.Invalidate();
+            Check.Equal("imported-record", history.Load().FirstOrDefault(), "JsonlHistory.Invalidate 后重读新文件");
+
+            ActionStateStore.Invalidate();
+            ActionParamMemory.Invalidate();
+            using (AppPaths.UseDataRootForTests(dst))
+            {
+                BuildOldTarget(dst, blockPins: false);
+                WriteText(Path.Combine(dst, "state", "values.json"), "{\"k\":\"old\"}");
+                WriteText(Path.Combine(dst, "state", "action-params.json"),
+                    "{\"act-cache\":{\"x\":\"old\"}}");
+
+                Check.True(ActionStateStore.TryGet("k", out Value oldState),
+                    "导入前读取旧跨动作状态");
+                Check.Equal("old", oldState.AsText(), "导入前缓存是旧跨动作状态");
+                Check.Equal("old", ActionParamMemory.For("act-cache")["x"].AsText(),
+                    "导入前缓存是旧参数记忆");
+
+                BackupService.ImportPreview preview = BackupService.Inspect(archive);
+                try
+                {
+                    BackupService.Import(preview);
+                }
+                finally
+                {
+                    BackupService.Cleanup(preview);
+                }
+
+                Check.True(ActionStateStore.TryGet("k", out Value newState),
+                    "导入后读取跨动作状态");
+                Check.Equal("imported", newState.AsText(), "导入后缓存作废，读到备份里的跨动作状态");
+                Check.Equal("imported", ActionParamMemory.For("act-cache")["x"].AsText(),
+                    "导入后缓存作废，读到备份里的参数记忆");
+            }
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     // ============ 夹具 ============
 
     private sealed record SourceFixture(List<string> ActionIds);
@@ -551,6 +779,17 @@ internal static class BackupSuite
         WriteBytes(Path.Combine(root, "pins", "assets", "pin1.png"), new byte[] { 4, 5, 6 });
         WriteBytes(Path.Combine(root, "icons", "rocket-0123456789abcdef.png"), new byte[] { 137, 80, 78, 71 });
 
+        WriteText(Path.Combine(root, "ai", "mcp.json"),
+            "{\"enabled\":true,\"port\":18999,\"token\":\"lt_" + new string('a', 64) +
+            "\",\"allowRealRun\":true,\"lastError\":\"旧错误\"}");
+        WriteText(Path.Combine(root, "ai", "knowledge", "rules.md"), "source knowledge");
+        WriteText(Path.Combine(root, "ai", "audit.log"), "source audit");
+        WriteText(Path.Combine(root, "ai", "mcp-debug.log"), "source debug");
+        WriteText(Path.Combine(root, "api", "api.json"),
+            "{\"enabled\":true,\"allowExec\":true,\"port\":18998,\"token\":\"la_" + new string('b', 64) +
+            "\",\"lastError\":\"旧错误\"}");
+        WriteText(Path.Combine(root, "api", "audit.jsonl"), "source audit");
+
         return new SourceFixture(actionIds);
     }
 
@@ -612,6 +851,14 @@ internal static class BackupSuite
         WriteText(Path.Combine(root, "captures", "old", "old.txt"), "old-capture");
         WriteText(Path.Combine(root, "state", "old.txt"), "old-state");
         WriteText(Path.Combine(root, "state", "worker.token"), new string('b', 32));
+        WriteText(Path.Combine(root, "ai", "mcp.json"),
+            "{\"enabled\":false,\"port\":18766,\"token\":\"lt_" + new string('c', 64) +
+            "\",\"allowRealRun\":false}");
+        WriteText(Path.Combine(root, "ai", "knowledge", "local.md"), "local knowledge");
+        WriteText(Path.Combine(root, "ai", "audit.log"), "local audit");
+        WriteText(Path.Combine(root, "api", "api.json"),
+            "{\"enabled\":false,\"allowExec\":false,\"port\":18767,\"token\":\"la_" + new string('d', 64) + "\"}");
+        WriteText(Path.Combine(root, "api", "audit.jsonl"), "local audit");
         if (blockPins)
             WriteText(Path.Combine(root, "pins"), "blocker");
         else
@@ -623,6 +870,47 @@ internal static class BackupSuite
         string path = Path.Combine(root, domain, relativeFile);
         Check.True(File.Exists(path), $"{domain} 已还原（{relativeFile}）");
         Check.True(File.Exists(Path.Combine(root, domain, "OLD.txt")) == false, $"{domain} 旧标记已移除");
+    }
+
+    private static void AssertPreferenceKeys(string json, string label, params string[] expectedKeys)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        string[] actual = doc.RootElement.EnumerateObject().Select(p => p.Name).ToArray();
+        Check.True(actual.Length == expectedKeys.Length
+                   && expectedKeys.All(k => actual.Contains(k, StringComparer.Ordinal)),
+            $"{label} 备份 JSON 只含偏好字段：" + string.Join(",", actual));
+    }
+
+    private static string ReadZipText(ZipArchive zip, string entryName)
+    {
+        ZipArchiveEntry entry = zip.GetEntry(entryName)
+            ?? throw new InvalidDataException("备份缺少 " + entryName);
+        using Stream stream = entry.Open();
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private static void RewriteArchive(string source, string dest,
+        string? skipEntry = null, string? replaceEntry = null, string? replacement = null)
+    {
+        using ZipArchive from = ZipFile.OpenRead(source);
+        using ZipArchive to = ZipFile.Open(dest, ZipArchiveMode.Create);
+        foreach (ZipArchiveEntry entry in from.Entries)
+        {
+            if (skipEntry != null && string.Equals(entry.FullName, skipEntry, StringComparison.OrdinalIgnoreCase))
+                continue;
+            ZipArchiveEntry copy = to.CreateEntry(entry.FullName);
+            using Stream output = copy.Open();
+            if (replaceEntry != null
+                && string.Equals(entry.FullName, replaceEntry, StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(replacement ?? "");
+                output.Write(bytes, 0, bytes.Length);
+                continue;
+            }
+            using Stream input = entry.Open();
+            input.CopyTo(output);
+        }
     }
 
     private static void WriteText(string path, string content)

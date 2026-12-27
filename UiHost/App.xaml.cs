@@ -491,6 +491,13 @@ public partial class App : Application
         {
             try { ConfigStore.InitializeReadOnly(ConfigLocator.FindPath()); }
             catch (Exception ex) { AppLog.Warn("UiHost", $"刷新配置失败：{ex.Message}"); }
+            try
+            {
+                // settings.json 整份换过时共享偏好也在里面：服务实例跟着重启 / 原地切换。
+                ShareOptions target = (ConfigBundle.ReadSettings(ConfigLocator.FindPath()).Share ?? new ShareOptions()).Normalized();
+                if (!ShareServer.Options.SameAs(target)) ShareServer.Apply(target);
+            }
+            catch (Exception ex) { AppLog.Warn("UiHost", $"刷新共享设置失败：{ex.Message}"); }
 
             // 快照要先拉：悬浮状态在它里面，而右键菜单是**重建面板时**一并建好的（后拉就晚了一拍）。
             await PullSnapshotAsync();
@@ -499,7 +506,10 @@ public partial class App : Application
             {
                 // 速记 / 贴图也可能整份被换过（导入备份）：只刷**已经开着**的窗口，没开就不建。
                 Features.QuickNote.Refresh();
+                Features.QuickNote.RefreshAfterImport();
                 Features.CapturePro.CapturePinManager.RefreshRecognition();
+                Features.CapturePro.PinStore.NotifyChanged();
+                Features.CapturePro.CaptureCatalog.NotifyChanged();
                 Features.SuperPanel.Refresh();
                 Features.ConfigHelper.RefreshOpen();
             });

@@ -73,6 +73,16 @@ internal sealed class JsonlHistory<T> where T : class
         }
     }
 
+    /// <summary>文件在外部被整份替换（导入备份 / 重新加载）后丢掉内存副本，下次读盘重载。</summary>
+    public void Invalidate()
+    {
+        lock (_gate)
+        {
+            _items.Clear();
+            _loaded = false;
+        }
+    }
+
     private void EnsureLoaded()
     {
         if (_loaded) return;

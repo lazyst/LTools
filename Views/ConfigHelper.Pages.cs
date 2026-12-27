@@ -72,6 +72,7 @@ public partial class ConfigHelperWindow
         if (_pageTrash != null) _pageTrash.Reload();
         if (_pageTray != null) _pageTray.Reload();
         if (_pageTriggers != null) _pageTriggers.Reload();
+        if (_pageGuides != null) _pageGuides.Reload();
         // 截图 Pro 的设置可能被覆盖层 / 录屏面板 / 颜色预设窗改过：正停在这一组就同步显示值
         if (NavFamilyOf(_currentNav) == FamilyCapture)
         {

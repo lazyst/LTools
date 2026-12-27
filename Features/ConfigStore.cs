@@ -7,6 +7,7 @@ using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Link;
+using LTools.Core.Share;
 using LTools.Core.Storage;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -77,6 +78,7 @@ internal static class ConfigStore
             // 执行器内存里，所以这边读进来是空的，`SavePreferences` 照常能写。
             FloatingLibrary.Initialize(configPath);
             SubActionStore.Invalidate();   // 导入备份会整份换掉 subactions/（编辑器在宿主里读）
+            RuntimeRefresh.Invalidate(null); // 整份重读：截图 / 录屏设置与 state 缓存一并作废
             ReadOnly = true;
         }
     }
@@ -137,7 +139,20 @@ internal static class ConfigStore
 
         // 谁是写者，就通知另一边重读：宿主写完让执行器刷新运行期状态，
         // 执行器整份换过（导入备份 / 重新加载）让宿主的只读副本作废。
-        if (AppRole.IsUiHost) ConfigChangedBridge.Notify(ReloadReason);
+        if (AppRole.IsUiHost)
+        {
+            // 共享服务在宿主里：整份重读（导入备份 / 重新加载）要把 settings.json 的 Share 段同步进服务实例。
+            try
+            {
+                ShareOptions target = (cfg.Share ?? new ShareOptions()).Normalized();
+                if (!ShareServer.Options.SameAs(target)) ShareServer.Apply(target);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Config", $"重读后应用共享设置失败：{ex.Message}");
+            }
+            ConfigChangedBridge.Notify(ReloadReason);
+        }
         else ConfigReloadBridge.Notify();
     }
 
@@ -186,6 +201,13 @@ internal static class ConfigStore
 
         // 截图 / 录屏 / 悬浮工具条那些「读一次就记住」的设置：执行器这边也要跟着换。
         RuntimeRefresh.Invalidate(full ? null : changedFile);
+
+        // 导入备份 / 整份重读会换掉 ai/mcp.json 与 api/api.json：按新配置重启本机两个服务（执行器专属）。
+        if (full && !AppRole.IsUiHost)
+        {
+            McpHost.RequestRestart();
+            ApiLinkHost.RequestRestart();
+        }
 
         NotifyChanged();
     }

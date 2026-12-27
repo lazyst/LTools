@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Share;
 using LTools.Features;
 using LTools.Features.Panel;
 
@@ -84,7 +85,22 @@ internal static class DataHost
         try
         {
             if (Same(name, "settings.json"))
-                AppState.ApplySettings(SettingsStore.Read(ConfigStore.ConfigPath));
+            {
+                SettingsFile settings = SettingsStore.Read(ConfigStore.ConfigPath);
+                AppState.ApplySettings(settings);
+                if (AppRole.IsUiHost)
+                {
+                    try
+                    {
+                        ShareOptions target = (settings.Share ?? new ShareOptions()).Normalized();
+                        if (!ShareServer.Options.SameAs(target)) ShareServer.Apply(target);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Warn("Data", $"同步共享运行状态失败：{ex.Message}");
+                    }
+                }
+            }
             else if (Same(name, "panel.json"))
             {
                 AppState.ApplySuperPanel(PanelStore.Read(ConfigStore.ConfigPath).SuperPanel);

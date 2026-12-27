@@ -396,7 +396,10 @@ public partial class ConfigHelperWindow
         // 面板 / 速记 / 贴图窗口立刻跟着新数据刷新；不等用户重开
         Features.SuperPanel.Refresh();
         Features.QuickNote.Refresh();
+        Features.QuickNote.RefreshAfterImport();
         Features.CapturePro.CapturePinManager.RefreshRecognition();
+        Features.CapturePro.PinStore.NotifyChanged();
+        Features.CapturePro.CaptureCatalog.NotifyChanged();
         RefreshImportBackupList();
         await Task.CompletedTask;
     }
@@ -415,6 +418,8 @@ public partial class ConfigHelperWindow
         if (preview.IncludeCaptures) parts.Add("采集历史");
         if (preview.IncludePins) parts.Add("贴图历史");
         if (preview.IncludeIcons) parts.Add("自定义图标");
+        if (preview.IncludeAi) parts.Add("AI 接入配置");
+        if (preview.IncludeApi) parts.Add("本地接口配置");
         return string.Join("、", parts);
     }
 

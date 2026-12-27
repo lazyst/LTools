@@ -15,7 +15,8 @@ namespace LTools.Core.Api;
 /// </para>
 /// <para>
 /// 令牌明文 + 文件 ACL：这个双进程模型里提权可能换管理员账户，DPAPI(CurrentUser) 会让宿主解不开。
-/// 日志 / 状态回执一律打码；<c>api/</c> 永不进备份。
+/// 日志 / 状态回执一律打码；完整备份只导出偏好字段（<see cref="Enabled"/> / <see cref="AllowExec"/> / <see cref="Port"/>），
+/// 令牌、<see cref="LastError"/> 与 <c>audit.jsonl</c> 永不进备份；导入保留本机令牌（缺失或读坏时生成新令牌）。
 /// </para>
 /// </remarks>
 internal sealed class ApiSettings
@@ -96,11 +97,70 @@ internal sealed class ApiSettings
     {
         lock (Gate)
         {
-            string path = PathOnDisk;
-            AtomicFile.WriteJson(path, this, Json);
+            AtomicFile.WriteJson(PathOnDisk, this, Json);
             // 原子写会换成 .tmp 继承来的新文件，收紧后的 ACL 不会跟过来，每次写完都得重设。
-            ApiAcl.Protect(path);
+            ApiAcl.Protect(PathOnDisk);
         }
+    }
+
+    /// <summary>写到指定路径（原子替换；导入备份合并阶段写进临时目录用）。</summary>
+    internal void SaveTo(string path)
+    {
+        lock (Gate)
+        {
+            AtomicFile.WriteJson(path, this, Json);
+        }
+    }
+
+    /// <summary>
+    /// 严格只读 <c>api/api.json</c>：文件不存在返回默认实例（不生成令牌、不写盘）；
+    /// 存在但无法解析时抛 <see cref="InvalidOperationException"/>。
+    /// </summary>
+    internal static ApiSettings LoadStrict()
+    {
+        lock (Gate)
+        {
+            string path = PathOnDisk;
+            if (!File.Exists(path)) return new ApiSettings { Token = "" };
+            try
+            {
+                return ParseJson(File.ReadAllText(path, Encoding.UTF8));
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("配置文件无法解析：" + path, ex);
+            }
+        }
+    }
+
+    /// <summary>按磁盘 JSON 形状解析（不生成令牌、不写盘；端口归一）。</summary>
+    internal static ApiSettings ParseJson(string json)
+    {
+        ApiSettings parsed = JsonSerializer.Deserialize<ApiSettings>(json, Json)
+                             ?? throw new InvalidDataException("解析结果为空");
+        parsed.Port = NormalizePort(parsed.Port);
+        return parsed;
+    }
+
+    /// <summary>备份里的本地接口偏好（只保留开关 / 允许执行 / 端口，令牌与错误字段清空）。</summary>
+    internal static ApiSettings ParseBackupJson(string json)
+    {
+        ApiSettings parsed = ParseJson(json);
+        parsed.Token = "";
+        parsed.LastError = null;
+        return parsed;
+    }
+
+    /// <summary>导出到备份时只写偏好字段，不带令牌与最近错误。</summary>
+    internal string ToBackupJson()
+    {
+        var view = new Dictionary<string, object?>
+        {
+            ["enabled"] = Enabled,
+            ["port"] = NormalizePort(Port),
+            ["allowExec"] = AllowExec,
+        };
+        return JsonSerializer.Serialize(view, Json);
     }
 
     public string ResetToken()

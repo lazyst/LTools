@@ -49,6 +49,14 @@ internal static class QuickNote
         if (_form != null) _form.ReloadFromRepository();
     }
 
+    /// <summary>导入备份后把 <c>ui.json</c> 里的速记置顶 / 上次分类同步到已打开窗口。</summary>
+    public static void RefreshAfterImport()
+    {
+        if (_form == null) return;
+        _form.ApplyTopmost(ReadTopmost());
+        _form.ApplyCategory(ReadCategory());
+    }
+
     /// <summary>
     /// 宿主刚替脚本 / 动作单元写过一篇速记（新建、改、换分类、删）：通知已打开的窗口跟上。
     /// </summary>

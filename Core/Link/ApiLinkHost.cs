@@ -70,7 +70,15 @@ internal static class ApiLinkHost
         return Status();
     }
 
-    private static void Restart() => _ = Task.Run(ApiHost.Apply);
+    private static volatile Task _lastRestart = Task.CompletedTask;
+
+    /// <summary>最近一次后台重启任务（自测 / 冒烟等它读完配置再还原测试文件）。</summary>
+    internal static Task LastRestart => _lastRestart;
+
+    /// <summary>配置被整份替换（导入备份 / 重新加载）后请求后台重启，与设置保存同一路径。</summary>
+    internal static void RequestRestart() => Restart();
+
+    private static void Restart() => _lastRestart = Task.Run(ApiHost.Apply);
 
     private static LinkMessage Apply(LinkMessage request)
     {

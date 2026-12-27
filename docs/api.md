@@ -18,7 +18,7 @@
 | `port` | 18767 | 避开 MCP 18766 / Quicker 18765 |
 | `token` | `la_…` | 首次读取自动生成；只显示打码，可重置 |
 
-`api/` **永不进备份**（见 [storage.md](storage.md)）：令牌进备份等于交出管理员动作执行权。令牌存明文 + 文件 ACL，
+`api/` 的令牌、审计与 `lastError` **永不进备份**（见 [storage.md](storage.md)）：令牌进备份等于交出管理员动作执行权。完整备份只在包内 `api/api.json` 携带偏好字段（`enabled` / `allowExec` / `port`），导入保留本机令牌（缺失或读坏时生成新令牌）与本地 `audit.jsonl`，写回备份偏好，并按新开关 / 端口重启本地接口服务。令牌存明文 + 文件 ACL，
 不提 DPAPI——提权可能换管理员账户，DPAPI(CurrentUser) 会让宿主解不开。
 
 ## 2. 认证

@@ -228,6 +228,9 @@ internal static class CaptureCatalog
     /// <summary>目录 / 条目变了（新增、回填文字、删除、清空）：窗口据此刷新列表。</summary>
     public static event Action? Changed;
 
+    /// <summary>外部整份替换了 <c>captures/</c>（导入备份）后提醒已经打开的采集历史窗口重读。</summary>
+    public static void NotifyChanged() => Changed?.Invoke();
+
     public static string Root => AppPaths.CapturesDir;
 
     public static string AssetsDir => Path.Combine(Root, "assets");

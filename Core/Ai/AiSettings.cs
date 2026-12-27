@@ -24,6 +24,10 @@ namespace LTools.Core.Ai;
 /// <para>
 /// 令牌只存本机、设置页可复制 / 重置、日志与 <c>health</c> 回执里永远打码。
 /// </para>
+/// <para>
+/// 完整备份只在包内 <c>ai/mcp.json</c> 导出偏好字段（<see cref="Enabled"/> / <see cref="Port"/> / <see cref="AllowRealRun"/>）：
+/// 令牌、<see cref="LastError"/>、知识包、审计与调试日志都不进备份；导入时保留本机令牌（缺失或读坏时生成新令牌）。
+/// </para>
 /// </remarks>
 internal sealed class AiSettings
 {
@@ -185,12 +189,45 @@ internal sealed class AiSettings
     }
 
     /// <summary>写回配置（原子替换）。</summary>
-    public void Save()
+    public void Save() => SaveTo(PathOnDisk);
+
+    /// <summary>写到指定路径（原子替换；导入备份合并阶段写进临时目录用）。</summary>
+    internal void SaveTo(string path)
     {
         lock (Gate)
         {
-            AtomicFile.WriteJson(PathOnDisk, this, Json);
+            AtomicFile.WriteJson(path, this, Json);
         }
+    }
+
+    /// <summary>按磁盘 JSON 形状解析（不生成令牌、不写盘；端口归一）。</summary>
+    internal static AiSettings ParseJson(string json)
+    {
+        AiSettings parsed = JsonSerializer.Deserialize<AiSettings>(json, Json)
+                            ?? throw new InvalidDataException("解析结果为空");
+        parsed.Port = NormalizePort(parsed.Port);
+        return parsed;
+    }
+
+    /// <summary>备份里的 AI 接入偏好（只保留开关 / 端口 / 真跑，令牌与错误字段清空）。</summary>
+    internal static AiSettings ParseBackupJson(string json)
+    {
+        AiSettings parsed = ParseJson(json);
+        parsed.Token = "";
+        parsed.LastError = null;
+        return parsed;
+    }
+
+    /// <summary>导出到备份时只写偏好字段，不带令牌与最近错误。</summary>
+    internal string ToBackupJson()
+    {
+        var view = new Dictionary<string, object?>
+        {
+            ["enabled"] = Enabled,
+            ["port"] = NormalizePort(Port),
+            ["allowRealRun"] = AllowRealRun,
+        };
+        return JsonSerializer.Serialize(view, Json);
     }
 
     /// <summary>设置页「重置令牌」。</summary>

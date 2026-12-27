@@ -12,6 +12,7 @@
   （正式动作 / 草稿试运行 / 键鼠 / 浏览器 / 只读执行 / HTTP 试探 / 命令 / 脚本）。
 - `Port`（默认 18766，避开 Quicker 的 18765）。
 - `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
+- 完整备份（`.ltbak`）只把偏好字段（`enabled` / `port` / `allowRealRun`）脱敏导出到包内 `ai/mcp.json`；令牌、`lastError`、知识包、审计与 `mcp-debug.log` 不进备份。导入保留本机令牌（缺失或读坏时生成新令牌）与本机知识包 / 审计，写回备份偏好，并按新开关 / 端口重启 MCP 服务（详见 [storage.md](storage.md)）。
 - 只有这两个开关，没有「审批模式」：边界是「没有直接改正式动作内容的文本 / JSON 写工具；草稿经 `staging_adopt`（先 save；replace 需来源未改）或用户点采纳写入；设置写入经域校验、失败不落盘」，草稿可丢弃；真实执行必须由用户显式允许。
 - 设置域读写（`settings / ui / hotkeys / panel / floating / macros / triggers / ai` 八域）与草稿采纳随 MCP 服务启用直接可用；暂无第三个权限开关。`AllowRealRun` 只把关真跑类工具，不拦配置读写与采纳（全量校验 + 来源哈希仍在）。写 `ai` 域也只能改 `enabled / port`，`allowRealRun / token` 只读（`token` 仅在设置页重置）。
 

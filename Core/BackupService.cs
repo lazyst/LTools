@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Core.Api;
 using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.CapturePro;
@@ -19,11 +20,13 @@ namespace LTools.Core;
 /// <summary>
 /// 配置备份（导出 / 导入 .ltbak）：一个 zip 同时打包 <c>configs/</c>（分域配置）+ 动作目录 <c>actions/</c>
 /// （动作体与它自己的模板图）+ <c>subactions/</c> + <c>resources/</c> + <c>速记/</c> + <c>guides/</c> +
-/// <c>staging/</c> + <c>state/</c> + <c>captures/</c> + <c>pins/</c> + <c>icons/</c>。
+/// <c>staging/</c> + <c>state/</c> + <c>captures/</c> + <c>pins/</c> + <c>icons/</c>，以及只含偏好字段的
+/// <c>ai/mcp.json</c> 与 <c>api/api.json</c>（令牌 / 审计 / 知识包不进包，导入时保留本机令牌与本地文件）。
 /// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
-/// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>api/</c>、<c>logs/</c>、<c>trash/</c> 这类运行数据永远不进备份。
+/// 也只声明实际打进包里的域；<c>cache/</c>、<c>logs/</c>、<c>trash/</c>、<c>share/</c> 这类运行数据永远不进备份。
 /// 导入为整体替换（仅替换备份包含的项），先将所有新目录复制到同卷临时目录并校验，再逐个原子换入；
 /// 旧数据按次归组移入 <c>backups/import/时间戳-短id/</c>，任一步失败按反序回滚；成功后每组只保留最近 3 组。
+/// 导入后清掉进程内状态缓存（参数记忆 / 跨动作状态 / 运行与触发历史 / 贴图前后序），并通知宿主刷新资产窗口。
 /// 导入前由 <see cref="Inspect"/> 扫描可执行文件并列出引用 <c>resources</c> 的动作，
 /// 交给调用方弹警告——导入备份等于可能以管理员权限运行外来脚本。
 /// 另有 <see cref="ExportAction"/>：只打包一个动作目录（<c>.ltact</c>）。
@@ -46,10 +49,18 @@ internal static class BackupService
     private const string ImportBackupMetaFile = "info.json";
     private const int ImportBackupsToKeep = 3;
 
+    /// <summary>只备份偏好字段的本机服务配置域（导出脱敏、导入保留本机令牌与本地知识包/审计）。</summary>
+    private const string AiDomain = "ai";
+    private const string ApiDomain = "api";
+    private const string AiPrefsFile = "mcp.json";
+    private const string ApiPrefsFile = "api.json";
+
     /// <summary>旧备份目录名（被替换域在数据根下的文件夹名）→ 界面上显示的中文域名称。</summary>
     private static readonly Dictionary<string, string> ImportDomainLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         ["configs"] = "配置",
+        ["ai"] = "AI 接入配置",
+        ["api"] = "本地接口配置",
         ["actions"] = "动作",
         ["resources"] = "资源目录",
         ["速记"] = "速记",
@@ -65,7 +76,7 @@ internal static class BackupService
     /// <summary>导入备份摘要里域的展示顺序（配置 / 动作在前，未知目录排最后）。</summary>
     private static readonly string[] ImportDomainOrder =
     {
-        "configs", "actions", "resources", "速记", "guides", "staging", "state",
+        "configs", "ai", "api", "actions", "resources", "速记", "guides", "staging", "state",
         "subactions", "captures", "pins", "icons",
     };
 
@@ -127,7 +138,9 @@ internal static class BackupService
     /// <remarks>
     /// <b>目录白名单</b>：能进备份的目录只来自这张表（见 <see cref="BuildPlan"/>），
     /// 新增一类要备份的目录就在这里加一行——导出、体积估算、manifest 声明自动跟上，
-    /// 不需要再改三处。表里没列的目录（<c>cache/</c>、<c>ai/</c>、<c>logs/</c>…）永远不进备份。
+    /// 不需要再改三处。表里没列的目录（<c>cache/</c>、<c>logs/</c>、<c>share/</c>…）永远不进备份；
+    /// <c>ai/</c> 与 <c>api/</c> 只导出整理过的偏好字段（<c>mcp.json</c> / <c>api.json</c>），
+    /// 令牌、审计、知识包与日志不随域目录整份打包。
     /// </remarks>
     private sealed record BackupDomain(string Key, string Entry, string Dir);
 
@@ -155,6 +168,12 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
         public bool HasIcons { get; init; }
+
+        /// <summary>备份里带了 <c>ai/mcp.json</c> AI 接入偏好（不含令牌）。</summary>
+        public bool HasAi { get; init; }
+
+        /// <summary>备份里带了 <c>api/api.json</c> 本地接口偏好（不含令牌）。</summary>
+        public bool HasApi { get; init; }
 
         public bool HasGuides { get; init; }
         public bool HasCaptures { get; init; }
@@ -187,6 +206,12 @@ internal static class BackupService
 
         /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
         public bool IncludeIcons { get; init; }
+
+        /// <summary>备份里带了 <c>ai/</c> AI 接入偏好。</summary>
+        public bool IncludeAi { get; init; }
+
+        /// <summary>备份里带了 <c>api/</c> 本地接口偏好。</summary>
+        public bool IncludeApi { get; init; }
 
         public bool IncludeGuides { get; init; }
         public bool IncludeCaptures { get; init; }
@@ -247,7 +272,7 @@ internal static class BackupService
     {
         var plan = BuildPlan(includeResources, includeNotes);
         long total = DirSize(plan.ConfigDir);
-        foreach (var domain in plan.Domains) total += DirSize(domain.Dir);
+        foreach (var domain in plan.Domains) total += DomainSize(domain);
         return total;
     }
 
@@ -262,6 +287,11 @@ internal static class BackupService
 
         if (ActionStore.HasStore(cfgPath))
             plan.Domains.Add(new BackupDomain("actions", "actions", ActionStore.Root(cfgPath)));
+        // AI 接入 / 本地接口只带偏好字段（开关 / 端口 / 权限开关）；令牌、审计与知识包不备份。
+        if (File.Exists(AiSettings.PathOnDisk))
+            plan.Domains.Add(new BackupDomain(AiDomain, AiDomain, AppPaths.AiDir));
+        if (File.Exists(ApiSettings.PathOnDisk))
+            plan.Domains.Add(new BackupDomain(ApiDomain, ApiDomain, AppPaths.ApiDir));
         if (includeResources)
             plan.Domains.Add(new BackupDomain("resources", "resources", AppPaths.ResourceDir));
         if (includeNotes)
@@ -305,10 +335,31 @@ internal static class BackupService
         WriteZip(destPath, zip =>
         {
             AddDir(zip, plan.ConfigDir, "configs");
-            foreach (var domain in plan.Domains) AddDir(zip, domain.Dir, domain.Entry);
+            foreach (var domain in plan.Domains)
+            {
+                if (domain.Key == AiDomain)
+                    AddText(zip, $"{AiDomain}/{AiPrefsFile}", AiSettings.LoadStrict().ToBackupJson());
+                else if (domain.Key == ApiDomain)
+                    AddText(zip, $"{ApiDomain}/{ApiPrefsFile}", ApiSettings.LoadStrict().ToBackupJson());
+                else
+                    AddDir(zip, domain.Dir, domain.Entry);
+            }
 
             AddText(zip, "manifest.json", BuildManifest(plan));
         });
+    }
+
+    private static long DomainSize(BackupDomain domain)
+    {
+        if (domain.Key == AiDomain) return SafeFileLength(AiSettings.PathOnDisk);
+        if (domain.Key == ApiDomain) return SafeFileLength(ApiSettings.PathOnDisk);
+        return DirSize(domain.Dir);
+    }
+
+    private static long SafeFileLength(string path)
+    {
+        try { return File.Exists(path) ? new FileInfo(path).Length : 0; }
+        catch { return 0; }
     }
 
     /// <summary>
@@ -1091,6 +1142,12 @@ internal static class BackupService
             bool hasCaptures = HasDomain("captures", "captures");
             bool hasPins = HasDomain("pins", "pins");
             bool hasIcons = HasDomain("icons", "icons");
+            bool hasAi = HasDomain(AiDomain, AiDomain);
+            bool hasApi = HasDomain(ApiDomain, ApiDomain);
+            if (hasAi)
+                ValidatePreferenceFile(AiDomain, Path.Combine(staging, AiDomain, AiPrefsFile), parse: AiSettings.ParseBackupJson);
+            if (hasApi)
+                ValidatePreferenceFile(ApiDomain, Path.Combine(staging, ApiDomain, ApiPrefsFile), parse: ApiSettings.ParseBackupJson);
 
             var refs = new List<string>();
             foreach (var a in stagedCfg.Actions ?? new List<ActionDto>())
@@ -1127,6 +1184,8 @@ internal static class BackupService
                     HasCaptures = hasCaptures,
                     HasPins = hasPins,
                     HasIcons = hasIcons,
+                    HasAi = hasAi,
+                    HasApi = hasApi,
                 },
                 IncludeResources = hasResources,
                 IncludeNotes = hasNotes,
@@ -1139,6 +1198,8 @@ internal static class BackupService
                 IncludeCaptures = hasCaptures,
                 IncludePins = hasPins,
                 IncludeIcons = hasIcons,
+                IncludeAi = hasAi,
+                IncludeApi = hasApi,
                 ExecutableCount = execCount,
                 ResourceActionRefs = refs,
                 SizeBytes = DirSize(staging),
@@ -1150,6 +1211,20 @@ internal static class BackupService
         {
             try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* 清理失败忽略 */ }
             throw;
+        }
+    }
+
+    private static void ValidatePreferenceFile<TSettings>(string domain, string path, Func<string, TSettings> parse)
+    {
+        if (!File.Exists(path))
+            throw new InvalidDataException($"备份里的 {domain} 配置缺少 {Path.GetFileName(path)}，无法导入");
+        try
+        {
+            parse(File.ReadAllText(path, Encoding.UTF8));
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"备份里的 {domain} 配置无法解析：{ex.Message}", ex);
         }
     }
 
@@ -1186,10 +1261,18 @@ internal static class BackupService
                     throw new IOException("临时目录已存在：" + stage);
                 Directory.CreateDirectory(stage);
                 staged.Add((domain, stage));
-                if (Directory.Exists(domain.StagedDir)) CopyDir(domain.StagedDir, stage);
-                if (domain.Key == "state") PreserveCurrentWorkerToken(domain.TargetDir, stage);
-                // 复制完整后才允许换入；state 的 worker.token 保留本机当前值，不校验它
-                VerifyTree(domain.StagedDir, stage, domain.Key == "state" ? "worker.token" : null);
+                if (IsPreferenceDomain(domain.Key))
+                {
+                    PreparePreferenceStage(domain, stage);
+                    VerifyPreferenceStage(domain.Key, domain.StagedDir, stage);
+                }
+                else
+                {
+                    if (Directory.Exists(domain.StagedDir)) CopyDir(domain.StagedDir, stage);
+                    if (domain.Key == "state") PreserveCurrentWorkerToken(domain.TargetDir, stage);
+                    // 复制完整后才允许换入；state 的 worker.token 保留本机当前值，不校验它
+                    VerifyTree(domain.StagedDir, stage, domain.Key == "state" ? "worker.token" : null);
+                }
             }
         }
         catch (Exception ex)
@@ -1225,8 +1308,17 @@ internal static class BackupService
             // 换入后再按暂存源校验一遍目标树，并确认新配置可解析
             foreach (var item in staged)
             {
-                VerifyTree(item.Domain.StagedDir, item.Domain.TargetDir,
-                    item.Domain.Key == "state" ? "worker.token" : null);
+                if (IsPreferenceDomain(item.Domain.Key))
+                {
+                    VerifyPreferenceStage(item.Domain.Key, item.Domain.StagedDir, item.Domain.TargetDir);
+                    if (item.Domain.Key == ApiDomain)
+                        ApiAcl.Protect(Path.Combine(item.Domain.TargetDir, ApiPrefsFile));
+                }
+                else
+                {
+                    VerifyTree(item.Domain.StagedDir, item.Domain.TargetDir,
+                        item.Domain.Key == "state" ? "worker.token" : null);
+                }
             }
 
             try
@@ -1240,6 +1332,7 @@ internal static class BackupService
 
             SubActionStore.Invalidate();
             DraftSubActionIndex.Invalidate();
+            RuntimeRefresh.InvalidateDataCaches();
         }
         catch (Exception ex)
         {
@@ -1283,6 +1376,10 @@ internal static class BackupService
         if (preview.IncludeConfig)
             list.Add(new ImportDomain("config", ConfigBundle.ConfigDir(StagedAnchor(preview.StagingDir)),
                 ConfigBundle.ConfigDir(cfgPath)));
+        if (preview.IncludeAi)
+            list.Add(new ImportDomain(AiDomain, Path.Combine(preview.StagingDir, AiDomain), AppPaths.AiDir));
+        if (preview.IncludeApi)
+            list.Add(new ImportDomain(ApiDomain, Path.Combine(preview.StagingDir, ApiDomain), AppPaths.ApiDir));
         if (preview.IncludeActions)
             list.Add(new ImportDomain("actions", Path.Combine(preview.StagingDir, "actions"),
                 ActionStore.Root(cfgPath)));
@@ -1306,6 +1403,128 @@ internal static class BackupService
         if (preview.IncludeIcons)
             list.Add(new ImportDomain("icons", Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir));
         return list;
+    }
+
+    private static bool IsPreferenceDomain(string key) => key is AiDomain or ApiDomain;
+
+    private static string PreferenceFileName(string key) => key == AiDomain ? AiPrefsFile : ApiPrefsFile;
+
+    /// <summary>
+    /// 准备 AI 接入 / 本地接口偏好域：备份里只有偏好 JSON（无令牌），这里合并本机现有令牌
+    /// （没有 / 读不出来就生成新的），并把目标目录里不属于备份的本地文件（知识包 / 审计 / 调试日志）
+    /// 原样带进新目录，避免整体换入时把它们删掉。
+    /// </summary>
+    private static void PreparePreferenceStage(ImportDomain domain, string stage)
+    {
+        string fileName = PreferenceFileName(domain.Key);
+        string sourceFile = Path.Combine(domain.StagedDir, fileName);
+        if (!File.Exists(sourceFile))
+            throw new InvalidDataException($"备份缺少 {domain.Key}/{fileName}");
+
+        string targetFile = Path.Combine(domain.TargetDir, fileName);
+        string? localToken = null;
+        if (File.Exists(targetFile))
+        {
+            try
+            {
+                string json = File.ReadAllText(targetFile, Encoding.UTF8);
+                localToken = domain.Key == AiDomain
+                    ? AiSettings.ParseJson(json).Token?.Trim()
+                    : ApiSettings.ParseJson(json).Token?.Trim();
+            }
+            catch
+            {
+                // 本机旧文件读坏了：不挡导入，合并时生成新令牌（旧文件会进导入备份组）。
+            }
+        }
+
+        if (Directory.Exists(domain.TargetDir))
+            CopyLocalEntriesExcept(domain.TargetDir, stage, fileName);
+
+        string sourceJson = File.ReadAllText(sourceFile, Encoding.UTF8);
+        if (domain.Key == AiDomain)
+        {
+            AiSettings prefs = AiSettings.ParseBackupJson(sourceJson);
+            var merged = new AiSettings
+            {
+                Enabled = prefs.Enabled,
+                AllowRealRun = prefs.AllowRealRun,
+                Port = prefs.Port,
+                Token = string.IsNullOrWhiteSpace(localToken) ? AiSettings.NewToken() : localToken!,
+            };
+            merged.SaveTo(Path.Combine(stage, fileName));
+        }
+        else
+        {
+            ApiSettings prefs = ApiSettings.ParseBackupJson(sourceJson);
+            var merged = new ApiSettings
+            {
+                Enabled = prefs.Enabled,
+                AllowExec = prefs.AllowExec,
+                Port = prefs.Port,
+                Token = string.IsNullOrWhiteSpace(localToken) ? ApiSettings.NewToken() : localToken!,
+            };
+            merged.SaveTo(Path.Combine(stage, fileName));
+        }
+    }
+
+    private static void CopyLocalEntriesExcept(string srcDir, string dstDir, string excludeFile)
+    {
+        Directory.CreateDirectory(dstDir);
+        foreach (string file in Directory.EnumerateFiles(srcDir))
+        {
+            string name = Path.GetFileName(file);
+            if (string.Equals(name, excludeFile, StringComparison.OrdinalIgnoreCase)) continue;
+            File.Copy(file, Path.Combine(dstDir, name), overwrite: true);
+        }
+
+        foreach (string dir in Directory.EnumerateDirectories(srcDir))
+        {
+            string name = Path.GetFileName(dir);
+            CopyDir(dir, Path.Combine(dstDir, name));
+        }
+    }
+
+    /// <summary>校验偏好域：源备份（无令牌）与目标（合并后）偏好字段一致，目标令牌非空。</summary>
+    private static void VerifyPreferenceStage(string key, string sourceDir, string targetDir)
+    {
+        string fileName = PreferenceFileName(key);
+        string sourceFile = Path.Combine(sourceDir, fileName);
+        string targetFile = Path.Combine(targetDir, fileName);
+        if (!File.Exists(sourceFile) || !File.Exists(targetFile))
+            throw new InvalidDataException($"偏好配置复制后文件不齐：{key}/{fileName}");
+
+        try
+        {
+            if (key == AiDomain)
+            {
+                AiSettings expected = AiSettings.ParseBackupJson(File.ReadAllText(sourceFile, Encoding.UTF8));
+                AiSettings actual = AiSettings.ParseJson(File.ReadAllText(targetFile, Encoding.UTF8));
+                if (actual.Enabled != expected.Enabled || actual.AllowRealRun != expected.AllowRealRun
+                    || actual.Port != expected.Port)
+                    throw new InvalidDataException("AI 接入偏好与备份不一致：" + targetDir);
+                if (string.IsNullOrWhiteSpace(actual.Token))
+                    throw new InvalidDataException("AI 接入配置缺少本机令牌：" + targetDir);
+            }
+            else
+            {
+                ApiSettings expected = ApiSettings.ParseBackupJson(File.ReadAllText(sourceFile, Encoding.UTF8));
+                ApiSettings actual = ApiSettings.ParseJson(File.ReadAllText(targetFile, Encoding.UTF8));
+                if (actual.Enabled != expected.Enabled || actual.AllowExec != expected.AllowExec
+                    || actual.Port != expected.Port)
+                    throw new InvalidDataException("本地接口偏好与备份不一致：" + targetDir);
+                if (string.IsNullOrWhiteSpace(actual.Token))
+                    throw new InvalidDataException("本地接口配置缺少本机令牌：" + targetDir);
+            }
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"偏好配置校验失败（{key}）：{ex.Message}", ex);
+        }
     }
 
     /// <summary>跨进程导入时保留本机当前链路令牌，别让备份里的旧 worker.token 顶掉正在用的那个。</summary>

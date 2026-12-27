@@ -257,6 +257,15 @@ internal static class PinStore
     /// <summary>记录 / 图片变了（新增、关闭、删除、清空）：管理页据此刷新。</summary>
     public static event Action? Changed;
 
+    /// <summary>外部整份替换了 <c>pins/</c>（导入备份）后提醒已经打开的贴图管理页重读。</summary>
+    public static void NotifyChanged() => Changed?.Invoke();
+
+    /// <summary>丢掉进程内前后序副本（<c>pins.json</c> 被导入备份 / 外部替换后下一次访问重读）。</summary>
+    public static void InvalidateOrder()
+    {
+        lock (Gate) _stack = null;
+    }
+
     public static string Root => AppPaths.PinsDir;
 
     public static string AssetsDir => Path.Combine(Root, "assets");
