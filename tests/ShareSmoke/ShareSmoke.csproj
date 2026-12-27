@@ -30,6 +30,7 @@
     <Content Include="..\..\Assets\Share\index.html" Link="Assets\Share\index.html"
              CopyToOutputDirectory="PreserveNewest" />
     <Content Include="mobile-web-smoke.mjs" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="web-retry-smoke.mjs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

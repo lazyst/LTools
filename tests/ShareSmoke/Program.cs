@@ -262,13 +262,21 @@ try
           && page.Contains("bindTap($('nickSave'), saveNickname);", StringComparison.Ordinal)
           && page.Contains("el.addEventListener('touchend'", StringComparison.Ordinal)
           && page.Contains("if (e.cancelable) e.preventDefault();", StringComparison.Ordinal)
-          && page.Contains("if (Date.now() - lastTouchAt < 800)", StringComparison.Ordinal)
+          && page.Contains("if (e.detail !== 0 && isGhostPointerEvent())", StringComparison.Ordinal)
+          && page.Contains("function swallowGhostPointer(e)", StringComparison.Ordinal)
+          && page.Contains("if (e.type === 'click' && e.detail === 0) return false;", StringComparison.Ordinal)
+          && page.Contains("['mousedown', 'mouseup', 'click'].forEach(function (type)", StringComparison.Ordinal)
+          && page.Contains("document.addEventListener(type, swallowGhostPointer, true)", StringComparison.Ordinal)
+          && page.Contains("function bindBackdropDismiss(backdrop, onDismiss)", StringComparison.Ordinal)
+          && page.Contains("bindBackdropDismiss($('nickModal'), function () { closeNickModal(true); });", StringComparison.Ordinal)
+          && page.Contains("markTouchTapHandled();", StringComparison.Ordinal)
+          && page.Contains("if (e.detail === 0 || pressed) onDismiss();", StringComparison.Ordinal)
           && page.Contains("if (btn.textContent !== label) btn.textContent = label;", StringComparison.Ordinal)
           && page.Contains(".modal-backdrop{", StringComparison.Ordinal)
           && page.Contains("overflow-y:auto", StringComparison.Ordinal)
           && page.Contains(".modal input[type=\"text\"]{font-size:16px}", StringComparison.Ordinal)
           && page.Contains("env(safe-area-inset-top)", StringComparison.Ordinal),
-        "手机触屏点击本端昵称：touchend 直接打开（阻止 300ms 延迟与穿透）、轮询不重写未变文本、弹层可滚动且输入框 16px 防缩放、安全区不遮挡");
+        "手机触屏点击本端昵称：touchend 直接打开（阻止 300ms 延迟）、同手势补发 mouse/click 全局吞掉、遮罩按下抬起同源才关闭、轮询不重写未变文本、弹层可滚动且输入框 16px 防缩放、安全区不遮挡");
     Check(page.Contains("function reconcileAutoNick()", StringComparison.Ordinal)
           && page.Contains("const renamed = reconcileAutoNick();", StringComparison.Ordinal)
           && page.Contains("p.clientId === selfId", StringComparison.Ordinal)
@@ -304,12 +312,34 @@ try
     Check(page.Contains("速度计算中", StringComparison.Ordinal)
           && page.Contains("id=\"resumeBox\"", StringComparison.Ordinal)
           && page.Contains("未完成传输", StringComparison.Ordinal)
-          && page.Contains("重新选择同名文件并点击「发送」可继续", StringComparison.Ordinal)
+          && page.Contains("点击「重试」可直接续传", StringComparison.Ordinal)
+          && page.Contains("文件句柄", StringComparison.Ordinal)
           && page.Contains("清除未完成", StringComparison.Ordinal)
           && page.Contains("全部清除", StringComparison.Ordinal)
           && page.Contains("/api/upload/pending/clear", StringComparison.Ordinal)
           && page.Contains("该传输仍在进行中，请等待结束或先取消后再清除", StringComparison.Ordinal),
         "未完成传输区说明续传并支持清除（含活跃接收保护），速度不可测显示「速度计算中」");
+    Check(page.Contains("function retryPendingItem(p)", StringComparison.Ordinal)
+          && page.Contains("id=\"retryFile\"", StringComparison.Ordinal)
+          && page.Contains("pendingRetryBusy", StringComparison.Ordinal)
+          && page.Contains("function readStoredRetryFile(p)", StringComparison.Ordinal)
+          && page.Contains("function saveUploadHandle(uploadId, file, handle)", StringComparison.Ordinal)
+          && page.Contains("function deleteUploadHandle(uploadId)", StringComparison.Ordinal)
+          && page.Contains("window.indexedDB.open(HANDLE_DB, 1)", StringComparison.Ordinal)
+          && page.Contains("h.queryPermission({ mode: 'read' })", StringComparison.Ordinal)
+          && page.Contains("h.requestPermission({ mode: 'read' })", StringComparison.Ordinal)
+          && page.Contains("window.showOpenFilePicker", StringComparison.Ordinal)
+          && page.Contains("所选文件与未完成传输不匹配", StringComparison.Ordinal)
+          && page.Contains("已保留原未完成项", StringComparison.Ordinal)
+          && page.Contains("forgetPendingBinding(p.uploadId)", StringComparison.Ordinal),
+        "未完成传输每项提供「重试」：优先 IndexedDB 文件句柄自动续传，无句柄/拒绝时回退文件选择器并校验同名同大小，不匹配保留原项");
+    Check(page.Contains("async function pickUserFiles()", StringComparison.Ordinal)
+          && page.Contains("addFileEntries(entries)", StringComparison.Ordinal)
+          && page.Contains("await saveUploadHandle(realId, file, item.handle)", StringComparison.Ordinal)
+          && page.Contains("await deleteUploadHandle(realId)", StringComparison.Ordinal)
+          && page.Contains("q.uploadIdOverride", StringComparison.Ordinal)
+          && page.Contains("existing.uploadIdOverride = p.uploadId", StringComparison.Ordinal),
+        "文件选择器捕获并持久化句柄（不存文件内容），完成 / 清除未完成 / 移除时同步清理句柄和绑定");
     Check(page.Contains("/api/upload/cancel", StringComparison.Ordinal)
           && page.Contains("sessionId", StringComparison.Ordinal)
           && page.Contains("pagehide", StringComparison.Ordinal)
@@ -989,14 +1019,26 @@ try
         try { using HttpResponseMessage ignored = await cancelSend; }
         catch { /* 连接被中止是预期 */ }
     }
-    bool cancelGone = await WaitUntilAsync(
-        () => SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive") == null, 3000);
-    Check(cancelGone, "发送端取消：任务从进行中移除");
+    object? cancelKept = null;
+    bool cancelInterrupted = await WaitUntilAsync(() =>
+    {
+        cancelKept = SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive");
+        return cancelKept != null && SnapProp(cancelKept, "State")!.ToString() == "Interrupted";
+    }, 3000);
+    Check(cancelInterrupted, "发送端取消：主机保留 Interrupted 行（不直接消失）");
     string cancelPart = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.part");
     string cancelMeta = Path.Combine(tempRoot, "inbox", ".partial", "cancel-upload.json");
     long kept = File.Exists(cancelPart) ? new FileInfo(cancelPart).Length : 0;
     Check(kept > 0 && kept < cancelPayload.Length && File.Exists(cancelMeta),
         $"发送端取消：保留 .part + .json 供续传（已接收 {kept} 字节）");
+    Check(cancelKept != null && SnapLong(cancelKept, "DoneBytes") == kept
+          && SnapLong(cancelKept, "TotalBytes") == cancelPayload.Length
+          && SnapProp(cancelKept, "CancelReason")!.ToString() == "Peer"
+          && SnapLong(cancelKept, "Percent") == kept * 100 / cancelPayload.Length,
+        $"发送端取消：中断行保留恰好已完成进度 {kept} / {cancelPayload.Length} 与取消来源");
+    Check(!(bool)boardType.GetMethod("IsReceiveActive")!.Invoke(transferBoard, new object[] { "cancel-upload" })!
+          && (bool)boardType.GetMethod("IsReceiveInterrupted")!.Invoke(transferBoard, new object[] { "cancel-upload" })!,
+        "发送端取消：中断行不计入活跃接收，但标记可清理 / 可续传");
     using (var pendingCancel = await GetJsonAs(http, "/api/upload/pending", "cancel-client", "取消手机"))
         Check(pendingCancel.RootElement.GetProperty("pending").EnumerateArray()
                 .Any(e => e.GetProperty("uploadId").GetString() == "cancel-upload"),
@@ -1013,6 +1055,13 @@ try
     }
     Check(resumeOffset == kept && resumeOffset > 0, $"发送端取消：重新 init 返回断点 offset={resumeOffset}（保留 {kept}）");
     Check(cancelSession2.Length > 0 && cancelSession2 != cancelSession, "重新 init 生成新会话");
+    object? cancelResumed = SnapOf(boardType, transferBoard, name: "续传.bin", kind: "Receive");
+    Check(cancelResumed != null && SnapProp(cancelResumed, "State")!.ToString() == "Active"
+          && SnapLong(cancelResumed, "DoneBytes") == resumeOffset,
+        "发送端重新 init 同一 uploadId：主机行恢复 Active、清理按钮消失并可继续进度");
+    Check((bool)boardType.GetMethod("IsReceiveActive")!.Invoke(transferBoard, new object[] { "cancel-upload" })!
+          && !(bool)boardType.GetMethod("IsReceiveInterrupted")!.Invoke(transferBoard, new object[] { "cancel-upload" })!,
+        "重新 init 后中断标记清除、恢复活跃接收");
     using (var pendingDuring = await GetJsonAs(http, "/api/upload/pending", "cancel-client", "续传手机"))
         Check(!pendingDuring.RootElement.GetProperty("pending").EnumerateArray()
                 .Any(e => e.GetProperty("uploadId").GetString() == "cancel-upload"),
@@ -1168,20 +1217,31 @@ try
         abortReq.Headers.TryAddWithoutValidation("X-Share-Device", Uri.EscapeDataString("断开手机"));
         Task<HttpResponseMessage> abortSend = http.SendAsync(abortReq, abortCts.Token);
         object? abortSnap = null;
-        for (int i = 0; i < 60; i++)
+        for (int i = 0; i < 80; i++)
         {
             await Task.Delay(25);
             abortSnap = SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive");
-            if (abortSnap != null) break;
+            if (abortSnap != null && SnapLong(abortSnap, "DoneBytes") > 0) break;
         }
-        Check(abortSnap != null, "断线清理：断开前接收任务存在");
+        Check(abortSnap != null && SnapLong(abortSnap, "DoneBytes") > 0, "断线清理：断开前接收任务存在且已有进度");
         abortCts.Cancel();
         try { using HttpResponseMessage ignored = await abortSend; }
         catch { /* 客户端主动取消，连接断开 */ }
     }
-    bool abortGone = await WaitUntilAsync(
-        () => SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive") == null, 3000);
-    Check(abortGone, "断线清理：连接端断开后不残留接收任务");
+    object? abortKept = null;
+    bool abortInterrupted = await WaitUntilAsync(() =>
+    {
+        abortKept = SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive");
+        return abortKept != null && SnapProp(abortKept, "State")!.ToString() == "Interrupted";
+    }, 3000);
+    Check(abortInterrupted, "断线清理：连接端断开后主机保留 Interrupted 行");
+    Check(abortKept != null && SnapLong(abortKept, "DoneBytes") > 0
+          && SnapLong(abortKept, "DoneBytes") <= abortPayload.Length
+          && SnapProp(abortKept, "CancelReason")!.ToString() == "Disconnected"
+          && SnapLong(abortKept, "TotalBytes") == abortPayload.Length,
+        "断线清理：保留断线前的已完成进度与 Disconnected 来源");
+    Check(!(bool)boardType.GetMethod("IsReceiveActive")!.Invoke(transferBoard, new object[] { "abort-upload" })!,
+        "断线清理：中断行不是活跃接收（可被连接端清除或主机清理）");
     string abortPart = Path.Combine(tempRoot, "inbox", ".partial", "abort-upload.part");
     Check(File.Exists(abortPart), "断线清理：保留 .part 供重试续传");
     using (var abortPending = await GetJsonAs(http, "/api/upload/pending", "abort-client", "断开手机"))
@@ -1191,8 +1251,125 @@ try
     using (var abortClear = await PostJsonAs(http, "/api/upload/pending/clear",
                new { uploadId = "abort-upload" }, "abort-client", "断开手机"))
         Check(abortClear.StatusCode == HttpStatusCode.OK, "断线后清除未完成成功");
+    Check(await WaitUntilAsync(() => SnapOf(boardType, transferBoard, name: "断开.bin", kind: "Receive") == null, 2000),
+        "网页清除未完成后主机中断行同步消失");
     Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")),
         "断线后清除未完成：空 .partial 目录清理");
+
+    Console.WriteLine("== P2：主机中断行清理失败重试（保留原因可重试）==");
+    byte[] cleanFailPayload = RandomNumberGenerator.GetBytes(32 * 1024);
+    string cleanFailSession = "";
+    using (var init = await PostJsonAsDoc(http, "/api/upload/init",
+               new { name = "中断清理失败.bin", size = cleanFailPayload.Length, uploadId = "interrupt-clean-fail" },
+               "interrupt-clean-client", "中断清理手机"))
+    {
+        Check(init.RootElement.GetProperty("ok").GetBoolean(), "中断清理用例：init 成功");
+        cleanFailSession = init.RootElement.GetProperty("sessionId").GetString() ?? "";
+    }
+    Check(await Append(http, "interrupt-clean-fail", cleanFailSession, 0, cleanFailPayload[..8192]),
+        "中断清理用例：先写入半截分片");
+    using (var cancelClean = await PostJsonAs(http, "/api/upload/cancel",
+               new { uploadId = "interrupt-clean-fail", sessionId = cleanFailSession },
+               "interrupt-clean-client", "中断清理手机"))
+        Check(cancelClean.StatusCode == HttpStatusCode.OK, "中断清理用例：发送方取消成功");
+    object? cleanSnap = null;
+    bool cleanInterrupted = await WaitUntilAsync(() =>
+    {
+        cleanSnap = SnapOf(boardType, transferBoard, name: "中断清理失败.bin", kind: "Receive");
+        return cleanSnap != null && SnapProp(cleanSnap, "State")!.ToString() == "Interrupted";
+    }, 3000);
+    Check(cleanInterrupted, "中断清理用例：主机保留 Interrupted 行");
+    string cleanTaskId = cleanSnap == null ? "" : SnapStr(cleanSnap, "Id");
+    string cleanPart = Path.Combine(tempRoot, "inbox", ".partial", "interrupt-clean-fail.part");
+    string cleanMeta = Path.Combine(tempRoot, "inbox", ".partial", "interrupt-clean-fail.json");
+    using (var hold = new FileStream(cleanPart, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        bool started = cleanTaskId.Length > 0
+            && (bool)boardType.GetMethod("CleanupInterruptedReceive")!.Invoke(transferBoard, new object[] { cleanTaskId })!;
+        Check(started, "中断清理用例：主机点击「清理已传分片」");
+        bool cleanResidual = await WaitUntilAsync(() =>
+        {
+            object? s = SnapOf(boardType, transferBoard, id: cleanTaskId);
+            return s != null && SnapProp(s, "State")!.ToString() == "Residual"
+                   && !string.IsNullOrEmpty(SnapStr(s, "Error"));
+        }, 3000);
+        Check(cleanResidual, "中断清理用例：删除失败保留 Residual 行与失败原因，可重试");
+        Check(File.Exists(cleanPart), "中断清理用例：失败时 .part 仍保留");
+    }
+    bool cleanRetried = cleanTaskId.Length > 0
+        && (bool)boardType.GetMethod("RetryResidualCleanup")!.Invoke(transferBoard, new object[] { cleanTaskId })!;
+    Check(cleanRetried, "中断清理用例：重试删除残留");
+    Check(await WaitUntilAsync(() => SnapOf(boardType, transferBoard, id: cleanTaskId) == null, 3000),
+        "中断清理用例：重试成功后行移除");
+    Check(!File.Exists(cleanPart) || !File.Exists(cleanMeta), "中断清理用例：重试后删除 .part/.json");
+    Check(!Directory.Exists(Path.Combine(tempRoot, "inbox", ".partial")) || !Directory.EnumerateFileSystemEntries(
+        Path.Combine(tempRoot, "inbox", ".partial")).Any(), "中断清理用例：空 .partial 目录清理");
+
+    Console.WriteLine("== P2：磁盘残留分片扫描 / 清理 / 重启孤儿 / 空目录 ==");
+    string residualRoot = Path.Combine(tempRoot, "inbox", ".partial");
+    Directory.CreateDirectory(residualRoot);
+    string restartOrphanPart = Path.Combine(residualRoot, "restart-orphan.part");
+    string restartOrphanMeta = Path.Combine(residualRoot, "restart-orphan.json");
+    string restartPendingPart = Path.Combine(residualRoot, "resume-after-restart.part");
+    string restartPendingMeta = Path.Combine(residualRoot, "resume-after-restart.json");
+    File.WriteAllBytes(restartOrphanPart, new byte[9]);
+    File.WriteAllText(restartOrphanMeta, "{broken-after-crash");
+    File.WriteAllBytes(restartPendingPart, new byte[5]);
+    File.WriteAllText(restartPendingMeta,
+        "{\"name\":\"重启可续传.bin\",\"size\":20,\"clientId\":\"restart-client\",\"fromName\":\"重启手机\"}");
+    int synced = (int)boardType.GetMethod("SyncDiskResiduals")!.Invoke(transferBoard, new object[] { residualRoot })!;
+    Check(synced == 1, "磁盘残留：重启后孤儿 .part + 坏 .json 被发现（可续传未完成项不列入）");
+    object? diskSnap = SnapOf(boardType, transferBoard, name: "restart-orphan", kind: "Receive");
+    Check(diskSnap != null && SnapProp(diskSnap, "State")!.ToString() == "Residual"
+          && (bool)SnapProp(diskSnap, "DiskResidual")!
+          && SnapLong(diskSnap, "DoneBytes") == 9,
+        "磁盘残留：行显示名称 / 大小进度 / 明确残留状态");
+    Check(File.Exists(restartPendingPart) && File.Exists(restartPendingMeta),
+        "磁盘残留：不展示也不删除可续传未完成项对应的分片");
+    using (var restartPending = await GetJsonAs(http, "/api/upload/pending", "restart-client", "重启手机"))
+        Check(restartPending.RootElement.GetProperty("pending").EnumerateArray()
+                .Any(e => e.GetProperty("uploadId").GetString() == "resume-after-restart"),
+            "重启后可续传未完成项仍归网页未完成列表");
+    string diskTaskId = diskSnap == null ? "" : SnapStr(diskSnap, "Id");
+    using (var hold = new FileStream(restartOrphanPart, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        Check((bool)boardType.GetMethod("RetryResidualCleanup")!.Invoke(transferBoard, new object[] { diskTaskId })!,
+            "磁盘残留：点击清理重组残留分片");
+        bool diskFailed = await WaitUntilAsync(() =>
+        {
+            object? s = SnapOf(boardType, transferBoard, id: diskTaskId);
+            return s != null && SnapProp(s, "State")!.ToString() == "Residual"
+                   && !string.IsNullOrEmpty(SnapStr(s, "Error"));
+        }, 3000);
+        Check(diskFailed, "磁盘残留：删除失败保留原因，可重试");
+        Check(File.Exists(restartOrphanPart), "磁盘残留：失败时文件仍在");
+    }
+    Check((bool)boardType.GetMethod("RetryResidualCleanup")!.Invoke(transferBoard, new object[] { diskTaskId })!,
+        "磁盘残留：重试删除残留文件");
+    Check(await WaitUntilAsync(() => SnapOf(boardType, transferBoard, id: diskTaskId) == null, 3000),
+        "磁盘残留：重试成功后行移除");
+    Check(!File.Exists(restartOrphanPart) && !File.Exists(restartOrphanMeta),
+        "磁盘残留：清理删除 .part 与 .json");
+    Check(File.Exists(restartPendingPart) && File.Exists(restartPendingMeta),
+        "磁盘残留：清理孤儿不误删可续传分片");
+    File.Delete(restartPendingPart);
+    File.Delete(restartPendingMeta);
+    if (Directory.Exists(residualRoot) && !Directory.EnumerateFileSystemEntries(residualRoot).Any())
+        Directory.Delete(residualRoot);
+    Directory.CreateDirectory(residualRoot);
+    string lastOrphan = Path.Combine(residualRoot, "last-orphan.part");
+    File.WriteAllBytes(lastOrphan, new byte[3]);
+    Check((int)boardType.GetMethod("SyncDiskResiduals")!.Invoke(transferBoard, new object[] { residualRoot })! == 1,
+        "磁盘残留：独立残留分片被重新发现");
+    object? lastSnap = SnapOf(boardType, transferBoard, name: "last-orphan", kind: "Receive");
+    string lastId = lastSnap == null ? "" : SnapStr(lastSnap, "Id");
+    Check(lastId.Length > 0
+          && (bool)boardType.GetMethod("RetryResidualCleanup")!.Invoke(transferBoard, new object[] { lastId })!,
+        "磁盘残留：清理最后一个分片");
+    Check(await WaitUntilAsync(() => SnapOf(boardType, transferBoard, id: lastId) == null, 3000),
+        "磁盘残留：最后一个分片清理后行移除");
+    Check(!File.Exists(lastOrphan), "磁盘残留：最后一个分片文件被删除");
+    Check(!Directory.Exists(residualRoot), "磁盘残留：最后一个分片清理后删除空 .partial 目录");
 
     Console.WriteLine("== P2：下载传输任务（Range / 取消 / 断线清理）==");
     byte[] bigPayload = RandomNumberGenerator.GetBytes(8 * 1024 * 1024);
@@ -1606,6 +1783,9 @@ try
     Console.WriteLine("== 手机浏览器：移动视口触摸点击本端昵称 ==");
     RunMobileWebSmoke($"http://127.0.0.1:{port}/s/{Uri.EscapeDataString(token)}", Check);
 
+    Console.WriteLine("== 浏览器：未完成传输重试 / 句柄续传 / 选择器回退 / 句柄清理 ==");
+    RunWebRetrySmoke($"http://127.0.0.1:{port}/s/{Uri.EscapeDataString(token)}", Check);
+
     Console.WriteLine("== 共享窗口 ==");
     UiSmoke.Run(Check, tempRoot, args.Contains("--explorer"));
 
@@ -1633,12 +1813,18 @@ return failed == 0 ? 0 : 1;
 
 // ============ 工具 ============
 
-static void RunMobileWebSmoke(string url, Action<bool, string> check)
+static void RunMobileWebSmoke(string url, Action<bool, string> check) =>
+    RunBrowserSmoke("mobile-web-smoke.mjs", url, check, "移动端浏览器冒烟", 90000);
+
+static void RunWebRetrySmoke(string url, Action<bool, string> check) =>
+    RunBrowserSmoke("web-retry-smoke.mjs", url, check, "网页重试续传浏览器冒烟", 120000);
+
+static void RunBrowserSmoke(string scriptFile, string url, Action<bool, string> check, string label, int timeoutMs)
 {
-    string script = Path.Combine(AppContext.BaseDirectory, "mobile-web-smoke.mjs");
+    string script = Path.Combine(AppContext.BaseDirectory, scriptFile);
     if (!File.Exists(script))
     {
-        check(false, "移动端浏览器冒烟脚本缺失：" + script);
+        check(false, label + "脚本缺失：" + script);
         return;
     }
 
@@ -1656,12 +1842,12 @@ static void RunMobileWebSmoke(string url, Action<bool, string> check)
     try { proc = Process.Start(psi); }
     catch (Exception ex)
     {
-        Console.WriteLine("  · 跳过移动端浏览器冒烟（未找到 node）：" + ex.Message);
+        Console.WriteLine("  · 跳过" + label + "（未找到 node）：" + ex.Message);
         return;
     }
     if (proc == null)
     {
-        Console.WriteLine("  · 跳过移动端浏览器冒烟（无法启动 node）");
+        Console.WriteLine("  · 跳过" + label + "（无法启动 node）");
         return;
     }
 
@@ -1669,10 +1855,10 @@ static void RunMobileWebSmoke(string url, Action<bool, string> check)
     {
         Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync();
         Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
-        if (!proc.WaitForExit(90000))
+        if (!proc.WaitForExit(timeoutMs))
         {
             try { proc.Kill(entireProcessTree: true); } catch { /* 已退出 */ }
-            check(false, "移动端浏览器冒烟超时（90 秒）");
+            check(false, label + "超时（" + (timeoutMs / 1000) + " 秒）");
             return;
         }
         string stdout = stdoutTask.GetAwaiter().GetResult();
@@ -1693,18 +1879,18 @@ static void RunMobileWebSmoke(string url, Action<bool, string> check)
             }
             else if (line.StartsWith("SKIP|", StringComparison.Ordinal))
             {
-                Console.WriteLine("  · 跳过移动端浏览器冒烟：" + line[5..]);
+                Console.WriteLine("  · 跳过" + label + "：" + line[5..]);
                 return;
             }
         }
         if (assertions == 0)
         {
-            check(false, "移动端浏览器冒烟未输出断言（退出码 " + proc.ExitCode + "）：" +
+            check(false, label + "未输出断言（退出码 " + proc.ExitCode + "）：" +
                          (stderr.Length > 0 ? stderr.Trim() : stdout.Trim()));
         }
         else if (proc.ExitCode != 0 && !stdout.Contains("ASSERT|0|", StringComparison.Ordinal))
         {
-            check(false, "移动端浏览器冒烟异常退出（退出码 " + proc.ExitCode + "）：" + stderr.Trim());
+            check(false, label + "异常退出（退出码 " + proc.ExitCode + "）：" + stderr.Trim());
         }
     }
 }

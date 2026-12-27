@@ -27,6 +27,8 @@ internal enum ShareTransferState
     Residual,
     /// <summary>正在重试删除残留文件。</summary>
     Cleaning,
+    /// <summary>发送方取消 / 断连 / 超时 / 失败后保留的接收行：显示最后进度，可续传或由主机「清理已传分片」。</summary>
+    Interrupted,
 }
 
 /// <summary>取消来源（界面据此区分主机取消 / 发送方取消 / 断线 / 超时）。</summary>
@@ -75,6 +77,8 @@ internal sealed class ShareTransferSnapshot
     public int Percent { get; init; }
     public string SessionId { get; init; } = "";
     public ShareTransferCancelReason CancelReason { get; init; }
+    /// <summary>从磁盘 .partial 扫描出的无主/孤儿残留分片（重启或崩溃后仍可列出与清理）。</summary>
+    public bool DiskResidual { get; init; }
 }
 
 /// <summary>传输进度的纯逻辑：百分比、速度、剩余时间与格式化。</summary>
@@ -229,8 +233,13 @@ internal sealed class ShareTransferHandle
     public ShareTransferRequestLease? TryBeginRequest() =>
         _board.TryBeginRequest(_owner) ? new ShareTransferRequestLease(_board, _owner) : null;
 
-    /// <summary>发送方显式取消 / 断线 / 超时：保留 .part，结束当前代后进入「已取消」终态。</summary>
-    public void MarkPeerStopped(ShareTransferCancelReason reason) => _board.MarkPeerStopped(_owner, reason);
+    /// <summary>发送方显式取消 / 断线 / 超时：保留 .part，结束当前请求后保留「待续传」行与最后进度。</summary>
+    public void MarkPeerStopped(ShareTransferCancelReason reason, long? doneBytes = null) =>
+        _board.MarkPeerStopped(_owner, reason, doneBytes);
+
+    /// <summary>接收落盘写入失败等：保留已接收分片与行，等待续传或主机清理。</summary>
+    public bool KeepInterrupted(string? error, long? doneBytes = null) =>
+        _board.KeepInterrupted(_owner, error, doneBytes);
 
     /// <summary>失败但不需要清理（例如可续传的磁盘写入错误）。</summary>
     public bool Fail(string? error) => _board.Finish(_owner, ShareTransferState.Failed, null, error ?? "失败");
@@ -307,6 +316,8 @@ internal sealed class ShareTransferBoard
         public CancellationTokenSource Cts = new();
         public int ActiveRequests;
         public bool CleanupRunning;
+        public bool CleanupFromInterrupted;
+        public bool DiskResidual;
         public Func<ShareFileCleanupResult>? Cleanup;
         public readonly TaskCompletionSource<bool> Settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -355,6 +366,33 @@ internal sealed class ShareTransferBoard
         }
     }
 
+    public bool IsReceiveCleaning(string uploadId)
+    {
+        string id = "rx:" + uploadId;
+        lock (_gate)
+        {
+            return _tasks.TryGetValue(id, out Entry? entry)
+                   && entry.Kind == ShareTransferKind.Receive
+                   && entry.State == ShareTransferState.Cleaning;
+        }
+    }
+
+    /// <summary>残留下载或正在清理残留：同 uploadId 不得重新 init / 续写。</summary>
+    public bool IsReceiveResidualOrCleaning(string uploadId) =>
+        IsReceiveResidual(uploadId) || IsReceiveCleaning(uploadId);
+
+    /// <summary>发送方取消 / 断连 / 超时 / 失败后保留的待续传行（不活跃，可续传或清理分片）。</summary>
+    public bool IsReceiveInterrupted(string uploadId)
+    {
+        string id = "rx:" + uploadId;
+        lock (_gate)
+        {
+            return _tasks.TryGetValue(id, out Entry? entry)
+                   && entry.Kind == ShareTransferKind.Receive
+                   && entry.State == ShareTransferState.Interrupted;
+        }
+    }
+
     public bool TryGetReceiveState(string uploadId, out ShareTransferState state, out ShareTransferCancelReason reason)
     {
         string id = "rx:" + uploadId;
@@ -394,16 +432,23 @@ internal sealed class ShareTransferBoard
     }
 
     public ShareTransferHandle StartReceive(string uploadId, string name, string peerName, long totalBytes, long doneBytes,
+        string sessionId, string ownerClientId, Func<ShareFileCleanupResult>? cleanup) =>
+        TryStartReceive(uploadId, name, peerName, totalBytes, doneBytes, sessionId, ownerClientId, cleanup)
+        ?? throw new InvalidOperationException("该接收正在清理临时分片，暂时不能重新开始");
+
+    /// <summary>开始 / 续传一次接收；旧行若正在清理分片则返回 null，避免与新任务争用文件。</summary>
+    public ShareTransferHandle? TryStartReceive(string uploadId, string name, string peerName, long totalBytes, long doneBytes,
         string sessionId, string ownerClientId, Func<ShareFileCleanupResult>? cleanup)
     {
         string id = "rx:" + uploadId;
         CancellationTokenSource? oldCts = null;
-        ShareTransferBoard.Entry? old;
         Entry entry;
         lock (_gate)
         {
+            if (_tasks.TryGetValue(id, out Entry? running) && running.CleanupRunning)
+                return null;
             _cancelledReceives.Remove(uploadId);
-            if (_tasks.Remove(id, out old))
+            if (_tasks.Remove(id, out Entry? old))
             {
                 oldCts = old.Cts;
                 old.Settled.TrySetResult(true);
@@ -431,7 +476,7 @@ internal sealed class ShareTransferBoard
 
         if (oldCts != null)
         {
-            try { oldCts.Cancel(); } catch { /* 旧的已结束 */ }
+            try { oldCts.Cancel(); } catch { /* 旧代已结束 */ }
             oldCts.Dispose();
         }
 
@@ -551,17 +596,23 @@ internal sealed class ShareTransferBoard
                     if (!entry.CleanupRunning)
                     {
                         entry.CleanupRunning = true;
+                        entry.CleanupFromInterrupted = false;
                         scheduleCleanup = true;
                     }
                 }
                 else if (entry.CancelReason is ShareTransferCancelReason.Peer
                          or ShareTransferCancelReason.Disconnected
-                         or ShareTransferCancelReason.Timeout)
+                         or ShareTransferCancelReason.Timeout
+                         or ShareTransferCancelReason.None)
                 {
-                    _tasks.Remove(entry.Id);
-                    entry.State = ShareTransferState.Cancelled;
+                    // 发送方取消 / 断线 / 超时：保留行与最后进度，供续传或主机清理已传分片。
+                    entry.State = ShareTransferState.Interrupted;
                     entry.Error = "";
-                    _cancelledReceives.Add(entry.UploadId);
+                    if (entry.CancelReason == ShareTransferCancelReason.None)
+                        entry.CancelReason = ShareTransferCancelReason.Peer;
+                    entry.CleanupFromInterrupted = false;
+                    entry.LastActivityUtc = DateTime.UtcNow;
+                    if (entry.UploadId.Length > 0) _cancelledReceives.Add(entry.UploadId);
                     peerCts = entry.Cts;
                     peerSnapshot = ToSnapshotLocked(entry);
                     entry.Settled.TrySetResult(true);
@@ -579,7 +630,6 @@ internal sealed class ShareTransferBoard
             if (peerCts != null)
             {
                 try { peerCts.Cancel(); } catch { /* 已结束 */ }
-                peerCts.Dispose();
             }
             Notify(force: true);
             if (peerSnapshot != null) FireFinished(peerSnapshot);
@@ -658,6 +708,8 @@ internal sealed class ShareTransferBoard
                 return false;
             entry.State = ShareTransferState.Cleaning;
             entry.CleanupRunning = true;
+            entry.CleanupFromInterrupted = false;
+            entry.Error = "";
         }
         Notify(force: true);
         Entry target = entry;
@@ -665,13 +717,153 @@ internal sealed class ShareTransferBoard
         return true;
     }
 
+    /// <summary>主机清理发送方取消 / 断连 / 超时 / 失败后保留的已传分片：成功后移除行并提示，失败进残留记录可重试。</summary>
+    public bool CleanupInterruptedReceive(string id)
+    {
+        Entry? entry;
+        lock (_gate)
+        {
+            if (!_tasks.TryGetValue(id, out entry) || entry.Kind != ShareTransferKind.Receive
+                || entry.State != ShareTransferState.Interrupted || entry.Cleanup == null)
+                return false;
+            entry.State = ShareTransferState.Cleaning;
+            entry.CleanupRunning = true;
+            entry.CleanupFromInterrupted = true;
+            entry.Error = "";
+        }
+        Notify(force: true);
+        Entry target = entry;
+        _ = Task.Run(() => RunHostCleanup(target));
+        return true;
+    }
+
+    /// <summary>连接端清除未完成分片后，同步清掉主机窗口保留的待续传行（仅 Interrupted，不触碰活跃/残留行）。</summary>
+    public bool ForgetInterruptedReceive(string uploadId)
+    {
+        Entry? removed;
+        CancellationTokenSource? cts = null;
+        lock (_gate)
+        {
+            string id = "rx:" + uploadId;
+            if (!_tasks.TryGetValue(id, out Entry? entry) || entry.Kind != ShareTransferKind.Receive
+                || entry.State != ShareTransferState.Interrupted || entry.CleanupRunning)
+                return false;
+            _tasks.Remove(id);
+            entry.State = ShareTransferState.Cancelled;
+            entry.Error = "";
+            entry.CleanupFromInterrupted = false;
+            cts = entry.Cts;
+            entry.Settled.TrySetResult(true);
+            removed = entry;
+        }
+        if (removed == null) return false;
+        if (cts != null)
+        {
+            try { cts.Dispose(); } catch { /* 已结束 */ }
+        }
+        Notify(force: true);
+        return true;
+    }
+
+    /// <summary>
+    /// 扫描 .partial 并把孤儿/无主残留同步到任务表（Residual 行）。
+    /// 不显示或删除活跃接收及可续传未完成项对应的分片；已经由内存任务管理的同 uploadId 行保持原状态。
+    /// </summary>
+    public int SyncDiskResiduals(string partialDir)
+    {
+        IReadOnlyList<ShareDiskResidual> residuals = SharePartials.ScanResiduals(partialDir);
+        var byId = residuals.ToDictionary(r => r.UploadId, StringComparer.OrdinalIgnoreCase);
+        var removedCts = new List<CancellationTokenSource>();
+        bool changed = false;
+        int count = 0;
+        lock (_gate)
+        {
+            foreach (var pair in _tasks.ToList())
+            {
+                Entry entry = pair.Value;
+                if (!entry.DiskResidual || entry.CleanupRunning) continue;
+                if (byId.ContainsKey(entry.UploadId)) continue;
+                _tasks.Remove(pair.Key);
+                entry.State = ShareTransferState.Cancelled;
+                entry.Error = "";
+                entry.Settled.TrySetResult(true);
+                removedCts.Add(entry.Cts);
+                changed = true;
+            }
+
+            foreach (ShareDiskResidual residual in residuals)
+            {
+                string id = "rx:" + residual.UploadId;
+                string peer = string.IsNullOrWhiteSpace(residual.FromName)
+                    ? ShareOptions.FallbackPeerName
+                    : residual.FromName;
+                if (_tasks.TryGetValue(id, out Entry? existing))
+                {
+                    if (!existing.DiskResidual || existing.CleanupRunning) continue;
+                    // 残留清理失败时可能已删掉 .json / 改坏 meta：保留上次可读的名称、总量与来源，避免行信息闪回 uploadId。
+                    string nextName = residual.Meta != null || string.IsNullOrEmpty(existing.Name)
+                        ? residual.Name
+                        : existing.Name;
+                    long nextTotal = residual.TotalBytes > 0 ? residual.TotalBytes : existing.TotalBytes;
+                    string nextPeer = !string.IsNullOrWhiteSpace(residual.FromName)
+                        ? residual.FromName
+                        : (string.IsNullOrWhiteSpace(existing.PeerName) ? peer : existing.PeerName);
+                    if (!string.Equals(existing.Name, nextName, StringComparison.Ordinal)
+                        || existing.TotalBytes != nextTotal
+                        || existing.DoneBytes != residual.PartBytes
+                        || !string.Equals(existing.PeerName, nextPeer, StringComparison.Ordinal))
+                    {
+                        existing.Name = nextName;
+                        existing.TotalBytes = nextTotal;
+                        existing.DoneBytes = residual.PartBytes;
+                        existing.PeerName = nextPeer;
+                        changed = true;
+                    }
+                    count++;
+                    continue;
+                }
+
+                var entry = new Entry
+                {
+                    Id = id,
+                    UploadId = residual.UploadId,
+                    SessionId = "",
+                    OwnerClientId = residual.Meta?.ClientId ?? "",
+                    Kind = ShareTransferKind.Receive,
+                    Name = residual.Name,
+                    PeerName = peer,
+                    TotalBytes = Math.Max(0, residual.TotalBytes),
+                    DoneBytes = Math.Max(0, residual.PartBytes),
+                    State = ShareTransferState.Residual,
+                    StartedAtUtc = DateTime.UtcNow,
+                    LastActivityUtc = DateTime.UtcNow,
+                    DiskResidual = true,
+                    Cleanup = () => SharePartials.DeleteFiles(residual.PartPath, residual.MetaPath, residual.PartialDir),
+                };
+                entry.Meter.Reset(entry.DoneBytes, 0);
+                _tasks[id] = entry;
+                changed = true;
+                count++;
+            }
+        }
+
+        foreach (CancellationTokenSource cts in removedCts)
+        {
+            try { cts.Dispose(); } catch { /* 已结束 */ }
+        }
+        if (changed) Notify(force: true);
+        return count;
+    }
+
     private void RunHostCleanup(Entry target)
     {
+        bool fromInterrupted = target.CleanupFromInterrupted;
         ShareFileCleanupResult result;
         try { result = target.Cleanup?.Invoke() ?? ShareFileCleanupResult.Success; }
         catch (Exception ex) { result = ShareFileCleanupResult.Failed(ex.Message); }
 
         ShareTransferSnapshot snapshot;
+        CancellationTokenSource? cts = null;
         lock (_gate)
         {
             if (!IsCurrentLocked(target))
@@ -679,14 +871,16 @@ internal sealed class ShareTransferBoard
                 target.CleanupRunning = false;
                 return;
             }
-            bool retry = target.State == ShareTransferState.Cleaning;
+            bool residualRetry = !fromInterrupted && target.State == ShareTransferState.Cleaning;
             target.CleanupRunning = false;
+            target.CleanupFromInterrupted = false;
             if (result.Ok)
             {
                 _tasks.Remove(target.Id);
                 target.State = ShareTransferState.Cancelled;
-                target.Error = retry ? "residual_removed" : "";
+                target.Error = fromInterrupted ? "split_cleaned" : residualRetry ? "residual_removed" : "";
                 snapshot = ToSnapshotLocked(target);
+                cts = target.Cts;
                 target.Settled.TrySetResult(true);
             }
             else
@@ -694,9 +888,14 @@ internal sealed class ShareTransferBoard
                 target.State = ShareTransferState.Residual;
                 target.Error = result.Error;
                 snapshot = ToSnapshotLocked(target);
+                target.Settled.TrySetResult(true);
             }
         }
 
+        if (cts != null)
+        {
+            try { cts.Dispose(); } catch { /* 已结束 */ }
+        }
         Notify(force: true);
         FireFinished(snapshot);
     }
@@ -715,6 +914,7 @@ internal sealed class ShareTransferBoard
             if (!IsCurrentLocked(entry)) return;
             entry.State = ShareTransferState.Residual;
             entry.CancelReason = ShareTransferCancelReason.None;
+            entry.CleanupFromInterrupted = false;
             entry.Error = string.IsNullOrWhiteSpace(cleanupError)
                 ? error
                 : error + "；残留文件删除失败：" + cleanupError;
@@ -729,7 +929,7 @@ internal sealed class ShareTransferBoard
         lock (_gate) return entry.CancelReason;
     }
 
-    internal void MarkPeerStopped(Entry entry, ShareTransferCancelReason reason)
+    internal void MarkPeerStopped(Entry entry, ShareTransferCancelReason reason, long? doneBytes = null)
     {
         CancellationTokenSource? cts = null;
         bool finishNow = false;
@@ -738,6 +938,17 @@ internal sealed class ShareTransferBoard
         lock (_gate)
         {
             if (!IsCurrentLocked(entry) || entry.Kind != ShareTransferKind.Receive) return;
+            if (doneBytes.HasValue)
+            {
+                long clamped = ClampDone(entry, doneBytes.Value);
+                if (clamped != entry.DoneBytes)
+                {
+                    entry.DoneBytes = clamped;
+                    changed = true;
+                }
+                entry.LastActivityUtc = DateTime.UtcNow;
+            }
+
             if (entry.State == ShareTransferState.Active)
             {
                 entry.State = ShareTransferState.Cancelling;
@@ -758,33 +969,67 @@ internal sealed class ShareTransferBoard
                     changed = true;
                 }
             }
+            else if (entry.State == ShareTransferState.Interrupted)
+            {
+                // 已保留为待续传行：只同步最后进度，不重复触发终态提示。
+            }
             else
             {
                 return;
             }
 
-            if (entry.ActiveRequests == 0 && entry.CancelReason != ShareTransferCancelReason.Host)
+            if (entry.State == ShareTransferState.Cancelling
+                && entry.ActiveRequests == 0 && entry.CancelReason != ShareTransferCancelReason.Host)
             {
-                _tasks.Remove(entry.Id);
-                entry.State = ShareTransferState.Cancelled;
+                // 取消 / 断线 / 超时：保留行与最后进度（等续传或主机清理分片），不移除任务。
+                entry.State = ShareTransferState.Interrupted;
                 entry.Error = "";
-                _cancelledReceives.Add(entry.UploadId);
+                if (entry.CancelReason == ShareTransferCancelReason.None)
+                    entry.CancelReason = ShareTransferCancelReason.Peer;
+                entry.CleanupFromInterrupted = false;
+                entry.LastActivityUtc = DateTime.UtcNow;
                 snapshot = ToSnapshotLocked(entry);
                 entry.Settled.TrySetResult(true);
                 finishNow = true;
             }
         }
 
-        if (changed) Notify(force: true);
+        if (changed || finishNow) Notify(force: true);
         if (cts != null)
         {
             try { cts.Cancel(); } catch { /* 已结束 */ }
         }
-        if (finishNow)
+        if (finishNow && snapshot != null) FireFinished(snapshot);
+    }
+
+    internal bool KeepInterrupted(Entry entry, string? error, long? doneBytes = null)
+    {
+        ShareTransferSnapshot snapshot;
+        lock (_gate)
         {
-            Notify(force: true);
-            if (snapshot != null) FireFinished(snapshot);
+            if (!IsCurrentLocked(entry) || entry.Kind != ShareTransferKind.Receive) return false;
+            if (entry.State is not (ShareTransferState.Active or ShareTransferState.Cancelling or ShareTransferState.Interrupted))
+                return false;
+            if (doneBytes.HasValue) entry.DoneBytes = ClampDone(entry, doneBytes.Value);
+            entry.State = ShareTransferState.Interrupted;
+            entry.CancelReason = ShareTransferCancelReason.None;
+            entry.Error = error ?? "";
+            entry.CleanupFromInterrupted = false;
+            entry.LastActivityUtc = DateTime.UtcNow;
+            if (entry.UploadId.Length > 0) _cancelledReceives.Add(entry.UploadId);
+            snapshot = ToSnapshotLocked(entry);
+            entry.Settled.TrySetResult(true);
         }
+        Notify(force: true);
+        FireFinished(snapshot);
+        return true;
+    }
+
+    private static long ClampDone(Entry entry, long doneBytes)
+    {
+        long clamped = Math.Max(0, doneBytes);
+        if (entry.TotalBytes > 0 && clamped > entry.TotalBytes) clamped = entry.TotalBytes;
+        return clamped;
     }
 
     /// <summary>发送方显式取消端点：匹配 uploadId + sessionId + 归属后进入取消；返回任务真正结算的 Task。</summary>
@@ -833,9 +1078,11 @@ internal sealed class ShareTransferBoard
             cts = entry.Cts;
             if (entry.ActiveRequests == 0)
             {
-                _tasks.Remove(entry.Id);
-                entry.State = ShareTransferState.Cancelled;
+                entry.State = ShareTransferState.Interrupted;
+                if (entry.CancelReason == ShareTransferCancelReason.None)
+                    entry.CancelReason = ShareTransferCancelReason.Peer;
                 entry.Error = "";
+                entry.CleanupFromInterrupted = false;
                 snapshot = ToSnapshotLocked(entry);
                 entry.Settled.TrySetResult(true);
             }
@@ -862,10 +1109,10 @@ internal sealed class ShareTransferBoard
                 if (entry.Kind != ShareTransferKind.Receive) continue;
                 if (entry.State != ShareTransferState.Active || entry.ActiveRequests > 0) continue;
                 if (nowUtc - entry.LastActivityUtc < idleFor) continue;
-                _tasks.Remove(entry.Id);
-                entry.State = ShareTransferState.Cancelled;
+                entry.State = ShareTransferState.Interrupted;
                 entry.CancelReason = ShareTransferCancelReason.Timeout;
                 entry.Error = "";
+                entry.CleanupFromInterrupted = false;
                 if (entry.UploadId.Length > 0) _cancelledReceives.Add(entry.UploadId);
                 ctsList.Add(entry.Cts);
                 finished.Add(ToSnapshotLocked(entry));
@@ -883,14 +1130,16 @@ internal sealed class ShareTransferBoard
         return finished.Count;
     }
 
-    /// <summary>停止服务 / 重启：取消并清空所有网络任务；本机另存为任务不受影响。</summary>
+    /// <summary>停止服务 / 重启：取消在途网络任务；本机另存为、待续传行、残留行与磁盘残留保留。</summary>
     public void CancelAllNetwork()
     {
         var removed = new List<Entry>();
         lock (_gate)
         {
+            // 只取消真正在途的网络任务；待续传行、残留 / 清理行与磁盘残留分片保留给窗口继续续传或清理。
             List<Entry> network = _tasks.Values
-                .Where(e => e.Kind != ShareTransferKind.SaveAs)
+                .Where(e => e.Kind != ShareTransferKind.SaveAs && !e.DiskResidual
+                            && (e.State == ShareTransferState.Active || e.State == ShareTransferState.Cancelling))
                 .ToList();
             foreach (Entry entry in network)
             {
@@ -917,6 +1166,7 @@ internal sealed class ShareTransferBoard
                     {
                         entry.State = ShareTransferState.Residual;
                         entry.CancelReason = ShareTransferCancelReason.Host;
+                        entry.CleanupFromInterrupted = false;
                         entry.Error = result.Error;
                         _tasks[entry.Id] = entry;
                         snapshots.Add(ToSnapshotLocked(entry));
@@ -1120,6 +1370,7 @@ internal sealed class ShareTransferBoard
             Percent = ShareTransferMath.Percent(entry.DoneBytes, entry.TotalBytes),
             SessionId = entry.SessionId,
             CancelReason = entry.CancelReason,
+            DiskResidual = entry.DiskResidual,
         };
     }
 
@@ -1139,6 +1390,7 @@ internal sealed class ShareTransferBoard
         Percent = ShareTransferMath.Percent(entry.DoneBytes, entry.TotalBytes),
         SessionId = entry.SessionId,
         CancelReason = entry.CancelReason,
+        DiskResidual = entry.DiskResidual,
     };
 
     private void Notify(bool force)

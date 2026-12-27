@@ -24,6 +24,7 @@ public partial class ShareWindow : Window
     private void Refresh()
     {
         if (_closed) return;
+        SyncDiskResiduals();
 
         ShareOptions options = ShareServer.Options;
         bool running = ShareServer.IsRunning;

@@ -182,7 +182,7 @@ dotnet run --no-build                     # 67 条，约 2 秒
 
 ```powershell
 cd tests\ShareSmoke
-dotnet run                                # 约 400 条（含窗口 / Kestrel），约 25 秒
+dotnet run                                # 约 600 条（含窗口 / Kestrel / 浏览器冒烟），约 40 秒
 dotnet run -- --explorer                  # 再加一段：真开资源管理器，把文件拖进窗口（提权时收不到，断言的是这一点）
 dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，真拖一个文件进去，再验关窗不退宿主
 ```
@@ -200,6 +200,11 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 `/api/state`、连续 320 次 `/api/state`、连续 35 次 `upload/init` 全部 200，不出现 429）；页面源码断言覆盖
 浏览器超限 `alertdialog` 弹窗（选文件 / 发送预检 / 413 `too_large`、前 5 项 + 其余数量、知道了 / Esc / 遮罩、焦点恢复、无限上限）。用
 `FrameworkReference Microsoft.AspNetCore.App`，因为 Kestrel 的共享框架不在默认输出里。
+另含两个本机 Edge/Chrome headless + CDP 浏览器冒烟：`mobile-web-smoke.mjs`（390×844 / 320×640 触摸昵称弹层，含 touchend 后补发命中遮罩的幽灵 click、touchcancel、遮罩按下抬起同源关闭、无 touch 仅 click 与键盘操作）与
+`web-retry-smoke.mjs`（刷新后 IndexedDB FileSystemFileHandle 句柄自动续传、权限拒绝 / 无句柄回退文件选择器、
+不匹配保留原项、同名同大小校验续传、句柄保存与清理）；Node 或浏览器缺失时跳过。
+传输相关断言覆盖：发送方取消 / 断连 / 超时保留 `Interrupted` 行与最后进度、重新 init 恢复 Active、主机「清理已传分片」
+失败重试、网页清除未完成同步移除主机行，以及重启孤儿 `.partial` 磁盘残留分片扫描展示 / 点击清除 / 失败重试 / 空目录清理。
 
 后半段在**一条 STA 线程**上开真 `ShareWindow`（top-level 语句是 MTA，产品窗口要 STA +
 `Application` + `Themes/Modern.xaml`），断言输入框（只占左栏）/ 两个图标按钮（字形是 MDL2）/

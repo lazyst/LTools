@@ -82,14 +82,29 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
         bool cancelling = s.State == ShareTransferState.Cancelling;
         bool cleaning = s.State == ShareTransferState.Cleaning;
         bool residual = s.State == ShareTransferState.Residual;
-        StatusLine = residual
-            ? "已取消 · 残留文件待删除"
-            : cleaning
-                ? "正在删除残留文件…"
-                : cancelling
-                    ? "正在取消…"
-                    : $"{action} · {ShareTransferMath.FormatSpeed(s.SpeedBytesPerSec)}";
-        EtaLine = cancelling || cleaning || residual
+        bool interrupted = s.State == ShareTransferState.Interrupted;
+        if (residual)
+            StatusLine = s.DiskResidual ? "残留分片待清理" : "已取消 · 残留文件待删除";
+        else if (cleaning)
+            StatusLine = s.DiskResidual ? "正在清理残留分片…" : "正在删除残留文件…";
+        else if (cancelling)
+            StatusLine = "正在取消…";
+        else if (interrupted)
+        {
+            StatusLine = s.Error == "storage"
+                ? "接收失败 · 等待续传或清理"
+                : s.CancelReason switch
+                {
+                    ShareTransferCancelReason.Peer => "发送方已取消 · 等待续传或清理",
+                    ShareTransferCancelReason.Disconnected => "连接已断开 · 等待续传或清理",
+                    ShareTransferCancelReason.Timeout => "长时间未继续传输 · 等待续传或清理",
+                    _ => "已中断 · 等待续传或清理",
+                };
+        }
+        else
+            StatusLine = $"{action} · {ShareTransferMath.FormatSpeed(s.SpeedBytesPerSec)}";
+
+        EtaLine = cancelling || cleaning || residual || interrupted
             ? ""
             : s.EtaSeconds == null
                 ? "计算中"
@@ -99,17 +114,23 @@ internal sealed class ShareTransferRow : INotifyPropertyChanged
         BytesLine = FormatBytesRatio(s.DoneBytes, s.TotalBytes);
 
         Percent = s.Percent;
-        CancelText = residual
-            ? "删除残留文件"
-            : cleaning
-                ? "正在删除…"
-                : s.State == ShareTransferState.Active
-                    ? "取消"
-                    : "取消中…";
-        CancelEnabled = residual || s.State == ShareTransferState.Active;
-        CancelTooltip = residual ? "重试删除未完成的残留文件" : "取消此传输任务";
-        ErrorLine = s.Error;
-        ErrorVisibility = string.IsNullOrWhiteSpace(s.Error) ? Visibility.Collapsed : Visibility.Visible;
+        if (interrupted)
+            CancelText = "清理已传分片";
+        else if (residual)
+            CancelText = "删除残留文件";
+        else if (cleaning)
+            CancelText = "正在删除…";
+        else
+            CancelText = s.State == ShareTransferState.Active ? "取消" : "取消中…";
+        CancelEnabled = interrupted || residual || s.State == ShareTransferState.Active;
+        CancelTooltip = interrupted
+            ? "清理主机上的已传分片；之后连接端需重新发送该文件"
+            : residual
+                ? "重试删除未完成的残留文件"
+                : "取消此传输任务";
+        string errorText = interrupted && s.Error == "storage" ? "磁盘写入失败，已保留已传分片" : s.Error;
+        ErrorLine = errorText;
+        ErrorVisibility = string.IsNullOrWhiteSpace(errorText) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>已传 / 总量，共用最大单位（如 <c>340 / 500 MB</c>）。</summary>
@@ -156,9 +177,16 @@ public partial class ShareWindow : Window
 
     private void HookTransfers()
     {
+        SyncDiskResiduals();
         ShareTransfers.Default.Changed += OnTransfersChanged;
         ShareTransfers.Default.Finished += OnTransferFinished;
         UpdateTransferCard();
+    }
+
+    private static void SyncDiskResiduals()
+    {
+        try { ShareTransfers.Default.SyncDiskResiduals(ShareStore.Default.PartialDir); }
+        catch { /* 磁盘扫描失败不影响传输卡片 */ }
     }
 
     private void UnhookTransfers()
@@ -198,10 +226,14 @@ public partial class ShareWindow : Window
 
         bool empty = snapshots.Count == 0;
         int activeCount = snapshots.Count(s => s.State is ShareTransferState.Active or ShareTransferState.Cancelling);
+        int interruptedCount = snapshots.Count(s => s.State == ShareTransferState.Interrupted);
         int residualCount = snapshots.Count(s => s.State is ShareTransferState.Residual or ShareTransferState.Cleaning);
         TransferCountText.Text = $"{activeCount} 个进行中";
-        TransferResidualText.Text = $"残留文件待删除 {residualCount} 项";
-        TransferResidualText.Visibility = residualCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var notes = new List<string>();
+        if (interruptedCount > 0) notes.Add($"待续传 {interruptedCount} 项");
+        if (residualCount > 0) notes.Add($"残留文件待删除 {residualCount} 项");
+        TransferResidualText.Text = string.Join(" · ", notes);
+        TransferResidualText.Visibility = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         TransferEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         TransferScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -211,6 +243,12 @@ public partial class ShareWindow : Window
         if (sender is not Button { CommandParameter: string id }) return;
         ShareTransferSnapshot? task = ShareTransfers.Default.Snapshot().FirstOrDefault(t => t.Id == id);
         if (task == null) return;
+        if (task.State == ShareTransferState.Interrupted)
+        {
+            if (ShareTransfers.Default.CleanupInterruptedReceive(id))
+                ToastService.Show($"正在清理已传分片「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
+            return;
+        }
         if (task.State == ShareTransferState.Residual)
         {
             if (ShareTransfers.Default.RetryResidualCleanup(id))
@@ -242,23 +280,42 @@ public partial class ShareWindow : Window
             }
             else if (task.State == ShareTransferState.Cancelled)
             {
-                string message = task.Error == "residual_removed"
-                    ? $"已删除残留文件「{name}」"
-                    : task.CancelReason switch
-                    {
-                        ShareTransferCancelReason.Peer => $"连接端已取消发送「{name}」",
-                        ShareTransferCancelReason.Disconnected => $"连接端连接已断开，已取消接收「{name}」",
-                        ShareTransferCancelReason.Timeout => $"连接端长时间未继续传输，已取消接收「{name}」",
-                        _ => $"已取消接收「{name}」",
-                    };
+                string message = task.Error == "split_cleaned"
+                    ? $"已清理已传分片「{name}」"
+                    : task.Error == "residual_removed"
+                        ? $"已删除残留文件「{name}」"
+                        : task.CancelReason switch
+                        {
+                            ShareTransferCancelReason.Peer => $"连接端已取消发送「{name}」",
+                            ShareTransferCancelReason.Disconnected => $"连接端连接已断开，已取消接收「{name}」",
+                            ShareTransferCancelReason.Timeout => $"连接端长时间未继续传输，已取消接收「{name}」",
+                            _ => $"已取消接收「{name}」",
+                        };
                 ToastService.Show(message, "接收", 3200, ToastKind.warning,
                     key: "share:tx:" + task.Id);
+            }
+            else if (task.State == ShareTransferState.Interrupted)
+            {
+                string message = task.Error == "storage"
+                    ? $"接收「{name}」失败：磁盘写入失败，已保留已传分片"
+                    : task.CancelReason switch
+                    {
+                        ShareTransferCancelReason.Peer => $"连接端已取消发送「{name}」，已保留已传分片",
+                        ShareTransferCancelReason.Disconnected => $"连接端连接已断开，已保留「{name}」的已传分片",
+                        ShareTransferCancelReason.Timeout => $"连接端长时间未继续传输，已保留「{name}」的已传分片",
+                        _ => $"接收「{name}」已中断，已保留已传分片",
+                    };
+                ToastService.Show(message, "接收", ToastService.LongMs,
+                    task.Error == "storage" ? ToastKind.error : ToastKind.warning, key: "share:tx:" + task.Id);
             }
             else if (task.State == ShareTransferState.Residual)
             {
                 string detail = string.IsNullOrWhiteSpace(task.Error) ? "文件仍被占用或无法删除" : task.Error;
-                ToastService.Show($"接收「{name}」未完成，残留文件未删除：{detail}", "接收",
-                    ToastService.LongMs, ToastKind.warning, key: "share:tx:" + task.Id);
+                string message = task.DiskResidual
+                    ? $"残留分片「{name}」未删除：{detail}，可点击「删除残留文件」重试"
+                    : $"接收「{name}」未完成，残留文件未删除：{detail}";
+                ToastService.Show(message, "接收", ToastService.LongMs, ToastKind.warning,
+                    key: "share:tx:" + task.Id);
             }
             else if (task.State == ShareTransferState.Failed)
             {

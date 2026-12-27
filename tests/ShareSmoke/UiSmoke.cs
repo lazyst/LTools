@@ -1292,6 +1292,156 @@ internal static class UiSmoke
                 "点击「删除残留文件」成功后记录移除、文件删除");
         }
 
+        Console.WriteLine("== 界面：发送方中断保留行 / 续传恢复 / 清理失败重试 ==");
+        {
+            Type reasonType = typeof(ShareOptions).Assembly.GetType("LTools.Core.Share.ShareTransferCancelReason", true)!;
+            MethodInfo cancelPeer = boardType.GetMethod("CancelReceiveByPeer")!;
+            object peerReason = Enum.Parse(reasonType, "Peer");
+
+            void MarkPeerStopped(string uploadId, string sessionId)
+            {
+                object?[] args = { uploadId, sessionId, "client-ui", peerReason, null };
+                cancelPeer.Invoke(board, args);
+                if (args[4] is Task settled) settled.Wait(1500);
+            }
+
+            // 发送方取消后保留进度行；重新 init 同一 uploadId 恢复 Active 可继续进度。
+            string resumeId = "ui-interrupt-resume";
+            string resumePart = Path.Combine(tempRoot, "ui-interrupt-resume.part");
+            File.WriteAllBytes(resumePart, new byte[25]);
+            var resumeState = new ResidualCleanupState(resumePart) { Locked = false };
+            object resumeHandle = boardType.GetMethod("StartReceive")!.Invoke(board, new object?[]
+            {
+                resumeId, "中断续传.bin", "演示手机", 100L, 25L, "sess-ui-resume", "client-ui",
+                BuildCleanup(boardType, resumeState),
+            })!;
+            string resumeTaskId = Prop(resumeHandle, "Id");
+            MarkPeerStopped(resumeId, "sess-ui-resume");
+            Flush();
+            var resumeRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+            object? resumeRow = resumeRows.FirstOrDefault(r => Prop(r, "Id") == resumeTaskId);
+            check(resumeRow != null
+                  && Prop(resumeRow, "StatusLine").Contains("发送方已取消", StringComparison.Ordinal)
+                  && Prop(resumeRow, "StatusLine").Contains("等待续传", StringComparison.Ordinal)
+                  && Prop(resumeRow, "CancelText") == "清理已传分片"
+                  && Prop(resumeRow, "CancelEnabled") == "True"
+                  && Prop(resumeRow, "BytesLine") == "25 / 100 B"
+                  && Prop(resumeRow, "Percent") == "25"
+                  && Prop(resumeRow, "EtaLine") == "",
+                "发送方取消后主机保留行：显示最后进度 / 明确中断状态 / 「清理已传分片」按钮 / 不计入进行中："
+                + (resumeRow == null ? "null" : Prop(resumeRow, "StatusLine") + " | " + Prop(resumeRow, "BytesLine")));
+            check(((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中"
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility == Visibility.Visible
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Text.Contains("待续传 1 项", StringComparison.Ordinal),
+                "中断保留行不计入「N 个进行中」，单独提示待续传数量");
+
+            object resumedAgain = boardType.GetMethod("StartReceive")!.Invoke(board, new object?[]
+            {
+                resumeId, "中断续传.bin", "演示手机", 100L, 25L, "sess-ui-resume2", "client-ui",
+                BuildCleanup(boardType, resumeState),
+            })!;
+            string resumedTaskId = Prop(resumedAgain, "Id");
+            Flush();
+            var resumedRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+            object? resumedRow = resumedRows.FirstOrDefault(r => Prop(r, "Id") == resumedTaskId);
+            check(resumedRow != null && Prop(resumedRow, "StatusLine").Contains("正在接收", StringComparison.Ordinal)
+                  && Prop(resumedRow, "CancelText") == "取消"
+                  && Prop(resumedRow, "BytesLine") == "25 / 100 B"
+                  && ((TextBlock)Field(_window, "TransferCountText")).Text == "1 个进行中"
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility != Visibility.Visible,
+                "重新 init 同一 uploadId 后主机行恢复 Active、清理按钮消失、进度保留");
+            resumedAgain.GetType().GetMethod("Complete")!.Invoke(resumedAgain, new object?[] { null });
+            Flush();
+            if (File.Exists(resumePart)) File.Delete(resumePart);
+
+            // 中断行点击清理失败 -> 保留原因可重试；解锁后重试成功删除文件并移除行。
+            string failId = "ui-interrupt-fail";
+            string failPart = Path.Combine(tempRoot, "ui-interrupt-fail.part");
+            File.WriteAllBytes(failPart, new byte[30]);
+            var failState = new ResidualCleanupState(failPart) { Locked = true };
+            object failHandle = boardType.GetMethod("StartReceive")!.Invoke(board, new object?[]
+            {
+                failId, "清理失败.bin", "演示手机", 100L, 30L, "sess-ui-int-fail", "client-ui",
+                BuildCleanup(boardType, failState),
+            })!;
+            string failTaskId = Prop(failHandle, "Id");
+            MarkPeerStopped(failId, "sess-ui-int-fail");
+            Flush();
+            Invoke(_window, "CancelTransfer_Click", new Button { CommandParameter = failTaskId }, new RoutedEventArgs());
+            Pump(TimeSpan.FromMilliseconds(350));
+            var failRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+            object? failRow = failRows.FirstOrDefault(r => Prop(r, "Id") == failTaskId);
+            check(failRow != null && Prop(failRow, "StatusLine").Contains("残留文件待删除", StringComparison.Ordinal)
+                  && Prop(failRow, "CancelText") == "删除残留文件"
+                  && Prop(failRow, "CancelEnabled") == "True"
+                  && Prop(failRow, "ErrorLine") == "文件被占用"
+                  && File.Exists(failPart)
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Text.Contains("残留文件待删除 1 项", StringComparison.Ordinal),
+                "中断行清理失败保留残留行与失败原因，按钮可重试");
+            failState.Locked = false;
+            Invoke(_window, "CancelTransfer_Click", new Button { CommandParameter = failTaskId }, new RoutedEventArgs());
+            Pump(TimeSpan.FromMilliseconds(350));
+            check(transferList.Items.Count == 0 && !File.Exists(failPart)
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility != Visibility.Visible,
+                "中断行清理重试成功后行移除、分片删除、提示消失");
+        }
+
+        Console.WriteLine("== 界面：磁盘残留分片显示 / 失败重试 / 空目录清理 ==");
+        {
+            string partialDir = Path.Combine(tempRoot, "inbox", ".partial");
+            if (Directory.Exists(partialDir))
+            {
+                foreach (string f in Directory.EnumerateFiles(partialDir)) File.Delete(f);
+                Directory.Delete(partialDir);
+            }
+            Directory.CreateDirectory(partialDir);
+            string orphanPart = Path.Combine(partialDir, "ui-disk-orphan.part");
+            string orphanMeta = Path.Combine(partialDir, "ui-disk-orphan.json");
+            File.WriteAllBytes(orphanPart, new byte[8]);
+            File.WriteAllText(orphanMeta,
+                "{\"name\":\"UI 残留分片.bin\",\"size\":40,\"clientId\":\"\",\"fromName\":\"残留手机\"}");
+            Invoke(_window, "Refresh");
+            Flush();
+            var diskRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+            object? diskRow = diskRows.FirstOrDefault(r => Prop(r, "Title").Contains("UI 残留分片.bin", StringComparison.Ordinal));
+            check(diskRow != null
+                  && Prop(diskRow, "StatusLine") == "残留分片待清理"
+                  && Prop(diskRow, "CancelText") == "删除残留文件"
+                  && Prop(diskRow, "CancelEnabled") == "True"
+                  && Prop(diskRow, "BytesLine") == "8 / 40 B"
+                  && Prop(diskRow, "Percent") == "20"
+                  && Prop(diskRow, "Title").Contains("来自 残留手机", StringComparison.Ordinal),
+                "主机传输区域发现并展示磁盘残留分片（名称 / 大小进度 / 来源 / 残留状态 / 删除按钮）："
+                + (diskRow == null ? "null" : Prop(diskRow, "StatusLine") + " | " + Prop(diskRow, "BytesLine")));
+            check(((TextBlock)Field(_window, "TransferCountText")).Text == "0 个进行中"
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility == Visibility.Visible
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Text.Contains("残留文件待删除 1 项", StringComparison.Ordinal)
+                  && ((TextBlock)Field(_window, "TransferEmptyText")).Visibility != Visibility.Visible,
+                "磁盘残留行不计入进行中，显示残留提示且不显示空状态");
+            string diskTaskId = diskRow == null ? "" : Prop(diskRow, "Id");
+            using (var hold = new FileStream(orphanPart, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Invoke(_window, "CancelTransfer_Click", new Button { CommandParameter = diskTaskId }, new RoutedEventArgs());
+                Pump(TimeSpan.FromMilliseconds(350));
+                var failedRows = ((IEnumerable)transferList.ItemsSource!).Cast<object>().ToList();
+                object? failedDisk = failedRows.FirstOrDefault(r => Prop(r, "Id") == diskTaskId);
+                check(failedDisk != null
+                      && Prop(failedDisk, "StatusLine") == "残留分片待清理"
+                      && Prop(failedDisk, "CancelText") == "删除残留文件"
+                      && Prop(failedDisk, "CancelEnabled") == "True"
+                      && Prop(failedDisk, "ErrorLine").Contains("ui-disk-orphan.part", StringComparison.Ordinal)
+                      && File.Exists(orphanPart),
+                    "磁盘残留清理失败保留行与失败原因，可点击重试");
+            }
+            Invoke(_window, "CancelTransfer_Click", new Button { CommandParameter = diskTaskId }, new RoutedEventArgs());
+            Pump(TimeSpan.FromMilliseconds(350));
+            check(transferList.Items.Count == 0
+                  && !File.Exists(orphanPart) && !File.Exists(orphanMeta)
+                  && !Directory.Exists(partialDir)
+                  && ((TextBlock)Field(_window, "TransferResidualText")).Visibility != Visibility.Visible,
+                "磁盘残留清理成功删除 .part/.json 并删掉空 .partial 目录，残留行与提示移除");
+        }
+
         Console.WriteLine("== 界面：右栏紧凑布局（1040×700 / 3 地址 / 1 任务）==");
         {
             FieldInfo endpointsField = ServerType.GetField("_endpoints", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -1503,6 +1653,19 @@ internal static class UiSmoke
         public ResidualCleanupState(string partPath) => PartPath = partPath;
         public string PartPath { get; }
         public bool Locked { get; set; } = true;
+    }
+
+    private static Delegate BuildCleanup(Type boardType, ResidualCleanupState state)
+    {
+        MethodInfo startReceiveMethod = boardType.GetMethod("StartReceive")!;
+        Type cleanupDelegateType = startReceiveMethod.GetParameters()[7].ParameterType;
+        Type cleanupResultType = cleanupDelegateType.GetGenericArguments()[0];
+        MethodInfo runCleanup = typeof(UiSmoke).GetMethod(nameof(RunResidualCleanup),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        System.Linq.Expressions.Expression cleanupBody = System.Linq.Expressions.Expression.Convert(
+            System.Linq.Expressions.Expression.Call(runCleanup,
+                System.Linq.Expressions.Expression.Constant(state)), cleanupResultType);
+        return System.Linq.Expressions.Expression.Lambda(cleanupDelegateType, cleanupBody).Compile();
     }
 
     private static object RunResidualCleanup(ResidualCleanupState state)

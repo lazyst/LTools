@@ -38,6 +38,7 @@ internal static class ShareSuite
         cases.Add(new("share", "配置规则：上限非负 / 主机昵称长度", ConfigRules));
         cases.Add(new("share", "传输任务：百分比 / 速度 / 剩余时间 / 状态流转与取消", Transfers));
         cases.Add(new("share", "传输任务：主机取消清理残留 / 显式取消 / 空闲回收 / 空目录", TransferCleanup));
+        cases.Add(new("share", "传输任务：中断保留行 / 磁盘残留分片扫描清理 / 重试 / 空目录", TransferDiskResiduals));
         cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
     }
 
@@ -563,11 +564,16 @@ internal static class ShareSuite
             Check.False(File.Exists(part2), "残留文件最终被删除");
             Check.False(board.IsReceiveResidual("up-res"), "清除后不再标记残留");
 
-            // 发送方显式取消：校验归属与会话；保留 .part；断线/取消终态来源正确。
+            // 发送方显式取消：校验归属与会话；保留待续传行与最后进度；重新 init 恢复 Active。
             string peerPart = Path.Combine(partialDir, "up-peer.part");
             File.WriteAllBytes(peerPart, new byte[3]);
             ShareTransferHandle peer = board.StartReceive("up-peer", "peer.bin", "手机", 100, 0,
-                "s-peer", "c-peer", () => ShareFileCleanupResult.Success);
+                "s-peer", "c-peer", () =>
+                {
+                    try { if (File.Exists(peerPart)) File.Delete(peerPart); return ShareFileCleanupResult.Success; }
+                    catch (Exception ex) { return ShareFileCleanupResult.Failed(ex.Message); }
+                });
+            peer.Report(37);
             Check.True(board.CancelReceiveByPeer("up-peer", "s-peer", "other", ShareTransferCancelReason.Peer, out _)
                        == SharePeerCancelResult.NotFound, "其它连接端不能取消");
             Check.True(board.CancelReceiveByPeer("up-peer", "wrong", "c-peer", ShareTransferCancelReason.Peer, out _)
@@ -575,25 +581,66 @@ internal static class ShareSuite
             Check.True(board.CancelReceiveByPeer("up-peer", "s-peer", "c-peer", ShareTransferCancelReason.Peer, out Task peerSettled)
                        == SharePeerCancelResult.Accepted, "归属与会话匹配可取消");
             peerSettled.Wait(1000);
-            Check.True(board.Snapshot().All(s => s.Id != peer.Id), "显式取消任务移除");
+            ShareTransferSnapshot peerSnap = board.Snapshot().Single(s => s.Id == peer.Id);
+            Check.True(peerSnap.State == ShareTransferState.Interrupted && peerSnap.CancelReason == ShareTransferCancelReason.Peer,
+                "发送方取消后保留 Interrupted 行与取消来源");
+            Check.True(peerSnap.DoneBytes == 37 && peerSnap.Percent == 37 && peerSnap.TotalBytes == 100,
+                "中断行保留恰好已完成进度 / 百分比 / 原始总大小");
             Check.True(File.Exists(peerPart), "发送方取消保留 .part 供续传");
+            Check.True(board.IsReceiveInterrupted("up-peer") && !board.IsReceiveActive("up-peer"),
+                "中断行可续传但不是活跃接收");
             Check.True(board.IsReceiveCancelled("up-peer"), "取消后的 uploadId 标记拒绝旧继续");
             Check.False(board.CancelReceiveByPeer("up-peer", "s-peer", "c-peer", ShareTransferCancelReason.Peer, out _)
                         == SharePeerCancelResult.Accepted, "重复取消不重复生效");
 
-            // 空闲回收：无在途请求超时自动终态（保留断点）；有在途请求不回收。
+            ShareTransferHandle peerAgain = board.StartReceive("up-peer", "peer.bin", "手机", 100, 37,
+                "s-peer2", "c-peer", () =>
+                {
+                    try { if (File.Exists(peerPart)) File.Delete(peerPart); return ShareFileCleanupResult.Success; }
+                    catch (Exception ex) { return ShareFileCleanupResult.Failed(ex.Message); }
+                });
+            ShareTransferSnapshot peerActive = board.Snapshot().Single(s => s.Id == peerAgain.Id);
+            Check.True(peerActive.State == ShareTransferState.Active && peerActive.DoneBytes == 37
+                       && peerActive.CancelReason == ShareTransferCancelReason.None,
+                "同一 uploadId 重新开始（init）恢复为 Active 并保留断点进度");
+            Check.False(board.IsReceiveInterrupted("up-peer") && board.IsReceiveCancelled("up-peer"),
+                "恢复 Active 后清除中断/取消标记");
+            peerAgain.Report(55);
+            Check.True(board.CancelReceiveByPeer("up-peer", "s-peer2", "c-peer", ShareTransferCancelReason.Peer, out Task peerSettled2)
+                       == SharePeerCancelResult.Accepted, "恢复后的会话仍可取消");
+            peerSettled2.Wait(1000);
+            Check.True(board.Snapshot().Single().State == ShareTransferState.Interrupted
+                       && board.Snapshot().Single().DoneBytes == 55,
+                "恢复后再次取消保留新的最后进度");
+            Check.True(board.CleanupInterruptedReceive(peerAgain.Id), "主机可清理中断行已传分片");
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != peerAgain.Id), 2000),
+                "清理已传分片成功后移除中断行");
+            Check.False(File.Exists(peerPart), "清理已传分片删除 .part");
+            Check.True(finished.LastOrDefault() is { State: ShareTransferState.Cancelled, Error: "split_cleaned" },
+                "清理中断分片终态提示 split_cleaned");
+
+            // 空闲回收：无在途请求超时保留待续传行与断点；有在途请求不回收。
             ShareTransferHandle idle = board.StartReceive("up-idle", "idle.bin", "手机", 100, 0,
                 "s-idle", "c-idle", null);
+            idle.Report(42);
             Check.Equal(0, board.SweepIdleReceives(DateTime.UtcNow, TimeSpan.FromSeconds(10)), "未超时不回收");
             ShareTransferRequestLease? idleLease = idle.TryBeginRequest();
             Check.Equal(0, board.SweepIdleReceives(DateTime.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(10)),
                 "有在途请求不回收");
             idleLease!.Dispose();
             Check.Equal(1, board.SweepIdleReceives(DateTime.UtcNow.AddMinutes(5), TimeSpan.FromSeconds(10)),
-                "无请求超时回收一次");
-            Check.True(board.Snapshot().All(s => s.Id != idle.Id), "空闲超时任务移除");
-            Check.True(finished.Any(s => s.Id == idle.Id && s.CancelReason == ShareTransferCancelReason.Timeout),
-                "空闲回收终态来源是 Timeout");
+                "无请求超时标记中断一次");
+            ShareTransferSnapshot idleSnap = board.Snapshot().Single(s => s.Id == idle.Id);
+            Check.True(idleSnap.State == ShareTransferState.Interrupted && idleSnap.CancelReason == ShareTransferCancelReason.Timeout
+                       && idleSnap.DoneBytes == 42,
+                "空闲超时保留 Interrupted 行、Timeout 来源与最后进度");
+            Check.False(board.IsReceiveActive("up-idle") && board.IsReceiveInterrupted("up-idle"),
+                "空闲超时行不再是活跃接收但保留可清理行");
+            Check.True(finished.Any(s => s.Id == idle.Id && s.State == ShareTransferState.Interrupted
+                                         && s.CancelReason == ShareTransferCancelReason.Timeout),
+                "空闲回收终态通知来源是 Timeout");
+            Check.True(board.ForgetInterruptedReceive("up-idle"), "连接端清除未完成后可同步移除主机中断行");
+            Check.True(board.Snapshot().All(s => s.Id != idle.Id), "同步移除后行消失");
 
             // 空目录清理：只删空目录，不删非空或父目录。
             string custom = Path.Combine(root, "inbox-custom");
@@ -609,6 +656,155 @@ internal static class ShareSuite
             Check.False(Directory.Exists(store.PartialDir), "空临时分片目录不残留");
             Check.True(Directory.Exists(custom), "不删除接收目录本身");
             Check.False(store.TryDeleteEmptyPartialDir(), "重复清理幂等");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    private static void TransferDiskResiduals()
+    {
+        string root = TempDir();
+        try
+        {
+            string partialDir = Path.Combine(root, ".partial");
+            Directory.CreateDirectory(partialDir);
+            string Meta(string id) => Path.Combine(partialDir, id + ".json");
+            string Part(string id) => Path.Combine(partialDir, id + ".part");
+            string MetaJson(string name, long size, string? clientId, string? fromName = "") =>
+                JsonSerializer.Serialize(new { name, size, clientId, fromName });
+
+            var board = new ShareTransferBoard();
+            var finished = new List<ShareTransferSnapshot>();
+            board.Finished += s => finished.Add(s);
+
+            // 活跃接收即使暂时缺 meta 也不能被判成或清成磁盘残留（任务表已有活跃行）。
+            File.WriteAllBytes(Part("active-disk"), new byte[5]);
+            board.StartReceive("active-disk", "活跃.bin", "手机", 100, 5, "s-active", "c-active", null);
+
+            // 中断保留行同样不属于磁盘残留；它在等网页续传或主机清理按钮。
+            File.WriteAllBytes(Part("interrupted-disk"), new byte[11]);
+            ShareTransferHandle interrupted = board.StartReceive("interrupted-disk", "中断.bin", "手机", 100, 11,
+                "s-interrupted", "c-interrupted", null);
+            Check.True(board.CancelReceiveByPeer("interrupted-disk", "s-interrupted", "c-interrupted",
+                           ShareTransferCancelReason.Peer, out _) == SharePeerCancelResult.Accepted,
+                "磁盘扫描用例：先产生 Interrupted 保留行");
+
+            // 可续传未完成项（带 ClientId 的 .part + .json），重启后即使任务表没有记录也归网页未完成列表，不列磁盘残留。
+            File.WriteAllBytes(Part("resume-pending"), new byte[20]);
+            File.WriteAllText(Meta("resume-pending"), MetaJson("可续传.bin", 100, "c-resume", "手机"));
+
+            File.WriteAllBytes(Part("orphan-part"), new byte[7]);
+            File.WriteAllText(Meta("orphan-meta"), MetaJson("孤立元数据.bin", 30, "c-other", "其它手机"));
+            File.WriteAllBytes(Part("corrupt"), new byte[4]);
+            File.WriteAllText(Meta("corrupt"), "{bad-json");
+            File.WriteAllBytes(Part("legacy"), new byte[10]);
+            File.WriteAllText(Meta("legacy"), MetaJson("旧分片.bin", 50, "", "旧手机"));
+
+            Check.Equal(4, board.SyncDiskResiduals(partialDir),
+                "磁盘残留扫描：只列出无主/损坏/旧 meta 分片，排除活跃、中断与可续传项");
+            List<ShareTransferSnapshot> snaps = board.Snapshot().ToList();
+            Check.True(snaps.Any(s => s.Id == "rx:active-disk" && s.State == ShareTransferState.Active),
+                "活跃接收保留 Active，不被扫描覆盖");
+            Check.True(snaps.Any(s => s.Id == "rx:interrupted-disk" && s.State == ShareTransferState.Interrupted),
+                "待续传行保留 Interrupted，不被扫描覆盖");
+            Check.False(snaps.Any(s => s.DiskResidual && s.Id is "rx:active-disk" or "rx:interrupted-disk" or "rx:resume-pending"),
+                "活跃 / 中断 / 可续传分片不显示为磁盘残留");
+            Check.True(snaps.All(s => !s.DiskResidual || s.State == ShareTransferState.Residual), "磁盘残留行为 Residual 状态");
+            ShareTransferSnapshot orphanRow = snaps.Single(s => s.Id == "rx:orphan-part");
+            Check.True(orphanRow.Name == "orphan-part" && orphanRow.DoneBytes == 7 && orphanRow.TotalBytes == 0,
+                "无 meta 孤儿分片显示 uploadId 与可取得的大小");
+            ShareTransferSnapshot legacyRow = snaps.Single(s => s.Id == "rx:legacy");
+            Check.True(legacyRow.Name == "旧分片.bin" && legacyRow.DoneBytes == 10 && legacyRow.TotalBytes == 50
+                       && legacyRow.Percent == 20 && legacyRow.PeerName == "旧手机",
+                "旧 meta（无 ClientId）残留显示名称 / 进度 / 来源");
+            ShareTransferSnapshot metaRow = snaps.Single(s => s.Id == "rx:orphan-meta");
+            Check.True(metaRow.Name == "孤立元数据.bin" && metaRow.DoneBytes == 0 && metaRow.TotalBytes == 30,
+                "孤立 .json 残留显示名称与总量");
+            Check.True(snaps.Single(s => s.Id == "rx:corrupt").Name == "corrupt", "损坏 meta 的残留回退显示 uploadId");
+            Check.True(File.Exists(Part("active-disk")) && File.Exists(Part("interrupted-disk"))
+                       && File.Exists(Part("resume-pending")), "扫描不触碰活跃 / 中断 / 可续传分片");
+
+            // 清理失败：锁定 .part 时保留行与原因；解锁重试后删文件并移除行。
+            using (var hold = new FileStream(Part("orphan-part"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Check.True(board.RetryResidualCleanup(orphanRow.Id), "磁盘残留可点击清理");
+                Check.True(System.Threading.SpinWait.SpinUntil(() =>
+                        board.Snapshot().Any(s => s.Id == orphanRow.Id && s.State == ShareTransferState.Residual
+                                                  && s.Error.Length > 0), 2000),
+                    "删除失败保留残留行与失败原因");
+                ShareTransferSnapshot failedRow = board.Snapshot().Single(s => s.Id == orphanRow.Id);
+                Check.True(failedRow.DiskResidual && failedRow.Error.Contains("orphan-part.part", StringComparison.Ordinal)
+                           && File.Exists(Part("orphan-part")), "失败原因可读且文件仍在可重试");
+            }
+            Check.True(board.RetryResidualCleanup(orphanRow.Id), "解锁后重试删除残留文件");
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != orphanRow.Id), 2000),
+                "重试删除成功后残留行移除");
+            Check.False(File.Exists(Part("orphan-part")), "重试删除后 .part 消失");
+
+            foreach (string id in new[] { "orphan-meta", "corrupt", "legacy" })
+            {
+                ShareTransferSnapshot row = board.Snapshot().Single(s => s.Id == "rx:" + id);
+                Check.True(board.RetryResidualCleanup(row.Id), "清理磁盘残留：" + id);
+                Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != row.Id), 2000),
+                    "清理成功后磁盘残留行移除：" + id);
+            }
+            Check.False(File.Exists(Meta("orphan-meta")) || File.Exists(Meta("corrupt"))
+                        || File.Exists(Meta("legacy")), "清理删除对应 .json / .part");
+            Check.True(Directory.Exists(partialDir), "仍有活跃 / 可续传分片时不删除 .partial 目录");
+            Check.True(File.Exists(Part("active-disk")) && File.Exists(Part("interrupted-disk"))
+                       && File.Exists(Part("resume-pending")), "清理磁盘残留不误删活跃 / 中断 / 可续传文件");
+
+            // 中断行清理失败 -> Residual 可重试 -> 成功后空 .partial 删除。
+            string retryDir = Path.Combine(root, "retry-clean", ".partial");
+            Directory.CreateDirectory(retryDir);
+            string retryPart = Path.Combine(retryDir, "ifail.part");
+            string retryMeta = Path.Combine(retryDir, "ifail.json");
+            File.WriteAllBytes(retryPart, new byte[3]);
+            File.WriteAllText(retryMeta, MetaJson("中断失败.bin", 100, "c-ifail"));
+            ShareTransferHandle ifail = board.StartReceive("ifail", "中断失败.bin", "手机", 100, 3, "s-ifail", "c-ifail",
+                () => SharePartials.DeleteFiles(retryPart, retryMeta, retryDir));
+            Check.True(board.CancelReceiveByPeer("ifail", "s-ifail", "c-ifail", ShareTransferCancelReason.Disconnected, out _)
+                       == SharePeerCancelResult.Accepted, "中断清理失败用例：先进入 Interrupted");
+            using (var hold = new FileStream(retryPart, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Check.True(board.CleanupInterruptedReceive(ifail.Id), "中断行可点击清理已传分片");
+                Check.True(System.Threading.SpinWait.SpinUntil(() =>
+                        board.Snapshot().Any(s => s.Id == ifail.Id && s.State == ShareTransferState.Residual
+                                                  && s.Error.Length > 0), 2000),
+                    "中断行清理失败转入 Residual 保留原因");
+                Check.True(File.Exists(retryPart) && !File.Exists(retryMeta), "中断清理失败保留 .part 并尝试删除 .json");
+            }
+            Check.True(board.RetryResidualCleanup(ifail.Id), "中断清理失败后可重试");
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != ifail.Id), 2000),
+                "中断清理重试成功后移除行");
+            Check.False(File.Exists(retryPart) || File.Exists(retryMeta) || Directory.Exists(retryDir),
+                "中断清理重试后删除 .part/.json 与空 .partial");
+
+            // 独立空目录：只剩一个孤儿分片；外部删掉另一个分片会从任务表消失；清掉最后一个后删空目录。
+            string emptyDir = Path.Combine(root, "empty-dir", ".partial");
+            Directory.CreateDirectory(emptyDir);
+            string onlyPart = Path.Combine(emptyDir, "only.part");
+            string gonePart = Path.Combine(emptyDir, "gone.part");
+            File.WriteAllBytes(onlyPart, new byte[6]);
+            File.WriteAllBytes(gonePart, new byte[2]);
+            Check.Equal(2, board.SyncDiskResiduals(emptyDir), "空目录用例：扫描出两个无主分片");
+            ShareTransferSnapshot goneRow = board.Snapshot().Single(s => s.Id == "rx:gone");
+            File.Delete(gonePart);
+            Check.Equal(1, board.SyncDiskResiduals(emptyDir), "外部删掉分片后刷新只剩一项");
+            Check.True(board.Snapshot().All(s => s.Id != goneRow.Id), "不存在的磁盘残留自动从任务表移除");
+            ShareTransferSnapshot onlyRow = board.Snapshot().Single(s => s.Id == "rx:only");
+            Check.True(board.RetryResidualCleanup(onlyRow.Id), "清理最后一个磁盘残留分片");
+            Check.True(System.Threading.SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != onlyRow.Id), 2000),
+                "最后一个残留清理后行移除");
+            Check.False(File.Exists(onlyPart) || Directory.Exists(emptyDir), "清理成功后删除空 .partial 目录");
+
+            board.CancelAllNetwork();
+            Check.True(board.Snapshot().Any(s => s.Id == interrupted.Id && s.State == ShareTransferState.Interrupted),
+                "停止 / 重启共享服务保留中断待续传行");
+            Check.True(File.Exists(Part("interrupted-disk")), "停止服务不删除待续传行对应的分片");
+            Check.True(board.ForgetInterruptedReceive("interrupted-disk"), "清理完毕后中断行仍可由网页清除同步");
         }
         finally
         {

@@ -265,7 +265,7 @@
     .send{padding:10px}
     .btn{min-height:42px}
     .btn.ghost{min-height:38px}
-    .pitem .px,.pitem .pretry,.rrow .btn.small,.btn.small{min-height:38px}
+    .pitem .px,.pitem .pretry,.rrow .btn.small,.btn.small{min-height:40px}
     .btn,.chip,.tab,.px,.pretry,.rrow .btn.small{touch-action:manipulation}
     .modal{padding:14px}
     .modal input[type="text"]{font-size:16px}
@@ -324,6 +324,7 @@
       </div>
       <input type="file" id="file" multiple hidden>
       <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="retryFile" hidden aria-label="选择同名文件以继续未完成传输">
 
       <label class="field-label" for="text">文本内容</label>
       <textarea id="text" placeholder="输入文本，或将文件拖放到此处…" aria-label="输入要发送给主机的文本"></textarea>
@@ -372,7 +373,7 @@
           <h3 id="resumeTitle">未完成传输 <b id="resumeCount">0</b> 项</h3>
           <button type="button" class="btn ghost" id="resumeClearAll">全部清除</button>
         </div>
-        <p class="hint resume-note">重新选择同名文件并点击「发送」可继续传输；清除未完成仅删除本端未完成的分片。</p>
+        <p class="hint resume-note">点击「重试」可直接续传（会优先使用本机保存的文件句柄，否则请选择同名同大小文件）；清除未完成仅删除主机上的未完成分片。</p>
         <div id="resumeList"></div>
       </section>
     </aside>
@@ -445,6 +446,11 @@
   let activeCancelPromise = null;
   let cancellingUploads = new Map();  // uploadId -> 取消请求 Promise（清除前等待其结算）
   let recentCancelAt = new Map();     // uploadId -> 最近取消时间戳（active 时短暂重试清除）
+  let pendingRetryBusy = new Set();   // uploadId -> 正在取文件 / 准备续传（按项独立）
+  let retryInputPick = null;          // 等待 #retryFile 选择结果（输入框回退路径）
+  let pickingFiles = false;           // 正在打开系统文件选择器（防重复弹窗）
+  const HANDLE_DB = 'ltools-share-files';
+  const HANDLE_STORE = 'uploadHandles';
 
   const $ = (id) => document.getElementById(id);
   const clock = () => (window.performance && performance.now) ? performance.now() : Date.now();
@@ -613,11 +619,38 @@
     return true;
   }
 
-  // 触摸屏在 touchend 直接触发（阻止兼容鼠标事件，避免 300ms 延迟与关闭弹层后的穿透点击）；
-  // 同一手势的后续 click 被时间戳拦截，桌面鼠标 / 键盘 / 读屏仍走 click。
+  // 触摸手势在 touchend 已执行动作后，部分 iOS Safari / Android WebView / 微信仍会补发兼容
+  // mousedown / mouseup / click；弹层打开或关闭后补发的 click 可能重新命中新显示的遮罩或下层控件。
+  // 这里统一吞掉同手势补发的鼠标事件 / click；遮罩关闭只在遮罩本身真实按下并抬起。
+  let ghostPointerUntil = 0;
+  function markTouchTapHandled() {
+    ghostPointerUntil = Date.now() + 800;
+  }
+  function isGhostPointerEvent() {
+    return Date.now() <= ghostPointerUntil;
+  }
+  function swallowGhostPointer(e) {
+    if (!isGhostPointerEvent()) return false;
+    // detail === 0 的 click 来自键盘 / 读屏激活，不是触摸补发的兼容鼠标事件。
+    if (e.type === 'click' && e.detail === 0) return false;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    return true;
+  }
+  document.addEventListener('touchstart', function () {
+    ghostPointerUntil = 0; // 新手势允许它自己的 click（例如输入框聚焦 / 普通按钮）
+  }, { capture: true, passive: true });
+  document.addEventListener('keydown', function () {
+    ghostPointerUntil = 0; // 键盘 / 读屏触发的 click 不受刚发生的触摸影响
+  }, true);
+  ['mousedown', 'mouseup', 'click'].forEach(function (type) {
+    document.addEventListener(type, swallowGhostPointer, true);
+  });
+
+  // 触摸 / 指针在 touchend 直接触发（阻止 300ms 延迟与兼容鼠标事件）；桌面鼠标 / 键盘 / 读屏仍走 click。
   function bindTap(el, handler) {
     let touchStart = null;
-    let lastTouchAt = 0;
     el.addEventListener('touchstart', function (e) {
       if (!e.touches || e.touches.length !== 1) { touchStart = null; return; }
       const t = e.touches[0];
@@ -629,17 +662,67 @@
       if (Math.abs(t.clientX - touchStart.x) > 10 || Math.abs(t.clientY - touchStart.y) > 10)
         touchStart = null;
     }, { passive: true });
-    el.addEventListener('touchcancel', function () { touchStart = null; lastTouchAt = Date.now(); }, { passive: true });
+    el.addEventListener('touchcancel', function () { touchStart = null; }, { passive: true });
     el.addEventListener('touchend', function (e) {
-      if (!touchStart) { lastTouchAt = Date.now(); return; }
+      if (!touchStart) return;
       touchStart = null;
-      lastTouchAt = Date.now();
       if (e.cancelable) e.preventDefault();
+      markTouchTapHandled();
       handler(e);
     }, { passive: false });
     el.addEventListener('click', function (e) {
-      if (Date.now() - lastTouchAt < 800) { e.preventDefault(); return; }
+      // 键盘 / 读屏（detail === 0）永远直接生效；触摸补发的兼容 click 已在文档捕获阶段被吞掉。
+      if (e.detail !== 0 && isGhostPointerEvent()) { e.preventDefault(); return; }
       handler(e);
+    });
+  }
+
+  // 遮罩只在「真实按下并抬起都在遮罩本身」时关闭；触摸 / 鼠标分开记录，并忽略触摸补发的兼容鼠标事件。
+  function bindBackdropDismiss(backdrop, onDismiss) {
+    let touchStart = null;
+    let mouseDownOnBackdrop = false;
+
+    backdrop.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1 || e.target !== backdrop) { touchStart = null; return; }
+      const t = e.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    backdrop.addEventListener('touchmove', function (e) {
+      if (!touchStart || !e.touches || !e.touches.length) return;
+      const t = e.touches[0];
+      if (Math.abs(t.clientX - touchStart.x) > 10 || Math.abs(t.clientY - touchStart.y) > 10)
+        touchStart = null;
+    }, { passive: true });
+    backdrop.addEventListener('touchcancel', function () { touchStart = null; }, { passive: true });
+    backdrop.addEventListener('touchend', function (e) {
+      if (!touchStart) return;
+      const start = touchStart;
+      touchStart = null;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (!t || e.target !== backdrop) return;
+      if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return;
+      const hit = document.elementFromPoint(t.clientX, t.clientY);
+      if (hit !== backdrop) return;
+      if (e.cancelable) e.preventDefault();
+      markTouchTapHandled();
+      onDismiss();
+    }, { passive: false });
+
+    backdrop.addEventListener('mousedown', function (e) {
+      if (isGhostPointerEvent()) { mouseDownOnBackdrop = false; return; }
+      mouseDownOnBackdrop = e.target === backdrop && (e.button === 0 || e.button === undefined);
+    });
+    backdrop.addEventListener('mouseup', function (e) {
+      if (isGhostPointerEvent()) { mouseDownOnBackdrop = false; return; }
+      if (e.target !== backdrop) mouseDownOnBackdrop = false;
+    });
+    backdrop.addEventListener('click', function (e) {
+      if (isGhostPointerEvent()) return;
+      const pressed = mouseDownOnBackdrop;
+      mouseDownOnBackdrop = false;
+      if (e.target !== backdrop) return;
+      // 无 mousedown 的 click（键盘 / 读屏）仍允许关闭；鼠标点击必须按下与抬起都在遮罩上。
+      if (e.detail === 0 || pressed) onDismiss();
     });
   }
 
@@ -716,9 +799,7 @@
   $('nickInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); saveNickname(); }
   });
-  $('nickModal').addEventListener('click', function (e) {
-    if (e.target === $('nickModal')) closeNickModal(true);
-  });
+  bindBackdropDismiss($('nickModal'), function () { closeNickModal(true); });
 
   // ---------- 超限弹窗（alertdialog）----------
   let oversizeReturnFocus = null;
@@ -935,6 +1016,7 @@
     }
     files.forEach(function (q) {
       list.push({ id: q.id, kind: 'file', name: q.file.name, meta: fmtSize(q.file.size), file: q.file,
+        handle: q.handle || null, uploadIdOverride: q.uploadIdOverride || '',
         error: itemErrors.get(q.id) || '' });
     });
     return list;
@@ -964,7 +1046,204 @@
     return '';
   }
 
+  // ---------- 文件句柄持久化（仅存句柄与元数据，不保存文件内容；用于刷新后直接续传） ----------
+  function uploadHandleKey(uploadId) {
+    return clientId() + '|' + uploadId;
+  }
+  function openHandleDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('indexeddb_unavailable')); return; }
+      let req;
+      try { req = window.indexedDB.open(HANDLE_DB, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HANDLE_STORE))
+          db.createObjectStore(HANDLE_STORE, { keyPath: 'key' });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('indexeddb_open_failed')); };
+    });
+  }
+  function handleStoreOp(mode, action) {
+    return openHandleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        let req = null;
+        try {
+          const tx = db.transaction(HANDLE_STORE, mode);
+          tx.oncomplete = function () {
+            try { db.close(); } catch (e) { /* 已关闭 */ }
+            resolve(req ? req.result : undefined);
+          };
+          tx.onerror = function () {
+            try { db.close(); } catch (e) { /* 已关闭 */ }
+            reject(tx.error || new Error('indexeddb_tx_failed'));
+          };
+          tx.onabort = function () {
+            try { db.close(); } catch (e) { /* 已关闭 */ }
+            reject(tx.error || new Error('indexeddb_tx_aborted'));
+          };
+          req = action(tx.objectStore(HANDLE_STORE));
+        } catch (e) {
+          try { db.close(); } catch (e2) { /* 已关闭 */ }
+          reject(e);
+        }
+      });
+    });
+  }
+  async function saveUploadHandle(uploadId, file, handle) {
+    if (!uploadId || !file || !handle) return;
+    try {
+      await handleStoreOp('readwrite', function (store) {
+        return store.put({
+          key: uploadHandleKey(uploadId),
+          clientId: clientId(),
+          uploadId: uploadId,
+          name: file.name,
+          size: file.size,
+          lastModified: file.lastModified || 0,
+          handle: handle,
+          savedAt: Date.now()
+        });
+      });
+    } catch (e) { /* 不支持持久句柄 / 句柄不可克隆：不影响发送 */ }
+  }
+  async function getUploadHandle(uploadId) {
+    try {
+      const rec = await handleStoreOp('readonly', function (store) {
+        return store.get(uploadHandleKey(uploadId));
+      });
+      if (!rec || rec.clientId !== clientId() || rec.uploadId !== uploadId || !rec.handle) return null;
+      return rec;
+    } catch (e) {
+      return null;
+    }
+  }
+  async function deleteUploadHandle(uploadId) {
+    if (!uploadId) return;
+    try {
+      await handleStoreOp('readwrite', function (store) {
+        return store.delete(uploadHandleKey(uploadId));
+      });
+    } catch (e) { /* 没有 IndexedDB / 已清理 */ }
+  }
+
+  function itemUploadId(it) {
+    if (!it) return '';
+    return it.uploadIdOverride || (it.file ? uploadIdFor(it.file) : '');
+  }
+
+  async function readStoredRetryFile(p) {
+    const rec = await getUploadHandle(p.uploadId);
+    if (!rec) return null;
+    if (rec.name !== p.name || (Number(p.size) > 0 && rec.size !== p.size)) return null;
+    const h = rec.handle;
+    let perm = 'granted';
+    try {
+      if (h && typeof h.queryPermission === 'function') {
+        perm = await h.queryPermission({ mode: 'read' });
+        if (perm !== 'granted' && typeof h.requestPermission === 'function')
+          perm = await h.requestPermission({ mode: 'read' });
+      }
+    } catch (e) {
+      perm = 'denied';
+    }
+    if (perm !== 'granted') return null;
+    try {
+      const file = await h.getFile();
+      if (!file || file.name !== p.name || (Number(p.size) > 0 && file.size !== p.size)) return null;
+      if (rec.lastModified && file.lastModified && rec.lastModified !== file.lastModified) return null;
+      return { file: file, handle: h };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function pickRetryFileFromInput() {
+    return new Promise(function (resolve) {
+      if (retryInputPick) {
+        const old = retryInputPick;
+        retryInputPick = null;
+        old.finish({ cancelled: true });
+      }
+      const input = $('retryFile');
+      const pick = { done: false, timer: null };
+      const onFocus = function () {
+        setTimeout(function () {
+          if (!pick.done) pick.finish({ cancelled: true });
+        }, 350);
+      };
+      pick.finish = function (result) {
+        if (pick.done) return;
+        pick.done = true;
+        if (pick.timer) clearTimeout(pick.timer);
+        if (retryInputPick === pick) retryInputPick = null;
+        window.removeEventListener('focus', onFocus);
+        resolve(result);
+      };
+      retryInputPick = pick;
+      window.addEventListener('focus', onFocus, { once: true });
+      pick.timer = setTimeout(function () { pick.finish({ cancelled: true }); }, 120000);
+      input.value = '';
+      try { input.click(); } catch (e) { pick.finish({ cancelled: true }); }
+    });
+  }
+
+  async function pickRetryFile() {
+    if (typeof window.showOpenFilePicker === 'function') {
+      try {
+        const handles = await window.showOpenFilePicker({ multiple: false });
+        if (!handles || !handles[0]) return { cancelled: true };
+        const h = handles[0];
+        const file = await h.getFile();
+        return { file: file, handle: h };
+      } catch (e) {
+        if (e && e.name === 'AbortError') return { cancelled: true };
+        // 权限或激活限制：回退普通文件选择器。
+      }
+    }
+    return pickRetryFileFromInput();
+  }
+
+  $('retryFile').addEventListener('change', function () {
+    const pick = retryInputPick;
+    if (!pick) return;
+    const f = this.files && this.files[0];
+    pick.finish(f ? { file: f, handle: null } : { cancelled: true });
+  });
+  $('retryFile').addEventListener('cancel', function () {
+    if (retryInputPick) retryInputPick.finish({ cancelled: true });
+  });
+
+  async function pickUserFiles() {
+    if (!canPickFiles() || pickingFiles) return;
+    if (typeof window.showOpenFilePicker === 'function') {
+      pickingFiles = true;
+      try {
+        const handles = await window.showOpenFilePicker({ multiple: true });
+        const entries = [];
+        for (let i = 0; i < handles.length; i++) {
+          try {
+            const f = await handles[i].getFile();
+            if (f) entries.push({ file: f, handle: handles[i] });
+          } catch (e) { /* 单个文件读取失败跳过 */ }
+        }
+        pickingFiles = false;
+        if (entries.length) addFileEntries(entries);
+        return;
+      } catch (e) {
+        pickingFiles = false;
+        if (e && e.name === 'AbortError') return;
+        // 回退普通 input 多选。
+      }
+    }
+    pick($('file'));
+  }
+
   function addFiles(list) {
+    addFileEntries(Array.from(list || []).map(function (f) { return { file: f, handle: null }; }));
+  }
+
+  function addFileEntries(entries) {
     let added = 0;
     let duplicate = 0;
     let noSpace = 0;
@@ -972,7 +1251,8 @@
     const oversizedFiles = [];
     const max = limitBytes();
 
-    Array.from(list || []).forEach(function (f) {
+    Array.from(entries || []).forEach(function (entry) {
+      const f = entry && entry.file;
       if (!f || !f.size || !f.name) { empty++; return; }
       if (max > 0 && f.size > max) { oversizedFiles.push({ name: f.name, size: f.size }); return; }
       if (diskReason(f.size)) { noSpace++; return; }
@@ -980,7 +1260,7 @@
         return q.file.name === f.name && q.file.size === f.size && q.file.lastModified === f.file.lastModified;
       });
       if (dup) { duplicate++; return; }
-      files.push({ id: 'f' + (++fileSeq), file: f });
+      files.push({ id: 'f' + (++fileSeq), file: f, handle: entry.handle || null });
       added++;
     });
 
@@ -1003,7 +1283,9 @@
   }
 
   function removeFile(id) {
-    files = files.filter(function (q) { return q.id !== id; });
+    const q = files.find(function (x) { return x.id === id; });
+    if (q && q.file) deleteUploadHandle(itemUploadId(q));
+    files = files.filter(function (x) { return x.id !== id; });
   }
 
   function pendingRow(it) {
@@ -1084,6 +1366,9 @@
 
   $('pendingClear').addEventListener('click', function () {
     if (sending) return;
+    files.forEach(function (q) {
+      if (q.file) deleteUploadHandle(itemUploadId(q));
+    });
     files = [];
     $('text').value = '';
     itemErrors.clear();
@@ -1508,7 +1793,7 @@
 
   async function uploadFile(item) {
     const file = item.file;
-    const id = uploadIdFor(file);
+    const id = item.uploadIdOverride || uploadIdFor(file);
     if (cancelRequested) throw abortError();
     setProgressPhase(inboundMode() === 'confirm' ? '等待主机确认…' : '准备发送');
     const init = await postJson('/api/upload/init', {
@@ -1522,6 +1807,7 @@
     const realId = init.uploadId || id;
     const sessionId = init.sessionId || '';
     currentUpload = { uploadId: realId, sessionId: sessionId };
+    if (item.handle) await saveUploadHandle(realId, file, item.handle);
 
     let offset = init.offset || 0;
     progress.totalBytes = file.size;
@@ -1549,6 +1835,7 @@
       '&name=' + encodeURIComponent(file.name) +
       '&size=' + file.size +
       '&sessionId=' + encodeURIComponent(sessionId), {});
+    await deleteUploadHandle(realId);
     return (fin && typeof fin.name === 'string' && fin.name) ? fin.name : file.name;
   }
 
@@ -1701,7 +1988,8 @@
     // 本批要重试的文件立即从「未完成传输」提示里移除；失败/取消后再按服务端实际断点恢复显示。
     list.forEach(function (it) {
       if (it.kind === 'file' && it.file) {
-        const uid = uploadIdFor(it.file);
+        const uid = itemUploadId(it);
+        if (!uid) return;
         retryingUploadIds.add(uid);
         cancellingUploads.delete(uid);
         recentCancelAt.delete(uid);
@@ -1730,9 +2018,10 @@
             batchItems.push({ id: 'text', kind: 'text', name: '文本', ok: true, actualName: '', chars: item.text.length });
           } else {
             const actualName = await uploadFile(item);
-            const uid = uploadIdFor(item.file);
+            const uid = itemUploadId(item);
             pendingItems = pendingItems.filter(function (p) { return p.uploadId !== uid && p.uploadId !== (currentUpload && currentUpload.uploadId); });
             retryingUploadIds.delete(uid);
+            deleteUploadHandle(uid);
             renderResume();
             removeFile(item.id);
             itemErrors.delete(item.id);
@@ -1742,7 +2031,7 @@
         } catch (e) {
           const failSize = item.kind === 'file' && item.file ? item.file.size : 0;
           const failChars = item.kind === 'text' ? String(item.text || '').length : 0;
-          const itemUid = item.kind === 'file' && item.file ? uploadIdFor(item.file) : '';
+          const itemUid = item.kind === 'file' && item.file ? itemUploadId(item) : '';
           if ((e && e.name === 'AbortError') || cancelRequested) {
             cancelled = true;
             if (itemUid) {
@@ -1826,11 +2115,11 @@
     input.click();
   }
 
-  $('drop').addEventListener('click', function () { pick($('file')); });
+  $('drop').addEventListener('click', function () { pickUserFiles(); });
   $('drop').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick($('file')); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickUserFiles(); }
   });
-  $('pickFile').addEventListener('click', function () { pick($('file')); });
+  $('pickFile').addEventListener('click', function () { pickUserFiles(); });
   $('pickCam').addEventListener('click', function () { pick($('camera')); });
 
   $('file').addEventListener('change', function () { addFiles(this.files); });
@@ -1862,9 +2151,11 @@
   function renderResume() {
     const list = visibleResume();
     const clearingSig = Array.from(clearingIds).sort().join(',');
-    const sig = (clearingPending ? '1' : '0') + '§' + clearingSig + '§' + list.map(function (p) {
-      return (p.uploadId || '') + '|' + (p.name || '') + '|' + (p.size || 0) + '|' + (p.received || 0);
-    }).join('§');
+    const retrySig = Array.from(pendingRetryBusy).sort().join(',');
+    const sig = (clearingPending ? '1' : '0') + '§' + clearingSig + '§' + (sending ? '1' : '0') + '§' + retrySig +
+      '§' + list.map(function (p) {
+        return (p.uploadId || '') + '|' + (p.name || '') + '|' + (p.size || 0) + '|' + (p.received || 0);
+      }).join('§');
     if (sig === resumeSig) return;
     resumeSig = sig;
     $('resumeBox').hidden = list.length === 0;
@@ -1878,15 +2169,82 @@
       const total = p.size > 0 ? fmtSize(p.size) : '未知大小';
       text.appendChild(el('div', 'rmeta', '已接收 ' + fmtSize(p.received || 0) + ' / ' + total));
       row.appendChild(text);
-      const busy = clearingPending || clearingIds.has(p.uploadId);
-      const btn = el('button', 'btn small', busy ? '正在清除…' : '清除未完成');
+      const busyClear = clearingPending || clearingIds.has(p.uploadId);
+      const busyRetry = pendingRetryBusy.has(p.uploadId);
+      const retryBtn = el('button', 'btn small primary', busyRetry ? '准备中…' : '重试');
+      retryBtn.type = 'button';
+      retryBtn.disabled = sending || busyClear || busyRetry;
+      retryBtn.title = busyRetry ? '正在准备续传文件' : '直接继续此未完成传输';
+      retryBtn.setAttribute('aria-label', '重试未完成传输：' + (p.name || p.uploadId));
+      retryBtn.addEventListener('click', function () { retryPendingItem(p); });
+      row.appendChild(retryBtn);
+      const btn = el('button', 'btn small', busyClear ? '正在清除…' : '清除未完成');
       btn.type = 'button';
-      btn.disabled = busy;
+      btn.disabled = busyClear || busyRetry;
       btn.setAttribute('aria-label', '清除未完成：' + (p.name || p.uploadId));
       btn.addEventListener('click', function () { clearPendingItem(p); });
       row.appendChild(btn);
       host.appendChild(row);
     });
+  }
+
+  function forgetPendingBinding(uploadId) {
+    if (!uploadId) return;
+    deleteUploadHandle(uploadId);
+    files.forEach(function (q) {
+      if (q.uploadIdOverride === uploadId) {
+        q.uploadIdOverride = '';
+        q.handle = null;
+      }
+    });
+  }
+
+  async function retryPendingItem(p) {
+    if (sending || pendingRetryBusy.has(p.uploadId)) return;
+    pendingRetryBusy.add(p.uploadId);
+    renderResume();
+    try {
+      // 优先用 IndexedDB 里持久化的文件句柄（刷新后仍可直接续传）；
+      // 无句柄 / 不支持 / 权限被拒时，回退到文件选择器，由用户选择同名同大小文件。
+      const stored = await readStoredRetryFile(p);
+      const picked = stored || await pickRetryFile();
+      if (!picked || !picked.file) {
+        toast('未选择文件，未完成传输已保留');
+        return;
+      }
+      const wantSize = Number(p.size) || 0;
+      if (picked.file.name !== p.name || (wantSize > 0 && picked.file.size !== wantSize)) {
+        toast('所选文件与未完成传输不匹配：需要「' + p.name + '」' +
+          (wantSize > 0 ? '（' + fmtSize(wantSize) + '）' : '') + '，已保留原未完成项');
+        return;
+      }
+      if (sending) {
+        toast('已有传输正在进行，请稍后重试该未完成项');
+        return;
+      }
+      itemErrors.delete('text');
+      let existing = files.find(function (q) { return itemUploadId(q) === p.uploadId; });
+      if (!existing) {
+        existing = { id: 'f' + (++fileSeq), file: picked.file, handle: picked.handle || null, uploadIdOverride: p.uploadId };
+        files.push(existing);
+      } else {
+        existing.file = picked.file;
+        existing.handle = picked.handle || null;
+        existing.uploadIdOverride = p.uploadId;
+      }
+      // 回退 input 选择器没有句柄：清掉可能过期的旧句柄记录，避免下次刷新再拿到失效文件。
+      if (!picked.handle) await deleteUploadHandle(p.uploadId);
+      itemErrors.delete(existing.id);
+      refreshPending();
+      await sendAll(existing.id);
+    } catch (e) {
+      if (!(e && e.name === 'AbortError'))
+        toast('续传失败：' + ((e && e.message) || '请稍后重试'));
+    } finally {
+      pendingRetryBusy.delete(p.uploadId);
+      renderResume();
+      checkPending();
+    }
   }
 
   async function checkPending() {
@@ -1957,11 +2315,13 @@
       }
       if (res.ok) {
         pendingItems = pendingItems.filter(function (x) { return x.uploadId !== p.uploadId; });
+        forgetPendingBinding(p.uploadId);
         renderResume();
         toast('已清除未完成传输：' + (p.name || p.uploadId));
       } else if (res.data && res.data.error === 'not_found') {
         await checkPending();
         if (!pendingItems.some(function (x) { return x.uploadId === p.uploadId; })) {
+          forgetPendingBinding(p.uploadId);
           toast('已清除未完成传输：' + (p.name || p.uploadId));
         } else {
           toast(clearErrorText(res, p));
@@ -1973,6 +2333,7 @@
       // 超时/断网时服务端可能已经删除：刷新对账后再决定成功或失败。
       await checkPending();
       if (!pendingItems.some(function (x) { return x.uploadId === p.uploadId; })) {
+        forgetPendingBinding(p.uploadId);
         toast('已清除未完成传输：' + (p.name || p.uploadId));
       } else {
         toast('清除失败：与主机连接中断或超时，请稍后重试');
@@ -2001,6 +2362,13 @@
         pendingItems = pendingItems.filter(function (p) { return ids.indexOf(p.uploadId) < 0; });
         renderResume();
       }
+      const blockedIds = new Set(Array.isArray(res.data.blocked) ? res.data.blocked : []);
+      const residualIds = new Set(Array.isArray(res.data.residual) ? res.data.residual : []);
+      const failedIds = new Set(Array.isArray(res.data.failed) ? res.data.failed : []);
+      list.forEach(function (p) {
+        if (!blockedIds.has(p.uploadId) && !residualIds.has(p.uploadId) && !failedIds.has(p.uploadId))
+          forgetPendingBinding(p.uploadId);
+      });
       if (res.ok) {
         const cleared = Number(res.data.cleared) || 0;
         const blocked = Array.isArray(res.data.blocked) ? res.data.blocked.length : 0;
@@ -2018,6 +2386,10 @@
       }
     } catch (e) {
       await checkPending();
+      list.forEach(function (p) {
+        if (!pendingItems.some(function (x) { return x.uploadId === p.uploadId; }))
+          forgetPendingBinding(p.uploadId);
+      });
       if (!visibleResume().length) toast('已清除未完成传输');
       else toast('清除失败：与主机连接中断或超时，请稍后重试');
     } finally {

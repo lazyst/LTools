@@ -201,6 +201,37 @@ try {
     return point;
   };
 
+  const touchAt = async (x, y) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
+    });
+    await sleep(35);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(140);
+  };
+
+  const mouseClickAt = async (x, y) => {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
+    });
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
+    });
+    await sleep(50);
+  };
+
+  const pressKey = async (key, code, vk, text) => {
+    const params = {
+      key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk,
+    };
+    if (text) await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', text, ...params });
+    else await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...params });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...params });
+    await sleep(80);
+  };
+
   const setViewport = async (width, height) => {
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width, height, deviceScaleFactor: 2, mobile: true,
@@ -255,9 +286,43 @@ try {
   check(oldNick.length > 0, '初始昵称非空', oldNick);
 
   // 触摸点击「本端昵称」：touchend 直接打开弹层，不等合成 click。
+  const deviceCenter = {
+    x: initial.rect[0] + initial.rect[2] / 2,
+    y: initial.rect[1] + initial.rect[3] / 2,
+  };
+  const deviceTapStartedAt = Date.now();
   await tap('#device');
   const opened = await waitFor(() => evaluate(`!document.getElementById('nickModal').hidden`), 1200, 40);
   check(!!opened, '触摸点击「本端昵称」打开更换昵称弹层');
+
+  // 真实手机常见问题：touchend 打开弹层后，浏览器补发的兼容鼠标 / click 按当前 DOM 命中刚出现的遮罩，
+  // 会立刻执行 backdrop 的 click 关闭。这里显式在原点派发 mousePressed/Released（click 命中遮罩）和
+  // 直接 target=遮罩的 click，确认同手势补发事件被全局吞掉、弹层保持打开。
+  const ghostPoint = await evaluate(`(() => {
+    const m = document.getElementById('nickModal');
+    const hit = document.elementFromPoint(${deviceCenter.x}, ${deviceCenter.y});
+    return { modalHidden: m.hidden, hitId: hit && hit.id, hitClass: hit && hit.className };
+  })()`);
+  check(ghostPoint.modalHidden === false && ghostPoint.hitId === 'nickModal',
+    '触摸打开后原昵称坐标已被全屏遮罩覆盖（触发幽灵 click 关闭的根因）', JSON.stringify(ghostPoint));
+  await mouseClickAt(deviceCenter.x, deviceCenter.y);
+  await sleep(100);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    'touchend 后补发命中遮罩的兼容鼠标 / click 被吞掉，昵称弹层保持打开');
+  await evaluate(`(() => {
+    const hit = document.elementFromPoint(${deviceCenter.x}, ${deviceCenter.y});
+    if (hit) hit.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, cancelable: true, detail: 1,
+      clientX: ${deviceCenter.x}, clientY: ${deviceCenter.y},
+    }));
+  })()`);
+  await sleep(80);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '同手势补发 target=遮罩的 click 同样不会立即关闭弹层');
+  const stayRemaining = Math.max(0, 1050 - (Date.now() - deviceTapStartedAt));
+  if (stayRemaining > 0) await sleep(stayRemaining);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '触摸打开后跨过兼容点击时间窗仍保持打开');
   const openState = await evaluate(`(() => {
     const modal = document.getElementById('nickModal');
     const m = document.querySelector('#nickModal .modal').getBoundingClientRect();
@@ -377,6 +442,114 @@ try {
     '320px 窄屏触摸打开弹层：输入框与按钮均完整可点、字号 ≥16px', JSON.stringify(narrowLayout));
   await tap('#nickCancel');
   await waitFor(() => evaluate(`document.getElementById('nickModal').hidden`), 1200, 40);
+
+  // 触摸取消（系统手势 / 来电等）：touchcancel 不得误打开弹层。
+  const cancelPoint = await evaluate(`(() => {
+    const b = document.getElementById('device');
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: cancelPoint.x, y: cancelPoint.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }],
+  });
+  await sleep(35);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await sleep(220);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === true,
+    'touchcancel 不打开昵称弹层');
+
+  // 弹层内容上的真实触摸不误关闭；真实触摸遮罩（按下与抬起均在遮罩上）才关闭。
+  await tap('#device');
+  const openedForBackdrop = await waitFor(() => evaluate(`!document.getElementById('nickModal').hidden`), 1200, 40);
+  const titlePoint = await evaluate(`(() => {
+    const r = document.getElementById('nickTitle').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await touchAt(titlePoint.x, titlePoint.y);
+  await sleep(120);
+  check(!!openedForBackdrop && (await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '触摸弹层内部文字不会误关闭昵称弹层');
+  const backdropPoint = await evaluate(`(() => {
+    const m = document.getElementById('nickModal');
+    const hit = document.elementFromPoint(4, 4);
+    return { x: 4, y: 4, isBackdrop: hit === m };
+  })()`);
+  check(backdropPoint.isBackdrop, '320px 视口左上角命中昵称遮罩本身');
+  await touchAt(backdropPoint.x, backdropPoint.y);
+  const backdropClosed = await waitFor(() => evaluate(`document.getElementById('nickModal').hidden`), 1200, 40);
+  const backdropToast = await evaluate(`document.getElementById('toast').textContent || ''`);
+  check(!!backdropClosed && backdropToast.includes('已取消修改本端昵称'),
+    '真实触摸遮罩按下并抬起可关闭昵称弹层并提示已取消', backdropToast);
+
+  // 纯键盘：焦点在 #device 时 Enter 打开并聚焦输入框；Tab 移到「换一个」，Enter 触发，Esc 关闭。
+  await evaluate(`document.getElementById('device').focus()`);
+  await pressKey('Enter', 'Enter', 13, '\r');
+  const kbOpened = await waitFor(() => evaluate(`!document.getElementById('nickModal').hidden`), 1000, 40);
+  const kbOpenState = await evaluate(`({
+    hidden: document.getElementById('nickModal').hidden,
+    activeId: document.activeElement && document.activeElement.id,
+  })`);
+  check(!!kbOpened && kbOpenState.activeId === 'nickInput',
+    '无触摸的键盘 Enter 可打开昵称弹层并聚焦输入框', JSON.stringify(kbOpenState));
+  await pressKey('Tab', 'Tab', 9);
+  const tabActive = await evaluate(`document.activeElement && document.activeElement.id`);
+  check(tabActive === 'nickSwap', '昵称弹层内 Tab 可把焦点移到「换一个」', String(tabActive));
+  const beforeKbSwap = await evaluate(`document.getElementById('nickInput').value`);
+  await pressKey('Enter', 'Enter', 13, '\r');
+  await sleep(100);
+  const afterKbSwap = await evaluate(`({
+    value: document.getElementById('nickInput').value,
+    hidden: document.getElementById('nickModal').hidden,
+  })`);
+  check(afterKbSwap.value !== beforeKbSwap && afterKbSwap.hidden === false,
+    '键盘 Enter 触发「换一个」且弹层保持打开', JSON.stringify(afterKbSwap));
+  await pressKey('Escape', 'Escape', 27);
+  const kbClosed = await waitFor(() => evaluate(`document.getElementById('nickModal').hidden`), 1000, 40);
+  check(!!kbClosed, '键盘 Escape 关闭昵称弹层');
+
+  // 无 touch 事件，仅鼠标 click：打开、弹层内不关闭、按下/抬起不同源不关闭、真实遮罩点击关闭。
+  const mouseDevicePoint = await evaluate(`(() => {
+    const b = document.getElementById('device');
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await mouseClickAt(mouseDevicePoint.x, mouseDevicePoint.y);
+  const mouseOpened = await waitFor(() => evaluate(`!document.getElementById('nickModal').hidden`), 1000, 40);
+  check(!!mouseOpened, '无 touch 事件、仅鼠标 click 可打开昵称弹层');
+  await sleep(120);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '鼠标 click 打开后弹层保持打开');
+  const mouseTitlePoint = await evaluate(`(() => {
+    const r = document.getElementById('nickTitle').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await mouseClickAt(mouseTitlePoint.x, mouseTitlePoint.y);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '鼠标点击弹层内容不关闭昵称弹层');
+  // 在弹层内容按下、移到遮罩抬起：按下与抬起不同源，不关闭。
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x: mouseTitlePoint.x, y: mouseTitlePoint.y,
+  });
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed', x: mouseTitlePoint.x, y: mouseTitlePoint.y,
+    button: 'left', buttons: 1, clickCount: 1,
+  });
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased', x: 4, y: 4, button: 'left', buttons: 0, clickCount: 1,
+  });
+  await sleep(120);
+  check((await evaluate(`document.getElementById('nickModal').hidden`)) === false,
+    '遮罩关闭要求按下与抬起都在遮罩上：内容按下 / 遮罩抬起不关闭');
+  const mouseBackdropPoint = await evaluate(`(() => {
+    const m = document.getElementById('nickModal');
+    const hit = document.elementFromPoint(4, 4);
+    return { x: 4, y: 4, isBackdrop: hit === m };
+  })()`);
+  await mouseClickAt(mouseBackdropPoint.x, mouseBackdropPoint.y);
+  const mouseClosed = await waitFor(() => evaluate(`document.getElementById('nickModal').hidden`), 1000, 40);
+  check(!!mouseClosed && mouseBackdropPoint.isBackdrop,
+    '真实鼠标在遮罩上按下并抬起可关闭昵称弹层');
 } catch (err) {
   check(false, '移动端浏览器冒烟异常', err && err.stack ? String(err.stack) : String(err));
 } finally {
