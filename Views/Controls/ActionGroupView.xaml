@@ -1,0 +1,192 @@
+<UserControl x:Class="LTools.Views.Controls.ActionGroupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:LTools.Views.Controls"
+             FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
+             AllowDrop="True" PreviewDragOver="View_DragOver" PreviewDrop="View_Drop"
+             PreviewKeyDown="View_PreviewKeyDown">
+    <UserControl.Resources>
+        <Style x:Key="MiniBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="9,1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinWidth" Value="0"/>
+        </Style>
+        <Style x:Key="IconMiniBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Grid.Row="0" Margin="20,14,20,6">
+            <StackPanel DockPanel.Dock="Top">
+                <TextBlock Style="{StaticResource SectionLabel}" Text="动作组"/>
+                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Text="动作组把常用动作收成一组（只保存动作引用，不复制动作本体），可以把整组引用添加到面板场景或并入场景分组，也可以整组导出 / 导入（.ltag）。"/>
+            </StackPanel>
+
+            <Grid DockPanel.Dock="Top" Margin="0,12,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SearchBox" Grid.Column="0" Width="280" MinHeight="30"
+                         controls:TextBoxPlaceholder.Text="搜索动作组名称 / 说明 / 动作名…"
+                         ToolTip="按动作组名称 / 说明 / 组内动作名筛选"
+                         TextChanged="SearchBox_TextChanged"/>
+                <Button x:Name="ImportGroupButton" Grid.Column="2" Style="{StaticResource BtnGhost}"
+                        Content="导入动作组…" MinWidth="112" Margin="0,0,8,0" Click="ImportGroup_Click"
+                        ToolTip="选择一个或多个动作组包（.ltag）导入；也可以把它们拖到本页"/>
+                <Button x:Name="NewGroupButton" Grid.Column="3" Style="{StaticResource BtnPrimary}"
+                        Content="+ 新建动作组" MinWidth="112" Click="NewGroup_Click"
+                        ToolTip="新建一个空动作组"/>
+            </Grid>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="236"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <DockPanel Grid.Column="0">
+                    <TextBlock x:Name="GroupCountText" DockPanel.Dock="Top" Margin="2,0,0,6"
+                               FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource SecondaryTextBrush}"
+                               Text="动作组（0）"/>
+                    <Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="GroupList" Margin="0,0,4,0"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="NoMatchHint" Text="没有匹配的动作组。"
+                                   HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
+                                   Style="{StaticResource HintLabel}" Visibility="Collapsed"/>
+                    </Grid>
+                </DockPanel>
+
+                <Border Grid.Column="1" Margin="12,0,0,0" CornerRadius="8"
+                        Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                    <Grid>
+                        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                    Margin="24" Visibility="Collapsed">
+                            <TextBlock x:Name="EmptyStateText" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxWidth="420" Foreground="{StaticResource SecondaryTextBrush}"
+                                       Text="还没有动作组。动作组把常用动作收成一组，可以把引用加到面板场景和分组。"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                <Button x:Name="EmptyImportButton" Style="{StaticResource BtnGhost}"
+                                        Content="导入动作组…" MinWidth="112" Click="ImportGroup_Click"
+                                        ToolTip="选择一个或多个动作组包（.ltag）导入"/>
+                                <Button x:Name="EmptyNewButton" Style="{StaticResource BtnPrimary}"
+                                        Content="+ 新建动作组" MinWidth="112" Margin="8,0,0,0"
+                                        Click="NewGroup_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <DockPanel x:Name="DetailPanel" Margin="16,14,16,14" Visibility="Collapsed">
+                            <Grid DockPanel.Dock="Top">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GroupNameText" FontSize="17" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           ToolTip="双击可重命名"
+                                           MouseLeftButtonDown="GroupNameText_MouseLeftButtonDown"/>
+                                <Button x:Name="RenameGroupButton" Grid.Column="1" Style="{StaticResource IconMiniBtn}"
+                                        Content="✎" Margin="8,0,0,0" Click="RenameGroup_Click"
+                                        ToolTip="重命名动作组"/>
+                                <Button x:Name="MoreMenuButton" Grid.Column="2" Style="{StaticResource IconMiniBtn}"
+                                        Content="⋯" Margin="4,0,0,0" Click="MoreMenu_Click"
+                                        ToolTip="更多操作"/>
+                            </Grid>
+
+                            <TextBox x:Name="DescriptionBox" DockPanel.Dock="Top" Margin="0,8,0,0"
+                                     MinHeight="48" MaxHeight="96" AcceptsReturn="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     controls:TextBoxPlaceholder.Text="添加说明（可选）"
+                                     ToolTip="说明（最多 500 字，失焦或 Ctrl+Enter 保存）"
+                                     LostFocus="DescriptionBox_LostFocus"
+                                     PreviewKeyDown="DescriptionBox_PreviewKeyDown"/>
+
+                            <Border DockPanel.Dock="Top" Height="1" Margin="0,10,0,10"
+                                    Background="{StaticResource BorderBrush}"/>
+
+                            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,10,0,0">
+                                <WrapPanel>
+                                    <Button x:Name="AddToSceneButton" Style="{StaticResource MiniBtn}"
+                                            Content="添加到场景…" MinHeight="28" Padding="12,2"
+                                            Click="AddToScene_Click"
+                                            ToolTip="把动作组里的引用快照加到目标场景（同名分组并入末尾）"/>
+                                    <Button x:Name="MergeGroupButton" Style="{StaticResource MiniBtn}"
+                                            Content="合并到场景分组 ▾" MinHeight="28" Padding="12,2"
+                                            Margin="8,0,0,4" Click="MergeGroup_Click"
+                                            ToolTip="把动作组里的引用追加到某个已存在的面板分组末尾"/>
+                                    <Button x:Name="ExportGroupButton" Style="{StaticResource MiniBtn}"
+                                            Content="导出动作组…" MinHeight="28" Padding="12,2"
+                                            Margin="8,0,0,4" Click="ExportGroup_Click"
+                                            ToolTip="把整组动作与依赖素材导出为 .ltag 包"/>
+                                </WrapPanel>
+                            </Border>
+
+                            <DockPanel DockPanel.Dock="Top">
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="MemberCountText" VerticalAlignment="Center"
+                                               FontWeight="SemiBold" Text="动作（0）"/>
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"
+                                               FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource HintTextBrush}"
+                                               Text="Ctrl / Shift 可多选 · 拖动左侧 ≡ 调整顺序"/>
+                                    <Button x:Name="RemoveSelectedButton" Grid.Column="2" Style="{StaticResource MiniBtn}"
+                                            Content="移除所选（0）" Margin="8,0,0,0"
+                                            Visibility="Collapsed" Click="RemoveSelected_Click"
+                                            ToolTip="只移除引用，动作仍保留在动作库"/>
+                                    <Button x:Name="AddActionButton" Grid.Column="3" Style="{StaticResource MiniBtn}"
+                                            Content="+ 添加动作…" Margin="8,0,0,0" Click="AddAction_Click"
+                                            ToolTip="从动作库多选动作加入本组"/>
+                                </Grid>
+                            </DockPanel>
+
+                            <Grid>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="MemberList" Margin="0,4,4,0"/>
+                                </ScrollViewer>
+                                <TextBlock x:Name="EmptyGroupHint" TextWrapping="Wrap" TextAlignment="Center"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           MaxWidth="360" IsHitTestVisible="False"
+                                           Style="{StaticResource HintLabel}" Visibility="Collapsed"
+                                           Text="这个动作组还没有动作。点「添加动作…」从动作库选用。"/>
+                            </Grid>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </DockPanel>
+
+        <Border Grid.Row="1" Padding="20,4,20,8">
+            <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis"
+                       Foreground="{StaticResource SecondaryTextBrush}"
+                       FontSize="{StaticResource FontSizeHint}"/>
+        </Border>
+        <Canvas x:Name="DragLayer" Grid.RowSpan="2" IsHitTestVisible="False" Panel.ZIndex="10"/>
+    </Grid>
+</UserControl>

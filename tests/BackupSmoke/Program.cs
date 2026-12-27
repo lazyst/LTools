@@ -117,7 +117,42 @@ internal static class Program
         Type backup = Lt.GetType("LTools.Core.BackupService", true)!;
         CallStatic(backup, "Export", archive, true, true);
         Check("合成备份导出成功", File.Exists(archive), archive);
+        using (ZipArchive z = ZipFile.OpenRead(archive))
+            Check("合成备份包含 configs/actiongroups.json",
+                z.GetEntry("configs/actiongroups.json") != null,
+                string.Join(",", z.Entries.Select(e => e.FullName).Where(n => n.StartsWith("configs/", StringComparison.Ordinal))));
         RunScenario(archive, targetRoot, external: false, expectedScenes: 4, expectedActions: 5);
+
+        // 旧缺第 8 域的备份按「不做向后兼容」拒绝，并列出缺的文件名。
+        string legacy = Path.Combine(runRoot, "missing-actiongroups.ltbak");
+        using (ZipArchive src = ZipFile.OpenRead(archive))
+        using (ZipArchive dst = ZipFile.Open(legacy, ZipArchiveMode.Create))
+        {
+            foreach (ZipArchiveEntry entry in src.Entries)
+            {
+                if (string.Equals(entry.FullName, "configs/actiongroups.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                ZipArchiveEntry copy = dst.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                using Stream input = entry.Open();
+                using Stream output = copy.Open();
+                input.CopyTo(output);
+            }
+        }
+        string legacyError = "";
+        try
+        {
+            CallStatic(backup, "Inspect", legacy);
+        }
+        catch (TargetInvocationException ex)
+        {
+            legacyError = ex.InnerException?.Message ?? ex.Message;
+        }
+        catch (Exception ex)
+        {
+            legacyError = ex.Message;
+        }
+        Check("旧备份缺 actiongroups.json 被拒绝并列出文件名",
+            legacyError.Contains("actiongroups.json", StringComparison.Ordinal), legacyError);
     }
 
     private static void BuildSourceFixture(string root)
@@ -227,6 +262,19 @@ internal static class Program
         {
             SuperPanel = new SuperPanelConfig { LongPressThresholdMs = 180 },
             Panel = panel,
+        });
+        WriteConfig(root, "actiongroups.json", new ActionGroupFile
+        {
+            Groups =
+            {
+                new ActionGroupDto
+                {
+                    Id = "01magroupsynthetic000000001",
+                    Name = "备份动作组",
+                    Description = "备份说明",
+                    ActionIds = { actionIds[2], actionIds[0] },
+                },
+            },
         });
 
         for (int i = 0; i < actionIds.Length; i++)
@@ -353,10 +401,29 @@ internal static class Program
                     $"实际 {scenes}");
                 Check("导入结果报告动作数", expectedActions == null || actions == expectedActions.Value,
                     $"实际 {actions}");
+                ActionGroupFile? expectedGroups = ArchiveHasEntry(archivePath, "configs/actiongroups.json")
+                    ? ReadArchiveConfig<ActionGroupFile>(archivePath, "actiongroups.json")
+                    : null;
+                if (expectedGroups != null)
+                {
+                    Check("导入结果报告动作组数", IntProp(result, "ActionGroupCount") == expectedGroups.Groups.Count,
+                        $"实际 {IntProp(result, "ActionGroupCount")}");
+                }
                 AwaitTask(CallInstance(settings, "RefreshAfterBackupImportAsync"), 15000);
                 Pump(450);   // 等过旧的 300ms 导航防抖，确认它没有把旧 ui.json 写回来
 
                 AssertArchiveRestored(archivePath, targetRoot, includes);
+                if (expectedGroups != null)
+                {
+                    ActionGroupFile groupsOnDisk = ReadJson<ActionGroupFile>(
+                        Path.Combine(targetRoot, "configs", "actiongroups.json"));
+                    Check("导入后动作组名称 / 说明 / 成员顺序恢复",
+                        groupsOnDisk.Groups.Count == expectedGroups.Groups.Count
+                        && groupsOnDisk.Groups[0].Name == "备份动作组"
+                        && groupsOnDisk.Groups[0].Description == "备份说明"
+                        && groupsOnDisk.Groups[0].ActionIds.SequenceEqual(expectedGroups.Groups[0].ActionIds),
+                        ActionGroupSummary(groupsOnDisk));
+                }
                 PanelFile panelOnDisk = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
                 SettingsFile settingsOnDisk = ReadJson<SettingsFile>(Path.Combine(targetRoot, "configs", "settings.json"));
                 Check("导入后 panel.json 全局场景数", panelOnDisk.Panel?.Global.Scenes.Count == scenes,
@@ -476,6 +543,12 @@ internal static class Program
                 Check("主进程 ReloadRuntime(reload) 后动作数已更新",
                     newMain.GetValueOrDefault("actions") == actions.ToString(),
                     newMain.GetValueOrDefault("actions") ?? "(missing)");
+                if (expectedGroups != null)
+                {
+                    Check("主进程 ReloadRuntime(reload) 后动作组已重读并保留",
+                        newMain.GetValueOrDefault("actionGroups") == ActionGroupSummary(expectedGroups),
+                        newMain.GetValueOrDefault("actionGroups") ?? "(missing)");
+                }
                 Check("主进程 ReloadRuntime(reload) 后 AI 接入配置已重读",
                     newMain.GetValueOrDefault("aiEnabled") == "true"
                     && newMain.GetValueOrDefault("aiAllowRealRun") == "true"
@@ -504,6 +577,17 @@ internal static class Program
                     afterMainSave.Panel?.Global.Scenes.Count == scenes
                     && afterMainSave.Panel.Global.Scenes.All(s => s.Id != OldSceneId),
                     $"{afterMainSave.Panel?.Global.Scenes.Count}");
+                if (expectedGroups != null)
+                {
+                    ActionGroupFile afterMainGroups = ReadJson<ActionGroupFile>(
+                        Path.Combine(targetRoot, "configs", "actiongroups.json"));
+                    Check("导入并重新加载后动作组落盘仍保留",
+                        afterMainGroups.Groups.Count == expectedGroups.Groups.Count
+                        && afterMainGroups.Groups[0].Name == "备份动作组"
+                        && afterMainGroups.Groups[0].Description == "备份说明"
+                        && afterMainGroups.Groups[0].ActionIds.SequenceEqual(expectedGroups.Groups[0].ActionIds),
+                        ActionGroupSummary(afterMainGroups));
+                }
 
                 // 本机链路令牌不被备份里的旧令牌顶掉
                 Check("导入后本机 worker.token 保持原值",
@@ -731,6 +815,10 @@ internal static class Program
         sb.AppendLine("actions=" + actions.Count);
         sb.AppendLine("sceneNames=" + string.Join(",", panel.Global.Scenes.Select(s => s.Name)));
         sb.AppendLine("actionNames=" + string.Join(",", actions.Select(a => a.Name)));
+        string groupsPath = Path.Combine(root, "configs", "actiongroups.json");
+        sb.AppendLine("actionGroups=" + (File.Exists(groupsPath)
+            ? ActionGroupSummary(ReadJson<ActionGroupFile>(groupsPath))
+            : ""));
         sb.AppendLine("aiEnabled=" + (AiPrefGet(root, "enabled") == true ? "true" : "false"));
         sb.AppendLine("aiAllowRealRun=" + (AiPrefGet(root, "allowRealRun") == true ? "true" : "false"));
         sb.AppendLine("aiPort=" + AiPrefGetInt(root, "port"));
@@ -928,6 +1016,19 @@ internal static class Program
                 },
             },
         });
+        WriteConfig(root, "actiongroups.json", new ActionGroupFile
+        {
+            Groups =
+            {
+                new ActionGroupDto
+                {
+                    Id = "01magroupold00000000000001",
+                    Name = "旧动作组",
+                    Description = "旧说明",
+                    ActionIds = { OldActionId },
+                },
+            },
+        });
         WriteAction(root, new ActionDto
         {
             Id = OldActionId, Name = "旧动作", Icon = "app",
@@ -974,6 +1075,16 @@ internal static class Program
     private static T ReadJson<T>(string path) =>
         JsonSerializer.Deserialize<T>(File.ReadAllText(path, Encoding.UTF8), JsonReadOpt)
         ?? throw new InvalidDataException("读不出来：" + path);
+
+    private static string ActionGroupSummary(ActionGroupFile file) =>
+        string.Join(";", file.Groups.Select(g =>
+            $"{g.Name}|{g.Description}|{string.Join(",", g.ActionIds)}"));
+
+    private static bool ArchiveHasEntry(string archivePath, string name)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(archivePath);
+        return zip.GetEntry(name) != null;
+    }
 
     private static T ReadArchiveConfig<T>(string archivePath, string fileName)
     {

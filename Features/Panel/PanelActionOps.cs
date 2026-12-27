@@ -581,6 +581,23 @@ internal static class PanelActionOps
         return files.Length > 0;
     }
 
+    /// <summary>拖进来的是不是动作组包（至少有一个 <c>.ltag</c>）。</summary>
+    public static bool IsActionGroupDrop(IDataObject? data) => TryGetDroppedActionGroups(data, out _);
+
+    /// <summary>从拖放数据里挑出 <c>.ltag</c>；混着别的文件时只取动作组包。</summary>
+    public static bool TryGetDroppedActionGroups(IDataObject? data, out string[] files)
+    {
+        files = Array.Empty<string>();
+        if (data == null || !data.GetDataPresent(DataFormats.FileDrop)) return false;
+        if (data.GetData(DataFormats.FileDrop) is not string[] list) return false;
+
+        files = list
+            .Where(p => string.Equals(Path.GetExtension(p), BackupService.ActionGroupExtension,
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return files.Length > 0;
+    }
+
     /// <summary>
     /// 在资源管理器里打开动作自己的目录（脚本 / 模板图都在 <c>actions/&lt;id&gt;/files/</c> 下）。
     /// 面板磁贴与设置「场景」页的磁贴右键都调它。

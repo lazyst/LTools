@@ -522,7 +522,7 @@ dotnet run                                # 13 条，约 2 秒
 
 ```powershell
 cd tests\PanelDragSmoke
-dotnet run                                # 180 条，约 15 秒
+dotnet run                                # 408 条，约 15 秒
 ```
 
 真开一扇 `SuperPanelWindow`（临时数据根里 6 个动作塞进一个分组），用真鼠标把文件从源窗口拖到
@@ -565,7 +565,7 @@ dotnet run                                # 180 条，约 15 秒
 
 ```powershell
 cd tests\PanelManageDragSmoke
-dotnet run                                # 35 条，约 8 秒
+dotnet run                                # 124 条，约 8 秒
 ```
 
 真开一扇 `PanelManageView`（临时数据根：两个全局场景，场景一 4 个分组含 24 个动作的长分组，场景二 1 个目标分组），
@@ -574,9 +574,32 @@ dotnet run                                # 35 条，约 8 秒
 `DetailScroll`（偏移增加、幽灵仍在），再把指针放到下边缘等待自动滚动（偏移继续增加），Esc 取消不写模型、幽灵与计时器
 都停；④ 拖磁贴悬停左侧「场景二」：0.3s 时未切且右侧不误滚，约 0.65s 切到场景二且幽灵仍跟着，移到目标分组松手——
 源分组已移除、目标分组开头插入且无重复；⑤ 从 `panel.json` 重读、重开面板管理顺序仍一致，超级面板 `GlobalGroups`
-按新分组顺序显示。截图在 `%TEMP%\opencode\ocr-parity\panel-manage-drag\`（00–05 PNG + `smoke-result.txt`）。
+按新分组顺序显示。⑥ 设置分组右键菜单含「从动作组添加 ▸」并实际并入 g4 末尾，动作组本身保持不变。
+截图在 `%TEMP%\opencode\ocr-parity\panel-manage-drag\`（00–05 PNG + `smoke-result.txt`）。
 
 `PanelDragSmoke`（下段）的超级面板拖放回归继续覆盖 `TileDragSort` 的原路径。
+另含 ⑥c/⑥d 动作组入口：分组右键「从动作组添加 ▸」并入目标分组末尾去重 + Toast；场景标签菜单「添加动作组到场景 ▸」
+末尾新建同名分组 + Toast；空白处菜单也有「从动作组添加」。
+
+### `ActionGroupSmoke`（动作组管理页 + 场景联动 + `.ltag` 导出 / 导入真窗口）
+
+```powershell
+cd tests\ActionGroupSmoke
+dotnet run                                # 84 条，约 25 秒（真窗口 + 真鼠标拖动）
+```
+
+临时数据根在 `%TEMP%\ltools-actiongroups-smoke-*`，跑完删除；之前先构建产品
+（`dotnet build LTools.csproj -p:NoWin32Manifest=true`）。真开 `ActionGroupView`：空状态；新建空名校验与落盘；
+重名校验后错误提示残留、取消按钮可关闭且零写入；重名后输入框仍聚焦、改唯一名称成功创建并关闭；输入框清除 ×
+清空文本后提交提示空名、右上角 × 关闭零写入；Esc 关闭零写入。再验改名、说明失焦保存、多选添加（按勾选顺序）与
+已在本组不可重复勾 / 移除只移引用、引用位置显示「动作组 · 名称」、Ctrl 多选移除、成员与动作组拖动排序（Esc 取消）、
+复制命名、搜索说明、解散取消 / 确认保留动作、删除动作组影响清单与级联删除进回收站、添加到场景预览（新建 / 同名并入 /
+全重复禁用 / 空组提示）、合并到场景分组子菜单；`.ltag` 导出 / 导入入口可见与右键菜单、空组导出精确提示且零写入、
+后台导出生成可预检文件、拖放识别（`.ltag` 归导入、普通文件 / `.ltact` 不抢）、预览对话框消息与取消零写入、
+确认后真实导入落盘并生成同名「副本」组、成员新 Id 登记与 `action.json` 落盘、坏包中文提示且零写入；
+480 窄窗可用、设置导航与左栏项文案。
+如需在 Debug 输出被占用时验证，可传 `-p:LToolsDll=<临时 LTools.dll>`（BackupSmoke / PanelDragSmoke /
+PanelManageDragSmoke / MenuConeSmoke 同样支持）。
 
 ### `ParamFormSmoke`（参数表单：值两态、来源弹层、长文本框、右栏四页签与帮助图标、步骤默认跟随/覆盖、试运行面板、应用选择器、录制让开、子动作页新建）
 

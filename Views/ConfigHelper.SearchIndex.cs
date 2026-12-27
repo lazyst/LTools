@@ -84,6 +84,7 @@ public partial class ConfigHelperWindow
         yield return ("quicksearch", Page_QuickSearch);
         // 动作
         yield return ("actions", Page_Actions);
+        yield return ("actiongroups", Page_ActionGroups);
         yield return ("subactions", Page_SubActions);
         yield return ("stash", Page_Stash);
         // 录制与回放

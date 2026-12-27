@@ -322,7 +322,7 @@ public partial class ConfigHelperWindow
                 ? "（没有旧数据需要备份）"
                 : $"（旧数据已备份到 backups/import/{result.BackupGroup}）";
             BackupStatusText.Text =
-                $"导入完成：{result.ActionCount} 个动作、{result.SceneCount} 个全局场景{backupNote}";
+                $"导入完成：{result.ActionCount} 个动作、{result.ActionGroupCount} 个动作组、{result.SceneCount} 个全局场景{backupNote}";
         }
         catch (Exception ex)
         {
@@ -408,6 +408,7 @@ public partial class ConfigHelperWindow
     {
         var parts = new List<string> { "配置" };
         if (preview.IncludeActions) parts.Add($"动作 {preview.ActionCount} 个");
+        if (preview.ActionGroupCount > 0) parts.Add($"动作组 {preview.ActionGroupCount} 个");
         if (preview.SceneCount > 0) parts.Add($"全局场景 {preview.SceneCount} 个");
         if (preview.IncludeSubActions) parts.Add("全局子动作");
         if (preview.IncludeResources) parts.Add("resources");

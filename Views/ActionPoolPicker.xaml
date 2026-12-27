@@ -21,19 +21,25 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Border Width="18" Height="18" VerticalAlignment="Center">
+                <CheckBox Grid.Column="0" Width="16" Height="16" Margin="0,0,8,0"
+                          VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False"
+                          Visibility="{Binding PickVisibility}"
+                          IsChecked="{Binding Picked, Mode=OneWay}"
+                          IsEnabled="{Binding PickEnabled}"/>
+                <Border Grid.Column="1" Width="18" Height="18" VerticalAlignment="Center">
                     <controls:ActionIconView IconRef="{Binding IconRef}" Width="14" Height="14"
                                              Weight="Regular"
                                              HorizontalAlignment="Center" VerticalAlignment="Center"
                                              Foreground="{StaticResource TextBrush}"/>
                 </Border>
-                <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}"
+                <TextBlock Grid.Column="2" Text="{Binding Name}" ToolTip="{Binding Name}"
                            Margin="16,0,8,0" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"/>
-                <TextBlock Grid.Column="2" Text="{Binding RightText}" VerticalAlignment="Center"
+                <TextBlock Grid.Column="3" Text="{Binding RightText}" VerticalAlignment="Center"
                            Foreground="{StaticResource HintTextBrush}" FontSize="11"/>
             </Grid>
         </DataTemplate>
@@ -95,7 +101,7 @@
             </Grid>
             <TextBlock x:Name="CountText" Grid.Column="1" Style="{StaticResource HintLabel}"
                        VerticalAlignment="Center" Margin="0,0,12,0"/>
-            <Button Grid.Column="2" Style="{StaticResource BtnPrimary}" Content="新建组合动作…"
+            <Button Grid.Column="2" x:Name="NewButton" Style="{StaticResource BtnPrimary}" Content="新建组合动作…"
                     MinWidth="124" Click="New_Click"/>
         </Grid>
 
@@ -116,6 +122,7 @@
                                  ItemContainerStyle="{StaticResource RowContainer}"
                                  ItemTemplate="{StaticResource RowTemplate}"
                                  SelectionChanged="ActionList_SelectionChanged"
+                                 PreviewMouseLeftButtonUp="ActionList_PreviewMouseLeftButtonUp"
                                  MouseDoubleClick="ActionList_MouseDoubleClick">
                             <ListBox.GroupStyle>
                                 <GroupStyle>
@@ -153,7 +160,7 @@
                            TextTrimming="CharacterEllipsis"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="取消"
                         MinWidth="84" Margin="0,0,8,0" IsCancel="True"/>
-                <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="确定"
+                <Button DockPanel.Dock="Right" x:Name="OkButton" Style="{StaticResource BtnPrimary}" Content="确定"
                         MinWidth="84" IsDefault="True" Click="Ok_Click"/>
             </DockPanel>
         </Border>

@@ -32,11 +32,14 @@ internal static class PanelDrop
         /// <summary>拖进来的是单动作包（<c>.ltact</c>）：走导入，不建成「打开文件」。</summary>
         public List<string> Imports { get; } = new();
 
+        /// <summary>拖进来的是动作组包（<c>.ltag</c>）：导入动作组，不挂进场景，也不建成「打开文件」。</summary>
+        public List<string> ActionGroupImports { get; } = new();
+
         public List<string> Missing { get; } = new();
 
         public List<string> Duplicates { get; } = new();
 
-        public bool Empty => Actions.Count == 0 && Imports.Count == 0;
+        public bool Empty => Actions.Count == 0 && Imports.Count == 0 && ActionGroupImports.Count == 0;
     }
 
     /// <summary>
@@ -86,13 +89,20 @@ internal static class PanelDrop
                 continue;
             }
 
-            // 单动作包不是「要打开的文件」，交给 Import 而不是建成 file.openFile。
+            // 单动作包 / 动作组包不是「要打开的文件」，交给导入，而不是建成 file.openFile。
             // 不参与「已有动作」去重：同一个包再拖一次就是要再导入一份。
             if (!isDirectory
                 && string.Equals(Path.GetExtension(full), BackupService.ActionExtension,
                     StringComparison.OrdinalIgnoreCase))
             {
                 result.Imports.Add(full);
+                continue;
+            }
+            if (!isDirectory
+                && string.Equals(Path.GetExtension(full), BackupService.ActionGroupExtension,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                result.ActionGroupImports.Add(full);
                 continue;
             }
 

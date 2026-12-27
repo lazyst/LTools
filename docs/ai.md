@@ -52,7 +52,7 @@
 `ltools_audit_query`；`ltools_run_stop` 同时停止正式动作运行与 AI 试运行。
 
 **配置读写（八个设置域）**：`ltools_config_get(domain, path?)`、`ltools_config_patch(domain, ops, expectedRevision?, requestId?)`。
-`domain` 取 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；按域读规范化 JSON 快照 / 子树并给 `revision`；补丁 1–100 项（`add / replace / remove / move`），路径为 JSON Pointer + 数组 `-` / `@id`；
+`domain` 取 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；动作组域（`configs/actiongroups.json`）不开放配置补丁读写，只由设置页 / 面板动作组入口、`ActionGroupStore` 与动作组包 `.ltag` 导出 / 导入管理（`.ltag` 同样不含 AI / 本地接口配置、令牌与审计）；按域读规范化 JSON 快照 / 子树并给 `revision`；补丁 1–100 项（`add / replace / remove / move`），路径为 JSON Pointer + 数组 `-` / `@id`；
 新增对象省略 `id` 由服务端生成并回 `assigned`（`panel` 用场景 / 分组专用 Id 生成器）；`expectedRevision` 可做 CAS；校验失败整批不落盘并回 `invalid_config` + `issues[]`；
 未知域 / 形状错误 `invalid_inputs`，坏配置文件 `config_invalid`。写后按域刷新运行期并回读 `revision`；写 `panel` / `settings / ui / floating / macros` 先回读校验再通知，写 `ai` 后台重启 MCP 服务，`enabled true→false` 时回执先返回并带 `warnings:[service_disabled]`。
 只读字段回 `invalid_config`（`issues[].code=readonly_field`）；`settings.translation.apiKey`、`settings.share.token`、`ai.token` 读出为 `***`，把掩码（`***` / `…` / `•` / 全 `*` / 服务端掩码串）写回回 `secret_masked`，给真实新值或省略保留（整段替换 `translation / share` 时省略密钥字段也保留原值，显式 `remove` 才清空）；

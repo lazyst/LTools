@@ -7,7 +7,7 @@
 `Core/Ids.cs` 的 `IdFactory`：
 
 - 落盘 / 跨文件引用的实体一律 `NewId()` = **ULID**（26 位小写 Crockford Base32，时间有序）：
-  动作、宏、子动作、草稿、预设组 / 绑定、触发规则、场景 / 分组、悬浮项。
+  动作、宏、子动作、草稿、预设组 / 绑定、触发规则、场景 / 分组、悬浮项、动作组。
 - 运行期 / 临时路径用 `ShortId()`。
 - `NewId(isUsed)` 自带碰撞重试；写入侧「新建」一律「不存在才写」。
 - `Create()` 必须**大端**写（最高 5 bit 在最左）；写成小端会让时间序倒置、`IsValid` 认不出自己的 Id。
@@ -46,7 +46,7 @@
 | `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴的都在这里）、脚本、数据、生成 DLL | 随动作删除 / 备份 |
 | `subactions/<id>/files/` | 公共子动作独占的素材（完整组件） | 随子动作删除 / 完整备份 |
 | `resources/` | 用户自己放的脚本 / 程序 / 素材（`${__resources}` 指向这里） | **归用户**：启动时只建目录并放一份 `README.txt`，除此之外不写、不建子目录、不清理；可勾选进备份 |
-| `icons/` | 自定义动作图标库：SVG / PNG / ICO 规范化为 ≤256×256 透明 PNG，`<slug>-<sha16>.png`，动作里只存 `custom:<sha16>`（`Core/Storage/IconStore.cs`） | **归用户**：不自动回收、`OrphanFiles` 不动；选择器里主动删除时先扫动作 / 子动作引用（被引用阻止并提示数量），未引用移 `trash/<时间戳>/icons/`；存在时总是进完整备份，`.ltact` 随动作携带被引用图标 |
+| `icons/` | 自定义动作图标库：SVG / PNG / ICO 规范化为 ≤256×256 透明 PNG，`<slug>-<sha16>.png`，动作里只存 `custom:<sha16>`（`Core/Storage/IconStore.cs`） | **归用户**：不自动回收、`OrphanFiles` 不动；选择器里主动删除时先扫动作 / 子动作引用（被引用阻止并提示数量），未引用移 `trash/<时间戳>/icons/`；存在时总是进完整备份，`.ltact` / `.ltag` 随动作或动作组携带被引用图标 |
 | `cache/images/` | 程序生成的临时图（剪贴板读图、MCP 试截、无资源根兜底） | 按写入时间保留 7 天（启动 / 空闲开跑时清），不进备份 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
 | `cache/record/<会话>/` | 一次录屏的分片、两路 WAV、收尾中间产物 | 录完 / 取消即删；崩溃残片启动时恢复进采集历史；过期（24h）会话开录前清掉 |
@@ -97,7 +97,7 @@
 
 `Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
 
-- 始终带：`configs/` 七域（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers`；导出前缺域先按当前配置补齐）。
+- 始终带：`configs/` 八域（`settings` / `ui` / `hotkeys` / `panel` / `floating` / `macros` / `triggers` / `actiongroups`；导出前缺域先按当前配置补齐）。
 - 本机服务偏好（源文件存在才带）：`ai/mcp.json`（只含 `enabled` / `port` / `allowRealRun`）与 `api/api.json`（只含 `enabled` / `port` / `allowExec`），不导出令牌 / `lastError`。
 - 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/` / `icons/`
   （`icons/` 是动作 `custom:<sha16>` 引用的用户资产，存在就总是带上，不像 `resources/` 可选）。
@@ -110,7 +110,8 @@
   `app/`（程序目录，发布态在数据根下）与根部入口启动器 `LTools.exe` 不在白名单，导出 / 导入备份都不会碰它们；
   `state/worker.token`、根级应急暂停标记 `disable-auto-trigger.txt` 与现场备份 `.bak-*` / `.bad-*` / `.import-*` / 写了一半的 `.tmp` 也跳过。
   `api/api.json` 落盘后经 `ApiAcl` 收紧到「当前用户 + Administrators」；**令牌 / 审计永远不进备份、不进动作导出**（令牌进备份等于交出管理员动作执行权）。
-- 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 七个域齐全且 `AppConfig.Load` 不失败；声明了 `ai` / `api` 域时还要求 `ai/mcp.json` / `api/api.json` 存在且能解析；缺域 / 坏配置 / 坏偏好直接拒绝。
+- 完整备份的 `Inspect` 预检要求 `includes` 含 `config`、备份内 `configs/` 八个域齐全且 `AppConfig.Load` 不失败（缺 `actiongroups.json` 等旧 `.ltbak` 按不兼容拒绝并列出缺失域名）；声明了 `ai` / `api` 域时还要求 `ai/mcp.json` / `api/api.json` 存在且能解析；缺域 / 坏配置 / 坏偏好直接拒绝。
+  预检摘要 / 导入结果统计 `ActionGroupCount`（动作组数量）。
 - `Import` 只替换备份包含的域（manifest `includes`，目录存在也算），先全部复制到目标同卷的 `<目标>.import-<时间戳>-<id>`
   并校验目录树与文件长度（`state/` 的 `worker.token` 保留本机当前值、不校验它）；再逐个把旧目录移入同卷的
   `backups/import/<时间戳-短id>/<域文件夹>/`（一次导入的所有旧域在同一组目录里，如 `configs/` / `ai/` / `api/` / `actions/` / `速记/`）、
@@ -123,7 +124,7 @@
   `backups/import/` 下的组（时间 / 来源 / 包含域 / 大小 / 文件数），支持「打开备份位置」、行内「打开 / 删除」与「清空全部导入备份」。
   删除先弹危险确认，只接受 `backups/import/` 下的直接普通子目录（拒绝路径穿越 / 越界 / 链接），被占用或权限失败给提示不崩溃；
   路径解析与删除逻辑统一在 `BackupService.TryResolveImportBackupPath / DeleteImportBackup / DeleteAllImportBackups`。
-- 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读七域并把 `settings.json` 的 `Share` 段同步给 `ShareServer`（归一后不同才 `Apply`），
+- 导入后刷新：设置窗走 `ConfigStore.Reload()` 重读八域并把 `settings.json` 的 `Share` 段同步给 `ShareServer`（归一后不同才 `Apply`），
   刷新面板 / 速记 / 贴图 / 指南等页面并通知已打开的贴图与采集历史窗口重读（速记窗口同步置顶 / 上次分类）；
   `DataHost.RefreshRuntime("settings.json")` 与宿主收到配置重读事件时也同步共享设置。
   宿主发 `config.changed`（Reason=`reload`），执行器 `ConfigStore.ReloadRuntime("reload")` 按整份重读（面板、日志配置、运行期缓存），
@@ -140,6 +141,13 @@
   代入、成环处固定标记）复用或新建依赖，依赖环重复导入也能复用；建立 oldId → newId 映射后改写引用，
   失败回滚本次新建的子动作。单动作包用 `InspectAction` 预检、`ImportAction` 换新 Id + 避重名导入；
   完整备份的 `Inspect` 会拒绝 `.ltact`。
+- 动作组包 `.ltag`（`ltools-action-group`，`formatVersion = 1`）= `manifest.json` + `group.json` +
+  `actions/<key>/action.json + files/`（成员与 `run.start` 依赖动作）+ 可选 `subactions/<key>/subaction.json + files/` +
+  可选 `icons/<slug>-<sha16>.png`。导出不含热键 / 自动触发 / 悬浮 / 托盘 / 面板 / 宏 / AI / 本地接口 / 令牌 /
+  审计 / `state/` / 回收站，`resources/` 不随包；`InspectAction` / `InspectActionGroup` / 完整备份 `Inspect`
+  按格式标识明确拒绝三种包互混。导入按 `ImportHash` 复用或新建公共子动作、按 hash 安装或复用图标，
+  动作组与动作一律新 Id、同名加「副本」、`run.start` 依赖一并导入并重映射到新 Id，写组失败整体回滚
+  （新动作 / 子动作 / 图标 / 内存 / 配置）、已保存动作进回收站；详见 [action-groups.md](action-groups.md)。
 - 新增要备份的目录：在 `BackupDomain` 表加一行，别散写判断。
 
 ## 6. 子动作
@@ -156,7 +164,8 @@
 
 ## 7. 配置
 
-见 [architecture.md](architecture.md) 第 6 节：七域、按 store 写、宿主是物理写者、`config.changed` 通知。
+见 [architecture.md](architecture.md) 第 6 节：八域、按 store 写、宿主是物理写者、`config.changed` 通知。
+动作组域（`configs/actiongroups.json`）的模型、规则与界面见 [action-groups.md](action-groups.md)。
 
 ## 8. 硬约束
 

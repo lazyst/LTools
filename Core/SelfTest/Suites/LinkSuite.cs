@@ -228,7 +228,7 @@ internal static class LinkSuite
         {
             LinkMethods.PanelSnapshot, LinkMethods.ActionAdd,
             LinkMethods.ActionUpdate, LinkMethods.ActionDelete, LinkMethods.ActionDuplicate,
-            LinkMethods.ActionImport,
+            LinkMethods.ActionImport, LinkMethods.ActionImportGroup,
             LinkMethods.RunAction, LinkMethods.ActionOp,
             LinkMethods.EventPanelShow, LinkMethods.EventPanelToggle, LinkMethods.EventClientReady,
             LinkMethods.EventActionsChanged, LinkMethods.EventRunState,
@@ -533,8 +533,9 @@ internal static class LinkSuite
         // —— 动作级写入（宿主里的面板 / 编辑器 → 执行器：内容属主只有一个）——
         Check.True(ActionEditHost.IsWrite(LinkMethods.ActionAdd) && ActionEditHost.IsWrite(LinkMethods.ActionUpdate)
             && ActionEditHost.IsWrite(LinkMethods.ActionDelete) && ActionEditHost.IsWrite(LinkMethods.ActionDuplicate)
-            && ActionEditHost.IsWrite(LinkMethods.ActionImport),
-            "五条动作写入都由 ActionEditHost 接");
+            && ActionEditHost.IsWrite(LinkMethods.ActionImport)
+            && ActionEditHost.IsWrite(LinkMethods.ActionImportGroup),
+            "六条动作写入都由 ActionEditHost 接");
         Check.False(ActionEditHost.IsWrite(LinkMethods.PanelSnapshot), "面板读取不走动作写入");
 
         var editDto = new ActionDto { Id = "a9", Name = "容器里改的动作", Icon = "app" };
@@ -557,6 +558,21 @@ internal static class LinkSuite
                 new ActionEditReply(false, null, "动作已经不存在了")))
             .Read<ActionEditReply>();
         Check.True(editFail is { Ok: false } && editFail.Error == "动作已经不存在了", "动作写入失败原因往返");
+
+        var groupReply = new ActionEditReply(true, null, null,
+            new BackupService.ActionGroupImportResult
+            {
+                GroupId = "g1", GroupName = "截图工具 副本", OriginalName = "截图工具",
+                RenamedDueToConflict = true, ActionCount = 2,
+                MemberActionIds = new List<string> { "n1", "n2" },
+                ActionIds = new List<string> { "n1", "n2", "n3" },
+            });
+        ActionEditReply? groupBack = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(50, LinkMethods.ActionImportGroup), groupReply))
+            .Read<ActionEditReply>();
+        Check.True(groupBack is { Ok: true, Group.GroupName: "截图工具 副本", Group.RenamedDueToConflict: true }
+                   && groupBack.Group?.ActionIds.Count == 3,
+            "导入动作组答复往返（新组信息 / 动作 Id）");
 
         // —— 全局子动作库：写者是宿主（M3-4a，一个文件一个定义，所以按份转）——
         Check.Equal("subaction.save", SubActionMethods.Save, "子动作写入方法名");
@@ -760,8 +776,10 @@ internal static class LinkSuite
                 new CaptureDirectReply(false, "抓帧失败"))).Read<CaptureDirectReply>() is { Ok: false, Error: "抓帧失败" },
             "直接截图的失败原因往返");
 
-        // 白名单：只认七个域文件名，且不许带路径（这条链路只能改配置，不能写任意文件）。
-        Check.True(ConfigBundle.DomainFiles.All(ConfigBundle.IsDomainFile), "七个域文件名都在白名单里");
+        // 白名单：只认八个域文件名，且不许带路径（这条链路只能改配置，不能写任意文件）。
+        Check.True(ConfigBundle.DomainFiles.All(ConfigBundle.IsDomainFile), "八个域文件名都在白名单里");
+        Check.Equal(8, ConfigBundle.DomainFiles.Length, "白名单是八个域文件");
+        Check.True(ConfigBundle.DomainFiles.Contains("actiongroups.json"), "动作组域在白名单里");
         Check.True(ConfigBundle.IsDomainFile("SETTINGS.JSON"), "白名单不分大小写");
         Check.True(!ConfigBundle.IsDomainFile("../settings.json"), "白名单拒绝相对路径");
         Check.True(!ConfigBundle.IsDomainFile(@"configs\settings.json"), "白名单拒绝带目录的名字");

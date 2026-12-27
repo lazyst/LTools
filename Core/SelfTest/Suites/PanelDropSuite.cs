@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
@@ -30,6 +31,7 @@ internal static class PanelDropSuite
         cases.Add(new("panelDrop", "规范化：去末尾分隔符、盘符根保留", Normalize));
         cases.Add(new("panelDrop", "空输入 → 什么都不建", EmptyInput));
         cases.Add(new("panelDrop", "单动作包 .ltact → 归导入，不建成「打开文件」", LtactImports));
+        cases.Add(new("panelDrop", "动作组包 .ltag → 归导入动作组，不挂场景也不建成「打开文件」", LtagImports));
     }
 
     private static void FileAction()
@@ -261,6 +263,39 @@ internal static class PanelDropSuite
 
     private static PanelDrop.Result BuildOne(string path, bool isDirectory) =>
         PanelDrop.Build(new[] { path }, probe: new FakeFs { [path] = isDirectory }.Probe);
+
+    /// <summary><c>.ltag</c> 是「导入动作组」，不挂进场景，也不是「用默认程序打开这个文件」。</summary>
+    private static void LtagImports()
+    {
+        string ltag = @"C:\a\季度报告.ltag";
+        string ltact = @"C:\a\单个动作.ltact";
+        string text = @"C:\a\readme.txt";
+        var fs = new FakeFs { [ltag] = false, [ltact] = false, [text] = false };
+
+        PanelDrop.Result mixed = PanelDrop.Build(new[] { ltag, ltact, text }, probe: fs.Probe);
+        Check.Equal(1, mixed.ActionGroupImports.Count, "动作组包归动作组导入");
+        Check.Equal(1, mixed.Imports.Count, "同批 .ltact 仍归单动作导入");
+        Check.Equal(1, mixed.Actions.Count, "同批普通文件仍建「打开文件」");
+        Check.Equal("file.openFile", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.True(mixed.ActionGroupImports[0].EndsWith(BackupService.ActionGroupExtension,
+            StringComparison.OrdinalIgnoreCase), "记的是动作组包路径");
+        Check.Equal(0, mixed.Actions.Count(a => a.Program?.Steps.Any(s => s.Unit == "file.openFile") == true
+                                                 && a.Name.Contains("季度报告", StringComparison.Ordinal)),
+            "动作组包不建成打开文件动作");
+
+        PanelDrop.Result dup = PanelDrop.Build(new[] { ltag, @"C:\a\季度报告.LTAG" }, probe: fs.Probe);
+        Check.Equal(1, dup.ActionGroupImports.Count, "同一批里重复的动作组包只留一个");
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ltag };
+        PanelDrop.Result again = PanelDrop.Build(new[] { ltag }, known.Contains, fs.Probe);
+        Check.Equal(1, again.ActionGroupImports.Count, "已知路径也照样当动作组导入");
+        Check.Equal(0, again.Duplicates.Count, "不记成已有动作");
+        Check.True(again.Empty == false, "只有动作组包也不算空");
+
+        PanelDrop.Result onlyGroup = PanelDrop.Build(new[] { ltag }, probe: fs.Probe);
+        Check.Equal(0, PanelDrop.InsertWithImports(onlyGroup, new PanelGroupDto { Id = "g", Name = "组" }, 0).Added,
+            "只有动作组包时面板分组不新增磁贴");
+    }
 
     /// <summary>假文件系统：只认登记过的路径（自测不碰真实磁盘）。</summary>
     private sealed class FakeFs : Dictionary<string, bool>

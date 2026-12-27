@@ -88,6 +88,23 @@ internal static class MacroFileStore
     public static MacroFile Read(string path) => ConfigBundle.ReadMacros(path);
 }
 
+/// <summary><c>configs/actiongroups.json</c>：用户自管的动作组（动作引用列表）。</summary>
+internal static class ActionGroupStore
+{
+    /// <summary>只读动作组域（不扫 <c>actions/</c>）。</summary>
+    public static ActionGroupFile Read() => ConfigBundle.ReadActionGroups(ConfigLocator.FindPath());
+
+    public static ActionGroupFile Read(string path) => ConfigBundle.ReadActionGroups(path);
+
+    public static ActionGroupFile ReadStrict(string path) => ConfigBundle.ReadActionGroupsStrict(path);
+
+    public static void Modify(Action<ActionGroupFile> change)
+        => ConfigIO.ModifyDomain(ConfigDomain.actiongroups, ConfigBundle.ToActionGroups, change, ConfigBundle.WriteActionGroups);
+
+    public static void Modify(string path, Action<ActionGroupFile> change)
+        => ConfigIO.ModifyDomain(path, ConfigDomain.actiongroups, ConfigBundle.ToActionGroups, change, ConfigBundle.WriteActionGroups);
+}
+
 /// <summary><c>configs/triggers.json</c>：自动触发规则（只存动作 Id / 内置功能引用）。</summary>
 internal static class TriggerStore
 {

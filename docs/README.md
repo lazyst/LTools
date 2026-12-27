@@ -17,6 +17,7 @@
 | --- | --- |
 | 进程 / 线程 / 链路 / 配置域 / 数据根 / 待办优化 | [architecture.md](architecture.md) |
 | 动作模型、引擎、校验、条件、步骤文本、子动作 | [actions.md](actions.md) |
+| 动作组：数据模型、规则、设置页、面板场景联动、`.ltag` 导出 / 导入 | [action-groups.md](action-groups.md) |
 | 动作单元契约、分类、清单、取值器 | [action-units.md](action-units.md) |
 | C# 脚本：vars / ctx / 引用 / 普通权限宿主 / 文件应用 | [script.md](script.md) |
 | 脚本动作（源码即动作、Main 参数、动作级菜单） | [script-actions.md](script-actions.md) |

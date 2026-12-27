@@ -34,6 +34,9 @@ internal static class LinkMethods
     /// <summary>导入一个单动作包（<c>.ltact</c>）：新 Id + 避重名，素材一并带上，返回保存后的 <c>ActionDto</c>。</summary>
     public const string ActionImport = "action.import";
 
+    /// <summary>导入一个动作组包（<c>.ltag</c>）：新组 + 新动作 + 子动作 / 图标 / run.start 重映射，失败整体回滚。</summary>
+    public const string ActionImportGroup = "action.importGroup";
+
     /// <summary>执行一个动作 / 内置功能引用（宿主的磁贴点击转给提权进程真正执行）。</summary>
     public const string RunAction = "run.action";
 
@@ -217,8 +220,10 @@ internal sealed record ActionEditRequest(ActionDto? Dto = null, string? Id = nul
 /// <summary>
 /// 动作级写入的答复：<see cref="Action"/> 是保存后的动作（补过 Id / 图标；删除时为 null），
 /// <see cref="Error"/> 说明为什么没改成（宿主据此提示，别假装成功）。
+/// 导入动作组时 <see cref="Group"/> 带回新组信息，<see cref="Action"/> 为空。
 /// </summary>
-internal sealed record ActionEditReply(bool Ok, ActionDto? Action, string? Error);
+internal sealed record ActionEditReply(bool Ok, ActionDto? Action, string? Error,
+    BackupService.ActionGroupImportResult? Group = null);
 
 /// <summary>
 /// 显示面板。窗口句柄是「按下右键时鼠标所在的顶层窗口」（会话上下文按它算），

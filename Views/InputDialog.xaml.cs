@@ -107,6 +107,9 @@ public partial class InputDialog : Window
         return dlg;
     }
 
+    /// <summary>取消 / Esc / 右上角关闭统一走 Close：模态与非模态都不会因 DialogResult 状态卡住。</summary>
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         string text = ValueBox.Text;

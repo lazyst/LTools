@@ -38,5 +38,8 @@ internal enum ConfigDomain
     /// <summary><c>configs/triggers.json</c>：自动触发规则（见 <c>docs/triggers.md</c>）。</summary>
     triggers = 1 << 7,
 
-    all = settings | ui | hotkeys | panel | floating | macros | actions | triggers,
+    /// <summary><c>configs/actiongroups.json</c>：用户自管的动作组（动作引用列表）。</summary>
+    actiongroups = 1 << 8,
+
+    all = settings | ui | hotkeys | panel | floating | macros | actions | triggers | actiongroups,
 }

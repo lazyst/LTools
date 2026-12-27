@@ -11,6 +11,7 @@ using LTools.Core.Running;
 using LTools.Core.Share;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.CapturePro;
 
 namespace LTools.Config;
@@ -67,8 +68,9 @@ internal static class ConfigBundle
     private static string FloatingPath(string a) => Path.Combine(ConfigDir(a), "floating.json");
     private static string MacrosPath(string a) => Path.Combine(ConfigDir(a), "macros.json");
     private static string TriggersPath(string a) => Path.Combine(ConfigDir(a), "triggers.json");
+    internal static string ActionGroupsPath(string a) => Path.Combine(ConfigDir(a), "actiongroups.json");
 
-    /// <summary>7 个域文件（顺序固定，便于诊断）。</summary>
+    /// <summary>8 个域文件（顺序固定，便于诊断）。</summary>
     public static IReadOnlyList<string> DomainPaths(string anchorPath) => new[]
     {
         SettingsPath(anchorPath),
@@ -78,10 +80,20 @@ internal static class ConfigBundle
         FloatingPath(anchorPath),
         MacrosPath(anchorPath),
         TriggersPath(anchorPath),
+        ActionGroupsPath(anchorPath),
     };
 
-    /// <summary>7 个域文件都在（首装 / 备份导入缺文件时用来决定是否整份补齐）。</summary>
+    /// <summary>8 个域文件都在（首装 / 备份导入缺文件时用来决定是否整份补齐）。</summary>
     public static bool IsFullySplit(string anchorPath) => DomainPaths(anchorPath).All(File.Exists);
+
+    /// <summary>当前锚点下缺哪些域文件（备份预检的中文提示用）。</summary>
+    public static IReadOnlyList<string> MissingDomainFiles(string anchorPath) =>
+        DomainPaths(anchorPath)
+            .Where(p => !File.Exists(p))
+            .Select(Path.GetFileName)
+            .Where(n => !string.IsNullOrEmpty(n))
+            .Select(n => n!)
+            .ToList();
 
     private static string BaseDir(string anchorPath)
     {
@@ -197,6 +209,11 @@ internal static class ConfigBundle
         cfg.Triggers = triggers;
         cfg.Triggers.Normalize();
 
+        var actionGroups = Read<ActionGroupFile>(ActionGroupsPath(anchorPath), ctx);
+        if (actionGroups == null) actionGroups = ToActionGroups(ctx.GetSeed());
+        cfg.ActionGroups = actionGroups;
+        ActionGroupRules.Normalize(cfg.ActionGroups);
+
         cfg.LoadFailed = ctx.Failed;
         return cfg;
     }
@@ -258,6 +275,24 @@ internal static class ConfigBundle
     {
         var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
         return Read<TriggersFile>(TriggersPath(anchorPath), ctx) ?? ToTriggers(ctx.GetSeed());
+    }
+
+    /// <summary>只读 <c>configs/actiongroups.json</c>（不读其它域、不扫 <c>actions/</c>；动作组页面用）。</summary>
+    internal static ActionGroupFile ReadActionGroups(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = false };
+        ActionGroupFile file = Read<ActionGroupFile>(ActionGroupsPath(anchorPath), ctx) ?? new ActionGroupFile();
+        ActionGroupRules.Normalize(file);
+        return file;
+    }
+
+    /// <summary>严格只读 <c>configs/actiongroups.json</c>：存在但坏掉直接抛，不拿默认值覆盖。</summary>
+    internal static ActionGroupFile ReadActionGroupsStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        ActionGroupFile file = Read<ActionGroupFile>(ActionGroupsPath(anchorPath), ctx) ?? new ActionGroupFile();
+        ActionGroupRules.Normalize(file);
+        return file;
     }
 
     /// <summary>严格只读 <c>configs/macros.json</c>：热键校验拿保留热键时用，坏文件不静默回默认。</summary>
@@ -416,6 +451,7 @@ internal static class ConfigBundle
         if (domains.HasFlag(ConfigDomain.floating)) WriteIfChanged(FloatingPath(anchorPath), ToFloating(cfg));
         if (domains.HasFlag(ConfigDomain.macros)) WriteIfChanged(MacrosPath(anchorPath), ToMacros(cfg));
         if (domains.HasFlag(ConfigDomain.triggers)) WriteIfChanged(TriggersPath(anchorPath), ToTriggers(cfg));
+        if (domains.HasFlag(ConfigDomain.actiongroups)) WriteIfChanged(ActionGroupsPath(anchorPath), ToActionGroups(cfg));
 
         // 动作一个目录一个（内容没变的 action.json 不重写；清单里没有的目录移入 trash/）。
         if (domains.HasFlag(ConfigDomain.actions) || !ActionStore.HasStore(anchorPath))
@@ -444,6 +480,9 @@ internal static class ConfigBundle
 
     public static void WriteTriggers(string anchorPath, TriggersFile file)
         => WriteDomain(TriggersPath(anchorPath), file);
+
+    public static void WriteActionGroups(string anchorPath, ActionGroupFile file)
+        => WriteDomain(ActionGroupsPath(anchorPath), file);
 
     private static void WriteDomain<T>(string path, T file)
     {
@@ -488,11 +527,11 @@ internal static class ConfigBundle
     /// </summary>
     internal static Func<string, string, bool>? RemoteWriter;
 
-    /// <summary>七个域文件名（转发与白名单共用；宿主只认这几个名字，绝不接受任意路径）。</summary>
+    /// <summary>8 个域文件名（转发与白名单共用；宿主只认这几个名字，绝不接受任意路径）。</summary>
     internal static readonly string[] DomainFiles =
     {
         "settings.json", "ui.json", "hotkeys.json", "panel.json",
-        "floating.json", "macros.json", "triggers.json",
+        "floating.json", "macros.json", "triggers.json", "actiongroups.json",
     };
 
     /// <summary>这个名字是不是一个域文件（只认文件名、不许带路径）。</summary>
@@ -596,6 +635,8 @@ internal static class ConfigBundle
     internal static MacroFile ToMacros(AppConfig cfg) => new() { Macros = cfg.Macros ?? new MacroConfig() };
 
     internal static TriggersFile ToTriggers(AppConfig cfg) => cfg.Triggers ?? new TriggersFile();
+
+    internal static ActionGroupFile ToActionGroups(AppConfig cfg) => cfg.ActionGroups ?? new ActionGroupFile();
 
     // ============ 坏文件备份 ============
 

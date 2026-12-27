@@ -25,9 +25,10 @@ namespace LTools.Core.Link;
 /// </remarks>
 internal static class ActionEditHost
 {
-    /// <summary>这五条方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
+    /// <summary>这几条方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
     public static bool IsWrite(string method) => method is LinkMethods.ActionAdd or LinkMethods.ActionUpdate
-        or LinkMethods.ActionDelete or LinkMethods.ActionDuplicate or LinkMethods.ActionImport;
+        or LinkMethods.ActionDelete or LinkMethods.ActionDuplicate or LinkMethods.ActionImport
+        or LinkMethods.ActionImportGroup;
 
     /// <summary>处理一条动作级写入；不是这五种方法时返回 null（调用方回「未知命令」）。</summary>
     /// <remarks>
@@ -81,10 +82,12 @@ internal static class ActionEditHost
             LinkMethods.ActionUpdate => Update(req.Dto),
             LinkMethods.ActionDelete => Delete(req.Id),
             LinkMethods.ActionImport => Import(req.Path),
+            LinkMethods.ActionImportGroup => ImportGroup(req.Path),
             _ => Duplicate(req.Id),
         };
 
-        if (reply.Ok && request.Method == LinkMethods.ActionDelete && channel != null)
+        if (reply.Ok && request.Method is LinkMethods.ActionDelete or LinkMethods.ActionImportGroup
+            && channel != null)
             _ = channel.NotifyAsync(LinkMethods.EventActionsChanged);
 
         return LinkMessage.Response(request, reply);
@@ -158,5 +161,30 @@ internal static class ActionEditHost
         }
         ConfigStore.Save();
         return new ActionEditReply(true, dto, null);
+    }
+
+    /// <summary>导入动作组包：执行器自己解压 / 校验 / 事务写入（含动作组配置经宿主落盘）。</summary>
+    private static ActionEditReply ImportGroup(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return new ActionEditReply(false, null, "缺少动作组文件路径");
+        if (!File.Exists(path)) return new ActionEditReply(false, null, "动作组文件不存在：" + path);
+
+        try
+        {
+            BackupService.ActionGroupImportResult result = BackupService.ImportActionGroup(path);
+            return new ActionEditReply(true, null, null, result);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new ActionEditReply(false, null, ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new ActionEditReply(false, null, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return new ActionEditReply(false, null, "导入动作组失败：" + ex.Message);
+        }
     }
 }

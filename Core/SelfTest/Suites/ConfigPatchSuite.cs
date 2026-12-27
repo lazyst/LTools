@@ -1432,6 +1432,7 @@ internal static class ConfigPatchSuite
         triggers?.Invoke(triggerFile);
         triggerFile.Normalize();
         ConfigBundle.WriteTriggers(anchor, triggerFile);
+        ConfigBundle.WriteActionGroups(anchor, new ActionGroupFile());
         return anchor;
     }
 

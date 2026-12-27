@@ -17,11 +17,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PanelDragSmoke</AssemblyName>
     <RootNamespace>PanelDragSmoke</RootNamespace>
+    <LToolsDll Condition="'$(LToolsDll)' == ''">..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</LToolsDll>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="LTools">
-      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <HintPath>$(LToolsDll)</HintPath>
       <Private>true</Private>
     </Reference>
   </ItemGroup>

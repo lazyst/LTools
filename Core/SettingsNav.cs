@@ -55,6 +55,7 @@ internal static class SettingsNav
             Page("quicksearch", "快速搜索/打开", "quicksearch")),
         Group(FamilyAction, "动作",
             Page("actions", "动作管理", "actions"),
+            Page("actiongroups", "动作组", "actiongroups"),
             Page("subactions", "子动作库", "subactions"),
             Page("stash", "暂存区", "stash")),
         Group(FamilyReplay, "录制与回放",

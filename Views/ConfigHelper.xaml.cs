@@ -73,6 +73,7 @@ public partial class ConfigHelperWindow : Window
     // 惰性页：XAML 里 Host_* 只是空 ContentControl，首次访问 Page_* 才 new 出视图。
     private HotkeysView? _pageHotkeys;
     private MacroView? _pageMacros;
+    private ActionGroupView? _pageActionGroups;
     private SubActionLibraryView? _pageSubActions;
     private GuideLibraryView? _pageGuides;
     private TrashView? _pageTrash;

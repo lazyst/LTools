@@ -32,7 +32,7 @@ namespace LTools.Core;
 /// 另有 <see cref="ExportAction"/>：只打包一个动作目录（<c>.ltact</c>）。
 /// 所有方法同步执行且阻塞，调用方应放在后台线程。
 /// </summary>
-internal static class BackupService
+internal static partial class BackupService
 {
     /// <summary>备份文件扩展名（本质 zip）。</summary>
     public const string Extension = ".ltbak";
@@ -40,11 +40,15 @@ internal static class BackupService
     /// <summary>单个动作导出的扩展名（本质 zip：manifest + action.json + files/）。</summary>
     public const string ActionExtension = ".ltact";
 
+    /// <summary>动作组导出的扩展名（本质 zip：manifest + group.json + actions/ + subactions/ + icons/）。</summary>
+    public const string ActionGroupExtension = ".ltag";
+
     /// <summary>导出体积超过该值时调用方应先确认。</summary>
     public const long ExportWarnBytes = 50 * 1024 * 1024;
 
     private const string FormatId = "ltools-backup";
     private const string ActionFormatId = "ltools-action";
+    internal const string ActionGroupFormatId = "ltools-action-group";
     private const int FormatVersion = 1;
     private const string ImportBackupMetaFile = "info.json";
     private const int ImportBackupsToKeep = 3;
@@ -93,6 +97,7 @@ internal static class BackupService
     private static readonly JsonSerializerOptions ManifestOpt = new()
     {
         WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
     };
@@ -116,6 +121,22 @@ internal static class BackupService
         /// <summary>单动作包里的公共子动作依赖（v2）；完整备份没有这一项。</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<ActionDependency>? Dependencies { get; set; }
+
+        /// <summary>动作组包（<see cref="ActionGroupFormatId"/>）的来源动作组名（展示用，组名以 group.json 为准）。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? GroupName { get; set; }
+
+        /// <summary>动作组包里的动作条目（成员 + 依赖动作）；完整备份 / 单动作包没有这一项。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ActionGroupPackageActionEntry>? Actions { get; set; }
+    }
+
+    /// <summary>动作组 manifest 里的一条动作条目：包内目录 key、角色与显示名。</summary>
+    private sealed class ActionGroupPackageActionEntry
+    {
+        public string Key { get; set; } = "";
+        public string Role { get; set; } = "";
+        public string Name { get; set; } = "";
     }
 
     private sealed class ActionDependency
@@ -224,6 +245,9 @@ internal static class BackupService
         /// <summary>备份里的动作条目数（预检展示用）。</summary>
         public int ActionCount { get; init; }
 
+        /// <summary>备份里的动作组数量（预检展示用）。</summary>
+        public int ActionGroupCount { get; init; }
+
         /// <summary>备份 panel.json 里的全局场景数（预检展示用）。</summary>
         public int SceneCount { get; init; }
     }
@@ -238,6 +262,7 @@ internal static class BackupService
 
         public List<string> Domains { get; init; } = new();
         public int ActionCount { get; init; }
+        public int ActionGroupCount { get; init; }
         public int SceneCount { get; init; }
     }
 
@@ -398,18 +423,7 @@ internal static class BackupService
             Includes = BuildActionIncludes(dependencies.Count > 0, customIcons.Count > 0),
             ActionId = actionId,
             ActionName = name,
-            Dependencies = dependencies.Count == 0
-                ? null
-                : dependencies.Select((pair, index) => new ActionDependency
-                {
-                    Key = "d" + index,
-                    Id = pair.Id,
-                    Name = pair.Def.Name ?? pair.Id,
-                    Revision = SubActionStore.Revision(pair.Id) ?? "",
-                    InputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.input),
-                    OutputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.output),
-                    FileCount = SubActionStore.ListFiles(pair.Id).Count,
-                }).ToList(),
+            Dependencies = dependencies.Count == 0 ? null : BuildActionDependencies(dependencies),
         };
 
         WriteZip(destPath, zip =>
@@ -446,6 +460,11 @@ internal static class BackupService
 
     /// <summary>收集单动作包里要携带的自定义图标 sha16（动作 / 动作体 / 本地子动作 / 公共子动作依赖）。</summary>
     private static List<string> CollectCustomIcons(ActionDto? action,
+        IReadOnlyList<(string Id, SubActionDef Def)> dependencies) =>
+        CollectCustomIcons(action == null ? Array.Empty<ActionDto?>() : new ActionDto?[] { action }, dependencies);
+
+    /// <summary>收集一组动作（动作组包）要携带的自定义图标 sha16；规则与单动作一致。</summary>
+    private static List<string> CollectCustomIcons(IEnumerable<ActionDto?> actions,
         IReadOnlyList<(string Id, SubActionDef Def)> dependencies)
     {
         var result = new List<string>();
@@ -456,15 +475,33 @@ internal static class BackupService
                 result.Add(sha16);
         }
 
-        Add(action?.Icon);
-        Add(action?.Program?.Icon);
-        if (action?.Program != null)
-            foreach (SubActionDef local in action.Program.SubActions)
-                Add(local.Icon);
+        foreach (ActionDto? action in actions)
+        {
+            if (action == null) continue;
+            Add(action.Icon);
+            Add(action.Program?.Icon);
+            if (action.Program != null)
+                foreach (SubActionDef local in action.Program.SubActions)
+                    Add(local.Icon);
+        }
         foreach (var (_, def) in dependencies)
             Add(def.Icon);
         return result;
     }
+
+    /// <summary>把收集到的公共子动作依赖转成 manifest 声明（单动作包与动作组包共用）。</summary>
+    private static List<ActionDependency> BuildActionDependencies(
+        IReadOnlyList<(string Id, SubActionDef Def)> dependencies) =>
+        dependencies.Select((pair, index) => new ActionDependency
+        {
+            Key = "d" + index,
+            Id = pair.Id,
+            Name = pair.Def.Name ?? pair.Id,
+            Revision = SubActionStore.Revision(pair.Id) ?? "",
+            InputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.input),
+            OutputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.output),
+            FileCount = SubActionStore.ListFiles(pair.Id).Count,
+        }).ToList();
 
     /// <summary>
     /// 收集动作依赖的公共子动作闭包（动作内子动作不算依赖）。动态引用无法重映射，直接拒绝导出。
@@ -623,6 +660,10 @@ internal static class BackupService
             var manifest = JsonSerializer.Deserialize<Manifest>(
                 File.ReadAllText(manifestPath, Encoding.UTF8), ManifestOpt)
                 ?? throw new InvalidDataException("动作清单解析失败");
+            if (string.Equals(manifest.Format, ActionGroupFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是动作组文件（.ltag），不是单个动作文件；请在「设置 → 动作 → 动作组」里导入");
+            if (string.Equals(manifest.Format, FormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是完整备份文件（.ltbak），不是单个动作文件；请在「设置 → 备份」里导入");
             if (!string.Equals(manifest.Format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("不是有效的 LTools 动作：格式标识不符");
             if (manifest.FormatVersion != ActionFormatVersion)
@@ -841,7 +882,12 @@ internal static class BackupService
 
     /// <summary>动作 / 动作内子动作 / 本地子动作 / 依赖引用的 custom: 中，本机和包内都找不到的那些。</summary>
     private static List<string> FindMissingCustomIcons(ActionDto dto, List<PackagedDependency> packages,
-        Dictionary<string, string> packagedIcons)
+        Dictionary<string, string> packagedIcons) =>
+        FindMissingCustomIcons(new[] { dto }, packages, packagedIcons);
+
+    /// <summary>一组动作（动作组包）/ 公共子动作依赖引用的 custom: 中，本机和包内都找不到的那些。</summary>
+    private static List<string> FindMissingCustomIcons(IEnumerable<ActionDto> actions,
+        List<PackagedDependency> packages, Dictionary<string, string> packagedIcons)
     {
         var refs = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -852,10 +898,13 @@ internal static class BackupService
             if (seen.Add(value)) refs.Add(value);
         }
 
-        Add(dto.Icon);
-        Add(dto.Program?.Icon);
-        if (dto.Program != null)
-            foreach (SubActionDef local in dto.Program.SubActions) Add(local.Icon);
+        foreach (ActionDto dto in actions)
+        {
+            Add(dto.Icon);
+            Add(dto.Program?.Icon);
+            if (dto.Program != null)
+                foreach (SubActionDef local in dto.Program.SubActions) Add(local.Icon);
+        }
         foreach (PackagedDependency package in packages) Add(package.Def.Icon);
 
         var missing = new List<string>();
@@ -1104,6 +1153,10 @@ internal static class BackupService
             if (!File.Exists(manifestPath)) throw new InvalidDataException("不是有效的 LTools 备份：缺少 manifest.json");
             var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath, Encoding.UTF8), ManifestOpt)
                 ?? throw new InvalidDataException("manifest.json 解析失败");
+            if (string.Equals(manifest.Format, ActionGroupFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是动作组文件（.ltag），不是完整备份；请在「设置 → 动作 → 动作组」里导入");
+            if (string.Equals(manifest.Format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是单个动作包（.ltact），不是完整备份；请在「动作管理」里用「导入动作」导入");
             if (!string.Equals(manifest.Format, FormatId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("不是有效的 LTools 备份：格式标识不符");
             if (manifest.FormatVersion != FormatVersion)
@@ -1121,7 +1174,12 @@ internal static class BackupService
             if (!Directory.Exists(stagedCfgDir))
                 throw new InvalidDataException("备份缺少 configs/ 配置目录，无法导入");
             if (!ConfigBundle.IsFullySplit(cfgPath))
-                throw new InvalidDataException("备份里的配置不完整（configs/ 缺少域文件），无法导入");
+            {
+                IReadOnlyList<string> missing = ConfigBundle.MissingDomainFiles(cfgPath);
+                string detail = missing.Count > 0 ? "：" + string.Join("、", missing) : "";
+                throw new InvalidDataException(
+                    $"备份里的配置不完整（configs/ 缺少域文件{detail}），无法导入；请用新版本重新导出备份");
+            }
             var stagedCfg = AppConfig.Load(cfgPath);
             if (stagedCfg.LoadFailed)
                 throw new InvalidDataException("备份里的配置无法解析（或文件已损坏）");
@@ -1204,6 +1262,7 @@ internal static class BackupService
                 ResourceActionRefs = refs,
                 SizeBytes = DirSize(staging),
                 ActionCount = stagedCfg.Actions?.Count ?? 0,
+                ActionGroupCount = stagedCfg.ActionGroups?.Groups?.Count ?? 0,
                 SceneCount = stagedCfg.Panel?.Global?.Scenes.Count ?? 0,
             };
         }
@@ -1363,6 +1422,7 @@ internal static class BackupService
             BackupGroup = groupName,
             Domains = domains.Select(d => d.Key).ToList(),
             ActionCount = preview.ActionCount,
+            ActionGroupCount = preview.ActionGroupCount,
             SceneCount = preview.SceneCount,
         };
     }

@@ -38,6 +38,7 @@ public partial class ConfigHelperWindow
     // （触发创建）。跨页刷新用 RefreshCreatedPages()，别为没打开过的页强建视图。
     private HotkeysView Page_Hotkeys => _pageHotkeys ??= Mount(Host_Hotkeys, () => new HotkeysView());
     private MacroView Page_Macros => _pageMacros ??= Mount(Host_Macros, () => new MacroView());
+    private ActionGroupView Page_ActionGroups => _pageActionGroups ??= Mount(Host_ActionGroups, () => new ActionGroupView());
     private SubActionLibraryView Page_SubActions => _pageSubActions ??= Mount(Host_SubActions, () => new SubActionLibraryView());
     private GuideLibraryView Page_Guides => _pageGuides ??= Mount(Host_Guides, () => new GuideLibraryView());
     private TrashView Page_Trash => _pageTrash ??= Mount(Host_Trash, () => new TrashView());
@@ -67,6 +68,7 @@ public partial class ConfigHelperWindow
         if (_pageSuperPanel != null) _pageSuperPanel.Reload();
         if (_pageAi != null) _pageAi.Reload();
         if (_pageMacros != null) _pageMacros.Reload();
+        if (_pageActionGroups != null) _pageActionGroups.Reload();
         if (_pageSubActions != null) _pageSubActions.Reload();
         if (_pageStash != null) _pageStash.Reload(force: false);
         if (_pageTrash != null) _pageTrash.Reload();

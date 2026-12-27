@@ -283,6 +283,8 @@
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
                                              Content="动作管理" Checked="Nav_Changed" Tag="actions"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
+                                             Content="动作组" Checked="Nav_Changed" Tag="actiongroups"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
                                              Content="子动作库" Checked="Nav_Changed" Tag="subactions"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
                                              Content="暂存区" Checked="Nav_Changed" Tag="stash"/>
@@ -2590,6 +2592,9 @@
 
                 <!-- ============ 键鼠回放 ============ -->
                 <ContentControl x:Name="Host_Macros" Visibility="Collapsed"/>
+
+                <!-- ============ 动作组 ============ -->
+                <ContentControl x:Name="Host_ActionGroups" Visibility="Collapsed"/>
 
                 <!-- ============ 子动作库 ============ -->
                 <ContentControl x:Name="Host_SubActions" Visibility="Collapsed"/>

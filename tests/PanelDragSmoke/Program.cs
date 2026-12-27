@@ -104,6 +104,18 @@ internal static class Program
             config.Global.Scenes[0].Groups.Add(secondGroup);
             Call(panels, "Save");
 
+            // 动作组夹具：分组菜单「从动作组添加」/ 场景菜单「添加动作组到场景」用。
+            Type actionGroupStore = Lt.GetType("LTools.Config.ActionGroupStore", true)!;
+            Call(actionGroupStore, "Modify", configPath, (Action<ActionGroupFile>)(f =>
+            {
+                f.Groups.Add(new ActionGroupDto
+                {
+                    Id = "g-smoke",
+                    Name = "冒烟组",
+                    ActionIds = new List<string> { ids[1], ids[2] },
+                });
+            }));
+
             // ---- ② 开面板 ----
             Type panelType = Lt.GetType("LTools.Views.SuperPanelWindow", true)!;
             Type controllerType = Lt.GetType("LTools.Features.SuperPanel", true)!;
@@ -392,6 +404,14 @@ internal static class Program
                         .FirstOrDefault(m => (m.Header as string)?.StartsWith("删除", StringComparison.Ordinal) == true);
                     Check("⑧ 删除项用红色菜单样式",
                         deleteGroup?.Style == panel.TryFindResource("MenuItemDanger") as Style);
+                    var pickGroup = menu.Items.OfType<MenuItem>()
+                        .FirstOrDefault(m => (m.Header as string) == "从动作组添加");
+                    Check("⑥ 分组菜单含「从动作组添加」子菜单", pickGroup != null);
+                    Check("⑥「从动作组添加」列出动作组与数量",
+                        pickGroup?.Items.OfType<MenuItem>()
+                            .Any(i => (i.Header as string) == "冒烟组（2）") == true,
+                        string.Join(" / ", pickGroup?.Items.OfType<MenuItem>()
+                            .Select(i => i.Header) ?? Array.Empty<object?>()));
 
                     if (simple != null)
                     {
@@ -525,6 +545,78 @@ internal static class Program
                     Pump(panel, 150);
                 }
 
+                // ⑥c 从动作组添加：点动作组并入目标分组末尾（去重），动作组保持不变。
+                var secondBlock = groups.Children.OfType<StackPanel>()
+                    .FirstOrDefault(b => ReferenceEquals(b.Tag, secondGroup));
+                var secondTitle = secondBlock?.Children.OfType<TextBlock>().FirstOrDefault();
+                Check("⑥c 第二组标题可用于右键", secondTitle != null);
+                if (secondTitle != null)
+                {
+                    RClick(Center(secondTitle));
+                    Pump(panel, 400);
+                    var secondMenu = (ContextMenu?)panelType.GetField("_openMenu", Any)!.GetValue(panel);
+                    var pick = secondMenu?.Items.OfType<MenuItem>()
+                        .FirstOrDefault(m => (m.Header as string) == "从动作组添加");
+                    var leaf = pick?.Items.OfType<MenuItem>()
+                        .FirstOrDefault(i => (i.Header as string) == "冒烟组（2）");
+                    Check("⑥c 第二组右键含动作组入口", leaf != null);
+                    if (leaf != null)
+                    {
+                        leaf.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        Pump(panel, 500);
+                    }
+                    if (secondMenu != null) secondMenu.IsOpen = false;
+                    Pump(panel, 150);
+                }
+                Check("⑥c 从动作组添加并入第二组末尾且去重",
+                    secondGroup.Actions.SequenceEqual(new[] { ids[0], ids[1], ids[2] }),
+                    string.Join(",", secondGroup.Actions));
+                var visibleToasts = Application.Current.Windows.OfType<Window>()
+                    .Where(w => w.GetType().Name == "ToastWindow" && w.IsVisible)
+                    .Select(w => (w.FindName("MessageText") as TextBlock)?.Text ?? "")
+                    .ToList();
+                Check("⑥c Toast 汇报并入数量与跳过数",
+                    visibleToasts.Contains("已从动作组「冒烟组」并入 2 个动作，跳过重复 0 个"),
+                    string.Join(" | ", visibleToasts));
+                secondGroup.Actions.Clear();
+                secondGroup.Actions.Add(ids[0]);
+                Call(panels, "Save");
+                panelType.GetMethod("RebuildAll", Any)?.Invoke(panel, null);
+                Pump(panel, 250);
+
+                // ⑥d 场景标签菜单「添加动作组到场景 ▸」：末尾新建同名分组并写入引用。
+                var sceneMenu = (ContextMenu)panelType.GetMethod("BuildGlobalSceneMenu", Any)!
+                    .Invoke(panel, new object?[] { config.Global.Scenes[0] })!;
+                var addSceneRoot = sceneMenu.Items.OfType<MenuItem>()
+                    .FirstOrDefault(m => (m.Header as string) == "添加动作组到场景");
+                var addSceneLeaf = addSceneRoot?.Items.OfType<MenuItem>()
+                    .FirstOrDefault(i => (i.Header as string) == "冒烟组（2）");
+                Check("⑥d 场景标签菜单含「添加动作组到场景」与动作组", addSceneLeaf != null);
+                if (addSceneLeaf != null)
+                {
+                    addSceneLeaf.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Pump(panel, 500);
+                }
+                PanelGroupDto? addedSceneGroup = config.Global.Scenes[0].Groups
+                    .FirstOrDefault(g => g.Name == "冒烟组");
+                Check("⑥d 添加到场景：末尾新建同名分组并写入 2 个动作",
+                    addedSceneGroup != null && ReferenceEquals(config.Global.Scenes[0].Groups[^1], addedSceneGroup)
+                    && addedSceneGroup.Actions.SequenceEqual(new[] { ids[1], ids[2] }),
+                    addedSceneGroup == null ? "(没建组)" : string.Join(",", addedSceneGroup.Actions));
+                var visibleToasts2 = Application.Current.Windows.OfType<Window>()
+                    .Where(w => w.GetType().Name == "ToastWindow" && w.IsVisible)
+                    .Select(w => (w.FindName("MessageText") as TextBlock)?.Text ?? "")
+                    .ToList();
+                string expectedAddToast =
+                    $"已将动作组「冒烟组」添加到「{config.Global.Scenes[0].Name}」：新建分组「冒烟组」，添加 2 个动作";
+                Check("⑥d Toast 汇报添加到场景",
+                    visibleToasts2.Contains(expectedAddToast),
+                    string.Join(" | ", visibleToasts2));
+                config.Global.Scenes[0].Groups.RemoveAll(g => g.Name == "冒烟组");
+                Call(panels, "Save");
+                panelType.GetMethod("RebuildAll", Any)?.Invoke(panel, null);
+                Pump(panel, 250);
+
                 // 空白处菜单与标题栏空白：三项面板命令已移除；标题栏 / 左栏空白右键直接不弹空菜单。
                 panelType.GetMethod("ShowZoneMenu", Any)!.Invoke(panel, new object?[] { true, null });
                 Pump(panel, 220);
@@ -539,6 +631,8 @@ internal static class Program
                         blankZoneMenu.Items.Count > 0 && blankZoneMenu.Items[^1] is not Separator);
                     Check("⑧ 空白处菜单不再有新建分组 / 在设置中管理",
                         !blankZoneMenu.Items.OfType<MenuItem>().Any(m => m.Header as string is "新建分组" or "在设置中管理"));
+                    Check("⑧ 空白处菜单含「从动作组添加」",
+                        blankZoneMenu.Items.OfType<MenuItem>().Any(m => (m.Header as string) == "从动作组添加"));
                     blankZoneMenu.IsOpen = false;
                     Pump(panel, 180);
                 }

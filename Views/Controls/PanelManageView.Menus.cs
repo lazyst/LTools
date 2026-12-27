@@ -10,6 +10,7 @@ using LTools.Config;
 using LTools.Core;
 using LTools.Core.Link;
 using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -100,10 +101,40 @@ public partial class PanelManageView : UserControl
         Item(menu, "从动作池选择", () => AddExistingToGroup(group), "list");
         Item(menu, "导入动作…", () => ImportActionToGroup(group), "import");
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
+        AddPickActionGroupMenu(menu, group);
         menu.Items.Add(new Separator());
         AddGroupTransferMenus(menu, group, groups);
         Item(menu, "删除分组", () => DeleteGroup(groups, group), "delete", danger: true);
         return menu;
+    }
+
+    /// <summary>分组右键「从动作组添加 ▸」：点动作组即把引用并入本分组末尾（动作组保持不变）。</summary>
+    private void AddPickActionGroupMenu(ContextMenu menu, PanelGroupDto group)
+    {
+        ActionGroupTargetMenu.AppendPickForThisGroup(menu, groupId =>
+            Dispatcher.InvokeAsync(() => AddActionGroupToGroup(group, groupId)));
+    }
+
+    private void AddActionGroupToGroup(PanelGroupDto group, string groupId)
+    {
+        PanelGroupDto? live = PanelLibrary.ResolveGroup(group);
+        if (live == null)
+        {
+            SetStatus("目标分组已经不在了，刷新后再试", ok: false);
+            return;
+        }
+        ActionGroupMergeIntoGroupOutcome outcome = ActionGroupOps.MergeIntoPanelGroup(groupId, live.Id);
+        if (!outcome.Ok)
+        {
+            SetStatus(outcome.Error ?? "合并到场景分组失败", ok: false);
+            return;
+        }
+        if (outcome.Counts.Added > 0)
+        {
+            RefreshAll();
+            Features.SuperPanel.Refresh();
+        }
+        SetStatus(ActionGroupText.DescribeAppendIntoThisGroup(outcome.GroupName, outcome.SourceEmpty, outcome.Counts), ok: true);
     }
 
     /// <summary>「移动到场景 / 合并到分组 / 合并到场景」：跨区域目标由共用 helper 枚举，点击等菜单收起后再执行。</summary>
@@ -293,21 +324,40 @@ public partial class PanelManageView : UserControl
 
     // ============ 拖入单动作包 ============
 
-    /// <summary>只认 <c>.ltact</c>：别的文件不抢拖放（面板管理页本来就不接普通文件）。</summary>
+    /// <summary>认 <c>.ltact</c>（导入动作）与 <c>.ltag</c>（导入动作组）；别的文件不抢拖放（面板管理页本来就不接普通文件）。</summary>
     private void Root_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = PanelActionOps.IsActionDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = PanelActionOps.IsActionDrop(e.Data) || PanelActionOps.IsActionGroupDrop(e.Data)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
         e.Handled = true;
     }
 
-    /// <summary>拖进来的动作包落到当前场景的第一个分组；没有分组就只进动作库。</summary>
+    /// <summary>
+    /// 拖进来的动作包落到当前场景的第一个分组；没有分组就只进动作库。
+    /// 拖进来的动作组包只导入动作组库（不自动挂进任何场景分组）。
+    /// </summary>
     private void Root_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        bool importedGroup = false;
+        if (PanelActionOps.TryGetDroppedActionGroups(e.Data, out string[] groupFiles))
+        {
+            List<BackupService.ActionGroupImportResult> results =
+                ActionGroupImportService.ImportMany(groupFiles, out List<ActionGroupImportFailure> failures);
+            if (results.Count > 0)
+            {
+                ConfigStore.NotifyChanged();
+                importedGroup = true;
+            }
+            ToastService.Show(ActionGroupText.DescribeDraggedImport(results, failures), "导入动作组", 3200,
+                results.Count > 0 ? ToastKind.success : ToastKind.warning, key: "panel:dropgroup");
+        }
+
         if (!PanelActionOps.TryGetDroppedActions(e.Data, out string[] files)) return;
 
         PanelGroupDto? target = GroupsOfSelectedScene().FirstOrDefault();
-        if (PanelActionOps.ImportFiles(Window.GetWindow(this), target, files).Count > 0) RefreshAll();
+        if (PanelActionOps.ImportFiles(Window.GetWindow(this), target, files).Count > 0 || importedGroup) RefreshAll();
     }
 
 }

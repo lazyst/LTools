@@ -311,7 +311,7 @@
   `SettingsNav.FamilyOf / SubPageOf / TagOf / DefaultSubPage` 取代原来的四张 `switch`；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），
   **绝不 `e.Handled = true`**（会卡住鼠标捕获）。
-- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径 / 快速搜索/打开）、动作（动作管理 / 子动作库 / 暂存区）、
+- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径 / 快速搜索/打开）、动作（动作管理 / 动作组 / 子动作库 / 暂存区）、
   录制与回放（操作指南 / 键鼠回放）、热键、截图 Pro、文字识别、自动触发、面板管理、
   运行日志、连接（AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接）、备份与恢复、回收站、关于。
   组内顺序按重要性排，不按字母序。单项分组仍是一级页（文字识别 / 自动触发 / 备份与恢复 / 回收站 / 关于）。
@@ -357,6 +357,20 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   结果按「成功 N 项，失败 M 项」提示，失败项写原因；删完退出批量态并刷新列表与计数。
 - 入口：左栏「动作 → 暂存区」（`SettingsNav` tag `stash`），动作管理页右上角「暂存区（N）」按钮也跳到这一页
   （`NavigateTo("stash")`），不再打开超级面板；搜索索引含本页（`ConfigHelper.SearchIndex`）。
+
+### 设置页：动作 · 动作组
+
+`Views/Controls/ActionGroupView`：左侧动作组列表（搜索 / 拖动排序 / 空状态），右侧详情（改名 / 说明 / 成员多选 /
+拖动排序 / 添加 / 移除 / 添加到场景 / 合并到场景分组 / 导出动作组 / 更多菜单）；顶部与空状态有「导入动作组…」，整页接受 `.ltag` 拖放。
+规则、写操作、导出 / 导入（`.ltag`）与场景联动见 [action-groups.md](action-groups.md)。
+
+- 新建 / 改名用共用 `InputDialog` 的 `validate` 回调：错误显示在输入框下方，继续编辑自动收起，输入框保持焦点；
+  取消 / Esc / 标题栏关闭统一走 `Close()` 且不写盘（`CancelBtn` 同时 `IsCancel=True` 且有 `Click` 处理）。
+- 成员多选支持 Ctrl / Shift，勾选选择器 `ActionPoolPicker.ShowMany` 按勾选顺序返回，已在本组标「已在本组」且不可重复勾；
+  移除只移引用，不删动作。
+- 解散（只删组、保留动作）与删除动作组（连同组内动作，影响清单 + 级联清理）用 `ConfirmDialog` 危险样式，确认按钮红字。
+- 导出确认用 `ConfirmDialog`（含信任 / 资源引用提示），导入预览确认用 `Views/ActionGroupImportDialog`（`DialogShell`，`PreviewText` / `OkButton` / `CancelButton`）；取消不写盘。
+- 窄窗工具条用 `WrapPanel`，480 宽下列表、详情与场景按钮仍可用。
 
 ### 设置页：连接 · 翻译配置
 
@@ -432,6 +446,8 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   整行点一下就是勾 / 取消；「全选 / 清空」与已选计数固定在列表上方；空格切当前行、方向键换行、
   Enter 确定（焦点在按钮上时按该按钮）、Esc 取消。列表内滚（`MaxHeight`），按钮栏在窗口底部不跟着滚。
 - 别把「确定 / 取消」放进滚动区；`HorizontalScrollBarVisibility="Disabled"`。
+- `InputDialog` 的取消 / Esc / 标题栏关闭统一用 `Close()`（`CancelBtn` 显式 `Click`），校验失败只显示错误、不关窗；
+  冒烟覆盖重名 / 空名错误后取消、改名提交、清空与 Esc / 右上角关闭。
 - 普通弹窗别强制置顶（见第 3 节）。
 - 热键绑定 / 自动触发规则录入框底部：**当前动作已有对应配置**时才显示红色危险按钮（`BtnGhostDanger`，`DeleteBtn`），
   点击先确认「删除该动作的全部 N 条…动作本身不受影响」，确认后删光该动作的全部对应绑定 / 规则并关窗；取消不动配置。

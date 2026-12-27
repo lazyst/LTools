@@ -231,7 +231,8 @@
 - 落位是「光标下磁贴的前后」，虚线占位与拖动排序共用 `TileLayout.InsertIndex`。
 - 探测存在性时「目录也算存在」（只写 `File.Exists` 会把文件夹当找不到）。
 - `.ltact` 单动作包不走「打开文件」：`PanelDrop.Build` 把它归到 `Imports`，`InsertWithImports` 调 `ActionWrites.Import`。
-  面板管理页与「动作管理」页也接同一个拖放判定（`PanelActionOps.TryGetDroppedActions`），拖文件即可导入。
+  `.ltag` 动作组包归 `ActionGroupImports`：拖到超级面板 / 面板管理只导入动作组库并 Toast，**不建成「打开文件」、不自动挂进场景**。
+  面板管理页与「动作管理」页也接同一个拖放判定（`PanelActionOps.TryGetDroppedActions` / `TryGetDroppedActionGroups`）。
 - 右键菜单没有「从文件创建」：建单个用「新建简单动作 ▸」，批量直接拖。
 
 ## 7. 简单动作
@@ -304,7 +305,13 @@
     写明将自动补默认空分组（场景补「开始」，通用补「常用」）。取消不写盘、不推进 Revision；确认才调用
     `PanelLibrary.MergeGroupIntoGroup` / `MergeGroupIntoScene`，Save + NotifyChanged 并返回并入数 / 跳过数 / 目标组名 / 补组信息。
     移动与合并之后源列表为空都由数据层自动补默认空组；全局 / 上下文 / 通用数据互相隔离，落盘重读一致。
-- 右边场景名、匹配条件折叠 / 展开、分组重命名 / 右键菜单 / 删除、添加分组 / 磁贴、`.ltact` 拖入等原入口不变。
+- **面板 / 动作组入口**：超级面板分组标题 / 分组内空白处右键与设置页面板管理分组右键都有「从动作组添加 ▸」，
+  子菜单列 `名称（N）`，点击并入该分组末尾（去重，动作组不变，不弹确认），执行后重建面板并给 Toast / 状态行；
+  超级面板场景标签右键（全局场景 / 上下文场景 / 通用）有「添加动作组到场景 ▸」/「添加动作组到通用 ▸」，
+  点击 `ActionGroupOps.AddToScene`：场景无同名分组则末尾新建，已有同名分组则并入末尾（去重），也是引用快照。
+  无动作组时这些子菜单整项隐藏；入口构造统一在 `Views/Controls/ActionGroupTargetMenu.cs`，规则与文案见
+  [action-groups.md](action-groups.md)。拖入 `.ltag` 动作组包同样只导入动作组库、不自动挂进任何场景分组。
+- 右边场景名、匹配条件折叠 / 展开、分组重命名 / 右键菜单 / 删除、添加分组 / 磁贴、`.ltact` / `.ltag` 拖入等原入口不变。
 
 「禁止弹出」页（`PanelManageView` 的 `PageBlocked`）列 `PanelConfig.Blocked`：手动填进程名（如 `game.exe`）或完整路径回车 / 点「添加」，
 也可「点选窗口…」走既有窗口点选器（`SystemPickerDialog.PickWindow` / `WindowPickOverlay`）直接取光标下窗口的 exe 文件名

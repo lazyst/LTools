@@ -15,6 +15,7 @@ using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -456,6 +457,7 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "导入动作", () => ImportActionFor(group), icon: "import");
         AddMenuItem(menu, "录制键鼠回放", RecordMacro, icon: "record");
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
+        AddPickActionGroupMenu(menu, group);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
         menu.Items.Add(new Separator());
@@ -481,6 +483,57 @@ public partial class SuperPanelWindow
             target => InvokeAfterMenuClosed(menu, () => MergeGroupIntoAcross(group, sourceGroups, target)),
             target => InvokeAfterMenuClosed(menu, () => MergeGroupIntoSceneAcross(group, sourceGroups, target)));
         if (added) menu.Items.Add(new Separator());
+    }
+
+    /// <summary>分组菜单 / 分组内空白处的「从动作组添加 ▸」：点动作组即并入本分组末尾（无确认）。</summary>
+    private void AddPickActionGroupMenu(ContextMenu menu, PanelGroupDto group)
+    {
+        ActionGroupTargetMenu.AppendPickForThisGroup(menu, groupId =>
+            InvokeAfterMenuClosed(menu, () => AddActionGroupToGroup(group, groupId)));
+    }
+
+    private void AddActionGroupToGroup(PanelGroupDto group, string groupId)
+    {
+        PanelGroupDto? live = PanelLibrary.ResolveGroup(group);
+        if (live == null)
+        {
+            ToastService.Show("目标分组已经不在了，刷新后再试", "动作组", 4000, ToastKind.error);
+            return;
+        }
+        ActionGroupMergeIntoGroupOutcome outcome = ActionGroupOps.MergeIntoPanelGroup(groupId, live.Id);
+        if (!outcome.Ok)
+        {
+            ToastService.Show(outcome.Error ?? "合并到场景分组失败", "动作组", 4000, ToastKind.error);
+            return;
+        }
+        if (outcome.Counts.Added > 0) RebuildAll();
+        string text = ActionGroupText.DescribeAppendIntoThisGroup(outcome.GroupName, outcome.SourceEmpty, outcome.Counts);
+        ToastKind kind = outcome.SourceEmpty ? ToastKind.info
+            : outcome.Counts.Added > 0 ? ToastKind.success : ToastKind.info;
+        ToastService.Show(text, "动作组", ToastService.DefaultDurationMs, kind);
+    }
+
+    /// <summary>场景标签右键 / 通用菜单的「添加动作组到场景（或通用） ▸」：目标场景键 → 动作组 Id。</summary>
+    private void AddAddActionGroupToSceneMenu(ContextMenu menu, string targetKey, bool common)
+    {
+        string header = common ? ActionGroupTargetMenu.AddToCommonHeader : ActionGroupTargetMenu.AddToSceneHeader;
+        ActionGroupTargetMenu.AppendAddToScene(menu, header, groupId =>
+            InvokeAfterMenuClosed(menu, () => AddActionGroupToScene(targetKey, groupId)));
+    }
+
+    private void AddActionGroupToScene(string targetKey, string groupId)
+    {
+        ActionGroupAddToSceneOutcome outcome = ActionGroupOps.AddToScene(groupId, targetKey);
+        if (!outcome.Ok)
+        {
+            ToastService.Show(outcome.Error ?? "添加到场景失败", "动作组", 4000, ToastKind.error);
+            return;
+        }
+        if (outcome.Result.Applied) RebuildAll();
+        string text = ActionGroupText.DescribeAddToScene(outcome.GroupName, outcome.SceneLabel, outcome.Result);
+        ToastKind kind = outcome.Result.IsEmpty ? ToastKind.info
+            : outcome.Result.Applied ? ToastKind.success : ToastKind.info;
+        ToastService.Show(text, "动作组", ToastService.DefaultDurationMs, kind);
     }
 
     private void MoveGroupAcross(PanelGroupDto group, List<PanelGroupDto> sourceGroups, PanelSceneTarget target)
@@ -539,6 +592,7 @@ public partial class SuperPanelWindow
             AddMenuItem(menu, "从动作池选择", () => PickExistingFor(target), icon: "list");
             AddMenuItem(menu, "导入动作", () => ImportActionFor(target), icon: "import");
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
+            AddPickActionGroupMenu(menu, target);
             menu.Items.Add(new Separator());
             AddFeatureMenus(menu, target);
         }
@@ -564,6 +618,9 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "修改场景名称", () => RenameSceneFromPanel(scene), icon: "edit");
         AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id), icon: "edit");
         AddMenuItem(menu, "新建全局场景", NewGlobalSceneFromPanel, icon: "add");
+        PanelSceneTarget? target = PanelGroupTargets.Scenes()
+            .FirstOrDefault(t => ReferenceEquals(t.Scene, scene));
+        if (target != null) AddAddActionGroupToSceneMenu(menu, ActionGroupOps.SceneTargetKey(target), common: false);
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "删除场景", () => DeleteSceneFromPanel(scene), danger: true, icon: "delete");
         return menu;
@@ -576,12 +633,17 @@ public partial class SuperPanelWindow
         {
             AddMenuItem(menu, "编辑通用分组", () => OpenScenePage(PanelManageView.CommonKey), icon: "edit");
             AddMenuItem(menu, "新建上下文场景", NewContextSceneFromPanel, icon: "add");
+            PanelSceneTarget? common = PanelGroupTargets.Scenes().FirstOrDefault(t => t.IsCommon);
+            if (common != null) AddAddActionGroupToSceneMenu(menu, ActionGroupOps.SceneTargetKey(common), common: true);
             return menu;
         }
 
         AddMenuItem(menu, "修改场景名称", () => RenameSceneFromPanel(scene), icon: "edit");
         AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id), icon: "edit");
         AddMenuItem(menu, "新建上下文场景", NewContextSceneFromPanel, icon: "add");
+        PanelSceneTarget? target = PanelGroupTargets.Scenes()
+            .FirstOrDefault(t => ReferenceEquals(t.Scene, scene));
+        if (target != null) AddAddActionGroupToSceneMenu(menu, ActionGroupOps.SceneTargetKey(target), common: false);
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "改为显示通用", () =>
         {

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using LTools.Config;
 using LTools.Core;
+using LTools.Features.ActionGroups;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -24,6 +26,7 @@ internal static class ActionReferenceIndex
     public const string Trigger = "trigger";
 
     private const string PanelPrefix = "panel:";
+    private const string ActionGroupPrefix = "actiongroup:";
 
     private static readonly object Gate = new();
     private static Dictionary<string, HashSet<string>>? _cache;
@@ -52,6 +55,10 @@ internal static class ActionReferenceIndex
         foreach (var g in panel.Context.Common)
             list.Add(new Option(PanelKey("上下文", null, g.Id), $"上下文 · 通用 · {g.Name}"));
 
+        ActionGroupFile groups = ReadGroupsSafe();
+        foreach (ActionGroupDto group in groups.Groups)
+            list.Add(new Option(ActionGroupPrefix + group.Id, $"动作组 · {group.Name}"));
+
         list.Add(new Option(Hotkey, "热键"));
         list.Add(new Option(Floating, "悬浮项"));
         list.Add(new Option(Trigger, "触发规则"));
@@ -78,11 +85,26 @@ internal static class ActionReferenceIndex
                 .Select(r => FeatureRef.IdOf(r.ActionRef))
                 .ToHashSet(StringComparer.Ordinal);
 
+            ActionGroupFile actionGroups = ReadGroupsSafe();
+            var groupKeysByAction = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (ActionGroupDto group in actionGroups.Groups)
+            {
+                string key = ActionGroupPrefix + group.Id;
+                foreach (string id in ActionGroupRules.DedupeIds(group.ActionIds))
+                {
+                    if (!groupKeysByAction.TryGetValue(id, out List<string>? keys))
+                        groupKeysByAction[id] = keys = new List<string>();
+                    keys.Add(key);
+                }
+            }
+
             foreach (var action in ActionRegistry.All)
             {
                 var keys = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var r in PanelLibrary.FindReferences(action.Id))
                     keys.Add(PanelKey(r.Area, r.SceneId, r.GroupId));
+                if (groupKeysByAction.TryGetValue(action.Id, out List<string>? groupKeys))
+                    foreach (string key in groupKeys) keys.Add(key);
                 if (hotkeyRefs.Contains(action.Id)) keys.Add(Hotkey);
                 if (floatRefs.Contains(action.Id)) keys.Add(Floating);
                 if (triggerRefs.Contains(action.Id)) keys.Add(Trigger);
@@ -97,6 +119,13 @@ internal static class ActionReferenceIndex
 
     private static string PanelKey(string area, string? sceneId, string groupId) =>
         PanelPrefix + area + ":" + (sceneId ?? "common") + ":" + groupId;
+
+    /// <summary>读动作组域；读失败（坏文件 / 没初始化）按空表，别让动作管理页打不开。</summary>
+    private static ActionGroupFile ReadGroupsSafe()
+    {
+        try { return ActionGroupStore.Read(ConfigStore.Anchor); }
+        catch { return new ActionGroupFile(); }
+    }
 
     /// <summary>
     /// 动作 Id → 表格「引用位置」列的一行文案：面板场景·分组 + 快捷键 / 悬浮项 / 触发规则。

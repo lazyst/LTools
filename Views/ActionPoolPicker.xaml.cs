@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -43,11 +44,19 @@ public partial class ActionPoolPicker : Window
     /// <summary>只列符合条件的动作（非 null 时同时不列内置功能）；「再次运行时」选目标动作用。</summary>
     private readonly Func<ActionDto, bool>? _actionFilter;
 
+    /// <summary>多选模式（动作组「添加动作」）：左侧行可勾选，按勾选顺序返回动作 Id 列表。</summary>
+    private readonly bool _multi;
+    private readonly HashSet<string> _already;
+    private readonly List<string> _picked = new();
+
     /// <summary>打开时指定的动作已不在池里：不自动改选，免得按一次确定就把槽位换掉。</summary>
     private bool _preselectMissing;
 
     /// <summary>选中的动作 Id；取消（Esc / 关闭）后为 null。</summary>
     public string? Result { get; private set; }
+
+    /// <summary>多选模式下按勾选顺序返回的动作 Id。</summary>
+    public IReadOnlyList<string> PickedIds => _picked;
 
     /// <summary>是否按过「确定」（双击 / Enter 也算）。取消时把 <see cref="Result"/> 清空，调用方只看它。</summary>
     private bool _accepted;
@@ -55,12 +64,22 @@ public partial class ActionPoolPicker : Window
     /// <param name="title">窗口标题。</param>
     /// <param name="actionFilter">非 null 时只列满足条件的动作，且不列内置功能（再次运行目标用）。</param>
     private ActionPoolPicker(string title, string? preselectId = null,
-        Func<ActionDto, bool>? actionFilter = null)
+        Func<ActionDto, bool>? actionFilter = null, bool multi = false,
+        IReadOnlyCollection<string>? alreadyInGroup = null)
     {
         InitializeComponent();
         _actionFilter = actionFilter;
+        _multi = multi;
+        _already = new HashSet<string>(alreadyInGroup ?? Array.Empty<string>(), StringComparer.Ordinal);
         WindowChromeHelper.FixMaximize(this);
         Title = title;
+        if (_multi)
+        {
+            NewButton.Visibility = Visibility.Collapsed;
+            OkButton.Content = "添加 (0)";
+            OkButton.IsEnabled = false;
+            HintText.Text = "勾选要加入动作组的动作（按勾选顺序添加）";
+        }
 
         _recent = LoadRecent();
         _searchDebounce = new SearchDebounce(150, ApplySearch);
@@ -98,6 +117,15 @@ public partial class ActionPoolPicker : Window
         return WindowDialogs.ShowDialog(picker, owner) == true ? picker.Result : null;
     }
 
+    /// <summary>打开动作多选选择器（动作组添加成员）：只列动作库里的动作，返回按勾选顺序的 Id 列表。</summary>
+    public static List<string> ShowMany(Window? owner, string title, IReadOnlyCollection<string> alreadyInGroup)
+    {
+        var picker = new ActionPoolPicker(title, null, _ => true, multi: true, alreadyInGroup: alreadyInGroup);
+        return WindowDialogs.ShowDialog(picker, owner) == true
+            ? picker.PickedIds.ToList()
+            : new List<string>();
+    }
+
     // ============ 数据 ============
 
     private void BuildRows()
@@ -110,6 +138,7 @@ public partial class ActionPoolPicker : Window
             ActionProgram? program = a.Program;
             bool macro = MacroAction.IsMacro(a);
 
+            bool already = _multi && _already.Contains(a.Id);
             var row = new ActionRow
             {
                 Id = a.Id,
@@ -121,6 +150,9 @@ public partial class ActionPoolPicker : Window
                     ? MacroAction.SummaryOf(a) ?? "还没有录制数据"
                     : program?.Description ?? "",
                 StepCount = program?.Steps.Count ?? 0,
+                PickVisibility = _multi ? Visibility.Visible : Visibility.Collapsed,
+                PickEnabled = _multi && !already,
+                Already = already,
             };
 
             if (program != null)
@@ -131,7 +163,9 @@ public partial class ActionPoolPicker : Window
                 row.ParamHint = ActionParams.Describe(a);
             }
 
-            row.RightText = macro ? "回放" : row.StepCount > 0 ? $"{row.StepCount} 步" : "";
+            row.RightText = already
+                ? "已在本组"
+                : macro ? "回放" : row.StepCount > 0 ? $"{row.StepCount} 步" : "";
             row.Summary = BuildSearchText(row);
             _all.Add(row);
         }
@@ -358,7 +392,7 @@ public partial class ActionPoolPicker : Window
 
     private void AddPickerHint() => PreviewHost.Children.Add(new TextBlock
     {
-        Text = "双击列表项可直接确定，↑↓ 切换",
+        Text = _multi ? "点击左侧行勾选 / 取消，按勾选顺序加入动作组" : "双击列表项可直接确定，↑↓ 切换",
         Margin = new Thickness(0, 18, 0, 0),
         FontSize = 11.5,
         Foreground = Res("HintTextBrush"),
@@ -534,10 +568,32 @@ public partial class ActionPoolPicker : Window
         UpdateHint();
     }
 
+    /// <summary>多选模式：点一行切换勾选（已在本组的动作置灰、不改变）。不在多选模式下无动作。</summary>
+    private void ActionList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_multi) return;
+        if (ItemsControl.ContainerFromElement(ActionList, (DependencyObject)e.OriginalSource) is not ListBoxItem item)
+            return;
+        if (item.DataContext is not ActionRow row) return;
+        TogglePick(row);
+        e.Handled = true;
+    }
+
+    private void TogglePick(ActionRow row)
+    {
+        if (row.Already || !row.PickEnabled) return;
+        if (!_picked.Remove(row.Id)) _picked.Add(row.Id);
+        row.Picked = !row.Picked;
+        OkButton.Content = $"添加 ({_picked.Count})";
+        OkButton.IsEnabled = _picked.Count > 0;
+        UpdateHint();
+    }
+
     /// <summary>双击某一行直接确定（点在空白处不动）。</summary>
     private void ActionList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
+        if (_multi) return;
         if (ItemsControl.ContainerFromElement(ActionList, (DependencyObject)e.OriginalSource) is not ListBoxItem)
             return;
         Confirm();
@@ -580,6 +636,13 @@ public partial class ActionPoolPicker : Window
 
     private void UpdateHint()
     {
+        if (_multi)
+        {
+            HintText.Text = _picked.Count == 0
+                ? "勾选要加入动作组的动作（按勾选顺序添加）"
+                : $"已勾选 {_picked.Count} 个动作（按勾选顺序添加）";
+            return;
+        }
         HintText.Text = _current == null
             ? "未选择动作"
             : $"已选：{_current.Name} · {_current.TypeLabel}"
@@ -622,6 +685,17 @@ public partial class ActionPoolPicker : Window
 
     private void Confirm()
     {
+        if (_multi)
+        {
+            if (_picked.Count == 0)
+            {
+                ConfirmDialog.Info(this, "添加动作", "请先勾选要添加的动作。");
+                return;
+            }
+            _accepted = true;
+            DialogResult = true;
+            return;
+        }
         if (string.IsNullOrEmpty(Result))
         {
             ConfirmDialog.Info(this, "选择动作", "请先在左侧列表中选择一个动作。");
@@ -687,8 +761,11 @@ public partial class ActionPoolPicker : Window
 
     // ============ 数据模型 ============
 
-    private sealed class ActionRow
+    private sealed class ActionRow : INotifyPropertyChanged
     {
+        private bool _picked;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public ActionIconRef IconRef { get; set; } = ActionIconRef.FromKey(IconCatalog.Default);
@@ -707,5 +784,20 @@ public partial class ActionPoolPicker : Window
         /// <summary>动作运行前会要参数（<see cref="ActionParams.Describe(ActionDto?)"/>），空串 = 不问。</summary>
         public string ParamHint { get; set; } = "";
         public List<string> Params { get; } = new();
+
+        public Visibility PickVisibility { get; set; } = Visibility.Collapsed;
+        public bool PickEnabled { get; set; }
+        public bool Already { get; set; }
+
+        public bool Picked
+        {
+            get => _picked;
+            set
+            {
+                if (_picked == value) return;
+                _picked = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Picked)));
+            }
+        }
     }
 }

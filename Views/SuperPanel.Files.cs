@@ -8,6 +8,8 @@ using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Link;
+using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.Panel;
 using LTools.Native;
 using LTools.Views.Controls;
@@ -95,7 +97,15 @@ public partial class SuperPanelWindow
         ClearDropHole();
         e.Handled = true;
 
-        if (target == null || !TryGetDroppedPaths(e.Data, out string[] paths)) return;
+        if (!TryGetDroppedPaths(e.Data, out string[] paths)) return;
+        if (target == null)
+        {
+            PanelDrop.Result loose = PanelDrop.Build(paths);
+            if (loose.ActionGroupImports.Count == 0) return;
+            ImportActionGroupPackages(loose.ActionGroupImports);
+            e.Effects = DragDropEffects.Copy;
+            return;
+        }
 
         AddPathsTo(target.Value.Group, paths, target.Value.Index);
         e.Effects = DragDropEffects.Copy;
@@ -235,29 +245,55 @@ public partial class SuperPanelWindow
     /// </summary>
     private void AddPathsTo(PanelGroupDto group, IReadOnlyList<string> paths, int? index = null)
     {
+        PanelDrop.Result result = PanelDrop.Build(paths, PanelDrop.ExistingPaths().Contains);
+
+        // .ltag 只导入动作组库，不自动挂进任何场景分组（避免拖到面板却不知道加到了哪个分组）。
+        List<BackupService.ActionGroupImportResult> importedGroups = new();
+        List<ActionGroupImportFailure> groupFailures = new();
+        if (result.ActionGroupImports.Count > 0)
+        {
+            importedGroups = ActionGroupImportService.ImportMany(result.ActionGroupImports, out groupFailures);
+            if (importedGroups.Count > 0) ConfigStore.NotifyChanged();
+        }
+
         PanelGroupDto? target = PanelLibrary.ResolveGroup(group);
-        if (target == null)
+        int added = 0;
+        var failed = new List<string>();
+        if (target != null && (result.Actions.Count > 0 || result.Imports.Count > 0))
+        {
+            (added, failed) = PanelDrop.InsertWithImports(result, target, index ?? target.Actions.Count);
+            if (added > 0) RebuildAll();
+        }
+        else if (target == null && importedGroups.Count == 0 && groupFailures.Count == 0)
         {
             ToastService.Show("目标分组已经不在了，刷新后再试", "面板", 3200, ToastKind.warning,
                 key: "panel:dropfiles");
             return;
         }
 
-        var known = PanelDrop.ExistingPaths();
-        PanelDrop.Result result = PanelDrop.Build(paths, known.Contains);
-        (int added, List<string> failed) = PanelDrop.InsertWithImports(
-            result, target, index ?? target.Actions.Count);
-
-        if (added > 0) RebuildAll();
-
         var parts = new List<string>();
-        if (added > 0) parts.Add($"已添加 {added} 个动作到「{target.Name}」");
+        if (importedGroups.Count > 0 || groupFailures.Count > 0)
+            parts.Add(ActionGroupText.DescribeDraggedImport(importedGroups, groupFailures));
+        if (added > 0) parts.Add($"已添加 {added} 个动作到「{target?.Name}」");
         if (failed.Count > 0) parts.Add($"{failed.Count} 个动作文件导入失败");
         if (result.Duplicates.Count > 0) parts.Add($"{result.Duplicates.Count} 个已经在面板里");
         if (result.Missing.Count > 0) parts.Add($"{result.Missing.Count} 个找不到");
 
         string text = parts.Count > 0 ? string.Join(" · ", parts) : "没有可添加的文件";
-        ToastService.Show(text, "面板", added > 0 ? 2600 : 3200,
-            added > 0 ? ToastKind.success : ToastKind.warning, key: "panel:dropfiles");
+        ToastService.Show(text, "面板", added > 0 || importedGroups.Count > 0 ? 2600 : 3200,
+            added > 0 || importedGroups.Count > 0 ? ToastKind.success : ToastKind.warning,
+            key: "panel:dropfiles");
+    }
+
+    /// <summary>只拖入动作组包（面板没有可用分组时也照样导入，不挂场景）。</summary>
+    private static void ImportActionGroupPackages(IReadOnlyList<string> paths)
+    {
+        List<BackupService.ActionGroupImportResult> imported =
+            ActionGroupImportService.ImportMany(paths, out List<ActionGroupImportFailure> failures);
+        if (imported.Count > 0) ConfigStore.NotifyChanged();
+        ToastService.Show(
+            ActionGroupText.DescribeDraggedImport(imported, failures),
+            "导入动作组", 3200, imported.Count > 0 ? ToastKind.success : ToastKind.warning,
+            key: "panel:dropgroup");
     }
 }

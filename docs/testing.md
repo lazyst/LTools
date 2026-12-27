@@ -19,7 +19,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
   `capturePro` / `categoryNav` / `actionIcon` / `iconStore` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelCopy` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` / `screen`（显示器几何 / DPI / 落点纯逻辑）/
   `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `editorEditing` / `link` /
-  `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
+  `actionGroups` / `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
   `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runHandle` / `runChild` / `runUnits` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
 - `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
 
@@ -39,10 +39,11 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | 工程 | 覆盖 |
 | --- | --- |
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
-| `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 分组空白处右键归属该分组新建（非默认组不落默认组）/ 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
+| `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 分组空白处右键归属该分组新建（非默认组不落默认组）/ 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路）；`PanelDragSmoke` 另含超级面板动作组菜单入口 |
 | `BackupSmoke` | 完整备份（`.ltbak`）：全部域原子导入与失败回滚 / 导入旧数据统一归组到 `backups/import/` 与设置页管理（列表 / 打开 / 删除确认 / 刷新） / 真设置窗与超级面板刷新 / 真进程 `config.changed(reload)` 重读并重启 MCP / 本地接口服务 / AI 与本地接口偏好合并（保留本机令牌与本地知识包 / 审计） / `worker.token` 保留本机当前值 |
 | `DpiSmoke` | UiHost / ScriptHost 清单（asInvoker + PerMonitorV2）/ 进程 DPI 感知 / 隐藏待命面板重算不放大 / Toast 物理边距 |
-| `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
+| `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 / 分组菜单「从动作组添加」 |
+| `ActionGroupSmoke` | 动作组管理页：新建 / 重名与空名校验 / 取消 / 改名提交 / 清空 / Esc / 右上角 ×、改名、说明、多选添加与移除、拖动排序、复制、搜索、解散、删除影响清单、添加到场景、合并到场景分组、导出 / 导入入口、空组导出提示、预览取消零写入与确认真实导入、同名副本、坏包中文提示、`.ltag` 拖放识别、窄窗、设置导航 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
 | `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中·异步开关 / 动作编辑器切走自动保存（默认开启·开关持久化·失焦/切步骤/切走/关窗落盘·校验失败拦截·关闭后手动保存与关窗确认·撤销重做·空名称内部编辑不拦而退出仍校验·保存后保留选中与焦点） |
 | `TextWindowSmoke` | 文本编辑器置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / 正文字号默认 16·缩放写 ui.json·重开与兄弟窗口同步 / Markdown 工具栏·续写·查找替换·预览双击选词与失焦选区·Ctrl+P 预览切换·跳行 / 通用编辑辅助（自动配对·成对退格·Enter·Tab·换行符·撤销·只读不接管） |

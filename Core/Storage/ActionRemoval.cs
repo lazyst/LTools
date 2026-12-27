@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LTools.Config;
+using LTools.Core;
 using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -37,8 +39,9 @@ internal static class ActionRemoval
     {
         string name = ActionRegistry.DisplayName(id);
         string refs = PanelLibrary.DescribeReferences(id);
-        return $"确定删除「{name}」吗？\n\n面板引用：{refs}\n" +
-               "删除会一并清掉面板磁贴、快捷键绑定、触发规则、托盘菜单与悬浮项，并回收不再被引用的模板图。";
+        string groups = ActionGroupOps.DescribeGroupsForAction(id);
+        return $"确定删除「{name}」吗？\n\n面板引用：{refs}\n动作组：{groups}\n" +
+               "删除会一并清掉面板磁贴、快捷键绑定、触发规则、托盘菜单、悬浮项与动作组里的引用，并回收不再被引用的模板图。";
     }
 
     /// <summary>批量删除确认框的文案：逐项列出名字与引用位置，再说明连带清理与回收站。</summary>
@@ -50,10 +53,10 @@ internal static class ActionRemoval
             "",
         };
         foreach ((string id, string name) in actions.Take(8))
-            lines.Add($"· {name}（面板引用：{PanelLibrary.DescribeReferences(id)}）");
+            lines.Add($"· {name}（面板引用：{PanelLibrary.DescribeReferences(id)}；动作组：{ActionGroupOps.DescribeGroupsForAction(id)}）");
         if (actions.Count > 8) lines.Add($"…还有 {actions.Count - 8} 个");
         lines.Add("");
-        lines.Add("删除会一并清掉这些动作在面板磁贴、快捷键绑定、触发规则、托盘菜单与悬浮项中的引用，" +
+        lines.Add("删除会一并清掉这些动作在面板磁贴、快捷键绑定、触发规则、托盘菜单、悬浮项与动作组中的引用，" +
                   "并回收不再被引用的模板图；动作会移入回收站（保留 30 天，可在「回收站」恢复），" +
                   "引用需重新设置。");
         return string.Join("\n", lines);
@@ -71,6 +74,7 @@ internal static class ActionRemoval
         SuperPanel.RemoveActionReferences(id);
         TriggerStore.Modify(path, file => RemoveFromTriggers(file, id));
         UiStore.Modify(path, file => RemoveFromTrayMenu(file, id));
+        ActionGroupStore.Modify(path, file => ActionGroupRules.RemoveActionReferences(file, id));
 
         ConfigStore.Save();                               // 先落「动作没了」，再做回收
 
@@ -171,6 +175,15 @@ internal static class ActionRemoval
                     && !live.Contains(item.Ref)));
                 repaired = true;
                 AppLog.Info("ActionRemoval", "已清掉托盘菜单里指向不存在动作的条目");
+            }
+
+            // 动作组：只清指向不存在动作的成员，空组保留。
+            if (ActionGroupRules.RemoveMissingActionReferences(cfg.ActionGroups, live))
+            {
+                ActionGroupStore.Modify(path, file =>
+                    ActionGroupRules.RemoveMissingActionReferences(file, live));
+                repaired = true;
+                AppLog.Info("ActionRemoval", "已清掉动作组里指向不存在动作的引用");
             }
 
             return repaired;

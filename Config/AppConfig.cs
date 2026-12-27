@@ -153,6 +153,9 @@ public sealed class AppConfig
     /// <summary>自动触发规则（<c>configs/triggers.json</c>，见 <c>docs/triggers.md</c>）。</summary>
     public TriggersFile Triggers { get; set; } = new();
 
+    /// <summary>动作组（<c>configs/actiongroups.json</c>，用户自管的动作引用列表）。</summary>
+    public ActionGroupFile ActionGroups { get; set; } = new();
+
     /// <summary>运行日志配置。</summary>
     public LogConfig Logging { get; set; } = new();
 

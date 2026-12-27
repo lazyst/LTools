@@ -378,6 +378,7 @@ public partial class ConfigHelperWindow
         Page_General.Visibility = tag == "general" ? Visibility.Visible : Visibility.Collapsed;
         Host_Tray.Visibility = tag == "tray" ? Visibility.Visible : Visibility.Collapsed;
         Page_Actions.Visibility = tag == "actions" ? Visibility.Visible : Visibility.Collapsed;
+        Host_ActionGroups.Visibility = tag == "actiongroups" ? Visibility.Visible : Visibility.Collapsed;
         Host_SubActions.Visibility = tag == "subactions" ? Visibility.Visible : Visibility.Collapsed;
         Host_Stash.Visibility = tag == "stash" ? Visibility.Visible : Visibility.Collapsed;
         Host_Guides.Visibility = tag == "guides" ? Visibility.Visible : Visibility.Collapsed;
@@ -496,6 +497,7 @@ public partial class ConfigHelperWindow
         if (superPanel) Page_SuperPanel.ShowPage(page);
         if (aiPage) Page_Ai.ShowPage(page);
         if (tag == "actions") PopulateActions();
+        if (tag == "actiongroups") Page_ActionGroups.RefreshIfNeeded();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
         if (tag == "stash") Page_Stash.RefreshIfNeeded();
         if (tag == "guides") DeferredFill.AfterPaint(Page_Guides, Page_Guides.Reload);

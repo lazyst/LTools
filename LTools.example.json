@@ -498,5 +498,8 @@
   "Triggers": {
     "Enabled": false,
     "Rules": []
+  },
+  "ActionGroups": {
+    "Groups": []
   }
 }

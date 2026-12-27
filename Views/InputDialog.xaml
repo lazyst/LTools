@@ -19,7 +19,7 @@
         <controls:DialogShell.Footer>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,10,20,16">
                 <Button Style="{StaticResource BtnGhost}" x:Name="CancelBtn" Content="取消"
-                        MinWidth="78" Margin="0,0,8,0" IsCancel="True"/>
+                        MinWidth="78" Margin="0,0,8,0" IsCancel="True" Click="Cancel_Click"/>
                 <Button Style="{StaticResource BtnPrimary}" x:Name="OkBtn" Content="确定"
                         MinWidth="78" IsDefault="True" Click="Ok_Click"/>
             </StackPanel>

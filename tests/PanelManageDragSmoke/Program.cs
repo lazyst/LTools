@@ -104,6 +104,17 @@ internal static class Program
             config.Context.Common.Add(Group("common1", "通用", new[] { ids[35] }));
             Call(panels, "Save");
 
+            Type actionGroupStore = Lt.GetType("LTools.Config.ActionGroupStore", true)!;
+            Call(actionGroupStore, "Modify", configPath, (Action<ActionGroupFile>)(f =>
+            {
+                f.Groups.Add(new ActionGroupDto
+                {
+                    Id = "g-smoke",
+                    Name = "拖拽组",
+                    ActionIds = new List<string> { ids[0], ids[1] },
+                });
+            }));
+
             var view = new PanelManageView();
             var win = new Window
             {
@@ -405,6 +416,40 @@ internal static class Program
                 && mergeGroupLeaves.Any(h => h.StartsWith("场景二 · ", StringComparison.Ordinal))
                 && !mergeGroupLeaves.Any(h => h.StartsWith("场景一 · 分组丁", StringComparison.Ordinal)),
                 string.Join(" | ", mergeGroupLeaves));
+
+            MenuItem? pickGroupRoot = g4Menu?.Items.OfType<MenuItem>()
+                .FirstOrDefault(m => (m.Header as string) == "从动作组添加");
+            MenuItem? pickGroupLeaf = pickGroupRoot?.Items.OfType<MenuItem>()
+                .FirstOrDefault(i => (i.Header as string) == "拖拽组（2）");
+            Check("设置分组菜单含「从动作组添加」且列出动作组",
+                pickGroupLeaf != null,
+                string.Join(" / ", pickGroupRoot?.Items.OfType<MenuItem>()
+                    .Select(i => i.Header) ?? Array.Empty<object?>()));
+            pickGroupLeaf?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Pump(crossWin, 350);
+            var crossConfigNow = (PanelConfig)Get(panels, "Current")!;
+            PanelGroupDto? g4MergeTarget = crossConfigNow.Global.Scenes
+                .First(s => s.Id == "s1").Groups.FirstOrDefault(g => g.Id == "g4");
+            var crossStatus = (TextBlock?)crossView.FindName("StatusText");
+            Check("设置分组「从动作组添加」：并入末尾并提示",
+                g4MergeTarget != null
+                && g4MergeTarget.Actions.SequenceEqual(new[] { ids[32], ids[0], ids[1] })
+                && crossStatus?.Text == "已从动作组「拖拽组」并入 2 个动作，跳过重复 0 个",
+                (g4MergeTarget == null ? "" : string.Join(",", g4MergeTarget.Actions))
+                + " / " + (crossStatus?.Text ?? ""));
+            ActionGroupFile groupFileCheck = (ActionGroupFile)Call(actionGroupStore, "Read", configPath)!;
+            Check("设置分组「从动作组添加」：动作组保持不变",
+                groupFileCheck.Groups.Count == 1
+                && groupFileCheck.Groups[0].ActionIds.SequenceEqual(new[] { ids[0], ids[1] }));
+            if (g4MergeTarget != null)
+            {
+                g4MergeTarget.Actions.Clear();
+                g4MergeTarget.Actions.Add(ids[32]);
+                Call(panels, "Save");
+                crossView.Reload();
+                crossWin.UpdateLayout();
+                Pump(crossWin, 250);
+            }
 
             var crossSceneList = (StackPanel)crossView.FindName("SceneList")!;
             var crossGhost = (Canvas)crossView.FindName("GhostLayer")!;

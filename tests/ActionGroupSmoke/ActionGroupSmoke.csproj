@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    动作组真窗口冒烟（不进 CI）：打开 ActionGroupView，驱动新建 / 校验 / 改名 / 说明 / 多选添加 /
+    多选移除 / 拖动排序 / 复制 / 搜索 / 解散 / 删除影响清单 / 添加到场景 / 合并到场景分组 / 窄窗。
+    临时数据根在 %TEMP%，跑完删除；之前先构建产品：
+        dotnet build LTools.csproj -p:NoWin32Manifest=true
+        cd tests\ActionGroupSmoke ; dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ActionGroupSmoke</AssemblyName>
+    <RootNamespace>ActionGroupSmoke</RootNamespace>
+    <LToolsDll Condition="'$(LToolsDll)' == ''">..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</LToolsDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>$(LToolsDll)</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

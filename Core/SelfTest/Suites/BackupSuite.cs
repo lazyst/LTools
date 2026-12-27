@@ -8,6 +8,7 @@ using LTools.Core.Ai;
 using LTools.Core.Api;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.ActionGroups;
 using LTools.Features.Units.Data;
 
 namespace LTools.Core.SelfTest;
@@ -112,6 +113,7 @@ internal static class BackupSuite
                 {
                     Check.Equal(4, preview.SceneCount, "预检读到 4 个全局场景");
                     Check.Equal(5, preview.ActionCount, "预检读到 5 个动作");
+                    Check.Equal(1, preview.ActionGroupCount, "预检读到 1 个动作组");
                     Check.True(preview.IncludeConfig && preview.IncludeActions && preview.IncludeGuides
                                && preview.IncludeCaptures && preview.IncludePins && preview.IncludeIcons
                                && preview.IncludeAi && preview.IncludeApi
@@ -123,6 +125,7 @@ internal static class BackupSuite
                     BackupService.ImportResult result = BackupService.Import(preview);
                     Check.Equal(4, result.SceneCount, "导入结果报告 4 个全局场景");
                     Check.Equal(5, result.ActionCount, "导入结果报告 5 个动作");
+                    Check.Equal(1, result.ActionGroupCount, "导入结果报告 1 个动作组");
                     Check.True(result.Timestamp.Length > 0, "导入结果带备份时间戳");
                     foreach (string key in new[]
                              {
@@ -133,8 +136,8 @@ internal static class BackupSuite
                         Check.True(result.Domains.Contains(key), "导入结果列出域：" + key);
                     }
 
-                    // 配置：七个域全部来自备份，未被 %TEMP%\configs 或旧默认顶替
-                    Check.True(ConfigBundle.IsFullySplit(anchor), "导入后七个配置域齐全");
+                    // 配置：八个域全部来自备份，未被 %TEMP%\configs 或旧默认顶替
+                    Check.True(ConfigBundle.IsFullySplit(anchor), "导入后八个配置域齐全");
                     foreach (string file in ConfigBundle.DomainFiles)
                     {
                         string restoredPath = Path.Combine(dst, "configs", file);
@@ -162,6 +165,10 @@ internal static class BackupSuite
                         "触发规则来自备份");
                     Check.Equal(12, ConfigBundle.ReadFloatingStrict(anchor).Floating?.Preferences.MaxItems ?? -1,
                         "floating 偏好来自备份");
+                    ActionGroupFile restoredGroups = ConfigBundle.ReadActionGroupsStrict(anchor);
+                    Check.Equal(1, restoredGroups.Groups.Count, "动作组随备份恢复");
+                    Check.Equal("截图工具", restoredGroups.Groups[0].Name, "动作组名称来自备份");
+                    Check.Equal(2, restoredGroups.Groups[0].ActionIds.Count, "动作组成员顺序来自备份");
 
                     // 动作目录整份替换
                     string[] actionDirs = Directory.GetDirectories(Path.Combine(dst, "actions"));
@@ -390,6 +397,26 @@ internal static class BackupSuite
             InvalidDataException ex = Check.Throws<InvalidDataException>(
                 () => BackupService.Inspect(broken), "缺少 configs/panel.json 的备份被拒绝");
             Check.Contains(ex.Message, "配置不完整", "拒绝原因写明配置不完整");
+            Check.Contains(ex.Message, "panel.json", "拒绝原因列出缺少的域文件名");
+
+            // 旧备份（缺第 8 个域 actiongroups.json）按「不做向后兼容」拒绝，并列出缺的文件名
+            string legacy = Path.Combine(root, "missing-actiongroups.ltbak");
+            using (ZipArchive from = ZipFile.OpenRead(archive))
+            using (ZipArchive to = ZipFile.Open(legacy, ZipArchiveMode.Create))
+            {
+                foreach (ZipArchiveEntry entry in from.Entries)
+                {
+                    if (string.Equals(entry.FullName, "configs/actiongroups.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    ZipArchiveEntry copy = to.CreateEntry(entry.FullName);
+                    using Stream input = entry.Open();
+                    using Stream output = copy.Open();
+                    input.CopyTo(output);
+                }
+            }
+            InvalidDataException legacyEx = Check.Throws<InvalidDataException>(
+                () => BackupService.Inspect(legacy), "缺少 configs/actiongroups.json 的旧备份被拒绝");
+            Check.Contains(legacyEx.Message, "actiongroups.json", "旧备份拒绝提示列出 actiongroups.json");
         }
         finally
         {
@@ -705,6 +732,18 @@ internal static class BackupSuite
                 Id = "tr-import", Note = "导入触发", ActionRef = "placeholder", EventType = "test.event",
             });
         });
+        ActionGroupStore.Modify(anchor, g =>
+        {
+            g.Groups.Add(new ActionGroupDto
+            {
+                Id = IdFactory.NewId(),
+                Name = "截图工具",
+                Description = "备份动作组",
+                ActionIds = new List<string>(),
+                CreatedAt = "2026-01-01T00:00:00",
+                UpdatedAt = "2026-01-01T00:00:00",
+            });
+        });
 
         var actions = new List<ActionDto>();
         var actionIds = new List<string>();
@@ -761,6 +800,13 @@ internal static class BackupSuite
             p.Panel = panel;
         });
         TriggerStore.Modify(anchor, t => t.Rules[0].ActionRef = actionIds[0]);
+        ActionGroupStore.Modify(anchor, g =>
+        {
+            var first = g.Groups.First(x => x.Name == "截图工具");
+            first.ActionIds.Clear();
+            first.ActionIds.Add(actionIds[1]);
+            first.ActionIds.Add(actionIds[0]);
+        });
 
         WriteText(Path.Combine(root, "resources", "run.ps1"), "Write-Output backup");
         WriteText(Path.Combine(root, "resources", "skip.bak-1.txt"), "skip");
@@ -811,6 +857,10 @@ internal static class BackupSuite
         });
         MacroFileStore.Modify(anchor, m => m.Macros.DefaultSpeed = 0.5);
         TriggerStore.Modify(anchor, t => t.Enabled = false);
+        ActionGroupStore.Modify(anchor, g => g.Groups.Add(new ActionGroupDto
+        {
+            Id = "old-group", Name = "旧动作组", ActionIds = { "old-action" },
+        }));
         PanelStore.Modify(anchor, p =>
         {
             p.Panel = new PanelConfig

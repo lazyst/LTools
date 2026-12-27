@@ -360,6 +360,9 @@ ui.toast text="打印 ${张数} 份"
 
 见 [storage.md](storage.md)：`actions/<id>/action.json` + `files/` + `history/`；写入口 `ActionStore`；
 自动快照只在 `ActionStore.WriteIfChanged` 一处；删除走 `ActionRemoval`（顺序固定）。
+动作组只存动作 Id 引用：删除动作时同链路清掉动作组引用，启动修复清悬空成员（空组保留），引用位置显示
+`动作组 · 组名`；动作组可整组导出 / 导入自包含 `.ltag` 包（含成员、`run.start` 依赖、公共子动作闭包与自定义图标，
+不含热键 / 触发 / 面板 / 令牌 / `resources/`），详见 [action-groups.md](action-groups.md)。
 
 ## 10. 硬约束
 

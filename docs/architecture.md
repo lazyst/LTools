@@ -91,7 +91,7 @@
 
 ## 6. 配置域
 
-`configs/` 七个文件，每域一个属主；`AppConfig` 只是内存聚合视图，`ConfigBundle` 负责合并读、只写变更的域。
+`configs/` 八个文件，每域一个属主；`AppConfig` 只是内存聚合视图，`ConfigBundle` 负责合并读、只写变更的域。
 
 | 文件 | 内容 | 写入口 |
 | --- | --- | --- |
@@ -102,9 +102,10 @@
 | `floating.json` | 悬浮偏好（悬浮项本身不落盘） | `FloatingStore` |
 | `macros.json` | 键鼠回放的录制 / 回放设置（数据在步骤参数里） | `MacroFileStore` |
 | `triggers.json` | 自动触发总开关 + 规则 | `TriggerStore` |
+| `actiongroups.json` | 用户自管的动作组（有序动作 Id 引用，见 [action-groups.md](action-groups.md)） | `ActionGroupStore` |
 
 - 物理写者是宿主：`ConfigBundle.WriteIfChanged` 先问 `ConfigBundle.RemoteWriter`（`DataBridge.TryWriteConfig`），
-  宿主 `DataHost` 只接受 `DomainFiles` 里的七个文件名（临时文件 + 整体替换）。失败返回 false → 本地写，
+  宿主 `DataHost` 只接受 `DomainFiles` 里的八个文件名（临时文件 + 整体替换）。失败返回 false → 本地写，
   降级只影响「谁写」，不丢改动。
 - 新增写配置的代码只走 `ConfigStore` / `*Store.Modify` / `ConfigIO`，别自己拼 `configs/xxx.json` 落盘。
 - 宿主写完：`DataHost.RefreshRuntime` 刷自己那份 → `config.changed` 通知执行器 `ConfigStore.ReloadRuntime`。
@@ -113,7 +114,7 @@
   给执行器；执行器用 `ConfigReloadBridge` 发 `config.reload` 给宿主；执行器 `ReloadRuntime` 把 `reload` / `null` 当整份重读（含面板、日志配置、运行期缓存），
   作废 `state/` 的进程内缓存（参数记忆 / 跨动作状态 / 运行与触发历史 / 贴图前后序），并后台重启 MCP / 本地接口服务按新开关与端口监听；宿主重读也会同步共享设置与已开窗口。
 - 不做向后兼容：格式变了直接改读写代码与 `LTools.example.json`，不写迁移器、不认旧字段、不留别名。
-- MCP 配置读写（`Core/Ai/ConfigPatch*.cs` + `ConfigFieldRules.cs`）：八个设置域 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；读盘严格读并给出规范化视图（camelCase、省略计算属性、密钥字段脱敏 `***`）；写走各域属主 Store 的 `Modify`（`ai` 走 `AiSettings.Modify`），校验 / 归一在锁内完成，失败整批零落盘。CAS `expectedRevision`、`requestId` 幂等与 `assigned` 在引擎层统一处理。写后按域刷新（`ConfigStore.ReloadRuntime`；`settings` 另调 `ShareServer.Apply`（同端口配置变更原地热更新，不重启 Kestrel / 不清临时昵称注册表；启动 / 端口失败会恢复旧配置与旧服务））；`panel` 走 `PanelLibrary.Reload` + `ConfigStore.NotifyChanged`；宿主经 `DataHost.RefreshRuntime` 刷新并 `ConfigStore.NotifyChanged`；`ai` 走 `McpHost.RequestRestart` 后台重启）并回读校验 `revision`。新增可写域时必须同时补字段规则、只读名单、脱敏视图与刷新路径。
+- MCP 配置读写（`Core/Ai/ConfigPatch*.cs` + `ConfigFieldRules.cs`）：八个设置域 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`（动作组域 `actiongroups` 不开放，见 [ai.md](ai.md)）；读盘严格读并给出规范化视图（camelCase、省略计算属性、密钥字段脱敏 `***`）；写走各域属主 Store 的 `Modify`（`ai` 走 `AiSettings.Modify`），校验 / 归一在锁内完成，失败整批零落盘。CAS `expectedRevision`、`requestId` 幂等与 `assigned` 在引擎层统一处理。写后按域刷新（`ConfigStore.ReloadRuntime`；`settings` 另调 `ShareServer.Apply`（同端口配置变更原地热更新，不重启 Kestrel / 不清临时昵称注册表；启动 / 端口失败会恢复旧配置与旧服务））；`panel` 走 `PanelLibrary.Reload` + `ConfigStore.NotifyChanged`；宿主经 `DataHost.RefreshRuntime` 刷新并 `ConfigStore.NotifyChanged`；`ai` 走 `McpHost.RequestRestart` 后台重启）并回读校验 `revision`。新增可写域时必须同时补字段规则、只读名单、脱敏视图与刷新路径。
 
 ## 7. 数据根
 
@@ -131,7 +132,7 @@
 ```text
 LTools.exe           入口启动器（单文件；拉起 app\LTools.exe，转发参数并透传退出码）
 app/                 程序目录（LTools.exe / UiHost.exe / LTools.ScriptHost.exe / LTools.BrowserHost.exe、dll、运行时、随包资源、LTools.app.json）
-configs/            七个域文件
+configs/            八个域文件
 actions/<id>/       action.json + files/ + history/
 subactions/<id>.json
 staging/<id>/       草稿：program.json + draft.json + files/
@@ -140,7 +141,7 @@ guides/<id>/        操作指南
 速记/<分类>/*.md
 state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / job-state.json / worker.token / auto-trigger-last-start.txt / quicknote-maintain.txt / housekeeping.txt
 resources/          用户自己的脚本 / 程序 / 素材（启动只放 README.txt，之后不写、不建子目录、不清理）
-icons/              自定义动作图标（SVG/PNG/ICO 规范化的 ≤256×256 PNG，<slug>-<sha16>.png；用户资产，随备份 / .ltact）
+icons/              自定义动作图标（SVG/PNG/ICO 规范化的 ≤256×256 PNG，<slug>-<sha16>.png；用户资产，随备份 / .ltact / .ltag）
 cache/              images/（程序产图，按天清）、screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log
 trash/<时间戳>/      删除的动作 / 操作指南 / 孤儿文件 / 速记附件 / 主动删除的自定义图标（保留 30 天；设置 →「回收站」管理）
@@ -168,18 +169,18 @@ Windows SDK 投影等带进启动路径）。
 | --- | --- | --- |
 | `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴）、脚本、数据 | 随动作删除/备份 |
 | `resources/` | 用户自己放的脚本、程序、素材（`${__resources}`） | **归用户**：启动只建目录 + `README.txt`，其余不写、不建子目录、不清理 |
-| `icons/` | 自定义动作图标（规范化 PNG，`custom:<sha16>` 引用） | **归用户**：不自动回收（`OrphanFiles` 不动）；选择器里主动删除前查动作 / 子动作引用，未引用移 `trash/<时间戳>/icons/`；随完整备份与 `.ltact` 携带 |
+| `icons/` | 自定义动作图标（规范化 PNG，`custom:<sha16>` 引用） | **归用户**：不自动回收（`OrphanFiles` 不动）；选择器里主动删除前查动作 / 子动作引用，未引用移 `trash/<时间戳>/icons/`；随完整备份、`.ltact` 与 `.ltag` 携带 |
 | `cache/images/` `cache/screenshots/` | 程序生成的临时图 / 「截图」步骤运行期输出 | 按时间清 / 下次运行与启动清空 |
 
 图片在值模型里一律是 png 文件路径，没有「图片类型」。新增同类资源照这张表放：
 **LTools 产出的进 `cache/`（可清），动作独占的进 `actions/<id>/files/`（可回收，见 `OrphanFiles`），
-用户的进 `resources/`（永不碰），自定义图标进 `icons/`（用户资产，不自动回收，只在选择器里主动删除，随备份 / `.ltact`）。**
+用户的进 `resources/`（永不碰），自定义图标进 `icons/`（用户资产，不自动回收，只在选择器里主动删除，随备份 / `.ltact` / `.ltag`）。**
 
 ## 9. 改造阶段（代码注释里按这些编号引用）
 
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
-| P1 | 配置分域（7 个 `configs/*.json`） | 完成 |
+| P1 | 配置分域（`configs/*.json`，现为 8 域） | 完成 |
 | P2 | 一个动作一个目录（`actions/<id>/`） | 完成 |
 | P3 | 按域 store、删除顺序、自动快照 | 完成 |
 | P4 | 菜单组并入 `hotkeys.json` | 完成 |
@@ -191,7 +192,7 @@ Windows SDK 投影等带进启动路径）。
 - 别把窗口搬回提权进程，也别把钩子搬回 UI 线程。
 - 别在链路读循环上同步等对端；处理器一律投线程池，回 UI 用 `Ui.Enqueue`。
 - 别在宿主里直接 `ConfigStore.AddAction` / `PanelLibrary.Save` 之类写动作结构（除面板结构本身就是宿主属主）。
-- 新增第八个配置域：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
+- 新增配置域（第 8 个是 `actiongroups`）：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
 - 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行；运行期目录 / 根级文件同步 `tools/release-package.ps1` 的清单（否则打包校验会漏）。
 
 ## 11. 内存优化与待办
