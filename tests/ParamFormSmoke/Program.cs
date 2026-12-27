@@ -143,6 +143,7 @@ internal static partial class Program
         DropdownScrollSection();
         ScrollPerfSection();
         EditorPerfSection();
+        AutoSaveOnLeaveSection();
         WindowsPerfSection();
     }
 

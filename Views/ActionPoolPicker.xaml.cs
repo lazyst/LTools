@@ -590,11 +590,21 @@ public partial class ActionPoolPicker : Window
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
+        string? Persist(ActionDto dto)
+        {
+            bool exists = ActionRegistry.FindById(dto.Id) != null;
+            string? error;
+            bool ok = exists ? ActionWrites.Update(dto, out error) : ActionWrites.Add(dto, out error);
+            if (!ok) return error ?? "动作没能保存";
+            ConfigStore.NotifyChanged();
+            return null;
+        }
+
         // 选择器自己就是模态窗口：这里只能用模态编辑器（非模态会跟着一起被禁用）。
-        var dto = ActionEditor.ShowModal(this, "新建组合动作", null);
+        var dto = ActionEditor.ShowModal(this, "新建组合动作", null, autoSave: Persist);
         if (dto == null) return;
 
-        if (!ActionWrites.Add(dto, out string? error))
+        if (Persist(dto) is string error)
         {
             ConfirmDialog.Info(this, "新建组合动作", error);
             return;

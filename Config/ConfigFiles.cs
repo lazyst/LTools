@@ -186,6 +186,9 @@ public sealed class UiStateFile
     /// <summary>动作编辑器试运行面板的高度（占中栏高度的比例）；0 / 缺省 = 默认 220。</summary>
     public double EditorRunPanelRatio { get; set; }
 
+    /// <summary>动作编辑器「切走自动保存」开关：开启时切换步骤 / 离开窗口 / 关闭窗口自动保存，缺省开启。</summary>
+    public bool EditorAutoSaveOnLeave { get; set; } = true;
+
     /// <summary>「选择应用 / 程序」最近用过的目标（exe 路径或 AUMID），最近的在前。</summary>
     public List<string>? RecentApps { get; set; }
 

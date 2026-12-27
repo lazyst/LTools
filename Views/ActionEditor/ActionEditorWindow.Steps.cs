@@ -756,6 +756,13 @@ public partial class ActionEditorWindow
     {
         if (_frame?.Original == null || !ReferenceEquals(_frame.Original, step)) return true;
 
+        if (_autoSaveOnLeave && CanAutoSave)
+        {
+            if (HasCurrentTargetPendingChanges() && !TryAutoSaveOnLeaveNow("修改步骤")) return false;
+            CloseDrawer();
+            return true;
+        }
+
         if (_frame.Form.HasEdits
             && !ConfirmDialog.Confirm(this, "放弃当前编辑？",
                 $"右侧还有一步没保存，{what}会丢掉那部分改动。", danger: true, okText: "放弃并继续"))

@@ -26,22 +26,39 @@ namespace LTools.Features.Panel;
 /// </remarks>
 internal static class PanelActionOps
 {
+    /// <summary>把目标分组解析成 <see cref="PanelLibrary.Current"/> 里的活对象；已被删 / 淘汰时给提示。</summary>
+    private static PanelGroupDto? LiveGroup(PanelGroupDto? group, string title)
+    {
+        PanelGroupDto? live = PanelLibrary.ResolveGroup(group);
+        if (live == null)
+            ToastService.Show("目标分组已经不在了，刷新后再试", title, 4000, ToastKind.error);
+        return live;
+    }
+
     /// <summary>新建动作并加入分组（编辑器非模态，保存后回调 <paramref name="onAdded"/>）。</summary>
     public static void AddNew(Window? owner, PanelGroupDto group, Action<ActionDto>? onAdded = null)
     {
-        ActionEditor.Open(owner, "新建组合动作", null, dto =>
+        string? Persist(ActionDto dto)
         {
-            if (!ActionWrites.Add(dto, out string? error))
-            {
-                ConfirmDialog.Info(owner, "新建组合动作", error);
-                return;
-            }
+            bool exists = ActionRegistry.FindById(dto.Id) != null;
+            string? error;
+            bool ok = exists ? ActionWrites.Update(dto, out error) : ActionWrites.Add(dto, out error);
+            if (!ok) return error ?? "动作没能保存";
 
-            group.Actions.Add(dto.Id);
+            PanelGroupDto? target = LiveGroup(group, "新建组合动作");
+            if (target == null) return "目标分组已经不在了，刷新后再试";
+            if (!target.Actions.Contains(dto.Id)) target.Actions.Add(dto.Id);
             PanelLibrary.Save();
             ConfigStore.NotifyChanged();   // 结构变了：设置里的「引用位置 / 面板管理」跟着刷
+            LTools.Features.SuperPanel.Refresh();
             onAdded?.Invoke(dto);
-        });
+            return null;
+        }
+
+        ActionEditor.Open(owner, "新建组合动作", null, dto =>
+        {
+            if (Persist(dto) is string error) ConfirmDialog.Info(owner, "新建组合动作", error);
+        }, autoSave: Persist);
     }
 
     /// <summary>
@@ -50,20 +67,28 @@ internal static class PanelActionOps
     /// </summary>
     public static void AddNewScript(Window? owner, PanelGroupDto group, Action<ActionDto>? onAdded = null)
     {
-        ActionEditor.Open(owner, "新建脚本动作", null, dto =>
+        string? Persist(ActionDto dto)
         {
-            if (!ActionWrites.Add(dto, out string? error))
-            {
-                ConfirmDialog.Info(owner, "新建脚本动作", error);
-                return;
-            }
-
             dto.Program?.Id = dto.Id;
-            group.Actions.Add(dto.Id);
+            bool exists = ActionRegistry.FindById(dto.Id) != null;
+            string? error;
+            bool ok = exists ? ActionWrites.Update(dto, out error) : ActionWrites.Add(dto, out error);
+            if (!ok) return error ?? "动作没能保存";
+
+            PanelGroupDto? target = LiveGroup(group, "新建脚本动作");
+            if (target == null) return "目标分组已经不在了，刷新后再试";
+            if (!target.Actions.Contains(dto.Id)) target.Actions.Add(dto.Id);
             PanelLibrary.Save();
             ConfigStore.NotifyChanged();
+            LTools.Features.SuperPanel.Refresh();
             onAdded?.Invoke(dto);
-        }, shape: ActionShape.script);
+            return null;
+        }
+
+        ActionEditor.Open(owner, "新建脚本动作", null, dto =>
+        {
+            if (Persist(dto) is string error) ConfirmDialog.Info(owner, "新建脚本动作", error);
+        }, shape: ActionShape.script, autoSave: Persist);
     }
 
     /// <summary>新建一个简单动作并加入分组；取消返回 null。</summary>
@@ -87,7 +112,9 @@ internal static class PanelActionOps
 
         // 动作体里的 Id / 名称 / 图标跟外层对齐（与 PanelDrop.Insert 同一条约定）
         dto.Program!.Id = dto.Id;
-        group.Actions.Add(dto.Id);
+        PanelGroupDto? target = LiveGroup(group, "新建简单动作");
+        if (target == null) return null;
+        target.Actions.Add(dto.Id);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();   // 与新建组合动作同一条：设置里的引用位置跟着刷
         return dto;
@@ -127,7 +154,9 @@ internal static class PanelActionOps
     {
         string? picked = ActionPoolPicker.Show(owner, "面板分组 — 选择动作");
         if (picked == null) return false;
-        group.Actions.Add(picked);
+        PanelGroupDto? target = LiveGroup(group, "从动作池选择");
+        if (target == null) return false;
+        target.Actions.Add(picked);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
         return true;
@@ -140,6 +169,8 @@ internal static class PanelActionOps
     public static bool CopyReferenceTo(PanelGroupDto group, string reference)
     {
         if (group == null || string.IsNullOrEmpty(reference)) return false;
+        PanelGroupDto? target = LiveGroup(group, "复制引用到");
+        if (target == null) return false;
 
         if (!BindingRef.Exists(reference))
         {
@@ -147,8 +178,8 @@ internal static class PanelActionOps
             return false;
         }
 
-        if (group.Actions.Contains(reference)) return false;
-        group.Actions.Add(reference);
+        if (target.Actions.Contains(reference)) return false;
+        target.Actions.Add(reference);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
         return true;
@@ -161,6 +192,8 @@ internal static class PanelActionOps
     public static bool CopyCopyTo(PanelGroupDto group, string actionId)
     {
         if (group == null || string.IsNullOrEmpty(actionId)) return false;
+        PanelGroupDto? target = LiveGroup(group, "复制副本到");
+        if (target == null) return false;
 
         var copyDto = ActionWrites.Duplicate(actionId, out string? error);
         if (copyDto == null)
@@ -169,7 +202,7 @@ internal static class PanelActionOps
             return false;
         }
 
-        group.Actions.Add(copyDto.Id);
+        target.Actions.Add(copyDto.Id);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();
         return true;
@@ -209,6 +242,8 @@ internal static class PanelActionOps
     internal static bool PasteEntry(PanelGroupDto group, int index, bool copy, string reference, string name)
     {
         if (group == null || string.IsNullOrEmpty(reference)) return false;
+        PanelGroupDto? target = LiveGroup(group, "粘贴");
+        if (target == null) return false;
 
         if (!copy)
         {
@@ -219,7 +254,7 @@ internal static class PanelActionOps
                 return false;
             }
 
-            InsertAt(group, index, reference);
+            InsertAt(target, index, reference);
             PanelLibrary.Save();
             ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
             return true;
@@ -234,7 +269,7 @@ internal static class PanelActionOps
             return false;
         }
 
-        InsertAt(group, index, copyDto.Id);
+        InsertAt(target, index, copyDto.Id);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();
         return true;
@@ -261,16 +296,20 @@ internal static class PanelActionOps
             return;
         }
 
-        ActionEditor.Open(owner, "编辑动作", cur, dto =>
+        string? Persist(ActionDto dto)
         {
             dto.Id = cur.Id;
-            if (!ActionWrites.Update(dto, out string? error))
-            {
-                ConfirmDialog.Info(owner, "保存动作", error);
-                return;
-            }
+            if (!ActionWrites.Update(dto, out string? error)) return error ?? "动作没能保存";
+            ConfigStore.NotifyChanged();
+            LTools.Features.SuperPanel.Refresh();
             onSaved?.Invoke();
-        });
+            return null;
+        }
+
+        ActionEditor.Open(owner, "编辑动作", cur, dto =>
+        {
+            if (Persist(dto) is string error) ConfirmDialog.Info(owner, "保存动作", error);
+        }, autoSave: Persist);
     }
 
     private static void EditSimple(Window? owner, ActionDto cur, SimpleActions.Kind kind, Action? onSaved)
@@ -320,19 +359,23 @@ internal static class PanelActionOps
             if (dto.Program != null) dto.Program.Icon = mapped;
         }
 
-        ActionEditor.Open(owner, "编辑动作", dto, edited =>
+        string? Persist(ActionDto edited)
         {
             edited.Id = dto.Id;
             edited.SimpleKind = null;
             edited.Icon = SimpleActions.IconForNonSimple(null, edited.Icon);
             if (edited.Program != null) edited.Program.Icon = edited.Icon ?? "";
-            if (!ActionWrites.Update(edited, out string? error))
-            {
-                ConfirmDialog.Info(owner, "保存动作", error ?? "动作没能保存");
-                return;
-            }
+            if (!ActionWrites.Update(edited, out string? error)) return error ?? "动作没能保存";
+            ConfigStore.NotifyChanged();
+            LTools.Features.SuperPanel.Refresh();
             onSaved?.Invoke();
-        });
+            return null;
+        }
+
+        ActionEditor.Open(owner, "编辑动作", dto, edited =>
+        {
+            if (Persist(edited) is string error) ConfirmDialog.Info(owner, "保存动作", error);
+        }, autoSave: Persist);
     }
 
     /// <summary>删除动作（确认框列出面板引用位置；owner 传面板时对话框随面板居中置顶且面板保持）；返回是否删除。</summary>
@@ -479,6 +522,12 @@ internal static class PanelActionOps
             return imported;
         }
 
+        PanelGroupDto? target = group == null ? null : LiveGroup(group, "导入动作");
+        if (group != null && target == null)
+        {
+            foreach (var (_, preview) in previews) BackupService.CleanupAction(preview);
+            return imported;
+        }
         foreach (var (src, preview) in previews)
         {
             try
@@ -491,7 +540,7 @@ internal static class PanelActionOps
                 }
 
                 imported.Add(dto);
-                group?.Actions.Add(dto.Id);
+                target?.Actions.Add(dto.Id);
             }
             finally
             {
@@ -501,11 +550,11 @@ internal static class PanelActionOps
 
         if (imported.Count > 0)
         {
-            if (group != null) PanelLibrary.Save();
+            if (target != null) PanelLibrary.Save();
             ConfigStore.NotifyChanged();
             ToastService.Show(imported.Count == 1
-                    ? $"已导入「{imported[0].Name}」" + (group == null ? "" : $"，加进「{group.Name}」")
-                    : $"已导入 {imported.Count} 个动作" + (group == null ? "" : $"，加进「{group.Name}」"),
+                    ? $"已导入「{imported[0].Name}」" + (target == null ? "" : $"，加进「{target.Name}」")
+                    : $"已导入 {imported.Count} 个动作" + (target == null ? "" : $"，加进「{target.Name}」"),
                 "导入动作", 3500, ToastKind.success);
         }
 
@@ -570,30 +619,42 @@ internal static class PanelActionOps
 
         // 编辑期图片按子动作自己的 files/ 解析（保存后整体复制进新动作），
         // 否则 files/x.png 在这段时间里既不在新动作目录、也不在共享目录，缩略图会报丢失。
+        bool filesCopied = false;
+        string? Persist(ActionDto saved)
+        {
+            saved.Program?.Id = saved.Id;
+            bool exists = ActionRegistry.FindById(saved.Id) != null;
+            string? error;
+            bool ok = exists ? ActionWrites.Update(saved, out error) : ActionWrites.Add(saved, out error);
+            if (!ok) return error ?? "动作没能保存";
+
+            if (!filesCopied)
+            {
+                filesCopied = true;
+                string? sourceFiles = SubActionStore.ResourceRootFor(def.Id);
+                if (!string.IsNullOrWhiteSpace(sourceFiles) && Directory.Exists(sourceFiles))
+                {
+                    try
+                    {
+                        ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, saved.Id, sourceFiles);
+                    }
+                    catch (Exception ex)
+                    {
+                        return "动作已经保存，但子动作素材复制失败：" + ex.Message;
+                    }
+                }
+            }
+
+            ConfigStore.NotifyChanged();
+            LTools.Features.SuperPanel.Refresh();
+            onSaved?.Invoke(saved);
+            return null;
+        }
+
         ActionEditor.Open(owner, "子动作另存为动作", dto, saved =>
         {
-            if (!ActionWrites.Add(saved, out string? addError))
-            {
-                ConfirmDialog.Info(owner, "另存为动作", addError);
-                return;
-            }
-
-            string? sourceFiles = SubActionStore.ResourceRootFor(def.Id);
-            if (!string.IsNullOrWhiteSpace(sourceFiles) && Directory.Exists(sourceFiles))
-            {
-                try
-                {
-                    ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, saved.Id, sourceFiles);
-                }
-                catch (Exception ex)
-                {
-                    ConfirmDialog.Info(owner, "另存为动作",
-                        "动作已经保存，但子动作素材复制失败：\n" + ex.Message);
-                }
-            }
-
-            onSaved?.Invoke(saved);
-        }, SubActionStore.ResourceRootFor(def.Id));
+            if (Persist(saved) is string error) ConfirmDialog.Info(owner, "另存为动作", error);
+        }, SubActionStore.ResourceRootFor(def.Id), autoSave: Persist);
     }
 
     /// <summary>
@@ -616,21 +677,28 @@ internal static class PanelActionOps
 
         var def = SubActionTransfer.FromAction(action, SubActionStore.NewId());
         // 编辑期间先用来源动作的素材做预览 / 校验；确定后整体复制进新子动作。
-        ActionEditor.OpenSubAction(owner, "动作另存为子动作", def, saved =>
+        bool created = false;
+        string? Persist(SubActionDef saved)
         {
             try
             {
-                SubActionStore.Save(saved, createNew: true, ActionStore.ResourceRootFor(action.Id));
+                SubActionStore.Save(saved, createNew: !created, ActionStore.ResourceRootFor(action.Id));
+                created = true;
             }
             catch (ActionException ex)
             {
-                ConfirmDialog.Info(owner, "另存为子动作", ex.Message);
-                return;
+                return ex.Message;
             }
 
             ConfigStore.NotifyChanged();   // 子动作库已建页时跟着刷新
             onSaved?.Invoke();
-        }, ActionStore.ResourceRootFor(action.Id));
+            return null;
+        }
+
+        ActionEditor.OpenSubAction(owner, "动作另存为子动作", def, saved =>
+        {
+            if (Persist(saved) is string error) ConfirmDialog.Info(owner, "另存为子动作", error);
+        }, ActionStore.ResourceRootFor(action.Id), autoSave: Persist);
     }
 
     /// <summary>文件名里去掉 Windows 不允许的字符（动作名可能带 <c>/</c>、冒号等）。</summary>

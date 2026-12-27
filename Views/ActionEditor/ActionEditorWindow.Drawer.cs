@@ -273,6 +273,7 @@ public partial class ActionEditorWindow
         _frame = frame;
         frame.Form.Saved += () => ApplyFrame(frame);
         frame.Form.Cancelled += () => CancelFrame(frame);
+        frame.Form.LostKeyboardFocus += (_, e) => OnDrawerFormLostKeyboardFocus(frame, e.NewFocus);
 
         ShowDrawer();
     }
@@ -318,17 +319,18 @@ public partial class ActionEditorWindow
     /// <summary>
     /// 保存：编辑写回原位、新增插到发起时的位置。
     /// <paramref name="allowContinue"/> 为 false 时不再续开下一步（窗口「确定」/ 关闭前收尾用）。
+    /// <paramref name="quiet"/> = true 时（切走自动保存）不弹提示框，失败写进底部状态。
     /// </summary>
-    private void ApplyFrame(DrawerFrame frame, bool allowContinue = true)
+    private bool ApplyFrame(DrawerFrame frame, bool allowContinue = true, bool quiet = false)
     {
-        if (_drawerBusy) return;
+        if (_drawerBusy) return false;
         if (frame.Form.Result is not Step result)
         {
             CancelFrame(frame);
-            return;
+            return false;
         }
 
-        if (!ReferenceEquals(_frame, frame)) return;
+        if (!ReferenceEquals(_frame, frame)) return false;
 
         _drawerBusy = true;
         try
@@ -338,9 +340,12 @@ public partial class ActionEditorWindow
             if (!TryLocateStep(frame.Owner, frame.Original, out List<Step> owner, out int index))
             {
                 CloseDrawer();
-                ConfirmDialog.Info(this, "步骤已经变了",
-                    "编辑这一步的时候，动作里的步骤被撤销、删除或移动过，这次修改没有保存。");
-                return;
+                if (quiet)
+                    SetAutoSaveResult("自动保存失败：步骤已经变了，这次修改没有保存。", error: true);
+                else
+                    ConfirmDialog.Info(this, "步骤已经变了",
+                        "编辑这一步的时候，动作里的步骤被撤销、删除或移动过，这次修改没有保存。");
+                return false;
             }
 
             PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
@@ -367,14 +372,14 @@ public partial class ActionEditorWindow
                 NoteUnitUsed(frame.UnitKey);
                 ReloadRows(next);
                 OpenRootEdit(next, owner, at, continueAdding: true);
-                return;
+                return true;
             }
 
             int delta = allowContinue ? frame.Form.NavigateDelta : 0;
             if (delta == 0)
             {
                 // 抽屉是常驻面板，不是弹窗：保存完继续开着，只把步骤行刷新成新内容。
-                return;
+                return true;
             }
 
             StepRow? saved = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, result));
@@ -382,7 +387,7 @@ public partial class ActionEditorWindow
             if (nextRow?.Step == null || nextRow.Owner == null)
             {
                 CloseDrawer();
-                return;
+                return true;
             }
 
             OpenRootEdit(nextRow.Step, nextRow.Owner, nextRow.Index);
@@ -392,6 +397,7 @@ public partial class ActionEditorWindow
             StepList.SelectedItems.Clear();
             StepList.SelectedItems.Add(nextRow);
             StepList.ScrollIntoView(nextRow);
+            return true;
         }
         finally
         {
@@ -476,9 +482,19 @@ public partial class ActionEditorWindow
         CloseDrawer();
     }
 
-    /// <summary>抽屉里已经有表单改过内容时，换目标先问一句（别静默丢掉刚填的东西）。</summary>
+    /// <summary>
+    /// 抽屉里已经有表单改过内容时，换步骤 / 目标前先收尾：
+    /// 开启「切走自动保存」时直接自动保存（校验 / 写盘失败就留在当前表单），
+    /// 关闭时保持原来的「放弃当前编辑？」确认，别静默丢掉刚填的东西。
+    /// </summary>
     private bool ConfirmReplaceDrawer()
     {
+        if (_autoSaveOnLeave && CanAutoSave)
+        {
+            if (!HasCurrentTargetPendingChanges()) return true;
+            return TryAutoSaveOnLeaveNow("切换");
+        }
+
         if (_frame?.Form.HasEdits != true) return true;
 
         return ConfirmDialog.Confirm(this, "放弃当前编辑？",
@@ -535,8 +551,7 @@ public partial class ActionEditorWindow
         if (!_frame.Form.TrySaveStep()) return false;
 
         // 窗口马上要关了：不再续开下一步（上一步 / 下一步 / 继续添加都按「就到这里」处理）。
-        ApplyFrame(_frame, allowContinue: false);
-        return true;
+        return ApplyFrame(_frame, allowContinue: false);
     }
 
     /// <summary>窗口「取消」：抽屉里的东西一起丢掉。</summary>

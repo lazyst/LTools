@@ -144,6 +144,7 @@ internal static class ConfigBundle
         cfg.EditorLeftCollapsed = ui.EditorLeftCollapsed;
         cfg.EditorRightCollapsed = ui.EditorRightCollapsed;
         cfg.EditorRunPanelRatio = ui.EditorRunPanelRatio;
+        cfg.EditorAutoSaveOnLeave = ui.EditorAutoSaveOnLeave;
         cfg.RecentApps = ui.RecentApps;
         cfg.ScriptEditorFontSize = ui.ScriptEditorFontSize;
         cfg.PinPageSize = ui.PinPageSize;
@@ -563,6 +564,7 @@ internal static class ConfigBundle
         EditorLeftCollapsed = cfg.EditorLeftCollapsed,
         EditorRightCollapsed = cfg.EditorRightCollapsed,
         EditorRunPanelRatio = cfg.EditorRunPanelRatio,
+        EditorAutoSaveOnLeave = cfg.EditorAutoSaveOnLeave,
         RecentApps = cfg.RecentApps,
         ScriptEditorFontSize = cfg.ScriptEditorFontSize,
         PinPageSize = cfg.PinPageSize,

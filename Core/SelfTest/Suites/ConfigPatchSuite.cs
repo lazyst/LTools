@@ -1002,6 +1002,7 @@ internal static class ConfigPatchSuite
                 [
                   {"op":"replace","path":"/editorDrawerWidth","value":520},
                   {"op":"replace","path":"/editorRunPanelRatio","value":0.4},
+                  {"op":"replace","path":"/editorAutoSaveOnLeave","value":false},
                   {"op":"replace","path":"/scriptEditorFontSize","value":14},
                   {"op":"replace","path":"/textWindowFontSize","value":20},
                   {"op":"replace","path":"/pinPageSize","value":50},
@@ -1022,6 +1023,7 @@ internal static class ConfigPatchSuite
             UiStateFile disk = ConfigBundle.ReadUiStrict(anchor);
             Check.Equal(520d, disk.EditorDrawerWidth, "抽屉宽度写入");
             Check.Equal(0.4, disk.EditorRunPanelRatio, "试运行比例写入");
+            Check.False(disk.EditorAutoSaveOnLeave, "切走自动保存开关写入");
             Check.Equal(14d, disk.ScriptEditorFontSize, "脚本字号写入");
             Check.Equal(20d, disk.TextWindowFontSize, "文本编辑器正文字号写入");
             Check.Equal(50, disk.PinPageSize, "贴图页大小写入");
@@ -1055,6 +1057,7 @@ internal static class ConfigPatchSuite
             Fails("""[{"op":"replace","path":"/editorDrawerWidth","value":100}]""");
             Fails("""[{"op":"replace","path":"/editorDrawerWidth","value":800}]""");
             Fails("""[{"op":"replace","path":"/editorRunPanelRatio","value":1.5}]""");
+            Fails("""[{"op":"replace","path":"/editorAutoSaveOnLeave","value":"yes"}]""");
             Fails("""[{"op":"replace","path":"/scriptEditorFontSize","value":30}]""");
             Fails("""[{"op":"replace","path":"/textWindowFontSize","value":40}]""");
             Fails("""[{"op":"replace","path":"/pinPageSize","value":25}]""");

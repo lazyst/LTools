@@ -427,7 +427,13 @@ public partial class SuperPanelWindow
 
     private void AddFeatureToGroup(PanelGroupDto group, string reference)
     {
-        group.Actions.Add(reference);
+        PanelGroupDto? target = PanelLibrary.ResolveGroup(group);
+        if (target == null)
+        {
+            ToastService.Show("目标分组已经不在了，刷新后再试", "添加内置功能", 4000, ToastKind.error);
+            return;
+        }
+        target.Actions.Add(reference);
         PanelLibrary.Save();
         RebuildAll();
     }

@@ -39,12 +39,12 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | 工程 | 覆盖 |
 | --- | --- |
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
-| `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
+| `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 分组空白处右键归属该分组新建（非默认组不落默认组）/ 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
 | `BackupSmoke` | 完整备份（`.ltbak`）：全部域原子导入与失败回滚 / 导入旧数据统一归组到 `backups/import/` 与设置页管理（列表 / 打开 / 删除确认 / 刷新） / 真设置窗与超级面板刷新 / 真进程 `config.changed(reload)` 重读 / `worker.token` 保留本机当前值 |
 | `DpiSmoke` | UiHost / ScriptHost 清单（asInvoker + PerMonitorV2）/ 进程 DPI 感知 / 隐藏待命面板重算不放大 / Toast 物理边距 |
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
-| `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中·异步开关 |
+| `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中·异步开关 / 动作编辑器切走自动保存（默认开启·开关持久化·失焦/切步骤/切走/关窗落盘·校验失败拦截·关闭后手动保存与关窗确认·撤销重做） |
 | `TextWindowSmoke` | 文本编辑器置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / 正文字号默认 16·缩放写 ui.json·重开与兄弟窗口同步 / Markdown 工具栏·续写·查找替换·预览双击选词与失焦选区·Ctrl+P 预览切换·跳行 / 通用编辑辅助（自动配对·成对退格·Enter·Tab·换行符·撤销·只读不接管） |
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |

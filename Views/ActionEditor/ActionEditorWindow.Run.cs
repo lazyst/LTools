@@ -707,6 +707,7 @@ public partial class ActionEditorWindow
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        _discardOnClose = true;
         DiscardDrawer();
         // 取消 = 明确放弃这次编辑：自动存盘也一起清掉，别下次打开又冒出来问「恢复吗」。
         ForgetAutosave();

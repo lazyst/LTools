@@ -47,6 +47,7 @@ internal static class PanelDragSuite
         cases.Add(new("panelDrag", "场景排序落点几何：标签横向 / 场景行纵向 / 原位 no-op", SceneOrderGeometry));
         cases.Add(new("panelDrag", "场景排序：全局 / 上下文根 / 同父兄弟 / 跨类 no-op / 禁用保留落盘", SceneOrderPersist));
         cases.Add(new("panelDrag", "分组改名规则：trim 非空且变化才写回 / 空名同名不写 / 弹窗文案校验统一", GroupRenameRuleTest));
+        cases.Add(new("panelDrag", "分组引用解析：活对象原样返回 / 重载后按 Id 找回 / 已删或空返回 null", ResolveGroupLookup));
     }
 
     private static void GroupDrop()
@@ -1535,6 +1536,29 @@ internal static class PanelDragSuite
         Check.Equal(PanelWindowMenuKind.None,
             PanelWindowMenuPolicy.Resolve(hasOwnMenu: false, interactive: true, inGlobalZone: false, inContextZone: true),
             "交互控件不抢原生右键");
+    }
+
+    private static void ResolveGroupLookup()
+    {
+        WithTempPanel((anchor, panel) =>
+        {
+            PanelGroupDto live = panel.Global.Scenes.First(s => s.Id == "gs1").Groups.First(g => g.Id == "gA");
+            Check.True(ReferenceEquals(PanelLibrary.ResolveGroup(live), live), "活对象原样返回");
+
+            var stale = new PanelGroupDto { Id = "gA", Name = "旧引用" };
+            PanelGroupDto? resolved = PanelLibrary.ResolveGroup(stale);
+            Check.True(ReferenceEquals(resolved, live), "旧引用按 Id 解析到当前内存里的活分组");
+            Check.False(ReferenceEquals(resolved, stale), "不会返回菜单上捕获的旧对象");
+
+            Check.True(PanelLibrary.ResolveGroup(new PanelGroupDto { Id = "gone" }) == null, "已删分组返回 null");
+            Check.True(PanelLibrary.ResolveGroup(null) == null, "空引用返回 null");
+
+            // 面板重读后 Current 换成新对象：重读前捕获的引用要按 Id 找回新对象。
+            PanelLibrary.Initialize(anchor);
+            PanelGroupDto fresh = PanelLibrary.Current.Global.Scenes.First(s => s.Id == "gs1").Groups.First(g => g.Id == "gA");
+            Check.False(ReferenceEquals(live, fresh), "重读后内存分组对象已替换");
+            Check.True(ReferenceEquals(PanelLibrary.ResolveGroup(live), fresh), "重载后旧引用仍能解析到新活对象");
+        });
     }
 
     private static void WithTempPanel(Action<string, PanelConfig> test)

@@ -843,6 +843,7 @@ internal static partial class ConfigPatch
         dst.EditorLeftCollapsed = src.EditorLeftCollapsed;
         dst.EditorRightCollapsed = src.EditorRightCollapsed;
         dst.EditorRunPanelRatio = src.EditorRunPanelRatio;
+        dst.EditorAutoSaveOnLeave = src.EditorAutoSaveOnLeave;
         dst.RecentApps = src.RecentApps;
         dst.ScriptEditorFontSize = src.ScriptEditorFontSize;
         dst.PinPageSize = src.PinPageSize;

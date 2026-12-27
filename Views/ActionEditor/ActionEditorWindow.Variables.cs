@@ -852,8 +852,16 @@ public partial class ActionEditorWindow
     /// <paramref name="tolerant"/> = true 时「默认值填错」不弹框、按类型给空值
     /// （自动存盘用：一个填错的默认值不该让整份副本丢掉）。
     /// </summary>
-    private List<VariableDef>? ReadVariables(bool tolerant = false)
+    private List<VariableDef>? ReadVariables(bool tolerant = false) =>
+        ReadVariablesCore(tolerant, quiet: false, out _);
+
+    /// <summary>切走自动保存用：校验变量默认值失败时只返回错误文案，不弹模态框。</summary>
+    private List<VariableDef>? ReadVariablesForAutoSave(out string? problem) =>
+        ReadVariablesCore(tolerant: false, quiet: true, out problem);
+
+    private List<VariableDef>? ReadVariablesCore(bool tolerant, bool quiet, out string? problem)
     {
+        problem = null;
         // 变量表可能还在等上一帧的重建（刚切完目标就按了确定 / 试运行）：先补上。
         EnsureTargetUiLoaded();
 
@@ -873,10 +881,13 @@ public partial class ActionEditorWindow
             {
                 if (!tolerant)
                 {
-                    ConfirmDialog.Info(this, "变量默认值",
-                        $"「{key}」的默认值填得不对：\n{error}");
-                    row.Default.Focus();
-                    row.Default.SelectAll();
+                    problem = $"「{key}」的默认值填得不对：\n{error}";
+                    if (!quiet)
+                    {
+                        ConfirmDialog.Info(this, "变量默认值", problem);
+                        row.Default.Focus();
+                        row.Default.SelectAll();
+                    }
                     return null;
                 }
 

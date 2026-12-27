@@ -45,13 +45,14 @@ internal static class ActionEditor
     /// <param name="shape">动作形态；不传就按 <see cref="ActionShapes.Of"/> 派生。
     /// 新建脚本动作时传 <see cref="ActionShape.script"/>，直接进脚本窗口并带上起始模板。</param>
     public static void Open(Window? owner, string title, ActionDto? existing, Action<ActionDto> onSaved,
-        string? resourceRoot = null, ActionShape? shape = null, bool topmost = false)
+        string? resourceRoot = null, ActionShape? shape = null, bool topmost = false,
+        Func<ActionDto, string?>? autoSave = null)
     {
         existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
 
         if ((shape ?? ActionShapes.Of(existing.Program)) == ActionShape.script)
         {
-            OpenScript(owner, title, existing, onSaved, resourceRoot, topmost);
+            OpenScript(owner, title, existing, onSaved, resourceRoot, topmost, autoSave);
             return;
         }
 
@@ -64,6 +65,7 @@ internal static class ActionEditor
             // 不强制置顶；跟随宿主（钉住面板是置顶的，编辑器也得在它上面）。没有宿主 / 宿主不置顶 => false。
             Topmost = topmost || (owner?.Topmost ?? false),
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
+            AutoSaveActionHandler = autoSave,
         };
         Features.SuperPanel.AdoptWindow(dlg);
 
@@ -75,8 +77,11 @@ internal static class ActionEditor
 
     /// <summary>脚本动作：独立窗口，写源码就是编辑动作本体（保存走同一套签名同步）。</summary>
     private static void OpenScript(Window? owner, string title, ActionDto existing,
-        Action<ActionDto> onSaved, string? resourceRoot, bool topmost = false)
+        Action<ActionDto> onSaved, string? resourceRoot, bool topmost = false,
+        Func<ActionDto, string?>? autoSave = null)
     {
+        // 脚本动作窗口的保存仍走自己的确定 / 关闭流程（源码即正文）；autoSave 预留同签名，不改变脚本窗口语义。
+        _ = autoSave;
         string? key = KeyOf(existing, resourceRoot);
         if (SingleEditor.Reveal(key)) return;
 
@@ -111,7 +116,8 @@ internal static class ActionEditor
     /// </summary>
     /// <param name="resourceRoot">覆盖素材根（草稿 / 复制来源）；不传就用这个子动作自己的 <c>files/</c>。</param>
     public static void OpenSubAction(Window? owner, string title, SubActionDef? existing,
-        Action<SubActionDef> onSaved, string? resourceRoot = null, bool topmost = false)
+        Action<SubActionDef> onSaved, string? resourceRoot = null, bool topmost = false,
+        Func<SubActionDef, string?>? autoSave = null)
     {
         string? key = string.IsNullOrWhiteSpace((existing?.Id ?? "").Trim())
             ? null
@@ -122,6 +128,7 @@ internal static class ActionEditor
         dlg.Owner = owner;
         dlg.Topmost = topmost || (owner?.Topmost ?? false);
         if (!string.IsNullOrWhiteSpace(resourceRoot)) dlg.ResourceRoot = resourceRoot;
+        dlg.AutoSaveSubActionHandler = autoSave;
         Features.SuperPanel.AdoptWindow(dlg);
 
         Track(key, dlg, () =>
@@ -135,7 +142,7 @@ internal static class ActionEditor
     /// 取消 / 已经有同一个动作的编辑器时返回 null。
     /// </summary>
     public static ActionDto? ShowModal(Window? owner, string title, ActionDto? existing,
-        string? resourceRoot = null)
+        string? resourceRoot = null, Func<ActionDto, string?>? autoSave = null)
     {
         existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
 
@@ -145,6 +152,8 @@ internal static class ActionEditor
         var dlg = new ActionEditorWindow(title, existing)
         {
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
+            AutoSaveActionHandler = autoSave,
+            ReturnResultOnAutoSave = true,
         };
 
         SingleEditor.Track(key, dlg);

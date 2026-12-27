@@ -235,15 +235,23 @@ public partial class SuperPanelWindow
     /// </summary>
     private void AddPathsTo(PanelGroupDto group, IReadOnlyList<string> paths, int? index = null)
     {
+        PanelGroupDto? target = PanelLibrary.ResolveGroup(group);
+        if (target == null)
+        {
+            ToastService.Show("目标分组已经不在了，刷新后再试", "面板", 3200, ToastKind.warning,
+                key: "panel:dropfiles");
+            return;
+        }
+
         var known = PanelDrop.ExistingPaths();
         PanelDrop.Result result = PanelDrop.Build(paths, known.Contains);
         (int added, List<string> failed) = PanelDrop.InsertWithImports(
-            result, group, index ?? group.Actions.Count);
+            result, target, index ?? target.Actions.Count);
 
         if (added > 0) RebuildAll();
 
         var parts = new List<string>();
-        if (added > 0) parts.Add($"已添加 {added} 个动作到「{group.Name}」");
+        if (added > 0) parts.Add($"已添加 {added} 个动作到「{target.Name}」");
         if (failed.Count > 0) parts.Add($"{failed.Count} 个动作文件导入失败");
         if (result.Duplicates.Count > 0) parts.Add($"{result.Duplicates.Count} 个已经在面板里");
         if (result.Missing.Count > 0) parts.Add($"{result.Missing.Count} 个找不到");

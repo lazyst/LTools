@@ -93,6 +93,18 @@ internal static class PanelLibrary
     /// <summary>按 Id 在全局 / 上下文的所有场景（含 <see cref="PanelAreaDto.Common"/>）里找分组。</summary>
     internal static PanelGroupDto? FindGroup(string? groupId) => FindGroupPlacement(groupId)?.Group;
 
+    /// <summary>
+    /// 把菜单 / 旧界面元素上捕获的分组引用解析成当前内存配置里的活对象：
+    /// 引用还在 <see cref="Current"/> 里就原样返回；配置刚被重读（<c>Current</c> 换了一份）则按 Id 找回；
+    /// 分组已经被删掉返回 null。所有「往分组里加东西」的入口在写盘前都经这里，别往旧对象上写。
+    /// </summary>
+    internal static PanelGroupDto? ResolveGroup(PanelGroupDto? group)
+    {
+        if (group == null) return null;
+        if (AllGroups().Any(g => ReferenceEquals(g, group))) return group;
+        return FindGroup(group.Id);
+    }
+
     /// <summary>落位回执：动作引用插在哪个分组 / 场景的哪个下标。</summary>
     internal sealed record TilePlacement(string GroupId, string GroupName, string Area,
         string? SceneId, string SceneName, int Index, bool Added);

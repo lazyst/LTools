@@ -377,25 +377,33 @@ public partial class SubActionLibraryView : UserControl
             : SubActionStore.ResourceRootFor(copyFilesFrom);
 
         // 非模态：子动作库页照样能操作；保存后（回调里）再落盘 + 刷新。
-        ActionEditor.OpenSubAction(Window.GetWindow(this), title, def, result =>
+        bool created = false;
+        string? Persist(SubActionDef result)
         {
             try
             {
                 SubActionStore.Save(result,
-                    createNew: def == null || string.IsNullOrWhiteSpace(def.Id),
+                    createNew: !created && (def == null || string.IsNullOrWhiteSpace(def.Id)),
                     sourceFilesDir: resourceRoot);
+                created = true;
             }
             catch (ActionException ex)
             {
-                ConfirmDialog.Info(Window.GetWindow(this), "子动作库", ex.Message);
-                return;
+                return ex.Message;
             }
 
             Reload();
 
             var saved = _rows.FirstOrDefault(r => r.Id == result.Id);
             if (saved != null) List.SelectedItem = saved;
-        }, resourceRoot);
+            return null;
+        }
+
+        ActionEditor.OpenSubAction(Window.GetWindow(this), title, def, result =>
+        {
+            if (Persist(result) is string error)
+                ConfirmDialog.Info(Window.GetWindow(this), "子动作库", error);
+        }, resourceRoot, autoSave: Persist);
     }
 
     // ============ 右键菜单 ============

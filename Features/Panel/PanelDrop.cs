@@ -142,8 +142,10 @@ internal static class PanelDrop
     public static int Insert(IReadOnlyList<ActionDto> actions, PanelGroupDto group, int index)
     {
         if (actions.Count == 0) return 0;
+        PanelGroupDto? target = PanelLibrary.ResolveGroup(group);
+        if (target == null) return 0;
 
-        int at = Math.Clamp(index, 0, group.Actions.Count);
+        int at = Math.Clamp(index, 0, target.Actions.Count);
         int added = 0;
 
         foreach (ActionDto action in actions)
@@ -159,7 +161,7 @@ internal static class PanelDrop
                 program.Icon = action.Icon ?? IconCatalog.Default;
             }
 
-            group.Actions.Insert(at + added, action.Id);
+            target.Actions.Insert(at + added, action.Id);
             added++;
         }
 
@@ -177,8 +179,10 @@ internal static class PanelDrop
         Result result, PanelGroupDto group, int index)
     {
         if (result.Imports.Count == 0) return (Insert(result.Actions, group, index), new List<string>());
+        PanelGroupDto? target = PanelLibrary.ResolveGroup(group);
+        if (target == null) return (0, new List<string>());
 
-        int at = Math.Clamp(index, 0, group.Actions.Count);
+        int at = Math.Clamp(index, 0, target.Actions.Count);
         int added = 0;
         var failed = new List<string>();
 
@@ -191,12 +195,12 @@ internal static class PanelDrop
                 continue;
             }
 
-            group.Actions.Insert(at + added, dto.Id);
+            target.Actions.Insert(at + added, dto.Id);
             added++;
         }
 
         if (added > 0) PanelLibrary.Save();
-        added += Insert(result.Actions, group, at + added);
+        added += Insert(result.Actions, target, at + added);
         return (added, failed);
     }
 

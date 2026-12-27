@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Features;
 
 namespace LTools.Views;
 
@@ -34,6 +35,9 @@ public partial class ActionEditorWindow
 
     /// <summary>已经收进 <see cref="Result"/>（点过确定，或关闭时选了保存）：之后关闭不再追问。</summary>
     private bool _saved;
+
+    /// <summary>模态打开（ShowModal）时关闭自动保存后仍要把结果交给调用方，即使已经通过回调落盘。</summary>
+    internal bool ReturnResultOnAutoSave { get; set; }
 
     /// <summary>载入完成后记基线：此刻的样子就是「没改过」。</summary>
     private void CaptureBaseline()
@@ -69,6 +73,60 @@ public partial class ActionEditorWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (_discardOnClose)
+        {
+            // 取消按钮 = 明确放弃当前编辑并关窗：不触发关闭时自动保存。
+            ForgetAutosave();
+            DropSessionFilesRoot();
+            base.OnClosing(e);
+            return;
+        }
+
+        if (_autoSaveOnLeave && CanAutoSave && !_saved)
+        {
+            if (!HasPendingAutoSave())
+            {
+                ForgetAutosave();
+                DropSessionFilesRoot();
+                base.OnClosing(e);
+                return;
+            }
+
+            if (!TryAutoSaveOnLeaveNow("关闭编辑器"))
+            {
+                // 校验失败 / 写盘失败：留在编辑器里，别把改动关掉。
+                e.Cancel = true;
+                return;
+            }
+
+            SyncCurrentTarget();
+            bool alreadyPersisted = (_actionProgram == null && _isSubAction && AutoSaveSubActionHandler != null)
+                                    || (_actionProgram != null && AutoSaveActionHandler != null);
+            if (ReturnResultOnAutoSave || !alreadyPersisted)
+            {
+                if (_actionProgram == null && _isSubAction && _subDef != null)
+                {
+                    SubResult = _subDef.Clone();
+                }
+                else if (_actionProgram != null && _draft != null)
+                {
+                    Result = new ActionDto
+                    {
+                        Id = _draft.Id,
+                        Name = _actionProgram.Name,
+                        Icon = _actionProgram.Icon,
+                        SimpleKind = _draft.SimpleKind,
+                        Program = _actionProgram.Clone(),
+                    };
+                }
+            }
+
+            _saved = true;
+            ForgetAutosave();
+            base.OnClosing(e);
+            return;
+        }
+
         if (_saved || !IsDirty())
         {
             // 没有未保存的改动（或已经保存过）：自动存盘与正式文件一致，留着只会下次多问一句。

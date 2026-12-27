@@ -231,6 +231,12 @@ public sealed class AppConfig
     public double EditorRunPanelRatio { get; set; }
 
     /// <summary>
+    /// 动作编辑器「切走自动保存」开关：开启时切换步骤 / 切走窗口 / 关闭编辑器自动保存修改，
+    /// 关闭后由用户手动保存。默认开启；只在 <c>configs/ui.json</c> 里。
+    /// </summary>
+    public bool EditorAutoSaveOnLeave { get; set; } = true;
+
+    /// <summary>
     /// 「选择应用 / 程序」最近用过的目标（exe 路径或 AUMID），最近的在前（最多 12 条）。
     /// 只影响选择器里的排序；只在 <c>configs/ui.json</c> 里。
     /// </summary>

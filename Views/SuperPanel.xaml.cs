@@ -425,16 +425,57 @@ public partial class SuperPanelWindow : Window
         return null;
     }
 
-    /// <summary>光标下的分组（分组块 / 磁贴网格的 Tag 是 group）。</summary>
+    /// <summary>
+    /// 光标下的分组（分组块 / 磁贴网格的 Tag 是 group）。
+    /// </summary>
+    /// <remarks>
+    /// 分组块与 <see cref="TileGridPanel"/> 没有背景，空白格子上 WPF 命中测试会直接穿到
+    /// <see cref="ScrollViewer"/>，只靠 <see cref="InputHitTest"/> 会把分组内空白误判成「不在任何分组」，
+    /// 随后区菜单回退到默认（第一个）分组。命中不到 Tag 时按分组块在视口里的纵向区间归属：
+    /// 从该组标题到下一组标题之前都算这一组，最后一组延伸到视口底部。
+    /// </remarks>
     private PanelGroupDto? GroupAt(Point pos)
     {
-        if (InputHitTest(pos) is not DependencyObject d) return null;
-        while (d != null)
+        if (InputHitTest(pos) is DependencyObject d)
         {
-            if (d is FrameworkElement fe && fe.Tag is PanelGroupDto g) return g;
-            d = VisualTreeHelper.GetParent(d);
+            while (d != null)
+            {
+                if (d is FrameworkElement fe && fe.Tag is PanelGroupDto g) return g;
+                d = VisualTreeHelper.GetParent(d);
+            }
         }
-        return null;
+        return GroupAtGeometry(pos);
+    }
+
+    private PanelGroupDto? GroupAtGeometry(Point pos) =>
+        GroupAtInZone(GlobalGroups, GlobalScroll, pos)
+        ?? GroupAtInZone(ContextGroups, ContextScroll, pos);
+
+    private PanelGroupDto? GroupAtInZone(StackPanel host, ScrollViewer scroll, Point pos)
+    {
+        if (!scroll.IsVisible || scroll.ActualWidth <= 0 || scroll.ActualHeight <= 0) return null;
+
+        Point origin = scroll.TranslatePoint(new Point(0, 0), this);
+        var viewport = new Rect(origin, new Size(scroll.ActualWidth, scroll.ActualHeight));
+        if (!viewport.Contains(pos)) return null;
+
+        var blocks = new List<(PanelGroupDto Group, double Top)>();
+        foreach (FrameworkElement block in host.Children.OfType<FrameworkElement>())
+        {
+            if (block.Tag is not PanelGroupDto g || !block.IsVisible) continue;
+            double top = block.TranslatePoint(new Point(0, 0), this).Y;
+            blocks.Add((g, top));
+        }
+        if (blocks.Count == 0) return null;
+
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            double top = blocks[i].Top;
+            double end = i + 1 < blocks.Count ? blocks[i + 1].Top : viewport.Bottom;
+            if (pos.Y >= top - 0.5 && pos.Y < end) return blocks[i].Group;
+        }
+
+        return pos.Y < blocks[0].Top ? blocks[0].Group : blocks[^1].Group;
     }
 
     // ============ 未配置提示 ============

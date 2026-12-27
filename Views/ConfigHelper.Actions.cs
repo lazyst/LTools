@@ -278,19 +278,26 @@ public partial class ConfigHelperWindow
 
     private void NewAction_Click(object sender, RoutedEventArgs e)
     {
-        ActionEditor.Open(this, "新建组合动作", null, dto =>
+        string? Persist(ActionDto dto)
         {
-            if (!ActionWrites.Add(dto, out string? addError))
-            {
-                ConfirmDialog.Info(this, "新建组合动作", addError);
-                return;
-            }
+            bool exists = ActionRegistry.FindById(dto.Id) != null;
+            string? error;
+            bool ok = exists ? ActionWrites.Update(dto, out error) : ActionWrites.Add(dto, out error);
+            if (!ok) return error ?? "动作没能保存";
+
+            ConfigStore.NotifyChanged();
             PopulateActions();
             // 选中新动作
             for (int i = 0; i < _actionRows.Count; i++)
                 if (_actionRows[i].Id == dto.Id) { ActionList.SelectedIndex = i; break; }
             ActionListChanged();
-        });
+            return null;
+        }
+
+        ActionEditor.Open(this, "新建组合动作", null, dto =>
+        {
+            if (Persist(dto) is string addError) ConfirmDialog.Info(this, "新建组合动作", addError);
+        }, autoSave: Persist);
     }
 
     /// <summary>「导入动作…」：动作管理页只进动作库，不自动挂到面板分组。</summary>

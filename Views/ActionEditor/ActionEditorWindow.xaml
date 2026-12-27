@@ -1420,17 +1420,31 @@
         <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,8">
             <Grid>
-                <TextBlock Text="双击步骤编辑 · 右键更多操作 · 从左侧拖到任意行之间插入"
-                           VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="双击步骤编辑 · 右键更多操作 · 从左侧拖到任意行之间插入"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           FontSize="{StaticResource FontSizeHint}"
                            Foreground="{StaticResource HintTextBrush}"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <CheckBox x:Name="AutoSaveOnLeaveBox" Content="切走自动保存"
+                              VerticalAlignment="Center" Margin="12,0,0,0"
+                              AutomationProperties.Name="切走自动保存"
+                              ToolTip="开启后：切换步骤、离开编辑器窗口或关闭编辑器时自动保存当前修改；关闭后：由「确定」或步骤「保存」手动保存。此设置会记住。"
+                              Checked="AutoSaveOnLeave_Changed" Unchecked="AutoSaveOnLeave_Changed"/>
+                    <TextBlock x:Name="AutoSaveResultText" VerticalAlignment="Center"
+                               Margin="10,0,0,0" MaxWidth="190" TextTrimming="CharacterEllipsis"
+                               FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource HintTextBrush}" Visibility="Collapsed"/>
                     <Button Style="{StaticResource BtnGhost}" Content="校验" Width="80" MinHeight="32"
-                            Margin="0,0,8,0" Click="Validate_Click"
+                            Margin="12,0,8,0" Click="Validate_Click"
                             ToolTip="按与 AI 草稿相同的规则静态检查变量 / 参数 / 引用"/>
-                    <Button Style="{StaticResource BtnGhost}" Content="取消" IsCancel="True"
-                            Width="92" MinHeight="32" Margin="0,0,8,0" Click="Cancel_Click"/>
-                    <Button Style="{StaticResource BtnPrimary}" Content="确定" IsDefault="True"
-                            Width="92" MinHeight="32" Click="Ok_Click"/>
+                    <Button x:Name="CancelButton" Style="{StaticResource BtnGhost}" Content="取消"
+                            IsCancel="True" Width="92" MinHeight="32" Margin="0,0,8,0" Click="Cancel_Click"/>
+                    <Button x:Name="ConfirmButton" Style="{StaticResource BtnPrimary}" Content="确定"
+                            IsDefault="True" Width="92" MinHeight="32" Click="Ok_Click"/>
                 </StackPanel>
             </Grid>
         </Border>

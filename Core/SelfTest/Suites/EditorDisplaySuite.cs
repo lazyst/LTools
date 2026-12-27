@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Views;
 
@@ -23,6 +26,7 @@ internal static class EditorDisplaySuite
         cases.Add(new("editorDisplay", "试运行面板：高度默认 220，拖动夹在 140–460", RunPanelHeight));
         cases.Add(new("editorDisplay", "试运行面板：高度写进 ui.json", RunPanelHeightPersist));
         cases.Add(new("editorDisplay", "左右栏收起状态写进 ui.json", PaneCollapsePersist));
+        cases.Add(new("editorDisplay", "切走自动保存开关：默认开启、写进 ui.json 可往返", AutoSaveOnLeavePersist));
         cases.Add(new("editorDisplay", "动作 / 子动作名称：空白拦保存，文案区分两者", ActionNameValidation));
     }
 
@@ -137,6 +141,35 @@ internal static class EditorDisplaySuite
         var empty = new Config.UiStateFile();
         Check.False(empty.EditorLeftCollapsed, "ui.json 缺字段时左栏默认展开");
         Check.False(empty.EditorRightCollapsed, "ui.json 缺字段时右栏默认展开");
+    }
+
+    private static void AutoSaveOnLeavePersist()
+    {
+        Check.True(new AppConfig().EditorAutoSaveOnLeave, "配置默认开启切走自动保存");
+        Check.True(new UiStateFile().EditorAutoSaveOnLeave, "ui.json 缺字段默认开启切走自动保存");
+        Check.True(ConfigBundle.ToUi(new AppConfig()).EditorAutoSaveOnLeave,
+            "ToUi 默认带着开启状态（别被别的界面写入冲掉）");
+        Check.False(ConfigBundle.ToUi(new AppConfig { EditorAutoSaveOnLeave = false }).EditorAutoSaveOnLeave,
+            "ToUi 透传关闭状态");
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest-editor-autosave-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        try
+        {
+            Check.True(UiStore.Read(anchor).EditorAutoSaveOnLeave, "缺 ui.json 时读出来默认开启");
+            UiStore.Modify(anchor, ui => ui.EditorAutoSaveOnLeave = false);
+            Check.False(UiStore.Read(anchor).EditorAutoSaveOnLeave, "关闭开关写入 ui.json 后读回 false");
+            string uiPath = Path.Combine(root, "configs", "ui.json");
+            Check.True(File.Exists(uiPath) && File.ReadAllText(uiPath).Contains("\"EditorAutoSaveOnLeave\": false", StringComparison.Ordinal),
+                "ui.json 落盘字段为 false");
+            UiStore.Modify(anchor, ui => ui.EditorAutoSaveOnLeave = true);
+            Check.True(UiStore.Read(anchor).EditorAutoSaveOnLeave, "重新开启写入 ui.json 后读回 true");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch { /* 临时目录清理失败不影响断言 */ }
+        }
     }
 
     private static void ActionNameValidation()

@@ -93,6 +93,15 @@ internal static class Program
             }
             group.Actions.Clear();
             group.Actions.AddRange(ids);
+
+            // 第二个（非默认）分组：右键它空白处新建动作必须落到它自己，不能回退到默认（第一个）分组。
+            var secondGroup = new PanelGroupDto
+            {
+                Id = "g-right-click-second",
+                Name = "第二组",
+                Actions = new List<string> { ids[0] },
+            };
+            config.Global.Scenes[0].Groups.Add(secondGroup);
             Call(panels, "Save");
 
             // ---- ② 开面板 ----
@@ -734,6 +743,91 @@ internal static class Program
                         created.Program is { Steps.Count: 1 } && created.Program.Steps[0].Unit == "file.openFile");
                     string actionFile = Path.Combine(root, "actions", created.Id, "action.json");
                     Check("⑩ 动作落盘（actions/<id>/action.json）", File.Exists(actionFile), actionFile);
+                }
+            }
+
+            // ⑩b 非默认分组空白处右键新建动作：按几何归属该分组，新动作进它、默认组不新增（回归 2026-12-27）
+            {
+                panelType.GetMethod("ShowActionsPage", Any)!.Invoke(panel, null);
+                Pump(panel, 220);
+                panel.Activate();
+                Pump(panel, 80);
+
+                var rightClickGlobalHost = (StackPanel)panel.FindName("GlobalGroups")!;
+                StackPanel? secondBlock = rightClickGlobalHost.Children.OfType<StackPanel>()
+                    .FirstOrDefault(b => (b.Tag as PanelGroupDto)?.Id == secondGroup.Id);
+                TileGridPanel? secondGrid = secondBlock?.Children.OfType<TileGridPanel>().FirstOrDefault();
+                Check("⑩b 第二个分组已渲染出网格", secondGrid != null && secondGrid.ActualWidth > 100,
+                    secondGrid == null ? "没找到第二个分组网格" : $"{secondGrid.ActualWidth:F0}x{secondGrid.ActualHeight:F0}");
+                if (secondGrid != null)
+                {
+                    // 选网格右侧空白（只有一个磁贴，右侧大片空白没有背景，旧 InputHitTest 会穿透到 ScrollViewer）。
+                    Point local = new(secondGrid.ActualWidth - 16, Math.Min(28, secondGrid.ActualHeight / 2));
+                    Point inPanel = secondGrid.TranslatePoint(local, panel);
+                    object? hit = panelType.GetMethod("GroupAt", Any)!.Invoke(panel, new object[] { inPanel });
+                    Check("⑩b 分组空白处 GroupAt 返回该分组（不是 null / 默认组）",
+                        hit is PanelGroupDto resolved && resolved.Id == secondGroup.Id,
+                        hit is PanelGroupDto g ? g.Id : "null");
+
+                    int defaultBefore = group.Actions.Count;
+                    int secondBefore = secondGroup.Actions.Count;
+                    Point screen = panel.PointToScreen(inPanel);
+                    RClick(screen);
+                    Pump(panel, 320);
+                    var zoneMenu = (ContextMenu?)panelType.GetField("_openMenu", Any)!.GetValue(panel);
+                    Check("⑩b 第二组空白处右键弹出区菜单", zoneMenu is { IsOpen: true });
+                    if (zoneMenu is { IsOpen: true })
+                    {
+                        var newActionItem = zoneMenu.Items.OfType<MenuItem>()
+                            .FirstOrDefault(m => m.Header as string == "新建组合动作");
+                        Check("⑩b 区菜单有「新建组合动作」", newActionItem != null);
+                        newActionItem?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        Pump(panel, 350);
+
+                        Type editorType = Lt.GetType("LTools.Views.ActionEditorWindow", true)!;
+                        Window? editor = null;
+                        for (int i = 0; i < 40 && editor == null; i++)
+                        {
+                            editor = Application.Current.Windows.OfType<Window>()
+                                .FirstOrDefault(w => w.GetType() == editorType && w.IsVisible);
+                            if (editor == null) Pump(panel, 50);
+                        }
+                        Check("⑩b 点新建后打开动作编辑器", editor != null);
+                        if (editor != null)
+                        {
+                            var nameBox = (TextBox)editorType.GetField("NameBox", Any)!.GetValue(editor)!;
+                            nameBox.Text = "第二组右键新建";
+                            editor.UpdateLayout();
+                            editorType.GetMethod("Ok_Click", Any)!.Invoke(editor, new object[] { editor, new RoutedEventArgs() });
+                            Pump(panel, 380);
+                        }
+
+                        Type actionRegistryType = Lt.GetType("LTools.Features.ActionRegistry", true)!;
+                        var allActions = ((System.Collections.IEnumerable)actionRegistryType
+                                .GetProperty("All", Any)!.GetValue(null)!)
+                            .Cast<ActionDto>().ToList();
+                        ActionDto? created = allActions.FirstOrDefault(a => a.Name == "第二组右键新建");
+                        Check("⑩b 新动作进了第二个分组", created != null && secondGroup.Actions.Contains(created.Id),
+                            created == null ? "动作没建出来" : $"second={secondGroup.Actions.Count}");
+                        Check("⑩b 默认分组没有新增动作", group.Actions.Count == defaultBefore
+                            && (created == null || !group.Actions.Contains(created.Id)),
+                            $"before={defaultBefore} after={group.Actions.Count}");
+                        Check("⑩b 第二组只多了一个引用", secondGroup.Actions.Count == secondBefore + 1);
+
+                        if (created != null)
+                        {
+                            PanelConfig? diskPanel = AppConfig.Load(configPath).Panel;
+                            PanelGroupDto? diskSecond = diskPanel?.Global.Scenes
+                                .SelectMany(s => s.Groups)
+                                .FirstOrDefault(g => g.Id == secondGroup.Id);
+                            PanelGroupDto? diskDefault = diskPanel?.Global.Scenes
+                                .SelectMany(s => s.Groups)
+                                .FirstOrDefault(g => g.Id == group.Id);
+                            Check("⑩b 落盘后新动作在第二组、不在默认组",
+                                diskSecond?.Actions.Contains(created.Id) == true
+                                && diskDefault?.Actions.Contains(created.Id) != true);
+                        }
+                    }
                 }
             }
             // ---- ⑪ 未配置提示：宿主里的面板（_preview 恒为 true）也必须显示 ----

@@ -34,6 +34,13 @@ public partial class StepFormView
         OkButton.ToolTip = "保存这一步，右栏保持打开（Ctrl+Enter 同样）";
     }
 
+    /// <summary>宿主代表单保存成功（切走自动保存）后收掉「● 未保存」并给保存回执。</summary>
+    internal void MarkSavedByHost() => MarkSaved();
+
+    /// <summary>当前表单底部显示的错误文案（没有错误返回空串）。</summary>
+    internal string ProblemMessage =>
+        ProblemText.Visibility == System.Windows.Visibility.Visible ? ProblemText.Text ?? "" : "";
+
     /// <summary>保存成功：把「有改动」清掉，标题右侧标「✓ 已保存」，按钮短暂变绿回执。</summary>
     private void MarkSaved()
     {
