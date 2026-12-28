@@ -1,7 +1,9 @@
+using System;
 using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Input;
 using LTools.Features;
+using LTools.Features.CapturePro;
 using LTools.Views.Controls;
 
 namespace LTools.Core.SelfTest;
@@ -19,6 +21,7 @@ internal static class UiPolishSuite
         cases.Add(new("uiPolish", "menu builder items", MenuBuildItems));
         cases.Add(new("uiPolish", "edit context menu shape", EditMenuShape));
         cases.Add(new("uiPolish", "long text input max height", LongTextHeight));
+        cases.Add(new("uiPolish", "navigation token WCAG contrast", NavContrast));
     }
 
     private static void LongTextHeight()
@@ -169,6 +172,49 @@ internal static class UiPolishSuite
         MenuBuild.Separator(host);
         Check.Equal(1, host.Items.Count, "separator appended");
         Check.True(host.Items[0] is Separator, "separator type");
+    }
+
+    private static void NavContrast()
+    {
+        // 纯逻辑：只验证 hex 解析与 WCAG 2.x 对比度公式，不加载窗口 / 主题资源。
+        // 主题里实际资源值由 tests/CaptureOverlaySmoke 的 nav 段对窗口资源断言。
+        static Rgb Parse(string hex)
+        {
+            string value = hex.Trim().TrimStart('#');
+            return new Rgb(Convert.ToByte(value[..2], 16), Convert.ToByte(value.Substring(2, 2), 16),
+                Convert.ToByte(value.Substring(4, 2), 16));
+        }
+
+        static double Contrast(string foreground, string background)
+        {
+            double a = OcrContrast.RelativeLuminance(Parse(foreground));
+            double b = OcrContrast.RelativeLuminance(Parse(background));
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+
+        static void Near(double expected, double actual, string what) =>
+            Check.True(Math.Abs(expected - actual) < 0.01,
+                $"{what}（期望 {expected:F2}，实际 {actual:F2}）");
+
+        Near(9.53, Contrast("#374151", "#F4F6FA"), "NavText on SurfaceAlt");
+        Near(9.27, Contrast("#374151", "#F0F3F9"), "NavText on NavHoverBg");
+        Near(6.98, Contrast("#4B5563", "#F4F6FA"), "NavSubText on SurfaceAlt");
+        Near(6.80, Contrast("#4B5563", "#F0F3F9"), "NavSubText on NavHoverBg");
+        Near(6.49, Contrast("#2A44CC", "#EAEEFE"), "NavSelectedText on NavSelectedBg");
+        Near(5.89, Contrast("#556070", "#F4F6FA"), "NavChevron on SurfaceAlt");
+        Near(5.74, Contrast("#556070", "#F0F3F9"), "NavChevron on NavHoverBg");
+        Near(5.51, Contrast("#556070", "#EAEEFE"), "NavChevron on NavSelectedBg");
+
+        Check.True(Contrast("#374151", "#F4F6FA") >= 4.5, "NavText ≥ 4.5");
+        Check.True(Contrast("#4B5563", "#F4F6FA") >= 4.5, "NavSubText ≥ 4.5");
+        Check.True(Contrast("#2A44CC", "#EAEEFE") >= 4.5, "NavSelectedText ≥ 4.5");
+        Check.True(Contrast("#556070", "#EAEEFE") >= 4.5, "NavChevron ≥ 4.5");
+
+        // 旧值对照：全局 SecondaryText 与导航选中 PrimaryBrush 均低于 4.5（所以不能复给侧栏用）。
+        Near(4.47, Contrast("#6B7280", "#F4F6FA"), "old SecondaryText on SurfaceAlt");
+        Near(3.74, Contrast("#4D6BFE", "#EAEEFE"), "old Primary on NavSelectedBg");
+        Check.True(Contrast("#6B7280", "#F4F6FA") < 4.5, "old SecondaryText fails 4.5 on sidebar");
+        Check.True(Contrast("#4D6BFE", "#EAEEFE") < 4.5, "old Primary fails 4.5 on selected bg");
     }
 
     private static void EditMenuShape()

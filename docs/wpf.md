@@ -138,8 +138,13 @@
 - **`PrimaryBrush` 不当深色墨水**：ToolTip 是白底黑字（`SurfaceBrush` 底 + `TextBrush` 字 + 1px
   `BorderBrush` 描边、`CornerSm` 圆角，不加箭头 / 深色底 / 渐变，深色窗口上也读得清）；代码高亮的
   `Keyword` / `Tag` 也是正文墨色（全蓝会糊成一片）；深色底上的品牌强调用 `AccentOnDarkBrush`（`#7C93FF`）。
-- 选中 / 导航统一「浅主色底 + 主色字」：选中底 `#EAEEFE`（`SelectedBg` / `NavSelectedBg` / `PrimarySoft`），
-  导航文字用 `PrimaryBrush`。别用灰底黑字，也别把选中铺成实心蓝块。
+- 选中 / 导航统一「浅主色底 + 深主色字」：选中底 `#EAEEFE`（`SelectedBg` / `NavSelectedBg` / `PrimarySoft`），
+  导航选中文字用 `NavSelectedTextBrush`（`#2A44CC`，与 `PrimaryInkColor` 同值），不用 `PrimaryBrush`
+  （`#4D6BFE` 压浅主色底仅 3.74:1）。别用灰底黑字，也别把选中铺成实心蓝块。
+- 左侧导航有独立语义色，不动全局 `SecondaryTextBrush` / `HintTextBrush` / `PrimaryBrush`：一级文字
+  `NavTextBrush`（`#374151`）、二级子项 `NavSubTextBrush`（`#4B5563`）、选中文字 `NavSelectedTextBrush`
+  （`#2A44CC`）、可展开箭头 `NavChevronBrush`（`#556070`）；均对侧栏底 / 悬停底 / 选中底 ≥ 4.5:1。
+  设置左栏 `NavRow` / `SubNavRow` 与共用 `NavRow`（采集历史 / 贴图管理左栏）的选中态都遵守这套字色。
 - **轻提示一律白底深色字**：`ToastService`（角落提示卡片）与 `TrayService.Notify`（跟随鼠标的提示）
   共用主题的 `TipCard` / `TipTitle` / `TipBody`（`SurfaceBrush` 底 + `TextBrush` 字 + 1px `BorderBrush`
   描边 + `CornerLg` 圆角 + 克制阴影，字号 13）。语义色只落在左侧 4px 色条 / 图标 / 1px 细边这类小面积上，
@@ -214,6 +219,9 @@
   把列表顶下去**（最后一项只露半截时鼠标一上去就跳一格），键盘 ↑↓ / Page / Home / End 仍放行；
   关闭状态下滚轮转交外层 `ScrollViewer`（已注册 `SmoothScroll` 时走 `Nudge`，同样平滑）。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
+- 可展开 / 折叠箭头统一用 `NavChevronGeometry`（10×5 V）+ `Path` 描边 1.6、圆头圆角、`NavChevronBrush`：
+  自然方向向下 = 展开（0°），折叠转 -90° 向右。设置左栏父项、隐式 `Expander` 折叠头、动作编辑器分类标题
+  共用这一份；不再用 9px MDL2 `\uE76C` 浅灰字形，也别改 `ChevronDownGeometry`。
 - **动作图标统一走 `Views/Controls/ActionIconView`**（`IconRef` = `ActionIconRef(Key, TargetKind, Target)` + 继承的 `Foreground`）：普通键由 `ActionIconResolver` 按 `ActionIconView.Weight` 取 `Themes/ActionIcons.xaml`（Bold）或 `Themes/ActionIconsRegular.xaml`（Regular）的冻结 `StreamGeometry`（256 网格、Nonzero），按控件方形尺寸等比居中绘制；`Weight` 默认 Bold，Regular 缺资源 / 缺键时回退 Bold，再回退 `app`；空值 / 未知键 / 裸 `target` 回退 `app`。`custom:<sha16>` 经 `Views/CustomIconCache` 加载 `icons/` 里的规范化 PNG（按路径 + mtime + 大小缓存冻结位图，缺失 / 坏图不缓存并回退内置：简单动作回退其种类内置键，其余回退 `app`），位图原色绘制不随 `Foreground` 染色。目标类简单动作的 `"target"` 先画回退矢量，控件 `Loaded && IsVisible` 后向 `AppIcons` 请求 shell 位图（`ShellIconCache` 256px，`IShellItemImageFactory` 优先、失败回退 `SHGetFileInfo`；后台 STA 串行队列 + 冻结位图 + 按路径 / 类型 / mtime+size 内存缓存 + 负缓存），缓存命中同步显示；目标缺失 / 提取失败标 `TargetMissing` 并触发 `TargetStateChanged`。所有渲染点（面板磁贴常规 / 紧凑、悬浮、暂存区卡片与设置、动作池、公共子动作库、托盘菜单、配置辅助、截图浮条、动作编辑器 / 分类导航等）都传 `IconRef` 带出目标上下文。`IconCatalog` 管 60 个键名 / 中文标签；`GetGlyph` / `TryGet` / `GlyphFont` 的 Fluent 优先字形只留给动作单元工具箱与 12px 菜单。动作图标尺寸与槽位（`Views/Controls/IconSlot` / `IconMetrics` 收口，列表 / 行内 / 卡片一律 Regular）：
 面板磁贴 32（44×44 透明槽，与 Windows 11 开始菜单固定应用同档）、紧凑 15（Bold，26×26 透明槽）、面板管理磁贴 32（44×44 透明槽，不再 30 底框 / Bold17）、
 场景行与通用行 12（18×18 透明槽；通用行保留 MDL2 info 12）、暂存卡 18（24×24 透明槽）、
@@ -333,6 +341,9 @@
 - 叶名要能区分：除各组默认页的「常规 / 设置」外，同名叶会让人在左栏与搜索里分不清（「键鼠回放」就踩过，
   热键那项已按字段改成「录制与停止热键」）；重名守卫在 `SettingsNavSuite`。
 - 页面 tag 是 `ui.json` 的 `LastNavPage`，改名时别动（「连接 · 浏览器连接」仍用 `browser`）。
+- 左栏一级项 `NavRow`（14、Medium）/ 子项 `SubNavRow`（13、行高 32）的默认 / 悬停 / 选中文字用导航专用色
+  （见 §4.1），聚焦框 `SubtleFocusVisual`，禁用 `Opacity 0.5`；选中保留浅主色底 + `NavSelectedTextBrush`
+  + SemiBold，子项另有 3px 主色竖条。
 - 记住上次子页 / 展开状态（`ui.json`）；启动时当前页所在分组一定展开。
 - 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
   Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。

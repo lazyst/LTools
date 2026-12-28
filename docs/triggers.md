@@ -50,6 +50,7 @@
 
 - 总开关默认关。
 - 紧急禁用 = 数据根 `disable-auto-trigger.txt` 存在（空文件即可）+ 托盘菜单同源切换；每次投递前检查。它是**本机临时标记**，不在备份白名单（见 [storage.md](storage.md)），导入备份不会把它带过来或带走。
+- 触发规则里的 `ActionRef` 属于备份项「配置与动作」（`configs/triggers.json`）：随 `core` 一起导出导入；导出 / 导入校验会拒绝指向不存在动作 Id 的规则（内置功能引用与空 `ActionRef` 放行）。
 - 动作引用在 `AutomationRunner.IsRunning` 时丢弃并记 warning；内置功能不受该锁。
 - **常驻动作只能由「启动后」触发**：事件 / 定时在运行时被 `RunCoordinator` 拒绝并记日志，
   触发器编辑保存时也会提示。这样开机能把常驻拉起来，又不会在用户停掉后被事件反复拉起、或叠出多份常驻。

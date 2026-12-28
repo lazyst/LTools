@@ -28,9 +28,15 @@
     <Color x:Key="PressedBgColor">#E9EDF3</Color>
     <Color x:Key="SelectedBgColor">#EEF1FE</Color>
     <!-- 设置左栏导航：侧栏底色是 SurfaceAlt(#F4F6FA)，悬停 / 选中必须比它更深才看得见。
-         选中用「浅主色底 + 主色字」（DeepSeek 左栏同款），别套全局 Hover / Selected。 -->
+         选中用「浅主色底 + 深主色字」（DeepSeek 左栏同款），别套全局 Hover / Selected。
+         导航专用文字 / 箭头色只给侧栏与折叠头用，不动全局 SecondaryText / HintText。 -->
     <Color x:Key="NavHoverBgColor">#F0F3F9</Color>
     <Color x:Key="NavSelectedBgColor">#EAEEFE</Color>
+    <Color x:Key="NavTextColor">#374151</Color>
+    <Color x:Key="NavSubTextColor">#4B5563</Color>
+    <!-- 与 PrimaryInkColor 同值：浅主色底上的深墨色，对比度 ≥ 4.5 -->
+    <Color x:Key="NavSelectedTextColor">#2A44CC</Color>
+    <Color x:Key="NavChevronColor">#556070</Color>
 
     <!-- 主操作：DeepSeek 靛蓝。悬停是变深，不是变亮。 -->
     <Color x:Key="PrimaryColor">#4D6BFE</Color>
@@ -98,6 +104,10 @@
     <SolidColorBrush x:Key="SelectedBgBrush" Color="{StaticResource SelectedBgColor}"/>
     <SolidColorBrush x:Key="NavHoverBgBrush" Color="{StaticResource NavHoverBgColor}"/>
     <SolidColorBrush x:Key="NavSelectedBgBrush" Color="{StaticResource NavSelectedBgColor}"/>
+    <SolidColorBrush x:Key="NavTextBrush" Color="{StaticResource NavTextColor}"/>
+    <SolidColorBrush x:Key="NavSubTextBrush" Color="{StaticResource NavSubTextColor}"/>
+    <SolidColorBrush x:Key="NavSelectedTextBrush" Color="{StaticResource NavSelectedTextColor}"/>
+    <SolidColorBrush x:Key="NavChevronBrush" Color="{StaticResource NavChevronColor}"/>
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource PrimaryColor}"/>
     <SolidColorBrush x:Key="PrimaryHoverBrush" Color="{StaticResource PrimaryHoverColor}"/>
     <SolidColorBrush x:Key="PrimaryActiveBrush" Color="{StaticResource PrimaryActiveColor}"/>
@@ -165,6 +175,11 @@
          输出行的「换成已有变量」三处都用它。别再写 Content="▾"——正文里的那个字符
          在 UI 字体下又小又偏，和框里的箭头也不像一家人。描边跟随各处的前景色。 -->
     <Geometry x:Key="ChevronDownGeometry">M 0,0 L 4,4 L 8,0</Geometry>
+
+    <!-- 导航 / 折叠头折线箭头（10×5 的 V）：设置左栏父项、Expander 折叠头、
+         动作编辑器分类标题共用。自然方向向下 = 展开，折叠转 -90° 向右。
+         与下拉折线 ChevronDownGeometry 分开：那个只给下拉框，保持原粗细。 -->
+    <Geometry x:Key="NavChevronGeometry">M 0,0 L 5,5 L 10,0</Geometry>
 
     <!-- 细线分隔 -->
     <Style x:Key="Divider" TargetType="Border">
@@ -903,15 +918,18 @@
                                     <Border x:Name="hb" Background="Transparent" Padding="6,3"
                                             CornerRadius="{StaticResource CornerSm}">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock x:Name="chev" Text="&#xE76C;"
-                                                       FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                                       VerticalAlignment="Center" Margin="0,1,7,0"
-                                                       RenderTransformOrigin="0.5,0.5"
-                                                       Foreground="{StaticResource HintTextBrush}">
-                                                <TextBlock.RenderTransform>
-                                                    <RotateTransform Angle="0"/>
-                                                </TextBlock.RenderTransform>
-                                            </TextBlock>
+                                            <Path x:Name="chev"
+                                                  Data="{StaticResource NavChevronGeometry}"
+                                                  Width="10" Height="5" Stretch="None"
+                                                  Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  VerticalAlignment="Center" Margin="0,1,7,0"
+                                                  RenderTransformOrigin="0.5,0.5">
+                                                <Path.RenderTransform>
+                                                    <RotateTransform Angle="-90"/>
+                                                </Path.RenderTransform>
+                                            </Path>
                                             <ContentPresenter ContentSource="Content" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Border>
@@ -922,7 +940,7 @@
                                         <Trigger Property="IsChecked" Value="True">
                                             <Setter TargetName="chev" Property="RenderTransform">
                                                 <Setter.Value>
-                                                    <RotateTransform Angle="90"/>
+                                                    <RotateTransform Angle="0"/>
                                                 </Setter.Value>
                                             </Setter>
                                         </Trigger>
@@ -1756,7 +1774,7 @@
         </Setter>
     </Style>
 
-    <!-- 左栏一行（分类 / 来源 / 分组）：整行可点，悬停浅灰，选中（Tag=Selected）浅主色底 + 主色字 -->
+    <!-- 左栏一行（分类 / 来源 / 分组）：整行可点，悬停浅灰，选中（Tag=Selected）浅主色底 + 深主色字 -->
     <Style x:Key="NavRow" TargetType="Button">
         <Setter Property="Height" Value="28"/>
         <Setter Property="MinWidth" Value="0"/>
@@ -1787,7 +1805,7 @@
                         <Trigger Property="Tag" Value="Selected">
                             <Setter TargetName="Bd" Property="Background"
                                     Value="{StaticResource NavSelectedBgBrush}"/>
-                            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                            <Setter Property="Foreground" Value="{StaticResource NavSelectedTextBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                     </ControlTemplate.Triggers>

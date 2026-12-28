@@ -18,18 +18,18 @@ using LTools.Features.UserUi;
 namespace LTools.Core;
 
 /// <summary>
-/// 配置备份（导出 / 导入 .ltbak）：一个 zip 同时打包 <c>configs/</c>（分域配置）+ 动作目录 <c>actions/</c>
-/// （动作体与它自己的模板图）+ <c>subactions/</c> + <c>resources/</c> + <c>速记/</c> + <c>guides/</c> +
-/// <c>staging/</c> + <c>state/</c> + <c>captures/</c> + <c>pins/</c> + <c>icons/</c>，以及只含偏好字段的
-/// <c>ai/mcp.json</c> 与 <c>api/api.json</c>（令牌 / 审计 / 知识包不进包，导入时保留本机令牌与本地文件）。
-/// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
-/// 也只声明实际打进包里的域；<c>cache/</c>、<c>logs/</c>、<c>trash/</c>、<c>share/</c> 这类运行数据永远不进备份。
-/// 导入为整体替换（仅替换备份包含的项），先将所有新目录复制到同卷临时目录并校验，再逐个原子换入；
-/// 旧数据按次归组移入 <c>backups/import/时间戳-短id/</c>，任一步失败按反序回滚；成功后每组只保留最近 3 组。
-/// 导入后清掉进程内状态缓存（参数记忆 / 跨动作状态 / 运行与触发历史 / 贴图前后序），并通知宿主刷新资产窗口。
-/// 导入前由 <see cref="Inspect"/> 扫描可执行文件并列出引用 <c>resources</c> 的动作，
-/// 交给调用方弹警告——导入备份等于可能以管理员权限运行外来脚本。
-/// 另有 <see cref="ExportAction"/>：只打包一个动作目录（<c>.ltact</c>）。
+/// 完整备份（导出 / 导入 .ltbak）：按 <see cref="BackupCatalog"/> 的 9 个自包含项目打包，
+/// 每项单独导出、单独导入都能工作（配置与动作包含动作 / 子动作 / 自定义图标 / 资源目录 / 草稿与
+/// 界面状态、热键、面板、触发、动作组的引用闭环；其它项各自独立）。
+/// manifest v2 只声明实际打包的项目（<c>items: [{ id, version }]</c>），zip 里出现任何未声明条目、
+/// v1 旧包、未知 / 重复 / 空项目都明确拒绝。
+/// <para>
+/// 单动作 / 动作组包（<c>.ltact</c> / <c>.ltag</c>）仍用独立的 <see cref="Manifest"/>（带 <c>includes</c>）。
+/// </para>
+/// 导入只替换包内声明的项：目录项整目录原子换入；<c>configs/</c> 按域文件部分合并（包内声明文件替换，
+/// 本机未声明的域文件原样保留）；<c>state/</c> 保留本机 <c>worker.token</c>；<c>ai</c> / <c>api</c> 合并本机令牌并保留
+/// 知识包 / 审计。被替换的旧数据按组移入 <c>backups/import/时间戳-短id/</c>，任一步失败反序回滚；
+/// 成功后每组只保留最近 3 组。
 /// 所有方法同步执行且阻塞，调用方应放在后台线程。
 /// </summary>
 internal static partial class BackupService
@@ -49,7 +49,7 @@ internal static partial class BackupService
     private const string FormatId = "ltools-backup";
     private const string ActionFormatId = "ltools-action";
     internal const string ActionGroupFormatId = "ltools-action-group";
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
     private const string ImportBackupMetaFile = "info.json";
     private const int ImportBackupsToKeep = 3;
 
@@ -131,6 +131,16 @@ internal static partial class BackupService
         public List<ActionGroupPackageActionEntry>? Actions { get; set; }
     }
 
+    /// <summary>完整备份 v2 的 manifest（独立于单动作 / 动作组的 <see cref="Manifest"/>）。</summary>
+    private sealed class FullBackupManifest
+    {
+        public string Format { get; set; } = "";
+        public int FormatVersion { get; set; }
+        public string AppVersion { get; set; } = "";
+        public string CreatedAt { get; set; } = "";
+        public List<BackupItemEntry> Items { get; set; } = new();
+    }
+
     /// <summary>动作组 manifest 里的一条动作条目：包内目录 key、角色与显示名。</summary>
     private sealed class ActionGroupPackageActionEntry
     {
@@ -153,23 +163,30 @@ internal static partial class BackupService
     /// <summary>解压后包里的一个公共子动作依赖：清单声明 + 定义 + 它的素材目录。</summary>
     private sealed record PackagedDependency(ActionDependency Declared, SubActionDef Def, string FilesDir);
 
-    /// <summary>
-    /// 一个备份域 = 数据根下一个目录：manifest 键、zip 内目录名、源目录。
-    /// </summary>
-    /// <remarks>
-    /// <b>目录白名单</b>：能进备份的目录只来自这张表（见 <see cref="BuildPlan"/>），
-    /// 新增一类要备份的目录就在这里加一行——导出、体积估算、manifest 声明自动跟上，
-    /// 不需要再改三处。表里没列的目录（<c>cache/</c>、<c>logs/</c>、<c>share/</c>…）永远不进备份；
-    /// <c>ai/</c> 与 <c>api/</c> 只导出整理过的偏好字段（<c>mcp.json</c> / <c>api.json</c>），
-    /// 令牌、审计、知识包与日志不随域目录整份打包。
-    /// </remarks>
-    private sealed record BackupDomain(string Key, string Entry, string Dir);
-
-    /// <summary>一次导出要打包的东西（配置单独处理：旧布局是单文件，新布局是 <c>configs/</c>）。</summary>
-    private sealed class ExportPlan
+    /// <summary>备份 manifest 里声明的一项（id + 该项载荷版本）。</summary>
+    public sealed class BackupItemEntry
     {
-        public string ConfigDir { get; init; } = "";
-        public List<BackupDomain> Domains { get; } = new();
+        public string Id { get; init; } = "";
+        public int Version { get; init; }
+    }
+
+    /// <summary>导出估算里的一项：本机是否存在数据、大小、文件数与警告。</summary>
+    public sealed class BackupItemEstimate
+    {
+        public string Id { get; init; } = "";
+        public bool Exists { get; init; }
+        public long SizeBytes { get; init; }
+        public int FileCount { get; init; }
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    }
+
+    /// <summary>一次导出选择的估算汇总（设置页每项显示大小 / 合计 / 警告）。</summary>
+    public sealed class ExportEstimate
+    {
+        public IReadOnlyList<BackupItemEstimate> Items { get; init; } = Array.Empty<BackupItemEstimate>();
+        public long TotalBytes { get; init; }
+        public int TotalFiles { get; init; }
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
     }
 
     /// <summary>备份清单信息（导入预检结果的一部分，供 UI 展示）。</summary>
@@ -177,28 +194,7 @@ internal static partial class BackupService
     {
         public string AppVersion { get; init; } = "";
         public string CreatedAt { get; init; } = "";
-        public List<string> Includes { get; init; } = new();
-        public bool HasResources { get; init; }
-        public bool HasNotes { get; init; }
-        public bool HasStaging { get; init; }
-        public bool HasActions { get; init; }
-        public bool HasState { get; init; }
-
-        /// <summary>备份里带了 <c>subactions/</c> 全局子动作库。</summary>
-        public bool HasSubActions { get; init; }
-
-        /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
-        public bool HasIcons { get; init; }
-
-        /// <summary>备份里带了 <c>ai/mcp.json</c> AI 接入偏好（不含令牌）。</summary>
-        public bool HasAi { get; init; }
-
-        /// <summary>备份里带了 <c>api/api.json</c> 本地接口偏好（不含令牌）。</summary>
-        public bool HasApi { get; init; }
-
-        public bool HasGuides { get; init; }
-        public bool HasCaptures { get; init; }
-        public bool HasPins { get; init; }
+        public IReadOnlyList<BackupItemEntry> Items { get; init; } = Array.Empty<BackupItemEntry>();
     }
 
     /// <summary>导入预检结果：解压到临时目录后的扫描信息；调用方确认后由 <see cref="Import"/> 执行替换。</summary>
@@ -209,40 +205,18 @@ internal static partial class BackupService
         /// <summary>备份来源文件名（仅用于导入备份说明展示，不参与读写）。</summary>
         public string SourceName { get; init; } = "";
         public BackupManifestInfo Manifest { get; init; } = new();
-        public bool IncludeResources { get; init; }
-        public bool IncludeNotes { get; init; }
-        public bool IncludeStaging { get; init; }
 
-        /// <summary>备份里带了 <c>state/</c> 跨动作状态。</summary>
-        public bool IncludeState { get; init; }
+        /// <summary>包内声明的项（按 catalog 顺序）。</summary>
+        public IReadOnlyList<BackupItemEntry> Items { get; init; } = Array.Empty<BackupItemEntry>();
 
-        /// <summary>备份里带了 <c>configs/</c> 配置目录。</summary>
-        public bool IncludeConfig { get; init; }
-
-        /// <summary>备份里带了 <c>actions/</c> 动作目录。</summary>
-        public bool IncludeActions { get; init; }
-
-        /// <summary>备份里带了 <c>subactions/</c> 全局子动作库。</summary>
-        public bool IncludeSubActions { get; init; }
-
-        /// <summary>备份里带了 <c>icons/</c> 自定义图标库。</summary>
-        public bool IncludeIcons { get; init; }
-
-        /// <summary>备份里带了 <c>ai/</c> AI 接入偏好。</summary>
-        public bool IncludeAi { get; init; }
-
-        /// <summary>备份里带了 <c>api/</c> 本地接口偏好。</summary>
-        public bool IncludeApi { get; init; }
-
-        public bool IncludeGuides { get; init; }
-        public bool IncludeCaptures { get; init; }
-        public bool IncludePins { get; init; }
+        /// <summary>不影响导入的提示（例如索引引用的资产缺失，加载器按缺失处理）。</summary>
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 
         public int ExecutableCount { get; init; }
         public List<string> ResourceActionRefs { get; init; } = new(); // "名称 — 片段"
         public long SizeBytes { get; init; }
 
-        /// <summary>备份里的动作条目数（预检展示用）。</summary>
+        /// <summary>备份里的动作条目数（预检展示用；未带 core 时为 0）。</summary>
         public int ActionCount { get; init; }
 
         /// <summary>备份里的动作组数量（预检展示用）。</summary>
@@ -250,6 +224,9 @@ internal static partial class BackupService
 
         /// <summary>备份 panel.json 里的全局场景数（预检展示用）。</summary>
         public int SceneCount { get; init; }
+
+        public bool HasItem(string id) =>
+            Items.Any(i => string.Equals(i.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>导入完成后回给界面的摘要。</summary>
@@ -260,7 +237,12 @@ internal static partial class BackupService
         /// <summary><c>backups/import/</c> 下的本次组名；没有旧数据需要备份时为空。</summary>
         public string BackupGroup { get; init; } = "";
 
+        /// <summary>本次导入包内声明的项 Id（catalog 顺序）。</summary>
+        public List<string> Items { get; init; } = new();
+
+        /// <summary>本次实际替换的数据目录名（configs / actions / 速记 …，与导入备份组内文件夹名一致）。</summary>
         public List<string> Domains { get; init; } = new();
+        public List<string> Warnings { get; init; } = new();
         public int ActionCount { get; init; }
         public int ActionGroupCount { get; init; }
         public int SceneCount { get; init; }
@@ -292,99 +274,200 @@ internal static partial class BackupService
 
     // ============ 导出 ============
 
-    /// <summary>估算将要打包的字节数（调用方用于体积提示）。</summary>
-    public static long EstimateSize(bool includeResources, bool includeNotes)
-    {
-        var plan = BuildPlan(includeResources, includeNotes);
-        long total = DirSize(plan.ConfigDir);
-        foreach (var domain in plan.Domains) total += DomainSize(domain);
-        return total;
-    }
-
     /// <summary>
-    /// 按目录白名单决定这次打包什么：配置 / 动作总是带上；资源目录、速记按勾选；
-    /// AI 暂存区存在就带上（用户感受不到这个选项）。
+    /// 估算所选项目打包后的字节数 / 文件数 / 警告，同时供设置页每个复选框显示大小与合计。
+    /// 不改动磁盘；目录缺失或本机暂无数据的项 <see cref="BackupItemEstimate.Exists"/> = false。
     /// </summary>
-    private static ExportPlan BuildPlan(bool includeResources, bool includeNotes, string? iconsDir = null)
+    public static ExportEstimate Estimate(BackupSelection selection)
     {
-        string cfgPath = ConfigLocator.FindPath();
-        var plan = new ExportPlan { ConfigDir = ConfigBundle.ConfigDir(cfgPath) };
+        if (selection == null) throw new ArgumentNullException(nameof(selection));
+        string root = AppPaths.DataRoot;
+        string anchor = ConfigLocator.FindPath();
+        var items = new List<BackupItemEstimate>();
+        var allWarnings = new List<string>();
+        long totalBytes = 0;
+        int totalFiles = 0;
 
-        if (ActionStore.HasStore(cfgPath))
-            plan.Domains.Add(new BackupDomain("actions", "actions", ActionStore.Root(cfgPath)));
-        // AI 接入 / 本地接口只带偏好字段（开关 / 端口 / 权限开关）；令牌、审计与知识包不备份。
-        if (File.Exists(AiSettings.PathOnDisk))
-            plan.Domains.Add(new BackupDomain(AiDomain, AiDomain, AppPaths.AiDir));
-        if (File.Exists(ApiSettings.PathOnDisk))
-            plan.Domains.Add(new BackupDomain(ApiDomain, ApiDomain, AppPaths.ApiDir));
-        if (includeResources)
-            plan.Domains.Add(new BackupDomain("resources", "resources", AppPaths.ResourceDir));
-        if (includeNotes)
-            plan.Domains.Add(new BackupDomain("notes", "速记", AppPaths.NotesDir));
-        // 操作指南：录制生成的图文步骤，图片也是用户资产（换机后正文里还指着它们）。
-        if (Directory.Exists(AppPaths.GuidesDir))
-            plan.Domains.Add(new BackupDomain("guides", "guides", AppPaths.GuidesDir));
-        if (Directory.Exists(DraftStore.Root))
-            plan.Domains.Add(new BackupDomain("staging", "staging", DraftStore.Root));
-        if (Directory.Exists(AppPaths.StateDir))
-            plan.Domains.Add(new BackupDomain("state", "state", AppPaths.StateDir));
-        // 子动作库：动作里的 sub.run 只存 id，漏了这个目录换机后全部报「找不到子动作」。
-        if (Directory.Exists(SubActionStore.DirectoryPath))
-            plan.Domains.Add(new BackupDomain("subactions", "subactions", SubActionStore.DirectoryPath));
-        // 采集历史：截图 / 识别的成品图与文字，属于用户资产。
-        if (Directory.Exists(CaptureCatalog.Root))
-            plan.Domains.Add(new BackupDomain("captures", "captures", CaptureCatalog.Root));
-        // 贴图历史：贴到屏幕上的图与落点（管理页 / 历史恢复用），同属用户资产。
-        if (Directory.Exists(PinStore.Root))
-            plan.Domains.Add(new BackupDomain("pins", "pins", PinStore.Root));
-        // 自定义图标库：动作里的 custom:<sha16> 引用它，属于用户资产；存在就总是随备份。
-        string iconDir = iconsDir ?? AppPaths.IconsDir;
-        if (Directory.Exists(iconDir))
-            plan.Domains.Add(new BackupDomain("icons", "icons", iconDir));
-        return plan;
-    }
-
-    /// <summary>自测用：确认备份计划会把存在的 <c>icons/</c> 域加入（不触碰真实数据根）。</summary>
-    internal static bool PlanIncludesIcons(string iconsDir) =>
-        BuildPlan(false, false, iconsDir).Domains.Any(d => d.Key == "icons");
-
-    /// <summary>导出备份到 destPath；配置始终包含，资源目录 / 速记按参数决定。</summary>
-    public static void Export(string destPath, bool includeResources, bool includeNotes)
-    {
-        // 配置总是打包 configs/；用户从未保存过配置时先按当前内存态补一份，否则备份里会缺配置。
-        string cfgPath = ConfigLocator.FindPath();
-        if (!ConfigBundle.IsFullySplit(cfgPath))
-            ConfigBundle.SaveDomains(cfgPath, AppConfig.Load(cfgPath), ConfigDomain.all);
-
-        var plan = BuildPlan(includeResources, includeNotes);
-        WriteZip(destPath, zip =>
+        foreach (BackupItemDef def in selection.Items)
         {
-            AddDir(zip, plan.ConfigDir, "configs");
-            foreach (var domain in plan.Domains)
+            bool exists = BackupItemExists(def, root, anchor);
+            long size = 0;
+            int files = 0;
+            var itemWarnings = new List<string>();
+            if (exists)
             {
-                if (domain.Key == AiDomain)
-                    AddText(zip, $"{AiDomain}/{AiPrefsFile}", AiSettings.LoadStrict().ToBackupJson());
-                else if (domain.Key == ApiDomain)
-                    AddText(zip, $"{ApiDomain}/{ApiPrefsFile}", ApiSettings.LoadStrict().ToBackupJson());
-                else
-                    AddDir(zip, domain.Dir, domain.Entry);
+                (size, files) = MeasureItem(def, root, anchor);
+                if (def.Id is BackupCatalog.Guides or BackupCatalog.Captures or BackupCatalog.Pins)
+                {
+                    ItemCheck check = CheckBackupItem(def, root, anchor, forImport: false);
+                    itemWarnings.AddRange(check.Warnings);
+                    if (check.Errors.Count > 0)
+                        itemWarnings.Add(FormatItemProblems("索引校验未通过（导出时会被拒绝）：", check.Errors, 2));
+                }
             }
+            items.Add(new BackupItemEstimate
+            {
+                Id = def.Id,
+                Exists = exists,
+                SizeBytes = size,
+                FileCount = files,
+                Warnings = itemWarnings,
+            });
+            totalBytes += size;
+            totalFiles += files;
+            foreach (string warning in itemWarnings)
+                if (!allWarnings.Contains(warning)) allWarnings.Add(warning);
+        }
 
-            AddText(zip, "manifest.json", BuildManifest(plan));
-        });
+        return new ExportEstimate
+        {
+            Items = items,
+            TotalBytes = totalBytes,
+            TotalFiles = totalFiles,
+            Warnings = allWarnings,
+        };
     }
 
-    private static long DomainSize(BackupDomain domain)
+    private static (long Size, int Files) MeasureItem(BackupItemDef def, string root, string anchor)
     {
-        if (domain.Key == AiDomain) return SafeFileLength(AiSettings.PathOnDisk);
-        if (domain.Key == ApiDomain) return SafeFileLength(ApiSettings.PathOnDisk);
-        return DirSize(domain.Dir);
+        long size = 0;
+        int files = 0;
+        if (def.ConfigFiles.Length > 0)
+        {
+            string configDir = ConfigBundle.ConfigDir(anchor);
+            foreach (string file in def.ConfigFiles)
+            {
+                string path = Path.Combine(configDir, file);
+                if (!File.Exists(path)) continue;
+                size += SafeFileLength(path);
+                files++;
+            }
+        }
+        foreach (string dirName in def.Dirs)
+        {
+            string dir = Path.Combine(root, dirName);
+            if (!Directory.Exists(dir)) continue;
+            foreach (string file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                if (ShouldSkip(Path.GetFileName(file))) continue;
+                size += SafeFileLength(file);
+                files++;
+            }
+        }
+        if (!string.IsNullOrEmpty(def.PreferencePath))
+        {
+            string path = Path.Combine(root, def.PreferencePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(path))
+            {
+                size += MeasurePreferenceSize(def.Id, path);
+                files++;
+            }
+        }
+        return (size, files);
+    }
+
+    private static long MeasurePreferenceSize(string itemId, string path)
+    {
+        try
+        {
+            string json = File.ReadAllText(path, Encoding.UTF8);
+            string backup = itemId == BackupCatalog.Ai
+                ? AiSettings.ParseJson(json).ToBackupJson()
+                : ApiSettings.ParseJson(json).ToBackupJson();
+            return Encoding.UTF8.GetByteCount(backup);
+        }
+        catch
+        {
+            return SafeFileLength(path);
+        }
     }
 
     private static long SafeFileLength(string path)
     {
         try { return File.Exists(path) ? new FileInfo(path).Length : 0; }
         catch { return 0; }
+    }
+
+    /// <summary>
+    /// 导出所选项目到 destPath；空有效项时抛可读错误。返回导出警告（如索引引用的缺失资产已跳过），
+    /// 空列表 = 无警告。
+    /// </summary>
+    public static IReadOnlyList<string> Export(string destPath, BackupSelection selection)
+    {
+        if (selection == null) throw new ArgumentNullException(nameof(selection));
+        string cfgPath = ConfigLocator.FindPath();
+        string root = AppPaths.DataRoot;
+
+        // 选了配置相关项：缺域时先按当前内存态补齐（只影响本机；包内只写所选项声明的域文件）。
+        if (selection.Contains(BackupCatalog.Core) || selection.Contains(BackupCatalog.Settings))
+        {
+            if (!ConfigBundle.IsFullySplit(cfgPath))
+                ConfigBundle.SaveDomains(cfgPath, AppConfig.Load(cfgPath), ConfigDomain.all);
+        }
+
+        var effective = new List<(BackupItemDef Def, ItemCheck Check)>();
+        var warnings = new List<string>();
+        foreach (BackupItemDef def in selection.Items)
+        {
+            if (!BackupItemExists(def, root, cfgPath)) continue;
+            ItemCheck check = CheckBackupItem(def, root, cfgPath, forImport: false);
+            ThrowIfExportProblems(def, check);
+            effective.Add((def, check));
+            foreach (string warning in check.Warnings)
+                if (!warnings.Contains(warning)) warnings.Add(warning);
+        }
+        if (effective.Count == 0)
+            throw new InvalidOperationException("没有可导出的内容：所选项目在本机都没有数据或未选择任何项");
+
+        string? aiJson = null, apiJson = null;
+        if (effective.Any(e => e.Def.Id == BackupCatalog.Ai))
+        {
+            try { aiJson = AiSettings.LoadStrict().ToBackupJson(); }
+            catch (Exception ex) { throw new InvalidDataException("无法导出「AI 接入偏好」：" + ex.Message, ex); }
+        }
+        if (effective.Any(e => e.Def.Id == BackupCatalog.Api))
+        {
+            try { apiJson = ApiSettings.LoadStrict().ToBackupJson(); }
+            catch (Exception ex) { throw new InvalidDataException("无法导出「本地接口偏好」：" + ex.Message, ex); }
+        }
+
+        string createdAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+        string configDir = ConfigBundle.ConfigDir(cfgPath);
+        WriteZip(destPath, zip =>
+        {
+            foreach (var (def, _) in effective)
+            {
+                if (def.ConfigFiles.Length > 0)
+                {
+                    foreach (string file in def.ConfigFiles)
+                        AddFile(zip, Path.Combine(configDir, file), "configs/" + file);
+                }
+                if (def.Id == BackupCatalog.Ai)
+                    AddText(zip, "ai/" + AiPrefsFile, aiJson ?? "");
+                else if (def.Id == BackupCatalog.Api)
+                    AddText(zip, "api/" + ApiPrefsFile, apiJson ?? "");
+                else
+                    foreach (string dirName in def.Dirs)
+                        AddDir(zip, Path.Combine(root, dirName), dirName);
+            }
+
+            AddText(zip, "manifest.json",
+                BuildBackupManifestText(effective.Select(e => e.Def).ToList(), createdAt));
+        });
+        return warnings;
+    }
+
+    private static string BuildBackupManifestText(IReadOnlyList<BackupItemDef> items, string createdAt)
+    {
+        var manifest = new FullBackupManifest
+        {
+            Format = FormatId,
+            FormatVersion = FormatVersion,
+            AppVersion = AppVersion,
+            CreatedAt = createdAt,
+            Items = items.Select(i => new BackupItemEntry { Id = i.Id, Version = i.Version }).ToList(),
+        };
+        return JsonSerializer.Serialize(manifest, ManifestOpt);
     }
 
     /// <summary>
@@ -1151,64 +1234,29 @@ internal static partial class BackupService
 
             string manifestPath = Path.Combine(staging, "manifest.json");
             if (!File.Exists(manifestPath)) throw new InvalidDataException("不是有效的 LTools 备份：缺少 manifest.json");
-            var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath, Encoding.UTF8), ManifestOpt)
-                ?? throw new InvalidDataException("manifest.json 解析失败");
-            if (string.Equals(manifest.Format, ActionGroupFormatId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("这是动作组文件（.ltag），不是完整备份；请在「设置 → 动作 → 动作组」里导入");
-            if (string.Equals(manifest.Format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("这是单个动作包（.ltact），不是完整备份；请在「动作管理」里用「导入动作」导入");
-            if (!string.Equals(manifest.Format, FormatId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("不是有效的 LTools 备份：格式标识不符");
-            if (manifest.FormatVersion != FormatVersion)
-                throw new InvalidDataException(manifest.FormatVersion > FormatVersion
-                    ? "备份来自更新版本，请升级 LTools 后再导入"
-                    : "备份格式版本过旧，无法导入");
+            FullBackupManifest manifest = ParseFullBackupManifest(File.ReadAllText(manifestPath, Encoding.UTF8));
 
-            // 配置：备份里是 staging/configs/*.json（锚点在 staging/LTools.json），缺域或读不出来 = 备份无效。
-            // 注意：这里的锚点必须落在 staging 下，不能拿 staging 目录本身当锚点（会错指向临时目录的上级）。
-            string cfgPath = StagedAnchor(staging);
-            string stagedCfgDir = ConfigBundle.ConfigDir(cfgPath);
-            var includes = manifest.Includes ?? new List<string>();
-            if (!includes.Contains("config", StringComparer.OrdinalIgnoreCase))
-                throw new InvalidDataException("备份清单缺少 config 域，无法导入");
-            if (!Directory.Exists(stagedCfgDir))
-                throw new InvalidDataException("备份缺少 configs/ 配置目录，无法导入");
-            if (!ConfigBundle.IsFullySplit(cfgPath))
+            // zip 里的条目必须都属于清单声明的项（阻止隐藏携带未选数据）。
+            VerifyDeclaredEntries(srcPath, manifest);
+
+            string anchor = StagedAnchor(staging);
+            if (manifest.Items.Any(i => i.Id == BackupCatalog.Core))
+                Directory.CreateDirectory(Path.Combine(staging, "actions"));
+
+            var declaredDefs = BackupCatalog.Ordered(manifest.Items.Select(i => i.Id));
+            var warnings = new List<string>();
+            AppConfig? coreCfg = null;
+            foreach (BackupItemDef def in declaredDefs)
             {
-                IReadOnlyList<string> missing = ConfigBundle.MissingDomainFiles(cfgPath);
-                string detail = missing.Count > 0 ? "：" + string.Join("、", missing) : "";
-                throw new InvalidDataException(
-                    $"备份里的配置不完整（configs/ 缺少域文件{detail}），无法导入；请用新版本重新导出备份");
+                ItemCheck check = CheckBackupItem(def, staging, anchor, forImport: true);
+                ThrowIfImportProblems(def, check);
+                if (def.Id == BackupCatalog.Core) coreCfg = check.Config;
+                foreach (string warning in check.Warnings)
+                    if (!warnings.Contains(warning)) warnings.Add(warning);
             }
-            var stagedCfg = AppConfig.Load(cfgPath);
-            if (stagedCfg.LoadFailed)
-                throw new InvalidDataException("备份里的配置无法解析（或文件已损坏）");
-
-            // includes 以 manifest 为准：即使目录为空（zip 无文件条目），导入也要整体替换成空目录。
-            // 同时兼容目录已存在但 manifest 未列出的旧包（例如新域刚引入时的旧备份）。
-            bool HasDomain(string key, string entry) =>
-                includes.Contains(key, StringComparer.OrdinalIgnoreCase)
-                || Directory.Exists(Path.Combine(staging, entry));
-
-            bool hasResources = HasDomain("resources", "resources");
-            bool hasNotes = HasDomain("notes", "速记");
-            bool hasGuides = HasDomain("guides", "guides");
-            bool hasStaging = HasDomain("staging", "staging");
-            bool hasState = HasDomain("state", "state");
-            bool hasActions = HasDomain("actions", "actions");
-            bool hasSubActions = HasDomain("subactions", "subactions");
-            bool hasCaptures = HasDomain("captures", "captures");
-            bool hasPins = HasDomain("pins", "pins");
-            bool hasIcons = HasDomain("icons", "icons");
-            bool hasAi = HasDomain(AiDomain, AiDomain);
-            bool hasApi = HasDomain(ApiDomain, ApiDomain);
-            if (hasAi)
-                ValidatePreferenceFile(AiDomain, Path.Combine(staging, AiDomain, AiPrefsFile), parse: AiSettings.ParseBackupJson);
-            if (hasApi)
-                ValidatePreferenceFile(ApiDomain, Path.Combine(staging, ApiDomain, ApiPrefsFile), parse: ApiSettings.ParseBackupJson);
 
             var refs = new List<string>();
-            foreach (var a in stagedCfg.Actions ?? new List<ActionDto>())
+            foreach (var a in coreCfg?.Actions ?? new List<ActionDto>())
             {
                 foreach (string s in ActionReferences.ResourcePaths(a))
                 {
@@ -1231,39 +1279,16 @@ internal static partial class BackupService
                 {
                     AppVersion = manifest.AppVersion,
                     CreatedAt = manifest.CreatedAt,
-                    Includes = includes,
-                    HasResources = hasResources,
-                    HasNotes = hasNotes,
-                    HasGuides = hasGuides,
-                    HasStaging = hasStaging,
-                    HasActions = hasActions,
-                    HasState = hasState,
-                    HasSubActions = hasSubActions,
-                    HasCaptures = hasCaptures,
-                    HasPins = hasPins,
-                    HasIcons = hasIcons,
-                    HasAi = hasAi,
-                    HasApi = hasApi,
+                    Items = manifest.Items,
                 },
-                IncludeResources = hasResources,
-                IncludeNotes = hasNotes,
-                IncludeGuides = hasGuides,
-                IncludeStaging = hasStaging,
-                IncludeState = hasState,
-                IncludeConfig = true,
-                IncludeActions = hasActions,
-                IncludeSubActions = hasSubActions,
-                IncludeCaptures = hasCaptures,
-                IncludePins = hasPins,
-                IncludeIcons = hasIcons,
-                IncludeAi = hasAi,
-                IncludeApi = hasApi,
+                Items = manifest.Items,
+                Warnings = warnings,
                 ExecutableCount = execCount,
                 ResourceActionRefs = refs,
                 SizeBytes = DirSize(staging),
-                ActionCount = stagedCfg.Actions?.Count ?? 0,
-                ActionGroupCount = stagedCfg.ActionGroups?.Groups?.Count ?? 0,
-                SceneCount = stagedCfg.Panel?.Global?.Scenes.Count ?? 0,
+                ActionCount = coreCfg?.Actions?.Count ?? 0,
+                ActionGroupCount = coreCfg?.ActionGroups?.Groups?.Count ?? 0,
+                SceneCount = coreCfg?.Panel?.Global?.Scenes.Count ?? 0,
             };
         }
         catch
@@ -1273,27 +1298,158 @@ internal static partial class BackupService
         }
     }
 
-    private static void ValidatePreferenceFile<TSettings>(string domain, string path, Func<string, TSettings> parse)
+    private static FullBackupManifest ParseFullBackupManifest(string text)
     {
-        if (!File.Exists(path))
-            throw new InvalidDataException($"备份里的 {domain} 配置缺少 {Path.GetFileName(path)}，无法导入");
-        try
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(text); }
+        catch (JsonException ex) { throw new InvalidDataException("manifest.json 解析失败：" + ex.Message, ex); }
+        using (doc)
         {
-            parse(File.ReadAllText(path, Encoding.UTF8));
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("manifest.json 解析失败：不是对象");
+
+            string format = GetStringProperty(root, "format") ?? "";
+            if (string.Equals(format, ActionGroupFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是动作组文件（.ltag），不是完整备份；请在「设置 → 动作 → 动作组」里导入");
+            if (string.Equals(format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("这是单个动作包（.ltact），不是完整备份；请在「动作管理」里用「导入动作」导入");
+            if (!string.Equals(format, FormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("不是有效的 LTools 备份：格式标识不符");
+
+            if (!TryGetProperty(root, "formatVersion", out JsonElement versionEl)
+                || versionEl.ValueKind != JsonValueKind.Number || !versionEl.TryGetInt32(out int version))
+                throw new InvalidDataException("manifest.json 的格式版本无效");
+            if (version == 1)
+                throw new InvalidDataException("备份格式版本过旧（v1 无选择清单，当前仅支持 v2），请用新版 LTools 重新导出备份");
+            if (version < 1)
+                throw new InvalidDataException("备份格式版本过旧（当前仅支持 v2），请用新版 LTools 重新导出备份");
+            if (version > FormatVersion)
+                throw new InvalidDataException("备份来自更新版本，请升级 LTools 后再导入");
+
+            if (!TryGetProperty(root, "items", out JsonElement itemsEl) || itemsEl.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("备份清单 items 缺失或格式不正确");
+
+            var manifest = new FullBackupManifest
+            {
+                Format = format,
+                FormatVersion = version,
+                AppVersion = GetStringProperty(root, "appVersion") ?? "",
+                CreatedAt = GetStringProperty(root, "createdAt") ?? "",
+            };
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (JsonElement itemEl in itemsEl.EnumerateArray())
+            {
+                if (itemEl.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("备份清单 items 含非法条目");
+                string id = (GetStringProperty(itemEl, "id") ?? "").Trim();
+                if (id.Length == 0)
+                    throw new InvalidDataException("备份清单 items 含缺少 id 的条目");
+                if (!TryGetProperty(itemEl, "version", out JsonElement itemVersionEl)
+                    || itemVersionEl.ValueKind != JsonValueKind.Number
+                    || !itemVersionEl.TryGetInt32(out int itemVersion))
+                    throw new InvalidDataException($"备份项「{id}」缺少版本号");
+
+                BackupItemDef? def = BackupCatalog.Find(id);
+                if (def == null)
+                    throw new InvalidDataException($"备份包含当前版本不识别的项「{id}」，请升级 LTools 后再导入");
+                if (!seen.Add(def.Id))
+                    throw new InvalidDataException($"备份清单包含重复的项「{def.Id}」，无法导入");
+                if (itemVersion < 1 || itemVersion > def.Version)
+                    throw new InvalidDataException($"备份项「{def.Id}」的版本 {itemVersion} 不受支持，请升级 LTools 后再导入");
+
+                manifest.Items.Add(new BackupItemEntry { Id = def.Id, Version = itemVersion });
+            }
+            if (manifest.Items.Count == 0)
+                throw new InvalidDataException("备份清单没有声明任何项，无法导入");
+            return manifest;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+    }
+
+    private static bool TryGetProperty(JsonElement obj, string name, out JsonElement value)
+    {
+        foreach (JsonProperty property in obj.EnumerateObject())
         {
-            throw new InvalidDataException($"备份里的 {domain} 配置无法解析：{ex.Message}", ex);
+            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+            value = property.Value;
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
+    private static string? GetStringProperty(JsonElement obj, string name) =>
+        TryGetProperty(obj, name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static void VerifyDeclaredEntries(string srcPath, FullBackupManifest manifest)
+    {
+        var declared = new HashSet<string>(manifest.Items.Select(i => i.Id), StringComparer.OrdinalIgnoreCase);
+        var allowedConfigs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (declared.Contains(BackupCatalog.Core))
+            foreach (string f in BackupCatalog.Find(BackupCatalog.Core)!.ConfigFiles) allowedConfigs.Add(f);
+        if (declared.Contains(BackupCatalog.Settings))
+            foreach (string f in BackupCatalog.Find(BackupCatalog.Settings)!.ConfigFiles) allowedConfigs.Add(f);
+
+        using ZipArchive zip = ZipFile.OpenRead(srcPath);
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            string normalized = entry.FullName.Replace('\\', '/').TrimEnd('/');
+            if (normalized.Length == 0) continue;
+            if (normalized.Split('/').Any(seg => seg == ".." || seg == "."))
+                throw new InvalidDataException("备份包含非法路径条目：" + entry.FullName);
+            if (string.Equals(normalized, "manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+
+            bool allowed = false;
+            if (normalized.StartsWith("configs/", StringComparison.OrdinalIgnoreCase))
+            {
+                string file = normalized["configs/".Length..];
+                allowed = !file.Contains('/') && allowedConfigs.Contains(file);
+            }
+            else
+            {
+                foreach (string itemId in declared)
+                {
+                    BackupItemDef? def = BackupCatalog.Find(itemId);
+                    if (def == null) continue;
+                    if (def.Dirs.Any(d =>
+                            string.Equals(normalized, d, StringComparison.OrdinalIgnoreCase)
+                            || normalized.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        allowed = true;
+                        break;
+                    }
+                    if (!string.IsNullOrEmpty(def.PreferencePath)
+                        && string.Equals(normalized, def.PreferencePath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        allowed = true;
+                        break;
+                    }
+                }
+            }
+            if (!allowed)
+                throw new InvalidDataException($"备份包含清单未声明的数据：{entry.FullName}");
         }
     }
 
     // ============ 导入：执行替换 ============
 
-    private sealed record ImportDomain(string Key, string StagedDir, string TargetDir);
+    private sealed class ImportDomain
+    {
+        public string Key { get; init; } = "";
+        public string StagedDir { get; init; } = "";
+        public string TargetDir { get; init; } = "";
+
+        /// <summary>configs/ 按域文件部分合并：只替换包内声明的域文件，本机未声明的域文件原样保留。</summary>
+        public bool IsConfig { get; init; }
+        public IReadOnlyList<string> DeclaredConfigFiles { get; init; } = Array.Empty<string>();
+        public Dictionary<string, byte[]> PreservedConfigFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>
-    /// 执行整体替换（仅替换备份包含的项）；完成后由 <see cref="Cleanup"/> 清理临时目录。
-    /// 先全部复制到目标同卷的 <c>.import-*</c> 并校验，再逐个换入；被替换的旧目录按次归组移进
+    /// 按包内声明项逐项替换：只替换声明的项目，未声明项目保持本机原样。
+    /// 先全部复制到目标同卷的 <c>.import-*</c> 并校验，再逐个原子换入；被替换的旧目录按次归组移进
     /// <c>backups/import/&lt;时间戳-短id&gt;/&lt;域文件夹&gt;</c>，失败按反序回滚并清掉空组。
     /// </summary>
     public static ImportResult Import(ImportPreview preview)
@@ -1304,10 +1460,10 @@ internal static partial class BackupService
         string cfgPath = ConfigLocator.FindPath();
 
         List<ImportDomain> domains = BuildImportDomains(preview, cfgPath);
-        if (!preview.IncludeConfig)
-            throw new InvalidDataException("备份预览里没有可导入的配置，无法导入");
-        string stagedConfigDir = domains.First(d => d.Key == "config").StagedDir;
-        if (!Directory.Exists(stagedConfigDir))
+        if (domains.Count == 0)
+            throw new InvalidDataException("备份预览里没有可导入的项目，无法导入");
+        ImportDomain? configDomain = domains.FirstOrDefault(d => d.IsConfig);
+        if (configDomain != null && !Directory.Exists(configDomain.StagedDir))
             throw new InvalidDataException("导入暂存目录里的配置已不存在，请重新选择备份文件");
 
         var staged = new List<(ImportDomain Domain, string Path)>();
@@ -1320,7 +1476,12 @@ internal static partial class BackupService
                     throw new IOException("临时目录已存在：" + stage);
                 Directory.CreateDirectory(stage);
                 staged.Add((domain, stage));
-                if (IsPreferenceDomain(domain.Key))
+                if (domain.IsConfig)
+                {
+                    PrepareConfigStage(domain, stage);
+                    VerifyConfigStage(domain, stage);
+                }
+                else if (IsPreferenceDomain(domain.Key))
                 {
                     PreparePreferenceStage(domain, stage);
                     VerifyPreferenceStage(domain.Key, domain.StagedDir, stage);
@@ -1367,7 +1528,11 @@ internal static partial class BackupService
             // 换入后再按暂存源校验一遍目标树，并确认新配置可解析
             foreach (var item in staged)
             {
-                if (IsPreferenceDomain(item.Domain.Key))
+                if (item.Domain.IsConfig)
+                {
+                    VerifyConfigStage(item.Domain, item.Domain.TargetDir);
+                }
+                else if (IsPreferenceDomain(item.Domain.Key))
                 {
                     VerifyPreferenceStage(item.Domain.Key, item.Domain.StagedDir, item.Domain.TargetDir);
                     if (item.Domain.Key == ApiDomain)
@@ -1420,7 +1585,11 @@ internal static partial class BackupService
         {
             Timestamp = ts,
             BackupGroup = groupName,
-            Domains = domains.Select(d => d.Key).ToList(),
+            Items = preview.Items.Select(i => i.Id).ToList(),
+            Domains = domains
+                .Select(d => Path.GetFileName(Path.TrimEndingDirectorySeparator(d.TargetDir)))
+                .ToList(),
+            Warnings = preview.Warnings.ToList(),
             ActionCount = preview.ActionCount,
             ActionGroupCount = preview.ActionGroupCount,
             SceneCount = preview.SceneCount,
@@ -1432,37 +1601,145 @@ internal static partial class BackupService
 
     private static List<ImportDomain> BuildImportDomains(ImportPreview preview, string cfgPath)
     {
+        bool core = preview.HasItem(BackupCatalog.Core);
+        bool settings = preview.HasItem(BackupCatalog.Settings);
+        string stagedRoot = preview.StagingDir;
+        string stagedConfigDir = ConfigBundle.ConfigDir(StagedAnchor(stagedRoot));
         var list = new List<ImportDomain>();
-        if (preview.IncludeConfig)
-            list.Add(new ImportDomain("config", ConfigBundle.ConfigDir(StagedAnchor(preview.StagingDir)),
-                ConfigBundle.ConfigDir(cfgPath)));
-        if (preview.IncludeAi)
-            list.Add(new ImportDomain(AiDomain, Path.Combine(preview.StagingDir, AiDomain), AppPaths.AiDir));
-        if (preview.IncludeApi)
-            list.Add(new ImportDomain(ApiDomain, Path.Combine(preview.StagingDir, ApiDomain), AppPaths.ApiDir));
-        if (preview.IncludeActions)
-            list.Add(new ImportDomain("actions", Path.Combine(preview.StagingDir, "actions"),
-                ActionStore.Root(cfgPath)));
-        if (preview.IncludeResources)
-            list.Add(new ImportDomain("resources", Path.Combine(preview.StagingDir, "resources"), AppPaths.ResourceDir));
-        if (preview.IncludeNotes)
-            list.Add(new ImportDomain("notes", Path.Combine(preview.StagingDir, "速记"), AppPaths.NotesDir));
-        if (preview.IncludeGuides)
-            list.Add(new ImportDomain("guides", Path.Combine(preview.StagingDir, "guides"), AppPaths.GuidesDir));
-        if (preview.IncludeStaging)
-            list.Add(new ImportDomain("staging", Path.Combine(preview.StagingDir, "staging"), DraftStore.Root));
-        if (preview.IncludeState)
-            list.Add(new ImportDomain("state", Path.Combine(preview.StagingDir, "state"), AppPaths.StateDir));
-        if (preview.IncludeSubActions)
-            list.Add(new ImportDomain("subactions", Path.Combine(preview.StagingDir, "subactions"),
-                SubActionStore.DirectoryPath));
-        if (preview.IncludeCaptures)
-            list.Add(new ImportDomain("captures", Path.Combine(preview.StagingDir, "captures"), CaptureCatalog.Root));
-        if (preview.IncludePins)
-            list.Add(new ImportDomain("pins", Path.Combine(preview.StagingDir, "pins"), PinStore.Root));
-        if (preview.IncludeIcons)
-            list.Add(new ImportDomain("icons", Path.Combine(preview.StagingDir, "icons"), AppPaths.IconsDir));
+
+        if (core || settings)
+        {
+            var declared = new List<string>();
+            if (core) declared.AddRange(BackupCatalog.Find(BackupCatalog.Core)!.ConfigFiles);
+            if (settings) declared.AddRange(BackupCatalog.Find(BackupCatalog.Settings)!.ConfigFiles);
+            list.Add(new ImportDomain
+            {
+                Key = "config",
+                StagedDir = stagedConfigDir,
+                TargetDir = ConfigBundle.ConfigDir(cfgPath),
+                IsConfig = true,
+                DeclaredConfigFiles = declared,
+            });
+        }
+        if (preview.HasItem(BackupCatalog.Ai))
+            list.Add(new ImportDomain
+            {
+                Key = AiDomain, StagedDir = Path.Combine(stagedRoot, AiDomain), TargetDir = AppPaths.AiDir,
+            });
+        if (preview.HasItem(BackupCatalog.Api))
+            list.Add(new ImportDomain
+            {
+                Key = ApiDomain, StagedDir = Path.Combine(stagedRoot, ApiDomain), TargetDir = AppPaths.ApiDir,
+            });
+        if (core)
+        {
+            list.Add(new ImportDomain
+            {
+                Key = "actions", StagedDir = Path.Combine(stagedRoot, "actions"),
+                TargetDir = ActionStore.Root(cfgPath),
+            });
+            list.Add(new ImportDomain
+            {
+                Key = "resources", StagedDir = Path.Combine(stagedRoot, "resources"),
+                TargetDir = AppPaths.ResourceDir,
+            });
+        }
+        if (preview.HasItem(BackupCatalog.Notes))
+            list.Add(new ImportDomain
+            {
+                Key = "notes", StagedDir = Path.Combine(stagedRoot, "速记"), TargetDir = AppPaths.NotesDir,
+            });
+        if (preview.HasItem(BackupCatalog.Guides))
+            list.Add(new ImportDomain
+            {
+                Key = "guides", StagedDir = Path.Combine(stagedRoot, "guides"), TargetDir = AppPaths.GuidesDir,
+            });
+        if (core)
+            list.Add(new ImportDomain
+            {
+                Key = "staging", StagedDir = Path.Combine(stagedRoot, "staging"), TargetDir = DraftStore.Root,
+            });
+        if (preview.HasItem(BackupCatalog.State))
+            list.Add(new ImportDomain
+            {
+                Key = "state", StagedDir = Path.Combine(stagedRoot, "state"), TargetDir = AppPaths.StateDir,
+            });
+        if (core)
+            list.Add(new ImportDomain
+            {
+                Key = "subactions", StagedDir = Path.Combine(stagedRoot, "subactions"),
+                TargetDir = SubActionStore.DirectoryPath,
+            });
+        if (preview.HasItem(BackupCatalog.Captures))
+            list.Add(new ImportDomain
+            {
+                Key = "captures", StagedDir = Path.Combine(stagedRoot, "captures"), TargetDir = CaptureCatalog.Root,
+            });
+        if (preview.HasItem(BackupCatalog.Pins))
+            list.Add(new ImportDomain
+            {
+                Key = "pins", StagedDir = Path.Combine(stagedRoot, "pins"), TargetDir = PinStore.Root,
+            });
+        if (core)
+            list.Add(new ImportDomain
+            {
+                Key = "icons", StagedDir = Path.Combine(stagedRoot, "icons"), TargetDir = AppPaths.IconsDir,
+            });
         return list;
+    }
+
+    /// <summary>configs/ 部分合并：包内声明的域文件复制进来，本机未声明的域文件原样保留。</summary>
+    private static void PrepareConfigStage(ImportDomain domain, string stage)
+    {
+        foreach (string file in domain.DeclaredConfigFiles)
+        {
+            string src = Path.Combine(domain.StagedDir, file);
+            if (!File.Exists(src))
+                throw new InvalidDataException($"备份缺少 configs/{file}");
+            File.Copy(src, Path.Combine(stage, file), overwrite: true);
+        }
+
+        var declared = new HashSet<string>(domain.DeclaredConfigFiles, StringComparer.OrdinalIgnoreCase);
+        foreach (string file in ConfigBundle.DomainFiles)
+        {
+            if (declared.Contains(file)) continue;
+            string local = Path.Combine(domain.TargetDir, file);
+            if (!File.Exists(local)) continue;
+            byte[] bytes = File.ReadAllBytes(local);
+            domain.PreservedConfigFiles[file] = bytes;
+            File.WriteAllBytes(Path.Combine(stage, file), bytes);
+        }
+    }
+
+    /// <summary>校验配置暂存 / 换入后的结果：声明文件与包内一致，保留的本机域文件字节未被改写。</summary>
+    private static void VerifyConfigStage(ImportDomain domain, string checkDir)
+    {
+        foreach (string file in domain.DeclaredConfigFiles)
+        {
+            string src = Path.Combine(domain.StagedDir, file);
+            string dst = Path.Combine(checkDir, file);
+            if (!File.Exists(src) || !File.Exists(dst))
+                throw new InvalidDataException($"配置域文件复制后不齐：configs/{file}");
+            if (!FilesByteEqual(src, dst))
+                throw new InvalidDataException($"配置域文件复制后内容不一致：configs/{file}");
+        }
+
+        foreach (var pair in domain.PreservedConfigFiles)
+        {
+            string dst = Path.Combine(checkDir, pair.Key);
+            if (!File.Exists(dst))
+                throw new InvalidDataException($"本机保留的配置域文件丢失：configs/{pair.Key}");
+            if (!File.ReadAllBytes(dst).AsSpan().SequenceEqual(pair.Value))
+                throw new InvalidDataException($"本机保留的配置域文件被改写：configs/{pair.Key}");
+        }
+    }
+
+    private static bool FilesByteEqual(string a, string b)
+    {
+        var ia = new FileInfo(a);
+        var ib = new FileInfo(b);
+        if (ia.Length != ib.Length) return false;
+        return File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     }
 
     private static bool IsPreferenceDomain(string key) => key is AiDomain or ApiDomain;
@@ -1666,21 +1943,6 @@ internal static partial class BackupService
     }
 
     // ============ 内部 ============
-
-    private static string BuildManifest(ExportPlan plan)
-    {
-        var includes = new List<string> { "config" };
-        foreach (var domain in plan.Domains) includes.Add(domain.Key);
-        var m = new Manifest
-        {
-            Format = FormatId,
-            FormatVersion = FormatVersion,
-            AppVersion = AppVersion,
-            CreatedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-            Includes = includes,
-        };
-        return JsonSerializer.Serialize(m, ManifestOpt);
-    }
 
     private static string AppVersion =>
         System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";

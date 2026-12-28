@@ -298,7 +298,7 @@ internal static class ActionGroupSuite
 
                 // 互斥格式拒绝。
                 BackupService.ExportActionAt(srcAnchor, fixture.Member1Id, ltactPath);
-                BackupService.Export(ltbakPath, includeResources: false, includeNotes: false);
+                BackupService.Export(ltbakPath, BackupSelection.Of(BackupCatalog.Settings));
                 InvalidDataException actSeesGroup = Check.Throws<InvalidDataException>(
                     () => BackupService.InspectAction(archive), ".ltact 预检拒绝 .ltag");
                 Check.Contains(actSeesGroup.Message, "动作组", "拒绝提示说明是动作组包");

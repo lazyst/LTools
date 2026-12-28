@@ -25,8 +25,8 @@
 - 无内存镜像：读始终走 `ActionGroupStore.Read`，不维护第二份静态缓存；写后 `ConfigStore.NotifyChanged()`
   会让引用索引与已建设置页失效重读。
 - **MCP 配置补丁不开放动作组域**：`ltools_config_get / ltools_config_patch` 的 `domain` 不包含 `actiongroups`（见 `docs/ai.md`）。
-- 旧数据根没有 `actiongroups.json` 时读为空列表（新域，不做迁移器）；完整备份的域齐全校验则要求 8 个域，
-  缺 `actiongroups.json` 的旧 `.ltbak` 按不兼容拒绝并列出缺失文件名。
+- 旧数据根没有 `actiongroups.json` 时读为空列表（新域，不做迁移器）；完整备份 v2 的 `core` 项声明包含
+  `configs/actiongroups.json`，缺文件会在预检按「配置与动作」项不完整拒绝并列出文件名；成员里的动作 Id 在导出 / 导入校验时必须存在于 `actions/`。
 
 ### 写操作（`Features/ActionGroups/ActionGroupOps.cs`）
 
@@ -162,7 +162,7 @@
   覆盖规范化 / 名称 / 复制、追加去重、预览与执行、合并 / 解散、删除规划与执行、启动修复 / 引用索引、配置读写与备份域，
   以及 `.ltag` 包结构 / 排除敏感项 / 格式互斥与坏包拒绝 / 动态引用拒绝 / 导出导入往返（新 Id、副本名、files、
   子动作复用、图标、`run.start` 重映射）/ 同名副本 / 缺图标提示 / 失败整体回滚 / 批量汇总。
-  相关更新：`BackupSuite`（8 域夹具、缺 `actiongroups.json` 拒绝、`.ltag` 互斥与备份 8 域）、
+  相关更新：`BackupSuite`（9 项备份目录 v2 夹具、core 引用闭环、缺声明文件 / v1 拒绝、`.ltag` 互斥与 partial config 合并）、
   `PanelDropSuite`（`.ltag` 归动作组导入）、`LinkSuite`（`action.importGroup` 写命令与答复往返）、`SettingsNavSuite`。
 - 真窗口冒烟：`tests/ActionGroupSmoke`（84 项）覆盖管理页全流程、重名校验取消 / 改名 / 清空 / 右上角 × / Esc、
   拖动排序、复制、搜索、解散、删除影响清单、添加场景 / 合并 / 空组 / 全重复、导出 / 导入入口可见、

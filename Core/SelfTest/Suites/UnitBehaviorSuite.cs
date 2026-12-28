@@ -186,10 +186,15 @@ internal static class UnitBehaviorSuite
         string backup = Path.Combine(root, "unit-backup.ltbak");
         if (File.Exists(backup)) File.Delete(backup);
         ActionRunResult backupNow = Run("ltools.backupNow",
-            ("path", StepArg.FromText(backup)), ("includeResources", StepArg.FromBool(false)),
-            ("includeNotes", StepArg.FromBool(false)), ("overwrite", StepArg.FromBool(true)));
+            ("path", StepArg.FromText(backup)), ("items", StepArg.FromText("settings")),
+            ("overwrite", StepArg.FromBool(true)));
         Check.True(backupNow.Ok, "ltools.backupNow 应能备份到临时目录：" + backupNow.Error);
         Check.True(File.Exists(backup), "ltools.backupNow 应生成文件");
+        ActionRunResult backupBad = Run("ltools.backupNow",
+            ("path", StepArg.FromText(backup)), ("items", StepArg.FromText("no-such-item")),
+            ("overwrite", StepArg.FromBool(true)));
+        Check.Equal(ActionErrorKind.precondition, backupBad.ErrorKind,
+            "ltools.backupNow 非法 items 是 precondition：" + backupBad.Error);
         if (File.Exists(backup)) File.Delete(backup);
 
         ActionRunResult select = Run("ui.select",

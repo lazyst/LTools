@@ -30,12 +30,221 @@ public partial class ConfigHelperWindow
 {
     // ============ 备份 / 恢复 ============
     private readonly ObservableCollection<BackupImportRow> _backupImportRows = new();
+    private readonly Dictionary<string, CheckBox> _backupItemChecks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TextBlock> _backupItemSizeTexts = new(StringComparer.OrdinalIgnoreCase);
+    private BackupService.ExportEstimate? _backupEstimate;
+    private int _backupEstimateVersion;
+    private bool _backupSyncingChecks;
 
     /// <summary>窗口构造时只绑列表数据源；真正读盘在切到备份页 / 导入后 / 点刷新。</summary>
     private void InitBackupPage()
     {
         BackupImportList.ItemsSource = _backupImportRows;
+        BuildBackupOptionRows();
+        ApplyBackupDefaultSelection();
         RefreshImportBackupList();
+        _ = LoadBackupEstimateAsync();
+    }
+
+    /// <summary>进入备份页时恢复默认勾选（不持久化）并沿用已缓存的估算，不重复扫盘。</summary>
+    private void OnBackupPageShown()
+    {
+        ApplyBackupDefaultSelection();
+        if (_backupEstimate == null) _ = LoadBackupEstimateAsync();
+    }
+
+    private void BuildBackupOptionRows()
+    {
+        BackupOptionHost.Children.Clear();
+        _backupItemChecks.Clear();
+        _backupItemSizeTexts.Clear();
+        Brush? hintBrush = TryFindResource("SecondaryTextBrush") as Brush;
+        double sizeFont = TryFindResource("FontSizeHint") is double d ? d : 12;
+
+        foreach (BackupItemGroup group in BackupCatalog.Groups)
+        {
+            var header = new TextBlock
+            {
+                Text = group.Title,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 8, 0, 2),
+            };
+            BackupOptionHost.Children.Add(header);
+
+            foreach (BackupItemDef def in BackupCatalog.Items.Where(i => i.GroupKey == group.Key))
+            {
+                var grid = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var check = new CheckBox
+                {
+                    Name = "BackupItem_" + def.Id,
+                    Content = def.DisplayName,
+                    Tag = def.Id,
+                    IsChecked = def.DefaultChecked,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                check.Checked += BackupOption_Changed;
+                check.Unchecked += BackupOption_Changed;
+                RegisterName(check.Name, check);
+                Grid.SetColumn(check, 0);
+                grid.Children.Add(check);
+                _backupItemChecks[def.Id] = check;
+
+                var sizeText = new TextBlock
+                {
+                    Name = "BackupItemSize_" + def.Id,
+                    Text = "正在统计大小…",
+                    Margin = new Thickness(12, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = sizeFont,
+                    Foreground = hintBrush,
+                };
+                RegisterName(sizeText.Name, sizeText);
+                Grid.SetColumn(sizeText, 1);
+                grid.Children.Add(sizeText);
+                _backupItemSizeTexts[def.Id] = sizeText;
+
+                BackupOptionHost.Children.Add(grid);
+            }
+        }
+    }
+
+    private void ApplyBackupDefaultSelection()
+    {
+        _backupSyncingChecks = true;
+        try
+        {
+            foreach (BackupItemDef def in BackupCatalog.Items)
+            {
+                if (_backupItemChecks.TryGetValue(def.Id, out CheckBox? check))
+                    check.IsChecked = def.DefaultChecked;
+            }
+        }
+        finally { _backupSyncingChecks = false; }
+        UpdateBackupSelectionUi();
+    }
+
+    private void SetAllBackupChecks(bool value)
+    {
+        _backupSyncingChecks = true;
+        try
+        {
+            foreach (CheckBox check in _backupItemChecks.Values) check.IsChecked = value;
+        }
+        finally { _backupSyncingChecks = false; }
+        UpdateBackupSelectionUi();
+    }
+
+    private void BackupSelectAll_Click(object sender, RoutedEventArgs e) => SetAllBackupChecks(true);
+
+    private void BackupSelectNone_Click(object sender, RoutedEventArgs e) => SetAllBackupChecks(false);
+
+    private void BackupResetDefault_Click(object sender, RoutedEventArgs e) => ApplyBackupDefaultSelection();
+
+    private void BackupOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_backupSyncingChecks) return;
+        UpdateBackupSelectionUi();
+    }
+
+    private List<string> SelectedBackupIds()
+    {
+        var ids = new List<string>();
+        foreach (BackupItemDef def in BackupCatalog.Items)
+            if (_backupItemChecks.TryGetValue(def.Id, out CheckBox? check) && check.IsChecked == true)
+                ids.Add(def.Id);
+        return ids;
+    }
+
+    private void UpdateBackupSelectionUi()
+    {
+        List<string> selected = SelectedBackupIds();
+        if (BackupExportButton != null) BackupExportButton.IsEnabled = selected.Count > 0;
+        if (BackupTotalText == null) return;
+        if (selected.Count == 0)
+        {
+            BackupTotalText.Text = "未选择任何项，至少要勾选一项才能导出。";
+            return;
+        }
+        if (_backupEstimate == null)
+        {
+            BackupTotalText.Text = "正在统计大小…";
+            return;
+        }
+
+        long bytes = 0;
+        int files = 0;
+        int warnings = 0;
+        bool anyExists = false;
+        foreach (string id in selected)
+        {
+            BackupService.BackupItemEstimate? item =
+                _backupEstimate.Items.FirstOrDefault(i => string.Equals(i.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (item == null || !item.Exists) continue;
+            anyExists = true;
+            bytes += item.SizeBytes;
+            files += item.FileCount;
+            warnings += item.Warnings.Count;
+        }
+        if (!anyExists)
+        {
+            BackupTotalText.Text = "所选项目本机暂无数据。";
+            return;
+        }
+        string text = $"预计共 {FormatBackupSize(bytes)} · {files} 个文件";
+        if (warnings > 0) text += $" · {warnings} 条提示";
+        BackupTotalText.Text = text;
+    }
+
+    private Task LoadBackupEstimateAsync()
+    {
+        int version = ++_backupEstimateVersion;
+        if (BackupTotalText != null) BackupTotalText.Text = "正在统计大小…";
+        var tcs = new TaskCompletionSource();
+        Task.Run(() =>
+        {
+            BackupService.ExportEstimate? estimate = null;
+            string? error = null;
+            try { estimate = BackupService.Estimate(BackupSelection.All); }
+            catch (Exception ex) { error = ex.Message; }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (version == _backupEstimateVersion)
+                    ApplyBackupEstimate(estimate, error);
+                tcs.TrySetResult();
+            }));
+        });
+        return tcs.Task;
+    }
+
+    private void ApplyBackupEstimate(BackupService.ExportEstimate? estimate, string? error)
+    {
+        _backupEstimate = estimate;
+        foreach (BackupItemDef def in BackupCatalog.Items)
+        {
+            if (!_backupItemSizeTexts.TryGetValue(def.Id, out TextBlock? text)) continue;
+            BackupService.BackupItemEstimate? item = estimate?.Items
+                .FirstOrDefault(i => string.Equals(i.Id, def.Id, StringComparison.OrdinalIgnoreCase));
+            if (estimate == null)
+            {
+                text.Text = "统计失败";
+                text.ToolTip = error;
+                continue;
+            }
+            if (item == null || !item.Exists)
+            {
+                text.Text = "本机暂无数据";
+                text.ToolTip = null;
+                continue;
+            }
+            string summary = $"{FormatBackupSize(item.SizeBytes)} · {item.FileCount} 个文件";
+            if (item.Warnings.Count > 0) summary += $" · {item.Warnings.Count} 条提示";
+            text.Text = summary;
+            text.ToolTip = item.Warnings.Count == 0 ? null : string.Join("\n", item.Warnings);
+        }
+        UpdateBackupSelectionUi();
     }
 
     /// <summary>测试可注入的「打开备份目录」启动器（参数为要打开的绝对目录路径）。</summary>
@@ -215,8 +424,15 @@ public partial class ConfigHelperWindow
     private async void BackupExport_Click(object sender, RoutedEventArgs e)
     {
         if (_backupBusy) return;
-        bool res = BackupIncludeResourcesBox.IsChecked == true;
-        bool notes = BackupIncludeNotesBox.IsChecked == true;
+        List<string> ids = SelectedBackupIds();
+        if (ids.Count == 0)
+        {
+            ShowStatus("未选择任何项", ok: false);
+            BackupTotalText.Text = "未选择任何项，至少要勾选一项才能导出。";
+            ConfirmDialog.Info(this, "备份", "至少选择一项再导出。");
+            return;
+        }
+        BackupSelection selection = BackupSelection.Of(ids);
 
         var dlg = new SaveFileDialog
         {
@@ -227,7 +443,7 @@ public partial class ConfigHelperWindow
         if (dlg.ShowDialog(this) != true) return;
 
         long size;
-        try { size = await Task.Run(() => BackupService.EstimateSize(res, notes)); }
+        try { size = (await Task.Run(() => BackupService.Estimate(selection))).TotalBytes; }
         catch (Exception ex)
         {
             ShowStatus("导出失败", ok: false);
@@ -242,9 +458,18 @@ public partial class ConfigHelperWindow
         BackupStatusText.Text = "正在导出…";
         try
         {
-            await Task.Run(() => BackupService.Export(dlg.FileName, res, notes));
+            IReadOnlyList<string> warnings = await Task.Run(() => BackupService.Export(dlg.FileName, selection));
             ShowStatus($"已导出到 {dlg.FileName}", ok: true);
-            BackupStatusText.Text = "已导出：" + dlg.FileName;
+            BackupStatusText.Text = warnings.Count == 0
+                ? "已导出：" + dlg.FileName
+                : $"已导出：{dlg.FileName}（{warnings.Count} 条提示）";
+            if (warnings.Count > 0)
+            {
+                string detail = string.Join("\n", warnings.Take(8).Select(w => "• " + w));
+                if (warnings.Count > 8) detail += $"\n…另有 {warnings.Count - 8} 条提示";
+                ConfirmDialog.Info(this, "导出完成（有提示）",
+                    "备份已导出，以下缺失资产已跳过、未写入备份：\n\n" + detail);
+            }
         }
         catch (Exception ex)
         {
@@ -274,18 +499,31 @@ public partial class ConfigHelperWindow
 
             var msg = new StringBuilder();
             msg.AppendLine($"备份包含：{ScopeText(preview)}。");
-            msg.AppendLine("导入会整体替换备份里包含的目录；备份未包含的目录保持不动。");
+            if (preview.HasItem(BackupCatalog.Core))
+                msg.AppendLine($"其中包含 {preview.ActionCount} 个动作、{preview.ActionGroupCount} 个动作组、{preview.SceneCount} 个全局场景。");
+            msg.AppendLine("导入会按上述项目逐项替换，未包含的项目保持本机原样；配置中未被导入的域文件不会丢失。");
+            if (preview.Warnings.Count > 0)
+            {
+                msg.AppendLine();
+                msg.AppendLine($"备份包含以下提示（{preview.Warnings.Count} 条）：");
+                foreach (string w in preview.Warnings.Take(5)) msg.AppendLine("  • " + w);
+                if (preview.Warnings.Count > 5) msg.AppendLine($"  …另有 {preview.Warnings.Count - 5} 条");
+            }
             msg.AppendLine();
-            msg.AppendLine($"备份包含 {preview.ExecutableCount} 个可执行文件，并将替换当前配置。");
             if (preview.ExecutableCount > 0)
             {
+                msg.AppendLine($"备份包含 {preview.ExecutableCount} 个可执行文件，并将按上述项目替换。");
                 msg.AppendLine("导入后以下动作可能以管理员权限执行其中脚本：");
                 if (preview.ResourceActionRefs.Count == 0)
                     msg.AppendLine("  （未发现引用 resources 的动作）");
                 else
                     foreach (var r in preview.ResourceActionRefs) msg.AppendLine("  • " + r);
             }
-            msg.Append("仅导入来源可信的备份。继续？");
+            else
+            {
+                msg.AppendLine("备份不包含可执行文件。");
+            }
+            msg.Append("备份可能包含可执行文件，导入后可能以管理员权限执行——仅导入来源可信的备份。继续？");
             if (!ConfirmDialog.Confirm(this, "导入备份", msg.ToString(), okText: "确认导入"))
                 return;
 
@@ -321,8 +559,9 @@ public partial class ConfigHelperWindow
             string backupNote = string.IsNullOrEmpty(result.BackupGroup)
                 ? "（没有旧数据需要备份）"
                 : $"（旧数据已备份到 backups/import/{result.BackupGroup}）";
+            string warningNote = result.Warnings.Count > 0 ? $"，{result.Warnings.Count} 条提示" : "";
             BackupStatusText.Text =
-                $"导入完成：{result.ActionCount} 个动作、{result.ActionGroupCount} 个动作组、{result.SceneCount} 个全局场景{backupNote}";
+                $"导入完成（{ItemsText(result.Items)}）：{result.ActionCount} 个动作、{result.ActionGroupCount} 个动作组、{result.SceneCount} 个全局场景{warningNote}{backupNote}";
         }
         catch (Exception ex)
         {
@@ -401,27 +640,13 @@ public partial class ConfigHelperWindow
         Features.CapturePro.PinStore.NotifyChanged();
         Features.CapturePro.CaptureCatalog.NotifyChanged();
         RefreshImportBackupList();
-        await Task.CompletedTask;
+        await LoadBackupEstimateAsync();
     }
 
-    private static string ScopeText(BackupService.ImportPreview preview)
-    {
-        var parts = new List<string> { "配置" };
-        if (preview.IncludeActions) parts.Add($"动作 {preview.ActionCount} 个");
-        if (preview.ActionGroupCount > 0) parts.Add($"动作组 {preview.ActionGroupCount} 个");
-        if (preview.SceneCount > 0) parts.Add($"全局场景 {preview.SceneCount} 个");
-        if (preview.IncludeSubActions) parts.Add("全局子动作");
-        if (preview.IncludeResources) parts.Add("resources");
-        if (preview.IncludeNotes) parts.Add("速记");
-        if (preview.IncludeGuides) parts.Add("操作指南");
-        if (preview.IncludeStaging) parts.Add("草稿暂存区");
-        if (preview.IncludeState) parts.Add("跨动作状态");
-        if (preview.IncludeCaptures) parts.Add("采集历史");
-        if (preview.IncludePins) parts.Add("贴图历史");
-        if (preview.IncludeIcons) parts.Add("自定义图标");
-        if (preview.IncludeAi) parts.Add("AI 接入配置");
-        if (preview.IncludeApi) parts.Add("本地接口配置");
-        return string.Join("、", parts);
-    }
+    private static string ItemsText(IEnumerable<string> itemIds) =>
+        string.Join("、", itemIds.Select(id => BackupCatalog.Find(id)?.Label ?? id));
+
+    private static string ScopeText(BackupService.ImportPreview preview) =>
+        ItemsText(preview.Items.Select(i => i.Id));
 
 }

@@ -35,7 +35,7 @@
 
 - 背景 / 表面：`BgBrush`、`SurfaceBrush`、`SurfaceAltBrush`、`HoverBgBrush`、`PressedBgBrush`、`SelectedBgBrush`、`NavHoverBgBrush`、`NavSelectedBgBrush`。
 - 边框：`BorderBrush`、`BorderStrongBrush`、`PrimarySoftBorderBrush`、`DangerBorderBrush`、`SuccessBorderBrush`、`WarningBorderBrush`。
-- 文字：`TextBrush`、`SecondaryTextBrush`、`HintTextBrush`、`OnPrimaryTextBrush`、`LinkBrush`。
+- 文字：`TextBrush`、`SecondaryTextBrush`、`HintTextBrush`、`OnPrimaryTextBrush`、`LinkBrush`、导航专用 `NavTextBrush`、`NavSubTextBrush`、`NavSelectedTextBrush`、`NavChevronBrush`。
 - 主色 / 交互：`PrimaryBrush`、`PrimaryHoverBrush`、`PrimaryActiveBrush`、`PrimarySoftBrush`、`PrimarySoftHoverBrush`。
 - 状态：`DangerBrush`、`DangerHoverBrush`、`DangerBgBrush`、`DangerBorderBrush`、`SuccessBrush`、`SuccessBgBrush`、`WarningBrush`、`WarningBgBrush`。
 - 其他：`AccentOnDarkBrush`、`ScrollThumbBrush`、`EditorSelectionBrush` 等完整键见 `Themes/Modern.xaml` 顶部。
@@ -44,7 +44,7 @@
 
 - `UiFont`（Segoe UI）、`MonoFont`（Consolas）。
 - `FontSizeHint`（12）、`FontSizeSecondary`（13）、`FontSizeBody`（14）、`FontSizeTitle`（16）。
-- `CornerSm`（4）、`CornerMd`（6）、`CornerLg`（8）；`ChevronDownGeometry`（下拉箭头）。
+- `CornerSm`（4）、`CornerMd`（6）、`CornerLg`（8）；`ChevronDownGeometry`（下拉箭头）、`NavChevronGeometry`（导航 / 折叠头 / 动作编辑器分类箭头，10×5 V）。
 
 ### 3.3 键控样式（`Modern.xaml`）
 

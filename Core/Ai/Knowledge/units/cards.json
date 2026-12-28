@@ -980,17 +980,17 @@
     },
     "ltools.backupNow": {
       "aliases": ["立即备份", "backup now", "backupNow"],
-      "summary": "把数据根（配置 / 动作 / 资源 / 速记）打包成一份备份。",
-      "pitfalls": ["路径留空 = 默认备份目录；includeNotes 才会把速记带上。", "返回 path / size，别把整份备份再读进变量。"],
+      "summary": "按备份项导出 .ltbak（与设置页「导出备份」同一份实现）。",
+      "pitfalls": ["items 是逗号分隔的备份项 id：core, settings, guides, state, notes, ai, api, captures, pins；留空 = 默认（core, settings, state, notes, ai, api）；未知 id 是 precondition 失败。", "路径留空 = 默认备份目录；返回 path / size，别把整份备份再读进变量。"],
       "refs": ["skills/author"],
       "example": {
-        "name": "备份数据和速记",
+        "name": "备份配置和状态",
         "variables": [
           { "key": "backupPath", "type": "text", "default": "" },
           { "key": "backupSize", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "ltools.backupNow", "in": { "includeNotes": true },
+          { "unit": "ltools.backupNow", "in": { "items": "core,settings,state" },
             "out": { "path": "backupPath", "size": "backupSize" } }
         ]
       }

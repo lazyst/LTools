@@ -14,18 +14,28 @@ using LTools.Features.Units.Data;
 namespace LTools.Core.SelfTest;
 
 /// <summary>完整备份（.ltbak）的导出 / 预检 / 导入往返、全目录覆盖与失败回滚。</summary>
-internal static class BackupSuite
+internal static partial class BackupSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("backup", "完整备份：导出全部域 → 预检 → 导入还原配置/面板/动作/资产并保留当前链路令牌", FullRoundTrip));
+        cases.Add(new("backup", "完整备份：全选 9 项导出 v2 → 预检 → 导入还原配置/面板/动作/资产并保留当前链路令牌", FullRoundTrip));
         cases.Add(new("backup", "完整备份：导入失败按反序回滚，不留临时目录、导入备份组与半成品", ImportRollback));
-        cases.Add(new("backup", "完整备份：配置不完整 / 旧格式坏包在预检被拒绝", InspectRejectsIncomplete));
+        cases.Add(new("backup", "完整备份：v2 声明项缺文件 / v1 旧格式坏包在预检被拒绝", InspectRejectsIncomplete));
         cases.Add(new("backup", "AI 接入 / 本地接口偏好备份：脱敏导出、保留本机令牌、新环境生成令牌与坏包拒绝", AiApiPreferencesBackup));
         cases.Add(new("backup", "导入备份：state 缓存（参数记忆 / 跨动作状态 / 历史 / 贴图前后序）随导入作废", ImportInvalidatesDataCaches));
         cases.Add(new("backup", "导入备份：统一目录归组、列表摘要与只保留最近 3 组（旧 .bak 不迁移）", ImportBackupLayoutAndPrune));
         cases.Add(new("backup", "导入备份：单个/全部删除、占用失败提示与路径越界校验", ImportBackupDeleteAndValidation));
         cases.Add(new("backup", "配置重读：reload 视为整份重读（含面板）", ReloadReasonFull));
+        cases.Add(new("backup", "备份目录（catalog）：9 项顺序 / 默认勾选 / 映射两两不相交 / configs 八域恰好覆盖", CatalogInvariants));
+        cases.Add(new("backup", "备份项自包含：9 项逐项单独导出 → 空数据根单独导入的业务断言", SingleItemRoundTrips));
+        cases.Add(new("backup", "备份项自包含：9 项逐项单独导入既有数据根，只替换该项、其它 8 项保持原样", SingleItemPreservesOthers));
+        cases.Add(new("backup", "备份组合：默认 6 项、全选、guides+notes、captures+pins、ai+api、core+settings、core+captures", SelectedCombinations));
+        cases.Add(new("backup", "导出估算：每项 Exists/SizeBytes/FileCount 与实际 zip 内容一致，默认合计与勾选联动", EstimateMatchesArchive));
+        cases.Add(new("backup", "导出校验与警告：空选择报错、core 断链拒绝、缺失资产记警告并跳过", ExportValidationAndWarnings));
+        cases.Add(new("backup", "坏包拒绝矩阵：v1 / 未知项 / 重复 / 空 items / item 版本 / 未声明条目 / 缺声明文件 / 坏索引 / 越界", BadArchiveMatrix));
+        cases.Add(new("backup", "配置按域部分合并：只导入 settings 或 core 时本机其它域文件字节保持原样", ConfigPartialMerge));
+        cases.Add(new("backup", "索引引用资产缺失：导出跳过并警告、导入允许并警告，采集/贴图/指南加载器不崩", MissingAssetWarningsTolerated));
+        cases.Add(new("backup", "回滚保留未声明项：core+captures+pins 遇 pins 阻挡回滚后，未声明项与部分合并的 configs 一起复原", ImportRollbackPreservesUndeclared));
     }
 
     private static void FullRoundTrip()
@@ -40,38 +50,42 @@ internal static class BackupSuite
             using (AppPaths.UseDataRootForTests(src))
             {
                 source = BuildSource(src);
-                BackupService.Export(archive, includeResources: true, includeNotes: true);
+                BackupService.Export(archive, BackupSelection.All);
             }
 
             Dictionary<string, byte[]> sourceConfigs = ConfigBundle.DomainFiles
                 .ToDictionary(f => f, f => File.ReadAllBytes(Path.Combine(src, "configs", f)));
 
             Check.True(File.Exists(archive), "导出文件已生成");
+            string[] expectedItems = BackupCatalog.Items.Select(i => i.Id).ToArray();
             using (ZipArchive zip = ZipFile.OpenRead(archive))
             {
                 Check.True(zip.GetEntry("manifest.json") != null, "manifest.json 在包内");
                 Check.True(zip.GetEntry("configs/panel.json") != null, "包内有 configs/panel.json");
-                string[] expectedIncludes =
-                {
-                    "config", "ai", "api", "actions", "resources", "notes", "guides", "staging", "state",
-                    "subactions", "captures", "pins", "icons",
-                };
                 using (JsonDocument manifestDoc = JsonDocument.Parse(ReadZipText(zip, "manifest.json")))
                 {
-                    string[] actualIncludes = manifestDoc.RootElement.GetProperty("includes").EnumerateArray()
-                        .Select(e => e.GetString() ?? "").ToArray();
-                    Check.True(expectedIncludes.All(k => actualIncludes.Contains(k, StringComparer.OrdinalIgnoreCase))
-                               && actualIncludes.Length == expectedIncludes.Length,
-                        "manifest includes 覆盖全部备份域且无多余域：" + string.Join(",", actualIncludes));
+                    JsonElement manifestRoot = manifestDoc.RootElement;
+                    Check.Equal(2, manifestRoot.GetProperty("formatVersion").GetInt32(), "manifest formatVersion=2");
+                    Check.False(manifestRoot.TryGetProperty("includes", out _), "manifest 不再含旧 includes 字段");
+                    string[] actualItems = manifestRoot.GetProperty("items").EnumerateArray()
+                        .Select(e => e.GetProperty("id").GetString() ?? "").ToArray();
+                    Check.True(expectedItems.SequenceEqual(actualItems, StringComparer.OrdinalIgnoreCase),
+                        "manifest items 按 catalog 顺序列出全部 9 项：" + string.Join(",", actualItems));
+                    Check.True(manifestRoot.GetProperty("items").EnumerateArray().All(e =>
+                            e.GetProperty("version").GetInt32() == 1),
+                        "manifest 每项 version=1");
                 }
                 Check.True(zip.GetEntry($"actions/{source.ActionIds[0]}/action.json") != null, "包内有动作目录");
                 Check.True(zip.GetEntry($"actions/{source.ActionIds[0]}/history/20260101-000000-000-abcdef12.json") != null,
                     "包内有动作历史");
                 foreach (string entry in new[]
                          {
+                             "configs/ui.json", "configs/settings.json", "configs/macros.json",
                              "resources/run.ps1", "速记/分类甲/笔记.md", "guides/guide1/guide.json",
                              "staging/draft1/program.json", "state/values.json", "subactions/sub1.json",
-                             "captures/assets/cap1.png", "pins/assets/pin1.png",
+                             "captures/assets/cap1.png", "captures/records/cap2.mp4",
+                             "captures/displays/cap1.png", "captures/cursor/cap1.png",
+                             "pins/assets/pin1.png", "pins/pins.json",
                              "icons/rocket-0123456789abcdef.png",
                          })
                 {
@@ -114,26 +128,28 @@ internal static class BackupSuite
                     Check.Equal(4, preview.SceneCount, "预检读到 4 个全局场景");
                     Check.Equal(5, preview.ActionCount, "预检读到 5 个动作");
                     Check.Equal(1, preview.ActionGroupCount, "预检读到 1 个动作组");
-                    Check.True(preview.IncludeConfig && preview.IncludeActions && preview.IncludeGuides
-                               && preview.IncludeCaptures && preview.IncludePins && preview.IncludeIcons
-                               && preview.IncludeAi && preview.IncludeApi
-                               && preview.Manifest.HasAi && preview.Manifest.HasApi
-                               && preview.Manifest.HasGuides && preview.Manifest.HasCaptures
-                               && preview.Manifest.HasPins && preview.Manifest.HasIcons,
-                        "预检声明全部应还原域（含 AI / 本地接口偏好）");
+                    Check.True(expectedItems.SequenceEqual(preview.Items.Select(i => i.Id), StringComparer.OrdinalIgnoreCase)
+                               && expectedItems.SequenceEqual(preview.Manifest.Items.Select(i => i.Id), StringComparer.OrdinalIgnoreCase),
+                        "预检 Items / Manifest.Items 列出全部 9 项");
+                    Check.True(BackupCatalog.Items.All(d => preview.HasItem(d.Id)),
+                        "预检 HasItem 对 9 项都为真");
+                    Check.Equal(0, preview.Warnings.Count, "完整夹具预检无警告");
 
                     BackupService.ImportResult result = BackupService.Import(preview);
                     Check.Equal(4, result.SceneCount, "导入结果报告 4 个全局场景");
                     Check.Equal(5, result.ActionCount, "导入结果报告 5 个动作");
                     Check.Equal(1, result.ActionGroupCount, "导入结果报告 1 个动作组");
+                    Check.True(result.Items.Count == 9 && BackupCatalog.Items.All(d => result.Items.Contains(d.Id)),
+                        "导入结果 Items 列出全部 9 项");
+                    Check.Equal(0, result.Warnings.Count, "完整导入无警告");
                     Check.True(result.Timestamp.Length > 0, "导入结果带备份时间戳");
                     foreach (string key in new[]
                              {
-                                 "config", "ai", "api", "actions", "resources", "notes", "guides", "staging",
+                                 "configs", "ai", "api", "actions", "resources", "速记", "guides", "staging",
                                  "state", "subactions", "captures", "pins", "icons",
                              })
                     {
-                        Check.True(result.Domains.Contains(key), "导入结果列出域：" + key);
+                        Check.True(result.Domains.Contains(key), "导入结果列出替换目录：" + key);
                     }
 
                     // 配置：八个域全部来自备份，未被 %TEMP%\configs 或旧默认顶替
@@ -265,7 +281,7 @@ internal static class BackupSuite
 
                     // 导入备份位于 backups/ 下，再次导出不得把它们打回 .ltbak
                     string afterArchive = Path.Combine(root, "after-import.ltbak");
-                    BackupService.Export(afterArchive, includeResources: true, includeNotes: true);
+                    BackupService.Export(afterArchive, BackupSelection.All);
                     using (ZipArchive afterZip = ZipFile.OpenRead(afterArchive))
                     {
                         Check.True(afterZip.Entries.All(e =>
@@ -300,7 +316,7 @@ internal static class BackupSuite
             using (AppPaths.UseDataRootForTests(src))
             {
                 BuildSource(src);
-                BackupService.Export(archive, true, true);
+                BackupService.Export(archive, BackupSelection.All);
             }
 
             using (AppPaths.UseDataRootForTests(dst))
@@ -377,7 +393,7 @@ internal static class BackupSuite
             using (AppPaths.UseDataRootForTests(src))
             {
                 BuildSource(src);
-                BackupService.Export(archive, true, true);
+                BackupService.Export(archive, BackupSelection.All);
             }
 
             using (ZipArchive from = ZipFile.OpenRead(archive))
@@ -395,11 +411,11 @@ internal static class BackupSuite
             }
 
             InvalidDataException ex = Check.Throws<InvalidDataException>(
-                () => BackupService.Inspect(broken), "缺少 configs/panel.json 的备份被拒绝");
-            Check.Contains(ex.Message, "配置不完整", "拒绝原因写明配置不完整");
+                () => BackupService.Inspect(broken), "缺少 configs/panel.json 的 v2 备份被拒绝");
+            Check.Contains(ex.Message, "配置与动作", "拒绝原因写明配置与动作项");
             Check.Contains(ex.Message, "panel.json", "拒绝原因列出缺少的域文件名");
 
-            // 旧备份（缺第 8 个域 actiongroups.json）按「不做向后兼容」拒绝，并列出缺的文件名
+            // v2 备份缺 actiongroups.json 同样按「声明项缺文件」拒绝并列出文件名。
             string legacy = Path.Combine(root, "missing-actiongroups.ltbak");
             using (ZipArchive from = ZipFile.OpenRead(archive))
             using (ZipArchive to = ZipFile.Open(legacy, ZipArchiveMode.Create))
@@ -415,8 +431,30 @@ internal static class BackupSuite
                 }
             }
             InvalidDataException legacyEx = Check.Throws<InvalidDataException>(
-                () => BackupService.Inspect(legacy), "缺少 configs/actiongroups.json 的旧备份被拒绝");
-            Check.Contains(legacyEx.Message, "actiongroups.json", "旧备份拒绝提示列出 actiongroups.json");
+                () => BackupService.Inspect(legacy), "缺少 configs/actiongroups.json 的备份被拒绝");
+            Check.Contains(legacyEx.Message, "actiongroups.json", "拒绝提示列出 actiongroups.json");
+
+            // v1 旧备份（无 items、只有 includes）明确拒绝，提示用新版重新导出。
+            string v1 = Path.Combine(root, "v1.ltbak");
+            using (ZipArchive from = ZipFile.OpenRead(archive))
+            using (ZipArchive to = ZipFile.Open(v1, ZipArchiveMode.Create))
+            {
+                foreach (ZipArchiveEntry entry in from.Entries)
+                {
+                    if (string.Equals(entry.FullName, "manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    ZipArchiveEntry copy = to.CreateEntry(entry.FullName);
+                    using Stream input = entry.Open();
+                    using Stream output = copy.Open();
+                    input.CopyTo(output);
+                }
+                WriteZipText(to, "manifest.json",
+                    "{\"format\":\"ltools-backup\",\"formatVersion\":1,\"appVersion\":\"2.6.91\"," +
+                    "\"createdAt\":\"2026-01-01T00:00:00\",\"includes\":[\"config\",\"actions\"]}");
+            }
+            InvalidDataException v1Ex = Check.Throws<InvalidDataException>(
+                () => BackupService.Inspect(v1), "v1 旧备份被明确拒绝");
+            Check.Contains(v1Ex.Message, "过旧", "v1 拒绝提示说明格式过旧");
+            Check.Contains(v1Ex.Message, "重新导出", "v1 拒绝提示要求用新版重新导出");
         }
         finally
         {
@@ -563,7 +601,7 @@ internal static class BackupSuite
             using (AppPaths.UseDataRootForTests(src))
             {
                 BuildSource(src);
-                BackupService.Export(archive, includeResources: false, includeNotes: false);
+                BackupService.Export(archive, BackupSelection.Of(BackupCatalog.Ai, BackupCatalog.Api));
             }
 
             // 坏包：清单声明了 ai 但缺 ai/mcp.json，或偏好 JSON 损坏，都在预检拒绝
@@ -637,7 +675,7 @@ internal static class BackupSuite
                 WriteText(Path.Combine(src, "state", "values.json"), "{\"k\":\"imported\"}");
                 WriteText(Path.Combine(src, "state", "action-params.json"),
                     "{\"act-cache\":{\"x\":\"imported\"}}");
-                BackupService.Export(archive, includeResources: true, includeNotes: true);
+                BackupService.Export(archive, BackupSelection.All);
             }
 
             // JsonlHistory 直接换文件后 Invalidate 应重新读盘
@@ -751,11 +789,32 @@ internal static class BackupSuite
         {
             string id = IdFactory.NewId();
             actionIds.Add(id);
-            var program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = "app" };
+            string icon = i == 0 ? "custom:0123456789abcdef" : "app";
+            var program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = icon };
             program.Steps.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", i.ToString()));
-            actions.Add(new ActionDto { Id = id, Name = $"备份动作{i}", Icon = "app", Program = program });
+            if (i == 0)
+            {
+                program.Steps.Add(Step.Of("sub.run").WithText("subAction", "sub1"));
+                program.Steps.Add(Step.Of("app.runCommand").WithText("command", "${__resources}\\run.ps1"));
+            }
+            actions.Add(new ActionDto { Id = id, Name = $"备份动作{i}", Icon = icon, Program = program });
         }
         ActionStore.SaveAll(anchor, actions);
+        HotkeyStore.Modify(anchor, h =>
+        {
+            HotkeyGroup group = h.Groups.First(x => x.Name == "导入预设组");
+            group.Bindings.Add(new HotkeyBinding
+            {
+                Id = "hk-import-1", Chord = "ctrl+alt+k", ActionId = actionIds[0],
+            });
+        });
+        UiStore.Modify(anchor, u =>
+        {
+            u.TrayMenu = new TrayMenuFile
+            {
+                Items = { new TrayMenuItemFile { Kind = TrayMenuKinds.Action, Ref = actionIds[0] } },
+            };
+        });
         string firstId = actionIds[0];
         WriteBytes(Path.Combine(root, "actions", firstId, "files", "tpl.png"), new byte[] { 137, 80, 78, 71 });
         WriteText(Path.Combine(root, "actions", firstId, "history", "20260101-000000-000-abcdef12.json"), "{}");
@@ -812,17 +871,38 @@ internal static class BackupSuite
         WriteText(Path.Combine(root, "resources", "skip.bak-1.txt"), "skip");
         WriteText(Path.Combine(root, "速记", "分类甲", "笔记.md"), "# 备份笔记\n正文");
         WriteBytes(Path.Combine(root, "速记", "分类甲", "笔记.files", "图.png"), new byte[] { 1, 2, 3 });
-        WriteText(Path.Combine(root, "guides", "guide1", "guide.json"), "{\"id\":\"guide1\",\"title\":\"指南\"}");
+        WriteText(Path.Combine(root, "guides", "guide1", "guide.json"),
+            "{\"version\":1,\"id\":\"guide1\",\"title\":\"指南\",\"createdAt\":\"2026-01-01T00:00:00\",\"durationMs\":0," +
+            "\"steps\":[{\"index\":1,\"atMs\":0,\"kind\":\"click\",\"image\":\"images/001.png\",\"text\":\"\"}]}");
         WriteBytes(Path.Combine(root, "guides", "guide1", "images", "001.png"), new byte[] { 9, 8, 7 });
-        WriteText(Path.Combine(root, "staging", "draft1", "program.json"), "{\"name\":\"草稿\"}");
+
+        var draftProgram = new ActionProgram { Id = "draft1", Name = "草稿", Icon = "custom:0123456789abcdef" };
+        draftProgram.Steps.Add(Step.Of("sub.run").WithText("subAction", "sub1"));
+        WriteText(Path.Combine(root, "staging", "draft1", "program.json"),
+            JsonSerializer.Serialize(draftProgram, DraftStore.Json));
+
         WriteText(Path.Combine(root, "state", "values.json"), "{\"k\":\"v\"}");
+        WriteText(Path.Combine(root, "state", "action-params.json"), "{\"act-cache\":{\"x\":\"v\"}}");
         WriteText(Path.Combine(root, "state", "worker.token"), new string('a', 32));
-        WriteText(Path.Combine(root, "subactions", "sub1.json"), "{\"Id\":\"sub1\",\"Name\":\"子动作\"}");
+        WriteText(Path.Combine(root, "subactions", "sub1.json"),
+            "{\"id\":\"sub1\",\"name\":\"子动作\",\"icon\":\"custom:0123456789abcdef\",\"description\":\"\",\"variables\":[],\"steps\":[]}");
         WriteText(Path.Combine(root, "subactions", "sub1", "files", "x.txt"), "sub");
-        WriteText(Path.Combine(root, "captures", "catalog.json"), "[]");
+
+        WriteText(Path.Combine(root, "captures", "catalog.json"),
+            "{\"Items\":[{\"Id\":\"cap1\",\"Kind\":\"shot\",\"Source\":\"test\",\"CreatedAt\":\"2026-01-01T00:00:00\"," +
+            "\"Width\":10,\"Height\":10,\"State\":\"done\",\"Text\":\"\",\"Display\":\"displays/cap1.png\"," +
+            "\"Cursor\":\"cursor/cap1.png\",\"File\":\"\"},{\"Id\":\"cap2\",\"Kind\":\"record\",\"Source\":\"test\"," +
+            "\"CreatedAt\":\"2026-01-02T00:00:00\",\"Width\":10,\"Height\":10,\"State\":\"done\",\"File\":\"records/cap2.mp4\"}]}");
         WriteBytes(Path.Combine(root, "captures", "assets", "cap1.png"), new byte[] { 1, 2, 3, 4 });
-        WriteText(Path.Combine(root, "pins", "pins.json"), "{\"Records\":[]}");
+        WriteBytes(Path.Combine(root, "captures", "displays", "cap1.png"), new byte[] { 1, 2, 3, 5 });
+        WriteBytes(Path.Combine(root, "captures", "cursor", "cap1.png"), new byte[] { 1, 2, 3, 6 });
+        WriteBytes(Path.Combine(root, "captures", "records", "cap2.mp4"), new byte[] { 1, 2, 3, 7 });
+
+        WriteText(Path.Combine(root, "pins", "pins.json"),
+            "{\"Version\":2,\"Items\":[{\"Id\":\"pin1\",\"Group\":\"默认\",\"Source\":\"screenshot\"," +
+            "\"CreatedAt\":\"2026-01-01T00:00:00\",\"Kind\":\"image\"}],\"Stacking\":{}}");
         WriteBytes(Path.Combine(root, "pins", "assets", "pin1.png"), new byte[] { 4, 5, 6 });
+        WriteBytes(Path.Combine(root, "pins", "thumbnails", "pin1.png"), new byte[] { 4, 5, 7 });
         WriteBytes(Path.Combine(root, "icons", "rocket-0123456789abcdef.png"), new byte[] { 137, 80, 78, 71 });
 
         WriteText(Path.Combine(root, "ai", "mcp.json"),
@@ -967,6 +1047,13 @@ internal static class BackupSuite
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content, new UTF8Encoding(false));
+    }
+
+    private static void WriteZipText(ZipArchive zip, string entryName, string text)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(entryName);
+        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+        writer.Write(text);
     }
 
     private static void WriteBytes(string path, byte[] bytes)

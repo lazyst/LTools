@@ -24,12 +24,15 @@
         <!-- 导航项：整行可点、行内缩成圆角块。
              侧栏底是 SurfaceAlt(#F4F6FA)，所以用 NavHover / NavSelected 两组专用色，
              别套全局 HoverBg / SelectedBg——它们与侧栏底同色，看不出反馈。
-             选中态照 DeepSeek 左栏：浅主色底 + 主色字。 -->
+             文字用导航专用色（NavText / NavSubText / NavSelectedText），比全局次要文字更深；
+             选中态照 DeepSeek 左栏：浅主色底 + 深主色字。 -->
         <Style x:Key="NavRow" TargetType="RadioButton">
             <Setter Property="GroupName" Value="nav"/>
             <Setter Property="Height" Value="38"/>
             <Setter Property="Cursor" Value="Arrow"/>
-            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource NavTextBrush}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -45,12 +48,17 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource NavSelectedTextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.5"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- 字段标签 -->
@@ -59,13 +67,14 @@
             <Setter Property="Margin" Value="0,0,12,0"/>
         </Style>
 
-        <!-- 二级导航项（面板管理下拉）：缩进 + 细竖线。选中跟父项同一套「浅主色底 + 主色字」，
+        <!-- 二级导航项（面板管理下拉）：缩进 + 细竖线。选中跟父项同一套「浅主色底 + 深主色字」，
              靠左侧 3px 主色竖条标「当前页」——别改回白底：白块在灰侧栏上比父项还亮，上下级倒挂。 -->
         <Style x:Key="SubNavRow" TargetType="RadioButton">
-            <Setter Property="Height" Value="30"/>
+            <Setter Property="Height" Value="32"/>
             <Setter Property="Cursor" Value="Arrow"/>
-            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource NavSubTextBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -86,12 +95,17 @@
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
                                 <Setter TargetName="bar" Property="Visibility" Value="Visible"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource NavSelectedTextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.5"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- 卡片容器 -->
@@ -242,11 +256,13 @@
                                      PreviewMouseLeftButtonUp="NavCommon_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="通用" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavCommonChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavCommonChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="CommonSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -269,11 +285,13 @@
                                      PreviewMouseLeftButtonUp="NavAction_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="动作" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavActionChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavActionChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="ActionSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -296,11 +314,13 @@
                                      PreviewMouseLeftButtonUp="NavReplay_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="录制与回放" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavReplayChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavReplayChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="ReplaySubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -320,11 +340,13 @@
                                      PreviewMouseLeftButtonUp="NavHotkeys_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="热键" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavHotkeysChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavHotkeysChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="HotkeysSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -347,11 +369,13 @@
                                      PreviewMouseLeftButtonUp="NavCapture_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="截图 Pro" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavCaptureChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavCaptureChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="CaptureSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -388,11 +412,13 @@
                                      PreviewMouseLeftButtonUp="NavSuperPanel_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="面板管理" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavSuperPanelChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavSuperPanelChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="SuperPanelSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -414,11 +440,13 @@
                                      PreviewMouseLeftButtonUp="NavLogs_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="运行日志" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavLogsChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavLogsChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="LogsSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -440,11 +468,13 @@
                                      PreviewMouseLeftButtonUp="NavAi_MouseUp">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="连接" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="NavAiChevron" Text="&#xE76C;"
-                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                           Margin="6,1,0,0" VerticalAlignment="Center"
-                                           RenderTransformOrigin="0.5,0.5"
-                                           Foreground="{StaticResource HintTextBrush}"/>
+                                <Path x:Name="NavAiChevron"
+                                      Data="{StaticResource NavChevronGeometry}"
+                                      Width="10" Height="5" Stretch="None"
+                                      Stroke="{StaticResource NavChevronBrush}" StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Margin="8,1,0,0" VerticalAlignment="Center"
+                                      RenderTransformOrigin="0.5,0.5"/>
                             </StackPanel>
                         </RadioButton>
                         <Border x:Name="AiSubNavHost" Visibility="Collapsed" ClipToBounds="True"
@@ -3306,17 +3336,40 @@
                         <TextBlock Style="{StaticResource SectionLabel}" Text="导出" Margin="0,0,0,8"/>
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
-                                <CheckBox x:Name="BackupIncludeResourcesBox"
-                                          Content="资源目录（resources）" IsChecked="True"
-                                          Margin="0,0,0,6"/>
-                                <CheckBox x:Name="BackupIncludeNotesBox"
-                                          Content="速记" IsChecked="True"
-                                          Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource HintLabel}" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" Margin="0,0,10,0"
+                                               Text="默认勾选 6 项：配置与动作、全局设置、跨动作状态、速记、AI 接入偏好、本地接口偏好；操作指南与历史记录默认不选。"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="BackupSelectAllButton" Style="{StaticResource BtnGhost}"
+                                                Content="全选" MinWidth="0" Height="26" Padding="9,1" FontSize="12"
+                                                Click="BackupSelectAll_Click"/>
+                                        <Button x:Name="BackupSelectNoneButton" Style="{StaticResource BtnGhost}"
+                                                Content="全不选" MinWidth="0" Height="26" Padding="9,1" FontSize="12"
+                                                Margin="6,0,0,0" Click="BackupSelectNone_Click"/>
+                                        <Button x:Name="BackupResetDefaultButton" Style="{StaticResource BtnGhost}"
+                                                Content="恢复默认" MinWidth="0" Height="26" Padding="9,1" FontSize="12"
+                                                Margin="6,0,0,0" Click="BackupResetDefault_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="BackupOptionHost"/>
+                                <TextBlock x:Name="BackupTotalText" Style="{StaticResource HintLabel}"
+                                           Margin="0,6,0,0" Text="正在统计大小…"/>
                                 <TextBlock Style="{StaticResource HintLabel}"
-                                           Text="配置（configs）始终包含；动作（actions）、全局子动作（subactions）、操作指南（guides）、跨动作状态（state）、AI 暂存区草稿（staging）、采集历史（captures）、贴图历史（pins）与自定义图标（icons）存在时始终包含，无需勾选；AI 访问令牌与本机进程链路令牌（worker.token）不在备份里。"
-                                           TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource BtnPrimary}" Content="导出…"
+                                           Text="备份按项独立打包，每一项都可单独导出、单独导入。项与其引用的数据已合并：配置与动作包含界面状态、热键、面板、触发、动作组、动作与子动作、自定义图标、资源目录和草稿；全局设置包含常规设置、悬浮偏好与键鼠回放设置。"
+                                           TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <TextBlock Style="{StaticResource HintLabel}"
+                                           Text="未勾选的项目不会写入备份；导入时未包含的项目保持本机原样。动作步骤里指向外部文件或其它数据的路径属于运行时访问，不算备份项之间的依赖。"
+                                           TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                <TextBlock Style="{StaticResource HintLabel}"
+                                           Text="AI 访问令牌、本机进程链路令牌（worker.token）、运行日志、缓存、回收站与 AI 知识包 / 审计不进入任何备份。"
+                                           TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="BackupExportButton" Style="{StaticResource BtnPrimary}" Content="导出…"
                                             MinWidth="104" Click="BackupExport_Click"/>
                                 </StackPanel>
                             </StackPanel>
@@ -3326,7 +3379,7 @@
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
-                                           Text="导入会整体替换备份里包含的内容（配置、动作、全局子动作、暂存区草稿、状态，以及导出时勾选的 resources / 速记等目录），备份未包含的目录保持不动；被替换的旧数据按组备份到 backups/import/ 下（保留最近 3 组），失败会回滚。导入完成后界面与主程序立即重读新配置。备份含可执行文件，导入后可能以管理员权限执行——仅导入来源可信的备份。"
+                                           Text="导入按备份包内实际包含的项目逐项替换，未包含的项目保持本机原样；配置中未被导入的域文件不会丢失。被替换的旧数据按组保存到 backups/import/（保留最近 3 组），失败自动回滚。导入完成后界面与主程序立即重读新配置。备份可能包含可执行文件，导入后可能以管理员权限执行——仅导入来源可信的备份。"
                                            Margin="0,0,0,8"/>
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource BtnPrimary}" Content="导入…"

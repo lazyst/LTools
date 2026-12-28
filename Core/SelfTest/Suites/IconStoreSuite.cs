@@ -687,9 +687,8 @@ internal static class IconStoreSuite
             IconFile file = IconStore.Save(IconStore.PrepareImport(Encoding.UTF8.GetBytes(SimpleSvg), "rocket.svg"));
             string reference = IconStore.ReferenceOf(file.Sha16);
 
-            Check.True(BackupService.PlanIncludesIcons(IconStore.IconsDir), "存在 icons/ 时备份计划包含 icons 域");
-            Check.False(BackupService.PlanIncludesIcons(Path.Combine(root, "no-icons-dir")),
-                "不存在的 icons/ 不加入备份计划");
+            Check.True(BackupCatalog.Find(BackupCatalog.Core)!.Dirs.Contains("icons"),
+                "配置与动作项固定包含 icons/ 目录");
 
             // .ltact 导出携带 custom 图标。
             string anchorA = Path.Combine(root, "A", "configs", "LTools.json");

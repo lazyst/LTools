@@ -115,7 +115,7 @@ internal static class Program
         BuildSourceFixture(sourceRoot);
         SetDataRoot(sourceRoot);
         Type backup = Lt.GetType("LTools.Core.BackupService", true)!;
-        CallStatic(backup, "Export", archive, true, true);
+        CallStatic(backup, "Export", archive, SelectionAll());
         Check("合成备份导出成功", File.Exists(archive), archive);
         using (ZipArchive z = ZipFile.OpenRead(archive))
             Check("合成备份包含 configs/actiongroups.json",
@@ -123,37 +123,309 @@ internal static class Program
                 string.Join(",", z.Entries.Select(e => e.FullName).Where(n => n.StartsWith("configs/", StringComparison.Ordinal))));
         RunScenario(archive, targetRoot, external: false, expectedScenes: 4, expectedActions: 5);
 
-        // 旧缺第 8 域的备份按「不做向后兼容」拒绝，并列出缺的文件名。
-        string legacy = Path.Combine(runRoot, "missing-actiongroups.ltbak");
-        using (ZipArchive src = ZipFile.OpenRead(archive))
-        using (ZipArchive dst = ZipFile.Open(legacy, ZipArchiveMode.Create))
-        {
-            foreach (ZipArchiveEntry entry in src.Entries)
-            {
-                if (string.Equals(entry.FullName, "configs/actiongroups.json", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                ZipArchiveEntry copy = dst.CreateEntry(entry.FullName, CompressionLevel.Optimal);
-                using Stream input = entry.Open();
-                using Stream output = copy.Open();
-                input.CopyTo(output);
-            }
-        }
-        string legacyError = "";
+        // 坏包：v2 声明 core 却缺 configs/actiongroups.json → 拒绝并列出文件名。
+        string missingActionGroups = Path.Combine(runRoot, "missing-actiongroups.ltbak");
+        CopyArchiveSkipping(archive, missingActionGroups, "configs/actiongroups.json");
+        string missingError = InspectErrorMessage(backup, missingActionGroups);
+        Check("v2 备份缺 actiongroups.json 被拒绝并列出文件名",
+            missingError.Contains("actiongroups.json", StringComparison.Ordinal)
+            && missingError.Contains("配置与动作", StringComparison.Ordinal), missingError);
+
+        // v1 旧备份（无 items）明确拒绝并提示用新版重新导出。
+        string v1Archive = Path.Combine(runRoot, "v1.ltbak");
+        CopyArchiveWithManifest(archive, v1Archive,
+            "{\"format\":\"ltools-backup\",\"formatVersion\":1,\"appVersion\":\"2.6.91\"," +
+            "\"createdAt\":\"2026-01-01T00:00:00\",\"includes\":[\"config\",\"actions\"]}");
+        string v1Error = InspectErrorMessage(backup, v1Archive);
+        Check("v1 旧备份被拒绝并提示用新版重新导出",
+            v1Error.Contains("过旧", StringComparison.Ordinal)
+            && v1Error.Contains("重新导出", StringComparison.Ordinal), v1Error);
+
+        RunDefaultAndSettingsPackages(backup, sourceRoot, runRoot);
+        RunBackupUiChecks(sourceRoot);
+    }
+
+    private static string InspectErrorMessage(Type backup, string archivePath)
+    {
         try
         {
-            CallStatic(backup, "Inspect", legacy);
+            CallStatic(backup, "Inspect", archivePath);
+            return "(没有抛异常)";
         }
         catch (TargetInvocationException ex)
         {
-            legacyError = ex.InnerException?.Message ?? ex.Message;
+            return ex.InnerException?.Message ?? ex.Message;
         }
         catch (Exception ex)
         {
-            legacyError = ex.Message;
+            return ex.Message;
         }
-        Check("旧备份缺 actiongroups.json 被拒绝并列出文件名",
-            legacyError.Contains("actiongroups.json", StringComparison.Ordinal), legacyError);
     }
+
+    private static void CopyArchiveSkipping(string source, string dest, string skipEntry)
+    {
+        using ZipArchive src = ZipFile.OpenRead(source);
+        using ZipArchive dst = ZipFile.Open(dest, ZipArchiveMode.Create);
+        foreach (ZipArchiveEntry entry in src.Entries)
+        {
+            if (string.Equals(entry.FullName, skipEntry, StringComparison.OrdinalIgnoreCase)) continue;
+            CopyEntry(entry, dst);
+        }
+    }
+
+    private static void CopyArchiveWithManifest(string source, string dest, string manifestText)
+    {
+        using ZipArchive src = ZipFile.OpenRead(source);
+        using ZipArchive dst = ZipFile.Open(dest, ZipArchiveMode.Create);
+        foreach (ZipArchiveEntry entry in src.Entries)
+        {
+            if (string.Equals(entry.FullName, "manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+            CopyEntry(entry, dst);
+        }
+        ZipArchiveEntry manifest = dst.CreateEntry("manifest.json", CompressionLevel.Optimal);
+        using var writer = new StreamWriter(manifest.Open(), new UTF8Encoding(false));
+        writer.Write(manifestText);
+    }
+
+    private static void CopyEntry(ZipArchiveEntry entry, ZipArchive dest)
+    {
+        ZipArchiveEntry copy = dest.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+        using Stream input = entry.Open();
+        using Stream output = copy.Open();
+        input.CopyTo(output);
+    }
+
+    private static void RunDefaultAndSettingsPackages(Type backup, string sourceRoot, string runRoot)
+    {
+        SetDataRoot(sourceRoot);
+
+        // 默认 6 项包：不含 guides / captures / pins；导入带旧数据的目标时保留旧 guides / captures / pins。
+        string defaultArchive = Path.Combine(runRoot, "default.ltbak");
+        CallStatic(backup, "Export", defaultArchive, SelectionDefault());
+        HashSet<string> defaultItems = ReadArchiveItems(defaultArchive);
+        Check("默认包 manifest items 为默认 6 项",
+            defaultItems.SetEquals(new[] { "core", "settings", "state", "notes", "ai", "api" }),
+            string.Join(",", defaultItems));
+        using (ZipArchive z = ZipFile.OpenRead(defaultArchive))
+        {
+            Check("默认包不含 guides / captures / pins 条目",
+                z.Entries.All(e => !e.FullName.StartsWith("guides/", StringComparison.OrdinalIgnoreCase)
+                                   && !e.FullName.StartsWith("captures/", StringComparison.OrdinalIgnoreCase)
+                                   && !e.FullName.StartsWith("pins/", StringComparison.OrdinalIgnoreCase)),
+                string.Join(",", z.Entries.Select(e => e.FullName)));
+        }
+
+        string defaultTarget = Path.Combine(runRoot, "default-target");
+        Directory.CreateDirectory(defaultTarget);
+        BuildOldTarget(defaultTarget);
+        SetDataRoot(defaultTarget);
+        object defaultPreview = CallStatic(backup, "Inspect", defaultArchive)
+            ?? throw new InvalidOperationException("默认包 Inspect 无返回");
+        try
+        {
+            object defaultResult = CallStatic(backup, "Import", defaultPreview)
+                ?? throw new InvalidOperationException("默认包 Import 无返回");
+            Check("默认包导入结果 Items 为默认 6 项",
+                ResultItems(defaultResult).SetEquals(new[] { "core", "settings", "state", "notes", "ai", "api" }),
+                string.Join(",", ResultItems(defaultResult)));
+            Check("默认包导入保留旧 guides 目录",
+                Directory.Exists(Path.Combine(defaultTarget, "guides", "old-guide"))
+                && !Directory.Exists(Path.Combine(defaultTarget, "guides", "guide1")));
+            Check("默认包导入保留旧 captures 目录",
+                Directory.Exists(Path.Combine(defaultTarget, "captures", "old"))
+                && !Directory.Exists(Path.Combine(defaultTarget, "captures", "assets")));
+            Check("默认包导入保留旧 pins 目录",
+                Directory.Exists(Path.Combine(defaultTarget, "pins", "old"))
+                && !File.Exists(Path.Combine(defaultTarget, "pins", "pins.json")));
+            Check("默认包导入恢复 core 动作",
+                File.Exists(Path.Combine(defaultTarget, "actions", "01ma2r9he4p3dwrcsnva9fvtax", "action.json"))
+                && !Directory.Exists(Path.Combine(defaultTarget, "actions", OldActionId)));
+            Check("默认包导入恢复 settings",
+                !ReadJson<SettingsFile>(Path.Combine(defaultTarget, "configs", "settings.json")).ShowRunIndicator);
+            Check("默认包导入保留本机 AI / 接口令牌",
+                AiPrefGetText(defaultTarget, "token") == OldAiToken
+                && ApiPrefGetText(defaultTarget, "token") == OldApiToken
+                && File.Exists(Path.Combine(defaultTarget, "ai", "knowledge", "local.md"))
+                && File.Exists(Path.Combine(defaultTarget, "api", "audit.jsonl")));
+            Check("默认包导入保留本机 worker.token",
+                File.ReadAllText(Path.Combine(defaultTarget, "state", "worker.token")).Trim() == OldToken);
+        }
+        finally
+        {
+            CallStatic(backup, "Cleanup", defaultPreview);
+        }
+
+        // 单项 settings 包：只替换 configs 的 3 个 settings 域，其它配置域与数据保持原样；设置窗控件刷新；确认范围显示「全局设置」。
+        SetDataRoot(sourceRoot);
+        string settingsArchive = Path.Combine(runRoot, "settings-only.ltbak");
+        CallStatic(backup, "Export", settingsArchive, SelectionOf("settings"));
+        Check("settings 包 manifest items 只有 settings",
+            ReadArchiveItems(settingsArchive).SetEquals(new[] { "settings" }));
+
+        string settingsTarget = Path.Combine(runRoot, "settings-target");
+        Directory.CreateDirectory(settingsTarget);
+        BuildOldTarget(settingsTarget);
+        var oldCoreConfigs = new[] { "ui.json", "hotkeys.json", "panel.json", "triggers.json", "actiongroups.json" }
+            .ToDictionary(f => f, f => File.ReadAllBytes(Path.Combine(settingsTarget, "configs", f)));
+        SetDataRoot(settingsTarget);
+        Type configStore = Lt.GetType("LTools.Features.ConfigStore", true)!;
+        string settingsAnchor = Path.Combine(settingsTarget, "LTools.json");
+        CallStatic(configStore, "InitializeReadOnly", settingsAnchor);
+        Type appRole = Lt.GetType("LTools.Core.AppRole", true)!;
+        CallStatic(appRole, "MarkUiHost");
+
+        object settingsPreview = CallStatic(backup, "Inspect", settingsArchive)
+            ?? throw new InvalidOperationException("settings 包 Inspect 无返回");
+        try
+        {
+            var settingsWindow = new ConfigHelperWindow(settingsAnchor)
+            {
+                ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000,
+            };
+            settingsWindow.Show();
+            Pump(180);
+            settingsWindow.UpdateLayout();
+            Check("settings 单项导入前设置窗显示旧配置",
+                ((CheckBox)settingsWindow.FindName("ShowRunIndicatorBox")!).IsChecked == true);
+
+            var scopeMethod = typeof(ConfigHelperWindow).GetMethod("ScopeText", Any)!;
+            string scope = (string?)scopeMethod.Invoke(null, new[] { settingsPreview }) ?? "";
+            Check("settings 单项包确认范围显示「全局设置」",
+                scope.Contains("全局设置", StringComparison.Ordinal)
+                && !scope.Contains("配置与动作", StringComparison.Ordinal), scope);
+
+            try
+            {
+                object result = AwaitTask(CallInstance(settingsWindow, "ApplyBackupImportAsync", settingsPreview), 30000);
+                AwaitTask(CallInstance(settingsWindow, "RefreshAfterBackupImportAsync"), 15000);
+                Pump(200);
+                Check("settings 单项导入结果只含 settings",
+                    ResultItems(result).SetEquals(new[] { "settings" }));
+                foreach (var pair in oldCoreConfigs)
+                {
+                    Check($"settings 单项导入保留旧 configs/{pair.Key}",
+                        File.ReadAllBytes(Path.Combine(settingsTarget, "configs", pair.Key))
+                            .AsSpan().SequenceEqual(pair.Value));
+                }
+                Check("settings 单项导入后设置窗开关刷新",
+                    ((CheckBox)settingsWindow.FindName("ShowRunIndicatorBox")!).IsChecked == false);
+                Check("settings 单项导入后旧 panel / 动作保持原样",
+                    ReadJson<PanelFile>(Path.Combine(settingsTarget, "configs", "panel.json"))
+                        .Panel?.Global.Scenes[0].Name == "旧场景"
+                    && Directory.Exists(Path.Combine(settingsTarget, "actions", OldActionId))
+                    && Directory.Exists(Path.Combine(settingsTarget, "guides", "old-guide")));
+            }
+            finally
+            {
+                try { settingsWindow.Close(); } catch { }
+                Pump(120);
+            }
+        }
+        finally
+        {
+            CallStatic(backup, "Cleanup", settingsPreview);
+        }
+    }
+
+    private static HashSet<string> ResultItems(object result)
+    {
+        if (Prop(result, "Items") is IEnumerable<string> items) return new HashSet<string>(items, StringComparer.Ordinal);
+        return new HashSet<string>();
+    }
+
+    private static void RunBackupUiChecks(string sourceRoot)
+    {
+        SetDataRoot(sourceRoot);
+        Type configStore = Lt.GetType("LTools.Features.ConfigStore", true)!;
+        Type appRole = Lt.GetType("LTools.Core.AppRole", true)!;
+        string anchor = Path.Combine(sourceRoot, "LTools.json");
+        CallStatic(appRole, "MarkUiHost");
+        CallStatic(configStore, "InitializeReadOnly", anchor);
+        var window = new ConfigHelperWindow(anchor)
+        {
+            ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000,
+        };
+        try
+        {
+            window.Show();
+            Pump(200);
+            window.NavigateTo("backup");
+            Pump(600);
+            window.UpdateLayout();
+
+            var expectedDefault = new Dictionary<string, bool>
+            {
+                ["core"] = true, ["settings"] = true, ["guides"] = false, ["state"] = true,
+                ["notes"] = true, ["ai"] = true, ["api"] = true, ["captures"] = false, ["pins"] = false,
+            };
+            foreach (var pair in expectedDefault)
+            {
+                var box = window.FindName("BackupItem_" + pair.Key) as CheckBox;
+                Check($"备份页存在复选框 BackupItem_{pair.Key}", box != null);
+                if (box != null)
+                    Check($"复选框 {pair.Key} 默认勾选 = {pair.Value}", box.IsChecked == pair.Value,
+                        $"actual={box.IsChecked}");
+            }
+            foreach (string id in expectedDefault.Keys)
+            {
+                var size = window.FindName("BackupItemSize_" + id) as TextBlock;
+                Check($"备份项 {id} 显示大小文案", size != null && size.Text.Contains("个文件", StringComparison.Ordinal),
+                    size?.Text ?? "(missing)");
+            }
+            var totalText = (TextBlock)window.FindName("BackupTotalText")!;
+            Check("备份页显示预计合计", totalText.Text.Contains("预计共", StringComparison.Ordinal)
+                                        && totalText.Text.Contains("个文件", StringComparison.Ordinal), totalText.Text);
+            CaptureWindow(window, "settings-backup.png");
+
+            var selectAll = (Button)window.FindName("BackupSelectAllButton")!;
+            var selectNone = (Button)window.FindName("BackupSelectNoneButton")!;
+            var resetDefault = (Button)window.FindName("BackupResetDefaultButton")!;
+            var exportButton = (Button)window.FindName("BackupExportButton")!;
+            selectAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(60);
+            Check("点「全选」9 项全勾",
+                expectedDefault.Keys.All(id => ((CheckBox)window.FindName("BackupItem_" + id)!).IsChecked == true));
+            selectNone.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(60);
+            Check("点「全不选」9 项全不勾且导出按钮禁用",
+                expectedDefault.Keys.All(id => ((CheckBox)window.FindName("BackupItem_" + id)!).IsChecked == false)
+                && !exportButton.IsEnabled);
+            Check("全不选后合计提示未选择任何项",
+                totalText.Text.Contains("未选择", StringComparison.Ordinal), totalText.Text);
+            resetDefault.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(60);
+            Check("点「恢复默认」回到默认 6 项",
+                expectedDefault.All(p => ((CheckBox)window.FindName("BackupItem_" + p.Key)!).IsChecked == p.Value)
+                && exportButton.IsEnabled);
+
+            // 改勾选后切页再回来：恢复默认（不持久化）。
+            ((CheckBox)window.FindName("BackupItem_core")!).IsChecked = false;
+            ((CheckBox)window.FindName("BackupItem_captures")!).IsChecked = true;
+            Pump(40);
+            window.NavigateTo("general");
+            Pump(150);
+            window.NavigateTo("backup");
+            Pump(150);
+            window.UpdateLayout();
+            Check("切页再进备份页恢复默认勾选（不持久化）",
+                ((CheckBox)window.FindName("BackupItem_core")!).IsChecked == true
+                && ((CheckBox)window.FindName("BackupItem_captures")!).IsChecked == false);
+        }
+        finally
+        {
+            try { window.Close(); } catch { }
+            Pump(120);
+        }
+    }
+
+    private static object SelectionAll() => SelectionType.GetProperty("All", Any)!.GetValue(null)!;
+
+    private static object SelectionDefault() => SelectionType.GetProperty("Default", Any)!.GetValue(null)!;
+
+    private static object SelectionOf(params string[] ids) =>
+        SelectionType.GetMethod("Of", Any, new[] { typeof(string[]) })!.Invoke(null, new object[] { ids })!;
+
+    private static readonly Type SelectionType = Lt.GetType("LTools.Core.BackupSelection", true)!;
 
     private static void BuildSourceFixture(string root)
     {
@@ -187,9 +459,15 @@ internal static class Program
             LastNavPage = "backup",
             QuickNoteTopmost = true,
             QuickNoteCategory = "导入分类",
+            TrayMenu = new TrayMenuFile
+            {
+                Items = { new TrayMenuItemFile { Kind = TrayMenuKinds.Action, Ref = actionIds[0] } },
+            },
         });
         var hotkeys = new HotkeyFile { SeedVersion = 77 };
-        hotkeys.Groups.Add(new HotkeyGroup { Id = "hk-import", Name = "导入预设组" });
+        var importGroup = new HotkeyGroup { Id = "hk-import", Name = "导入预设组" };
+        importGroup.Bindings.Add(new HotkeyBinding { Id = "hk-import-1", Chord = "ctrl+alt+k", ActionId = actionIds[0] });
+        hotkeys.Groups.Add(importGroup);
         WriteConfig(root, "hotkeys.json", hotkeys);
         WriteConfig(root, "floating.json", new FloatingFile
         {
@@ -280,12 +558,13 @@ internal static class Program
         for (int i = 0; i < actionIds.Length; i++)
         {
             string id = actionIds[i];
+            string icon = i == 0 ? "custom:0123456789abcdef" : "app";
             var dto = new ActionDto
             {
                 Id = id,
                 Name = $"备份动作{i}",
-                Icon = "app",
-                Program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = "app" },
+                Icon = icon,
+                Program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = icon },
             };
             WriteAction(root, dto);
             WriteBytes(Path.Combine(root, "actions", id, "files", "tpl.png"), new byte[] { 137, 80, 78, 71 });
@@ -294,16 +573,25 @@ internal static class Program
         WriteText(Path.Combine(root, "resources", "run.ps1"), "Write-Output backup");
         WriteText(Path.Combine(root, "速记", "分类甲", "笔记.md"), "# 备份笔记\n正文");
         WriteBytes(Path.Combine(root, "速记", "分类甲", "笔记.files", "图.png"), new byte[] { 1, 2, 3 });
-        WriteText(Path.Combine(root, "guides", "guide1", "guide.json"), "{\"id\":\"guide1\",\"title\":\"指南\"}");
+        WriteText(Path.Combine(root, "guides", "guide1", "guide.json"),
+            "{\"version\":1,\"id\":\"guide1\",\"title\":\"指南\",\"createdAt\":\"2026-01-01T00:00:00\",\"durationMs\":0," +
+            "\"steps\":[{\"index\":1,\"atMs\":0,\"kind\":\"click\",\"image\":\"images/001.png\",\"text\":\"\"}]}");
         WriteBytes(Path.Combine(root, "guides", "guide1", "images", "001.png"), new byte[] { 9, 8, 7 });
         WriteText(Path.Combine(root, "staging", "draft1", "program.json"), "{\"name\":\"草稿\"}");
         WriteText(Path.Combine(root, "state", "values.json"), "{\"k\":\"v\"}");
         WriteText(Path.Combine(root, "state", "worker.token"), new string('a', 32));
-        WriteText(Path.Combine(root, "subactions", "sub1.json"), "{\"Id\":\"sub1\",\"Name\":\"子动作\"}");
-        WriteText(Path.Combine(root, "captures", "catalog.json"), "[]");
+        WriteText(Path.Combine(root, "subactions", "sub1.json"),
+            "{\"id\":\"sub1\",\"name\":\"子动作\",\"icon\":\"\",\"description\":\"\",\"variables\":[],\"steps\":[]}");
+        WriteText(Path.Combine(root, "subactions", "sub1", "files", "x.txt"), "sub");
+        WriteText(Path.Combine(root, "captures", "catalog.json"),
+            "{\"Items\":[{\"Id\":\"cap1\",\"Kind\":\"shot\",\"Source\":\"test\",\"CreatedAt\":\"2026-01-01T00:00:00\"," +
+            "\"Width\":10,\"Height\":10,\"State\":\"done\",\"Text\":\"\",\"File\":\"\",\"Display\":\"\",\"Cursor\":\"\"}]}");
         WriteBytes(Path.Combine(root, "captures", "assets", "cap1.png"), new byte[] { 1, 2, 3, 4 });
-        WriteText(Path.Combine(root, "pins", "pins.json"), "{\"Records\":[]}");
+        WriteText(Path.Combine(root, "pins", "pins.json"),
+            "{\"Version\":2,\"Items\":[{\"Id\":\"pin1\",\"Group\":\"默认\",\"Source\":\"screenshot\"," +
+            "\"CreatedAt\":\"2026-01-01T00:00:00\",\"Kind\":\"image\"}],\"Stacking\":{}}");
         WriteBytes(Path.Combine(root, "pins", "assets", "pin1.png"), new byte[] { 4, 5, 6 });
+        WriteBytes(Path.Combine(root, "pins", "thumbnails", "pin1.png"), new byte[] { 4, 5, 7 });
         WriteBytes(Path.Combine(root, "icons", "rocket-0123456789abcdef.png"), new byte[] { 137, 80, 78, 71 });
         WriteText(Path.Combine(root, "ai", "mcp.json"),
             "{\"enabled\":true,\"port\":48766,\"token\":\"" + SourceAiToken +
@@ -323,7 +611,7 @@ internal static class Program
     {
         if (!File.Exists(archivePath))
             throw new FileNotFoundException("备份文件不存在", archivePath);
-        HashSet<string> includes = ReadArchiveIncludes(archivePath);
+        HashSet<string> items = ReadArchiveItems(archivePath);
         AssertArchivePreferenceSanitized(archivePath);
         Directory.CreateDirectory(targetRoot);
         BuildOldTarget(targetRoot);
@@ -412,7 +700,7 @@ internal static class Program
                 AwaitTask(CallInstance(settings, "RefreshAfterBackupImportAsync"), 15000);
                 Pump(450);   // 等过旧的 300ms 导航防抖，确认它没有把旧 ui.json 写回来
 
-                AssertArchiveRestored(archivePath, targetRoot, includes);
+                AssertArchiveRestored(archivePath, targetRoot, items);
                 if (expectedGroups != null)
                 {
                     ActionGroupFile groupsOnDisk = ReadJson<ActionGroupFile>(
@@ -600,17 +888,23 @@ internal static class Program
                 Check("导入结果带导入备份组名", backupGroup.Length > 0, backupGroup);
                 Check("旧数据统一备份到 backups/import/<组>/",
                     Directory.Exists(groupDir), groupDir);
-                var expectedFolders = new List<string> { "configs" };
-                if (includes.Contains("actions")) expectedFolders.Add("actions");
-                if (includes.Contains("resources")) expectedFolders.Add("resources");
-                if (includes.Contains("notes")) expectedFolders.Add("速记");
-                if (includes.Contains("guides")) expectedFolders.Add("guides");
-                if (includes.Contains("staging")) expectedFolders.Add("staging");
-                if (includes.Contains("state")) expectedFolders.Add("state");
-                if (includes.Contains("subactions")) expectedFolders.Add("subactions");
-                if (includes.Contains("captures")) expectedFolders.Add("captures");
-                if (includes.Contains("pins")) expectedFolders.Add("pins");
-                if (includes.Contains("icons")) expectedFolders.Add("icons");
+                var expectedFolders = new List<string>();
+                if (items.Contains("core") || items.Contains("settings")) expectedFolders.Add("configs");
+                if (items.Contains("ai")) expectedFolders.Add("ai");
+                if (items.Contains("api")) expectedFolders.Add("api");
+                if (items.Contains("core"))
+                {
+                    expectedFolders.Add("actions");
+                    expectedFolders.Add("resources");
+                    expectedFolders.Add("staging");
+                    expectedFolders.Add("subactions");
+                    expectedFolders.Add("icons");
+                }
+                if (items.Contains("notes")) expectedFolders.Add("速记");
+                if (items.Contains("guides")) expectedFolders.Add("guides");
+                if (items.Contains("state")) expectedFolders.Add("state");
+                if (items.Contains("captures")) expectedFolders.Add("captures");
+                if (items.Contains("pins")) expectedFolders.Add("pins");
                 Check("备份组内包含清单声明的全部旧域目录",
                     expectedFolders.All(f => Directory.Exists(Path.Combine(groupDir, f))),
                     string.Join(",", expectedFolders.Where(f => !Directory.Exists(Path.Combine(groupDir, f)))));
@@ -835,7 +1129,7 @@ internal static class Program
 
     // ============ 断言：备份内每个文件都已逐字节还到数据根 ============
 
-    private static void AssertArchiveRestored(string archivePath, string targetRoot, HashSet<string> includes)
+    private static void AssertArchiveRestored(string archivePath, string targetRoot, HashSet<string> items)
     {
         using ZipArchive zip = ZipFile.OpenRead(archivePath);
         int files = 0, mismatches = 0, missing = 0;
@@ -858,27 +1152,32 @@ internal static class Program
         }
         Check("备份内全部文件逐字节还到临时数据根", missing == 0 && mismatches == 0,
             $"files={files} missing={missing} mismatch={mismatches}");
-        if (includes.Contains("actions"))
+        if (items.Contains("core"))
             Check("旧默认动作内容已移除",
                 !File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
         else
-            Check("备份未包含 actions，旧动作保持不动",
+            Check("备份未包含 core，旧动作保持不动",
                 File.Exists(Path.Combine(targetRoot, "actions", OldActionId, "files", "old.txt")));
-        if (includes.Contains("guides"))
+        if (items.Contains("guides"))
             Check("旧指南标记已移除", !Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
         else
             Check("备份未包含 guides，旧指南保持不动",
                 Directory.Exists(Path.Combine(targetRoot, "guides", "old-guide")));
-        if (includes.Contains("captures"))
+        if (items.Contains("captures"))
             Check("旧采集标记已移除", !Directory.Exists(Path.Combine(targetRoot, "captures", "old")));
         else
             Check("备份未包含 captures，旧采集保持不动",
                 Directory.Exists(Path.Combine(targetRoot, "captures", "old")));
-        if (includes.Contains("pins"))
+        if (items.Contains("pins"))
             Check("旧贴图标记已移除", !Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
         else
             Check("备份未包含 pins，旧贴图保持不动",
                 Directory.Exists(Path.Combine(targetRoot, "pins", "old")));
+        if (items.Contains("notes"))
+            Check("旧速记标记已移除", !File.Exists(Path.Combine(targetRoot, "速记", "OLD.md")));
+        else
+            Check("备份未包含 notes，旧速记保持不动",
+                File.Exists(Path.Combine(targetRoot, "速记", "OLD.md")));
     }
 
     private static void AssertArchivePreferenceSanitized(string archivePath)
@@ -957,7 +1256,7 @@ internal static class Program
     private static object? Prop(object? target, string name) =>
         target?.GetType().GetProperty(name, Any)?.GetValue(target);
 
-    private static HashSet<string> ReadArchiveIncludes(string archivePath)
+    private static HashSet<string> ReadArchiveItems(string archivePath)
     {
         using ZipArchive zip = ZipFile.OpenRead(archivePath);
         ZipArchiveEntry entry = zip.GetEntry("manifest.json")
@@ -965,9 +1264,16 @@ internal static class Program
         using Stream stream = entry.Open();
         using JsonDocument doc = JsonDocument.Parse(stream);
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (doc.RootElement.TryGetProperty("includes", out JsonElement arr) && arr.ValueKind == JsonValueKind.Array)
+        if (doc.RootElement.TryGetProperty("items", out JsonElement arr) && arr.ValueKind == JsonValueKind.Array)
+        {
             foreach (JsonElement item in arr.EnumerateArray())
-                if (item.ValueKind == JsonValueKind.String) set.Add(item.GetString() ?? "");
+            {
+                if (item.ValueKind == JsonValueKind.Object
+                    && item.TryGetProperty("id", out JsonElement id)
+                    && id.ValueKind == JsonValueKind.String)
+                    set.Add(id.GetString() ?? "");
+            }
+        }
         return set;
     }
 

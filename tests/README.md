@@ -63,7 +63,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `wgc` | WGC 抓屏：建会话耗时 / 合成器推帧速度（60Hz 色块）/ 每帧成本与对照 GDI / 通道顺序与坐标 / 越界回退 / 真 WGC 录制 + ffmpeg 解码 / 1080p60 成品时长验收（开不起来时打印原因并跳过） |
 | `keys` / `shortcuts` / `export` / `sound` / `captureEntry` / `releaseAction` | 键名 / 全局快捷键 / 导出 / 快门音 / 采集入口 / 释放动作 |
 | `tray` | 托盘菜单：顶层条目与顺序 / 截图项收进二级菜单 / 真鼠标悬停展开与移开收起 / 接管落位 `OpenAtCursor` 物理矩形不越出工作区且贴近物理光标 |
-| `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
+| `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / **导航专用色资源与 ≥4.5 对比度 / 箭头 Path 10×5 与 -90°/0° / 聚焦框 / 选中字色 / Expander 同款箭头** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
 | `recapture` | 重新截图（原位重抓）：选区 / 标注 / 撤销栈保留 / 只换底图 / 覆盖层不进画面 |
 | `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 / B4 真鼠标划选（zoom 0.8·1.25 单击与拖动、合并行左右列、Shift 扩展、双击整行、拖出画布释放安全、译文选区） |
 | `resultidle` | 结果窗空闲稳定性（固定 730×999 图 + 67/128 行 + 10×4 表格 + 自动原文预览）：当前层计划槽常驻（67/67）、单任务 / 无自激、文字页空闲 1s 无新计划 / 无重绘；128 行首帧后切表格一 UI 周期取消计划与回填、落稳后空闲 1s 无新计划 / 回调 / 重绘且进程 CPU 增量 < 50ms；表格列宽 88..360、宽视口无横滚、缩窄回落 / 放大回涨、连续改宽只合并同步 1 次、稳定 500ms 无重复 Measure/Render/FormattedText；预览自动开栏 ≤2 次 Apply/SetPaneSide、手动缩放保持、3 次 `ReplanPreview` 只排队 / 执行 1 次；关窗槽位 / 回填归零（临时配置在 `%TEMP%\opencode\result-idle-config\`，跑完删除） |
@@ -616,7 +616,7 @@ dotnet run                                # 84 条，约 25 秒（真窗口 + �
 后台导出生成可预检文件、拖放识别（`.ltag` 归导入、普通文件 / `.ltact` 不抢）、预览对话框消息与取消零写入、
 确认后真实导入落盘并生成同名「副本」组、成员新 Id 登记与 `action.json` 落盘、坏包中文提示且零写入；
 480 窄窗可用、设置导航与左栏项文案。
-如需在 Debug 输出被占用时验证，可传 `-p:LToolsDll=<临时 LTools.dll>`（BackupSmoke / PanelDragSmoke /
+如需在 Debug 输出被占用或要用 Release DLL 验证时，可传 `-p:LToolsDll=<LTools.dll 绝对或相对路径>`（BackupSmoke / PanelDragSmoke /
 PanelManageDragSmoke / MenuConeSmoke 同样支持）。
 
 ### `ParamFormSmoke`（参数表单：值两态、来源弹层、长文本框、右栏四页签与帮助图标、步骤默认跟随/覆盖、试运行面板、应用选择器、录制让开、子动作页新建）
@@ -716,27 +716,38 @@ dotnet run                                # 59 条，约 5 秒（真开窗口，
 并核对列表、页面计数、提示卡片、面板暂存卡片与左栏计数同步。数据根与草稿 / 子动作目录都在
 `%TEMP%\opencode\batch-delete\data-<id>`，跑完删除；截图与 `evidence.log` 留在该目录。
 
-### `BackupSmoke`（完整备份：真窗口 + 真进程）
+### `BackupSmoke`（完整备份 v2：真窗口 + 真进程）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true
 cd tests\BackupSmoke
 dotnet build -v q
-dotnet run --no-build                              # 合成备份，74 条，约 6 秒
-dotnet run --no-build -- --backup <路径.ltbak>     # 用指定备份在临时数据根验证（只读源文件）
+dotnet run --no-build                              # 合成备份，136 条，约 10 秒
+dotnet run --no-build -- --backup <路径.ltbak>     # 用指定备份在临时数据根验证（只读源文件；v2 完整包）
+# 用 Release DLL 验证（按产品 Release 构建后）：
+dotnet build -v q -p:LToolsDll=..\..\bin\Release\net10.0-windows10.0.19041.0\LTools.dll
+dotnet run --no-build
 ```
 
-临时数据根里先构造 4 场景多分组面板、5 个动作（含 `files/` 与 `history/`）、resources / 速记 / guides / staging / state /
-subactions / captures / pins / icons 的完整备份，以及非默认 AI 接入 / 本地接口偏好（含令牌 / 最近错误 / 知识包 / 审计）、
-`settings.json` 的共享偏好（端口 / 接收方式 / 令牌 / 昵称 / 上传上限）；目标数据根先放默认单场景配置、关闭的 AI / 接口偏好、
-本机令牌与本地知识包 / 审计。父进程真开 `ConfigHelperWindow` 与真 `SuperPanelWindow`（导入前让旧导航页写入停在 300ms 防抖里），
-走生产路径 `Inspect` + `ApplyBackupImportAsync` + `RefreshAfterBackupImportAsync`：断言备份脱敏（包内 `ai/mcp.json` / `api/api.json`
-只有偏好字段、无令牌 / 最近错误，知识包 / 审计不进包）、备份内每个文件逐字节还原、旧数据统一归组到
-`backups/import/<组>/`（摘要含 AI 接入配置 / 本地接口配置）、`worker.token` 保持本机当前值、AI / 接口偏好恢复且本机令牌与
-本地知识包 / 审计保留、`ShareServer.Options` 重读后跟随备份共享设置（`ai/mcp.json` / `api/api.json` 因合并本机令牌改为逐字段断言）、
+临时数据根里先构造 4 场景多分组面板、5 个动作（动作 0 引用自定义图标 `custom:0123456789abcdef`、含 `files/` 与 `history/`）、
+resources / 速记 / guides / staging / state / subactions / captures / pins / icons 的完整 v2 夹具，以及非默认 AI 接入 /
+本地接口偏好（含令牌 / 最近错误 / 知识包 / 审计）、`settings.json` 的共享偏好（端口 / 接收方式 / 令牌 / 昵称 / 上传上限）；
+目标数据根先放默认单场景配置、关闭的 AI / 接口偏好、本机令牌与本地知识包 / 审计。
+**全选 9 项包**：父进程真开 `ConfigHelperWindow` 与真 `SuperPanelWindow`（导入前让旧导航页写入停在 300ms 防抖里），
+走生产路径 `Inspect` + `ApplyBackupImportAsync` + `RefreshAfterBackupImportAsync`：断言 v2 manifest items 覆盖 9 项、备份脱敏
+（包内 `ai/mcp.json` / `api/api.json` 只有偏好字段、无令牌 / 最近错误，知识包 / 审计不进包）、备份内每个文件逐字节还原、
+旧数据统一归组到 `backups/import/<组>/`（摘要含 AI 接入配置 / 本地接口配置）、`worker.token` 保持本机当前值、AI / 接口偏好恢复且
+本机令牌与本地知识包 / 审计保留、`ShareServer.Options` 重读后跟随备份共享设置（`ai/mcp.json` / `api/api.json` 因合并本机令牌改为逐字段断言）、
 设置窗控件与面板场景标签 / 分组 / 磁贴立即重建、关窗不把旧 `ui.json` 写回；
 再切到设置「备份与恢复」页验导入备份列表摘要、「打开备份位置」/ 行内打开（注入启动器，不真弹资源管理器）、
 外部新增后刷新、删除危险确认取消 / 确认后列表与目录刷新、缺失目录打开提示。
+**默认 6 项包**（core/settings/state/notes/ai/api）：断言不含 guides / captures / pins 条目，导入旧目标后旧 guides / captures / pins 保持原样、
+其它项恢复且本机令牌 / `worker.token` 保留。**单项 settings 包**：确认范围显示「全局设置」，真设置窗导入后控件刷新、
+本机 `ui/hotkeys/panel/triggers/actiongroups` 字节与旧 panel / 动作 / 指南保持原样。**坏包**：v2 缺 `configs/actiongroups.json`
+按「配置与动作」项不完整拒绝并列出文件名；v1（仅 `includes` 无 `items`）明确拒绝并提示用新版重新导出。
+**设置窗备份页 UI**：真开 `ConfigHelperWindow` 进「备份与恢复」，断言 9 个复选框默认态（core/settings/state/notes/ai/api 勾选，guides/captures/pins 不勾）、
+每项大小 / 文件数文案与预计合计、点「全选」9 项全勾、「全不选」导出按钮禁用并提示、点「恢复默认」回默认 6 项、改勾选后切页再回恢复默认；
+截图写到 `%TEMP%\opencode\backup-smoke\out\settings-backup.png`。
 子进程先 `ConfigStore.Initialize` 持有旧配置（旧 AI / 接口端口），收到 `ReloadRuntime("reload")` 后重读并保存面板，
 断言场景 / 动作数与内存不被旧默认顶回去，AI / 接口配置按备份重读，且 MCP / 本地接口 Kestrel 服务真实重启并监听
 `48766` / `48767`（测试工程因此引用 `Microsoft.AspNetCore.App` 共享框架）。`--backup` 模式只读外部 `.ltbak`（不改源文件、不碰真实数据根）；截图写到 `%TEMP%\opencode\backup-smoke\out\`。

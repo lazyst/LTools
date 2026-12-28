@@ -140,7 +140,7 @@ public partial class ConfigHelperWindow
         _ => SuperPanelSubNavHost,
     };
 
-    private TextBlock NavGroupChevron(string family) => family switch
+    private FrameworkElement NavGroupChevron(string family) => family switch
     {
         FamilyCommon => NavCommonChevron,
         FamilyAction => NavActionChevron,
@@ -214,10 +214,10 @@ public partial class ConfigHelperWindow
     }
 
     /// <summary>
-    /// 二级下拉的展开 / 收起：高度 0↔内容高 + 淡入淡出 + 箭头 0°↔90°。
+    /// 二级下拉的展开 / 收起：高度 0↔内容高 + 淡入淡出 + 箭头 -90°↔0°（折叠向右 / 展开向下）。
     /// 同一个 host 用 <see cref="FrameworkElement.Tag"/> 记序号，旧动画的 Completed 不许覆盖新状态。
     /// </summary>
-    private void AnimateSubNav(Border host, TextBlock chevron, bool expanded, bool animate)
+    private void AnimateSubNav(Border host, FrameworkElement chevron, bool expanded, bool animate)
     {
         int seq = (host.Tag as int? ?? 0) + 1;
         host.Tag = seq;
@@ -236,7 +236,7 @@ public partial class ConfigHelperWindow
             host.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
             host.MaxHeight = double.PositiveInfinity;
             host.Opacity = 1;
-            rotate.Angle = expanded ? 90 : 0;
+            rotate.Angle = expanded ? 0 : -90;
             return;
         }
 
@@ -260,7 +260,7 @@ public partial class ConfigHelperWindow
             host.BeginAnimation(OpacityProperty,
                 new DoubleAnimation(0, 1, SubNavAnimDuration) { EasingFunction = ease });
             rotate.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(0, 90, SubNavAnimDuration) { EasingFunction = ease });
+                new DoubleAnimation(-90, 0, SubNavAnimDuration) { EasingFunction = ease });
             return;
         }
 
@@ -270,7 +270,7 @@ public partial class ConfigHelperWindow
             host.Visibility = Visibility.Collapsed;
             host.MaxHeight = double.PositiveInfinity;
             host.Opacity = 1;
-            rotate.Angle = 0;
+            rotate.Angle = -90;
             return;
         }
 
@@ -287,7 +287,7 @@ public partial class ConfigHelperWindow
         host.BeginAnimation(OpacityProperty,
             new DoubleAnimation(1, 0, SubNavAnimDuration) { EasingFunction = ease });
         rotate.BeginAnimation(RotateTransform.AngleProperty,
-            new DoubleAnimation(90, 0, SubNavAnimDuration) { EasingFunction = ease });
+            new DoubleAnimation(0, -90, SubNavAnimDuration) { EasingFunction = ease });
     }
 
     /// <summary>展开目标高度：Border 的 padding / border + 内容高度（不含 Margin）。</summary>
@@ -455,7 +455,7 @@ public partial class ConfigHelperWindow
             PopulateQuickSearch();
             _initializing = false;
         }
-        if (tag == "backup") RefreshImportBackupList();
+        if (tag == "backup") OnBackupPageShown();
         if (tag == "browser") PopulateBrowser();
         if (tag == "link-translation")
         {

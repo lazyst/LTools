@@ -12,7 +12,7 @@ namespace LTools.Features.InfoHelper;
 /// <remarks>
 /// <para>
 /// 放在 <c>cache/</c> 下是有意的：这是给 agent 看的临时素材，**不进备份**
-/// （<c>BackupService</c> 的 <c>BackupDomain</c> 表里没有 <c>cache/</c>），
+/// （<c>Core/Backup/BackupCatalog.cs</c> 的备份项目录里没有 <c>cache/</c>），
 /// 也不参与 <see cref="Features.ImageLibrary"/> 的按引用回收——动作里不引用这些图。
 /// </para>
 /// <para>

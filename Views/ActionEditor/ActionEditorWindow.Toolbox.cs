@@ -339,15 +339,23 @@ public partial class ActionEditorWindow
         string name = category.Length == 0 ? "其它" : category;
 
         var content = new StackPanel { Orientation = Orientation.Horizontal };
-        content.Children.Add(new TextBlock
+        var chevron = new System.Windows.Shapes.Path
         {
-            Text = collapsed ? "\uE76C" : "\uE70D",     // ChevronRight / ChevronDown
-            FontFamily = IconCatalog.GlyphFont,
-            FontSize = 9,
-            Width = 12,
+            Data = (Geometry)FindResource("NavChevronGeometry"),
+            Width = 10,
+            Height = 5,
+            Stretch = Stretch.None,
+            Stroke = (Brush)FindResource("NavChevronBrush"),
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)FindResource("HintTextBrush"),
-        });
+            Margin = new Thickness(0, 0, 6, 0),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new RotateTransform(collapsed ? -90 : 0),
+        };
+        content.Children.Add(chevron);
         content.Children.Add(new TextBlock
         {
             Text = name,

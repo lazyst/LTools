@@ -6,7 +6,7 @@ using LTools.Features.Units.Files;
 
 namespace LTools.Features.Units.Tools;
 
-/// <summary>立即导出完整备份（配置 + 动作 + 状态 + 可选资源 / 速记）。</summary>
+/// <summary>立即导出完整备份（按备份项勾选；留空 = 默认项）。</summary>
 public sealed class BackupNowUnit : IStepUnit
 {
     private const string FilePrefix = "LTools-backup-";
@@ -28,11 +28,8 @@ public sealed class BackupNowUnit : IStepUnit
                 SpecialValues: SpecialValueList.Of(("默认目录", "", null))),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
                 Description: "相对路径的基准；留空 = 数据根", Advanced: true),
-            new InputSpec("includeResources", "包含资源目录", ValueKind.@bool, InputEditor.boolean,
-                Default: Value.FromBool(true),
-                Description: "resources/ 归用户，体积可能很大"),
-            new InputSpec("includeNotes", "包含速记", ValueKind.@bool, InputEditor.boolean,
-                Default: Value.FromBool(true)),
+            new InputSpec("items", "包含项目", ValueKind.text,
+                Description: "逗号分隔的备份项 id，留空 = 默认（core, settings, state, notes, ai, api）；可选：core, settings, guides, state, notes, ai, api, captures, pins"),
             new InputSpec("overwrite", "覆盖同名", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false),
                 Description: "不勾时已有同名文件就这一步失败", Advanced: true),
@@ -48,8 +45,10 @@ public sealed class BackupNowUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        bool resources = args.Bool("includeResources");
-        bool notes = args.Bool("includeNotes");
+        string items = args.Text("items").Trim();
+        if (!BackupSelection.TryParseCsv(items, out BackupSelection selection, out string? error))
+            throw ActionErrors.Precondition(error ?? "未知的备份项");
+        if (items.Length == 0) selection = BackupSelection.Default;
         bool overwrite = args.Bool("overwrite");
 
         string target = args.Text("path").Trim();
@@ -80,7 +79,7 @@ public sealed class BackupNowUnit : IStepUnit
             throw ActionErrors.Precondition("备份文件已存在（勾「覆盖同名」才替换）：" + path);
 
         DateTime started = DateTime.Now;
-        BackupService.Export(path, resources, notes);
+        BackupService.Export(path, selection);
         long size = new FileInfo(path).Length;
 
         ctx.SetOutput("path", Value.FromText(path));

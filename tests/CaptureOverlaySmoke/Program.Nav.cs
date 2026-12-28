@@ -6,7 +6,9 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
+using System.Windows.Media;
 using LTools.Views.CapturePro;
 
 namespace CaptureOverlaySmoke;
@@ -51,13 +53,101 @@ internal static partial class Program
             FrameworkElement Page(string name) => Named<FrameworkElement>(name);
 
             // ============ ① 左栏结构 ============
+            Color ResColor(string key) => ((SolidColorBrush)settings.FindResource(key)).Color;
+            void ExpectColor(string key, byte r, byte g, byte b)
+            {
+                Color actual = ResColor(key);
+                Check(actual == Color.FromRgb(r, g, b),
+                    $"{key} = #{r:X2}{g:X2}{b:X2}（实际 #{actual.R:X2}{actual.G:X2}{actual.B:X2}）");
+            }
+            static double Linear(byte channel)
+            {
+                double v = channel / 255.0;
+                return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            }
+            static double Luminance(Color c) =>
+                0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+            static double Contrast(Color fg, Color bg)
+            {
+                double a = Luminance(fg), b = Luminance(bg);
+                return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+            }
+            static bool ReadForeground(Control control, out Color color)
+            {
+                if (control.Foreground is SolidColorBrush brush)
+                {
+                    color = brush.Color;
+                    return true;
+                }
+                color = default;
+                return false;
+            }
+
+            ExpectColor("NavTextBrush", 0x37, 0x41, 0x51);
+            ExpectColor("NavSubTextBrush", 0x4B, 0x55, 0x63);
+            ExpectColor("NavSelectedTextBrush", 0x2A, 0x44, 0xCC);
+            ExpectColor("NavChevronBrush", 0x55, 0x60, 0x70);
+            ExpectColor("SecondaryTextBrush", 0x6B, 0x72, 0x80);
+            ExpectColor("HintTextBrush", 0x9A, 0xA3, 0xAF);
+            var sidebarBg = ResColor("SurfaceAltBrush");
+            var navHoverBg = ResColor("NavHoverBgBrush");
+            var navSelectedBg = ResColor("NavSelectedBgBrush");
+            var navText = ResColor("NavTextBrush");
+            var navSubText = ResColor("NavSubTextBrush");
+            var navSelectedText = ResColor("NavSelectedTextBrush");
+            var navChevron = ResColor("NavChevronBrush");
+            Check(Contrast(navText, sidebarBg) >= 4.5, "NavText 对侧栏底 ≥ 4.5");
+            Check(Contrast(navText, navHoverBg) >= 4.5, "NavText 对悬停底 ≥ 4.5");
+            Check(Contrast(navSubText, sidebarBg) >= 4.5, "NavSubText 对侧栏底 ≥ 4.5");
+            Check(Contrast(navSubText, navHoverBg) >= 4.5, "NavSubText 对悬停底 ≥ 4.5");
+            Check(Contrast(navSelectedText, navSelectedBg) >= 4.5, "NavSelectedText 对选中底 ≥ 4.5");
+            Check(Contrast(navChevron, sidebarBg) >= 4.5, "NavChevron 对侧栏底 ≥ 4.5");
+            Check(Contrast(navChevron, navHoverBg) >= 4.5, "NavChevron 对悬停底 ≥ 4.5");
+            Check(Contrast(navChevron, navSelectedBg) >= 4.5, "NavChevron 对选中底 ≥ 4.5");
+
+            var navChevronGeo = (Geometry)settings.FindResource("NavChevronGeometry");
+            var chevronDownGeo = (Geometry)settings.FindResource("ChevronDownGeometry");
+            Check(Math.Abs(navChevronGeo.Bounds.Width - 10) < 0.01
+                  && Math.Abs(navChevronGeo.Bounds.Height - 5) < 0.01,
+                "NavChevronGeometry 是 10×5 的 V");
+            Check(Math.Abs(chevronDownGeo.Bounds.Width - 8) < 0.01
+                  && Math.Abs(chevronDownGeo.Bounds.Height - 4) < 0.01,
+                "ChevronDownGeometry 保持 8×4（下拉箭头未变粗）");
+            Check(navChevronGeo.ToString() != chevronDownGeo.ToString(),
+                "导航箭头与下拉箭头是两份几何");
+
             var navList = Named<StackPanel>("NavList");
             var parents = navList.Children.OfType<RadioButton>().ToList();
             var navCapture = Named<RadioButton>("NavCapture");
             Check(Equals(navCapture.Tag, "capture"), "左栏有「截图 Pro」父项");
             Check(parents.Contains(navCapture), "「截图 Pro」是一级项");
             Check(!parents.Any(rb => Equals(rb.Tag, "output")), "「截图输出」不再是一级项（已并进截图 Pro）");
-            Check(Named<TextBlock>("NavCaptureChevron").Text.Length > 0, "父项带展开箭头");
+            var navCaptureChevron = Named<System.Windows.Shapes.Path>("NavCaptureChevron");
+            Check(navCaptureChevron.Data != null && navCaptureChevron.Width == 10
+                  && navCaptureChevron.Height == 5,
+                "父项带展开箭头（Path 10×5）");
+            Check(navCaptureChevron.Stroke is SolidColorBrush { Color: var captureChevronColor }
+                  && captureChevronColor == Color.FromRgb(0x55, 0x60, 0x70),
+                "父项箭头描边用 NavChevronBrush");
+            var probeSub = Named<StackPanel>("CommonSubNav").Children.OfType<RadioButton>().First();
+            Check(navCapture.FocusVisualStyle != null
+                  && ReferenceEquals(navCapture.FocusVisualStyle, settings.FindResource("SubtleFocusVisual")),
+                "一级导航项聚焦框用 SubtleFocusVisual");
+            Check(probeSub.FocusVisualStyle != null
+                  && ReferenceEquals(probeSub.FocusVisualStyle, settings.FindResource("SubtleFocusVisual")),
+                "二级导航项聚焦框用 SubtleFocusVisual");
+            var sharedNavRowStyle = (Style)Application.Current.FindResource("NavRow");
+            Check(sharedNavRowStyle.TargetType == typeof(Button), "Modern 共用 NavRow 是 Button 样式");
+            var sharedNavProbe = new Button
+            {
+                Style = sharedNavRowStyle,
+                Content = "分类",
+                Tag = "Selected",
+            };
+            sharedNavProbe.ApplyTemplate();
+            Check(ReadForeground(sharedNavProbe, out var sharedSelectedFg)
+                  && sharedSelectedFg == Color.FromRgb(0x2A, 0x44, 0xCC),
+                "共用 NavRow 选中文字用 NavSelectedText #2A44CC");
 
             // ============ ①b 分组重排：通用 / 动作 / 录制与回放 / 连接 ============
             List<string> SubTags(string name) =>
@@ -332,6 +422,21 @@ internal static partial class Program
             Check(Page("Page_General").Visibility == Visibility.Collapsed, "「通用」页让位");
             Check(items[0].IsChecked == true, "「常规」子项高亮");
             Check(navCapture.IsChecked == true, "父项高亮");
+            Check(ReadForeground(navCapture, out var selectedParentFg) && selectedParentFg == Color.FromRgb(0x2A, 0x44, 0xCC),
+                "选中父项文字用 NavSelectedText #2A44CC");
+            Check(ReadForeground(items[0], out var selectedSubFg) && selectedSubFg == Color.FromRgb(0x2A, 0x44, 0xCC),
+                "选中子项文字用 NavSelectedText #2A44CC");
+            Check(ReadForeground(navCommon, out var unselectedParentFg) && unselectedParentFg == Color.FromRgb(0x37, 0x41, 0x51),
+                "未选一级项文字用 NavText #374151");
+            Check(ReadForeground(items[1], out var unselectedSubFg) && unselectedSubFg == Color.FromRgb(0x4B, 0x55, 0x63),
+                "未选子项文字用 NavSubText #4B5563");
+            Check(navCapture.FontWeight == FontWeights.SemiBold, "选中父项 SemiBold");
+            Check(navCommon.FontWeight == FontWeights.Medium, "一级项默认 Medium");
+            Check(items[1].Height == 32 && items[1].FontSize == 13, "二级子项行高 32 / 字号 13");
+            PumpFor(settings, 300);   // 展开箭头 170ms 动画收尾
+            Check(navCaptureChevron.RenderTransform is RotateTransform { Angle: var expandedAngle }
+                  && Math.Abs(expandedAngle) < 0.01,
+                $"展开态箭头 0°（向下，实际 {((RotateTransform)navCaptureChevron.RenderTransform).Angle:F1}°）");
             Check(Named<Border>("CaptureSubNavHost").Visibility == Visibility.Visible,
                 "进分组后二级下拉展开");
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-capture-general.png"));
@@ -370,7 +475,9 @@ internal static partial class Program
             // ============ ④c 热键：父项 + 三个子页 ============
             var navHotkeys = Named<RadioButton>("NavHotkeys");
             Check(Equals(navHotkeys.Tag, "hotkeys") && parents.Contains(navHotkeys), "「热键」是一级导航项（父项）");
-            Check(Named<TextBlock>("NavHotkeysChevron").Text.Length > 0, "「热键」父项带展开箭头");
+            var hotkeysChevron = Named<System.Windows.Shapes.Path>("NavHotkeysChevron");
+            Check(hotkeysChevron.Data != null && hotkeysChevron.Width == 10 && hotkeysChevron.Height == 5,
+                "「热键」父项带展开箭头（Path 10×5）");
 
             var hotkeySub = Named<StackPanel>("HotkeysSubNav");
             var hotkeyItems = hotkeySub.Children.OfType<RadioButton>().ToList();
@@ -499,18 +606,56 @@ internal static partial class Program
                 var host = (Border)reopened.FindName("CaptureSubNavHost")!;
                 Check(host.Visibility == Visibility.Visible,
                     "重开设置后「截图 Pro」二级下拉按记录展开（不是折叠着等用户点）");
-                var chevron = (TextBlock)reopened.FindName("NavCaptureChevron")!;
-                Check(chevron.RenderTransform is System.Windows.Media.RotateTransform { Angle: 90 },
-                    "箭头也是展开态（90°）");
+                var chevron = (System.Windows.Shapes.Path)reopened.FindName("NavCaptureChevron")!;
+                Check(chevron.RenderTransform is RotateTransform { Angle: var reopenAngle }
+                      && Math.Abs(reopenAngle) < 0.01,
+                    "箭头也是展开态（0° 向下）");
 
                 // 状态一致之后，第一下点击就该是「收起」，再点一下展开——不用连点
                 var toggle = typeof(LTools.Views.ConfigHelperWindow).GetMethod("ToggleNavGroup", Inst)!;
                 toggle.Invoke(reopened, new object[] { "capture" });
                 PumpFor(300);   // 收起动画 170ms
                 Check(host.Visibility == Visibility.Collapsed, "状态一致后点一下父项就收起");
+                Check(chevron.RenderTransform is RotateTransform { Angle: var collapsedAngle }
+                      && Math.Abs(collapsedAngle + 90) < 0.01,
+                    $"收起箭头 -90°（向右，实际 {((RotateTransform)chevron.RenderTransform).Angle:F1}°）");
                 toggle.Invoke(reopened, new object[] { "capture" });
                 PumpFor(300);
                 Check(host.Visibility == Visibility.Visible, "再点一下又展开（不用连点）");
+                Check(chevron.RenderTransform is RotateTransform { Angle: var reExpandedAngle }
+                      && Math.Abs(reExpandedAngle) < 0.01,
+                    $"展开箭头 0°（向下，实际 {((RotateTransform)chevron.RenderTransform).Angle:F1}°）");
+
+                // 全局 Expander 折叠头与导航同一份几何 / 描边 / 角度约定
+                var expander = new Expander
+                {
+                    Style = (Style)reopened.FindResource(typeof(Expander)),
+                    Header = "折叠头测试",
+                    Content = new TextBlock { Text = "内容" },
+                    IsExpanded = false,
+                };
+                expander.ApplyTemplate();
+                var head = expander.Template?.FindName("Head", expander) as ToggleButton;
+                Check(head != null, "Expander 模板有折叠头 ToggleButton");
+                if (head != null)
+                {
+                    head.ApplyTemplate();
+                    var expChevron = head.Template?.FindName("chev", head) as System.Windows.Shapes.Path;
+                    Check(expChevron != null && expChevron.Data != null
+                          && expChevron.Width == 10 && expChevron.Height == 5,
+                        "Expander 折叠头箭头是同款 Path 10×5");
+                    Check(expChevron?.Stroke is SolidColorBrush { Color: var expStroke }
+                          && expStroke == Color.FromRgb(0x55, 0x60, 0x70),
+                        "Expander 箭头描边用 NavChevronBrush");
+                    Check(expChevron?.RenderTransform is RotateTransform { Angle: var expCollapsed }
+                          && Math.Abs(expCollapsed + 90) < 0.01,
+                        "Expander 折叠箭头 -90°");
+                    expander.IsExpanded = true;
+                    Pump(reopened);
+                    Check(expChevron?.RenderTransform is RotateTransform { Angle: var expExpanded }
+                          && Math.Abs(expExpanded) < 0.01,
+                        "Expander 展开箭头 0°");
+                }
             }
             finally
             {

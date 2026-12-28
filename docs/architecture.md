@@ -145,8 +145,8 @@ icons/              自定义动作图标（SVG/PNG/ICO 规范化的 ≤256×256
 cache/              images/（程序产图，按天清）、screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log
 trash/<时间戳>/      删除的动作 / 操作指南 / 孤儿文件 / 速记附件 / 主动删除的自定义图标（保留 30 天；设置 →「回收站」管理）
-ai/                  AI 接入配置（偏好随完整备份，令牌 / 审计 / 知识包不进备份）
-api/                 本地接口配置（偏好随完整备份，令牌 / 审计不进备份）
+ai/                  AI 接入配置（偏好属于备份项「AI 接入偏好」，默认勾选；令牌 / 审计 / 知识包不进备份）
+api/                 本地接口配置（偏好属于备份项「本地接口偏好」，默认勾选；令牌 / 审计不进备份）
 share/               共享清单 items.json + received.json、files/、inbox/（不进备份）
 backups/            ltools.backupNow 默认导出目录（backups/LTools-backup-*.ltbak）+ 导入旧数据组（backups/import/<时间戳-短id>/<域>；不进备份，设置页可管理）
 ui-host/            intent.txt
@@ -193,7 +193,7 @@ Windows SDK 投影等带进启动路径）。
 - 别在链路读循环上同步等对端；处理器一律投线程池，回 UI 用 `Ui.Enqueue`。
 - 别在宿主里直接 `ConfigStore.AddAction` / `PanelLibrary.Save` 之类写动作结构（除面板结构本身就是宿主属主）。
 - 新增配置域（第 8 个是 `actiongroups`）：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
-- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行；运行期目录 / 根级文件同步 `tools/release-package.ps1` 的清单（否则打包校验会漏）。
+- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份映射按需加到 `Core/Backup/BackupCatalog.cs`；运行期目录 / 根级文件同步 `tools/release-package.ps1` 的清单（否则打包校验会漏）。
 
 ## 11. 内存优化与待办
 

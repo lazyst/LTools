@@ -206,6 +206,7 @@
   并恢复选区 / 外观 / 标注 / 撤销栈。
 - 保留策略（条数 / 天数 / 磁盘上限）在 `HistoryPrune`，默认值留在各自 store；删除 / 清空 / 孤儿扫描带上
   `displays/` 与 `cursor/`。
+- 备份：`captures/` 对应完整备份 v2 的「采集历史」项（默认不勾；`catalog.json` + 目录内资产整体导出导入，不依赖其它项）。索引损坏或相对路径越界拒绝；索引引用的成品图 / 显示图 / 指针 / 录屏缺失只记 Warnings，导出跳过缺失资产、预览 / 结果提示，`CaptureCatalog.Load` 与 `LoadImage` 安全返回空表 / null，不崩溃（见 `docs/storage.md`）。
 
 ## 8. 快捷键
 
