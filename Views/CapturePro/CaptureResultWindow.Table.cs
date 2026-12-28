@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Threading;
 using LTools.Core;
 using LTools.Features;
 using LTools.Features.CapturePro;
@@ -42,6 +43,8 @@ public partial class CaptureResultWindow
     private readonly List<TableDocument> _tableBefore = new();
     private readonly List<TableDocument> _tableAfter = new();
     private bool _tableWired;
+    private bool _tableViewportSyncQueued;
+    private int _tableViewportSyncCount;
 
     /// <summary>表格文档（冒烟 / 自检读它做断言）。</summary>
     internal TableDocument TableDoc => _tableDocument;
@@ -53,6 +56,9 @@ public partial class CaptureResultWindow
     internal int TableUndoDepth => _tableBefore.Count;
 
     internal int TableRedoDepth => _tableAfter.Count;
+
+    /// <summary>表格视口宽度合并同步实际执行次数（冒烟断言连改宽度只同步有限次）。</summary>
+    internal int TableViewportSyncCount => _tableViewportSyncCount;
 
     // ============ 装载 ============
 
@@ -77,6 +83,7 @@ public partial class CaptureResultWindow
         TableCanvas.SelectionChanged += RefreshTableCommands;
         TableCanvas.CommandRequested += TableCommand;
         TableCanvas.ContextMenuRequested += ShowTableMenu;
+        TableScroll.ScrollChanged += TableScroll_ScrollChanged;
     }
 
     /// <summary>把 OCR 的近似表格灌成可编辑文档（没有表格就清空，页面上给一句说明）。</summary>
@@ -95,22 +102,50 @@ public partial class CaptureResultWindow
         TableEmpty.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
 
         TableCanvas.Reload(document);
-        TableScroll.UpdateLayout();
-        TableCanvas.SetViewportWidth(TableScroll.ViewportWidth);
+        SyncTableViewportWidth();
         RefreshTableCommands();
     }
 
-    private void TableScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void TableScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (TableCanvas == null) return;
-        TableCanvas.SetViewportWidth(TableScroll.ViewportWidth);
+        if (Math.Abs(e.ViewportWidthChange) < 0.01) return;
+        QueueTableViewportSync();
+    }
+
+    private void QueueTableViewportSync()
+    {
+        if (_closed || _tableViewportSyncQueued) return;
+        _tableViewportSyncQueued = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _tableViewportSyncQueued = false;
+            if (_closed) return;
+            ApplyTableViewportWidth();
+        }), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>立即用当前已布局的视口宽（>0 才用）更新表格，并排一次布局后的同步。</summary>
+    private void SyncTableViewportWidth()
+    {
+        ApplyTableViewportWidth();
+        QueueTableViewportSync();
+    }
+
+    private void ApplyTableViewportWidth()
+    {
+        if (TableScroll == null || TableCanvas == null) return;
+        double width = TableScroll.ViewportWidth;
+        if (width <= 0 || double.IsNaN(width)) return;
+        double before = TableCanvas.ViewportWidthForTest;
+        TableCanvas.SetViewportWidth(width);
+        if (Math.Abs(TableCanvas.ViewportWidthForTest - before) > 0.5) _tableViewportSyncCount++;
     }
 
     private void ApplyTableDocument(TableDocument document)
     {
         _tableDocument = document;
         TableCanvas.Reload(document);
-        TableCanvas.SetViewportWidth(TableScroll.ViewportWidth);
+        ApplyTableViewportWidth();
         RefreshTableCommands();
         RefreshStatus();
     }

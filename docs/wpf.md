@@ -13,6 +13,12 @@
 - `GlobalUsings.cs` 已把 `Button` / `Key` / `MessageBox` 统一到 WPF；不要引 WinForms。
   文件夹选择用 `Microsoft.Win32.OpenFolderDialog`。
 - 加共用件前先确认它是「同一语义的第 N 份」，不是就别抽。
+- **自绘控件 / 分层窗口性能**：`MeasureOverride` / `OnRender` 必须幂等，测量不得在旧结果上持久累积
+  （`CaptureTableGrid` 每次从基础列宽重算 + 视口裁剪 + `FormattedText` / 主题画刷缓存）；
+  缓存淘汰或后台完成不得形成自失效 `InvalidateVisual` 循环（`CaptureOcrCanvas` 当前层 `OcrPlanSlots` 常驻、
+  不可见只落槽不重绘、隐藏取消在途任务）；`AllowsTransparency=True` 分层窗口避免无合并的窗口重排与同步
+  `UpdateLayout()`，尺寸 / 视口变化合并到单次 `Dispatcher.BeginInvoke`（`ReplanPreview`、
+  `TableScroll.ScrollChanged` 的 `ViewportWidthChange`），预览 `SetImage` / `SetPaneSide` 同输入不重写。
 
 ## 2. 窗口尺寸
 

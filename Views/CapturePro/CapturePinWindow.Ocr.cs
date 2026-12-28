@@ -386,7 +386,10 @@ public partial class CapturePinWindow
 
         OcrCanvas.SetAnnotationsOnly(false);
         OcrCanvas.IsHitTestVisible = true;
-        OcrCanvas.Attach(_ocrModel, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
+        // 同一张贴图的文字层反复开/关：不要重新 Attach（会清掉当前层排版槽与回填缓存，
+        // 切回时又重算一遍）；只有换图 / 换模型 / 译文层残留才重建。
+        if (!OcrCanvas.IsAttachedTo(_ocrModel, _ocrLayer, _content.PixelWidth, _content.PixelHeight))
+            OcrCanvas.Attach(_ocrModel, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
         OcrCanvas.SetSourceImage(_content);
         OcrCanvas.SetImageBase(true);      // 原图作底（不是白纸）：字更清楚，图还是那张图
         OcrCanvas.SetFillBackground(true);
@@ -428,7 +431,8 @@ public partial class CapturePinWindow
             _annotationOverlay = true;
             _selectedText = "";
             _ocrModel!.ClearSelection();
-            OcrCanvas.Attach(_ocrModel!, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
+            if (!OcrCanvas.IsAttachedTo(_ocrModel!, _ocrLayer, _content.PixelWidth, _content.PixelHeight))
+                OcrCanvas.Attach(_ocrModel!, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
             OcrCanvas.SetAnnotationsOnly(true);
             OcrCanvas.SetAnnotations(_annotations);
             OcrCanvas.Visibility = Visibility.Visible;

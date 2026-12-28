@@ -28,18 +28,41 @@ namespace LTools.Views.CapturePro;
 /// </remarks>
 internal sealed class CaptureTableGrid : Panel
 {
-    private const double Padding = 8;
-    private const double LineWidth = 1;
-    private const double MinimumColumnWidth = 88;
-    private const double MaximumColumnWidth = 360;
-    private const double BaseRowHeight = 34;
+    private const double Padding = TableGridMetrics.Padding;
+    private const double LineWidth = TableGridMetrics.LineWidth;
     private const double DragThreshold = 3;
+    private const int FormattedTextCacheLimit = 4096;
 
     private readonly TextBox _editor;
     private TableDocument _document = TableDocument.Empty;
+    private double[] _baseColumnWidths = Array.Empty<double>();
     private double[] _columnWidths = Array.Empty<double>();
     private double[] _rowHeights = Array.Empty<double>();
+    private double[] _columnOffsets = { 0 };
+    private double[] _rowOffsets = { 0 };
     private double _viewportWidth;
+    private double _lineHeight = 20;
+    private bool _metricsDirty = true;
+    private (string Family, double Size, double Ppd) _metricsStyle;
+    private int _maxRowSpan = 1;
+    private int _maxColumnSpan = 1;
+    private int _measureCount;
+    private int _renderCount;
+    private int _formattedTextBuilds;
+    private readonly Dictionary<(string Text, bool Bold), double> _measureCache = new();
+    private readonly Dictionary<CellTextKey, FormattedText> _formattedCache = new();
+
+    private Brush _surfaceBrush = Brushes.White;
+    private Brush _headerBrush = Brushes.WhiteSmoke;
+    private Brush _hoverBrush = Brushes.WhiteSmoke;
+    private Brush _selectionBrush = Brushes.LightBlue;
+    private Brush _textBrush = Brushes.Black;
+    private Pen _gridPen = new(Brushes.Gray, LineWidth);
+    private Pen _focusPen = new(Brushes.DodgerBlue, 2);
+    private bool _themeReady;
+
+    private readonly record struct CellTextKey(string Text, bool Bold, double FontSize, double PixelsPerDip,
+        double MaxWidth, double MaxHeight);
 
     private TableRange _selection = TableRange.Empty;
     private (int Row, int Column) _current = (-1, -1);
@@ -83,6 +106,13 @@ internal sealed class CaptureTableGrid : Panel
         _editor.ContextMenu = BuildEditorMenu(_editor);
 
         Children.Add(_editor);
+        Loaded += (_, _) =>
+        {
+            _themeReady = false;
+            _formattedCache.Clear();
+            RefreshTheme();
+            InvalidateVisual();
+        };
 
         MouseLeftButtonDown += Grid_MouseLeftButtonDown;
         MouseMove += Grid_MouseMove;
@@ -117,6 +147,18 @@ internal sealed class CaptureTableGrid : Panel
 
     public bool IsEditing => _editor.Visibility == Visibility.Visible;
 
+    /// <summary>MeasureOverride 调用次数（冒烟断言窗口稳定后不再反复测量）。</summary>
+    internal int MeasureCount => _measureCount;
+
+    /// <summary>OnRender 调用次数（冒烟断言空闲无持续重绘）。</summary>
+    internal int RenderCount => _renderCount;
+
+    /// <summary>实际构建 FormattedText 的次数（冒烟断言选区 / 悬停移动不重建全表文本）。</summary>
+    internal int FormattedTextBuilds => _formattedTextBuilds;
+
+    /// <summary>当前 FormattedText 缓存条数。</summary>
+    internal int FormattedTextCacheCount => _formattedCache.Count;
+
     /// <summary>单元格文字被改过（宿主据此记撤销）。</summary>
     public event Action<int, int, string>? CellEditRequested;
 
@@ -146,6 +188,9 @@ internal sealed class CaptureTableGrid : Panel
             if (_current.Row < 0) _current = (_selection.Top, _selection.Left);
         }
 
+        _metricsDirty = true;
+        _measureCache.Clear();
+        _formattedCache.Clear();
         InvalidateMeasure();
         InvalidateVisual();
         SelectionChanged?.Invoke();
@@ -156,8 +201,15 @@ internal sealed class CaptureTableGrid : Panel
         if (width < 0 || double.IsNaN(width) || Math.Abs(width - _viewportWidth) < 0.5) return;
         _viewportWidth = width;
         InvalidateMeasure();
-        InvalidateVisual();
     }
+
+    /// <summary>当前分给网格的视口宽（冒烟断言视口同步稳定）。</summary>
+    internal double ViewportWidthForTest => _viewportWidth;
+
+    /// <summary>当前列宽 / 行高（冒烟断言幂等与缩放可回退）。</summary>
+    internal double[] ColumnWidthsForTest => (double[])_columnWidths.Clone();
+
+    internal double[] RowHeightsForTest => (double[])_rowHeights.Clone();
 
     /// <summary>选中一个格子（扩成它整块合并格）；<paramref name="extend"/> = Shift 连选。</summary>
     public void SelectCell(int row, int column, bool extend = false)
@@ -631,6 +683,7 @@ internal sealed class CaptureTableGrid : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        _measureCount++;
         MeasureTable();
 
         double width = TotalWidth;
@@ -659,25 +712,9 @@ internal sealed class CaptureTableGrid : Panel
         return finalSize;
     }
 
-    private double TotalWidth
-    {
-        get
-        {
-            double sum = 0;
-            foreach (double width in _columnWidths) sum += width;
-            return Math.Max(1, sum);
-        }
-    }
+    private double TotalWidth => _columnWidths.Length == 0 ? 1 : Math.Max(1, _columnWidths.Sum());
 
-    private double TotalHeight
-    {
-        get
-        {
-            double sum = 0;
-            foreach (double height in _rowHeights) sum += height;
-            return Math.Max(1, sum);
-        }
-    }
+    private double TotalHeight => _rowHeights.Length == 0 ? 1 : Math.Max(1, _rowHeights.Sum());
 
     // ============ 度量 ============
 
@@ -704,29 +741,56 @@ internal sealed class CaptureTableGrid : Panel
         }
     }
 
-    private double LineHeight
+    private double MeasureLineHeight(double ppd)
     {
-        get
-        {
-            var text = new FormattedText("Ag", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                Typeface, FontSize, Brushes.Black, PixelsPerDip);
-            return text.Height;
-        }
+        _formattedTextBuilds++;
+        var text = new FormattedText("Ag", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            Typeface, FontSize, Brushes.Black, ppd);
+        return text.Height;
     }
 
     private double MeasureText(string text, bool bold)
     {
         if (string.IsNullOrEmpty(text)) return 0;
+        var key = (text, bold);
+        if (_measureCache.TryGetValue(key, out double cached)) return cached;
+
+        double ppd = PixelsPerDip;
         double widest = 0;
         foreach (string line in text.Split('\n'))
         {
+            _formattedTextBuilds++;
             var formatted = new FormattedText(line, CultureInfo.CurrentUICulture,
                 FlowDirection.LeftToRight, bold ? BoldTypeface : Typeface, FontSize, Brushes.Black,
-                PixelsPerDip);
+                ppd);
             widest = Math.Max(widest, formatted.WidthIncludingTrailingWhitespace);
         }
 
+        _measureCache[key] = widest;
         return widest;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        _metricsDirty = true;
+        _measureCache.Clear();
+        _formattedCache.Clear();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    private void RefreshTheme()
+    {
+        _themeReady = true;
+        _surfaceBrush = ThemeBrush("SurfaceBrush", Brushes.White);
+        _headerBrush = ThemeBrush("SurfaceAltBrush", Brushes.WhiteSmoke);
+        _hoverBrush = ThemeBrush("HoverBgBrush", Brushes.WhiteSmoke);
+        _selectionBrush = ThemeBrush("LightAccentBrush", Brushes.LightBlue);
+        _textBrush = ThemeBrush("TextBrush", Brushes.Black);
+        _gridPen = FrozenPen(ThemeBrush("BorderBrush", Brushes.Gray), LineWidth);
+        _focusPen = FrozenPen(ThemeBrush("PrimaryBrush", Brushes.DodgerBlue), 2);
+        _formattedCache.Clear();
     }
 
     private void MeasureTable()
@@ -735,100 +799,88 @@ internal sealed class CaptureTableGrid : Panel
         int columns = _document.ColumnCount;
         if (rows == 0 || columns == 0)
         {
+            _baseColumnWidths = Array.Empty<double>();
             _columnWidths = Array.Empty<double>();
             _rowHeights = Array.Empty<double>();
+            _columnOffsets = new[] { 0d };
+            _rowOffsets = new[] { 0d };
+            _maxRowSpan = 1;
+            _maxColumnSpan = 1;
+            _metricsDirty = true;
             return;
         }
 
-        if (_columnWidths.Length != columns)
+        double ppd = PixelsPerDip;
+        var style = (TextElement.GetFontFamily(this).Source, FontSize, ppd);
+        if (!style.Equals(_metricsStyle))
         {
-            _columnWidths = new double[columns];
-            Array.Fill(_columnWidths, MinimumColumnWidth);
+            _metricsStyle = style;
+            _metricsDirty = true;
+            _measureCache.Clear();
+            _formattedCache.Clear();
         }
 
-        if (_rowHeights.Length != rows) _rowHeights = new double[rows];
-
-        // 列宽：先只看单格文字（合并格放到后面补差值）
-        for (int row = 0; row < rows; row++)
+        if (_metricsDirty || _baseColumnWidths.Length != columns || _rowHeights.Length != rows)
         {
-            for (int column = 0; column < columns; column++)
+            _lineHeight = MeasureLineHeight(ppd);
+            _baseColumnWidths = TableGridMetrics.MeasureBaseColumns(_document, MeasureText);
+            _rowHeights = TableGridMetrics.MeasureRows(_document, _lineHeight);
+            _maxRowSpan = 1;
+            _maxColumnSpan = 1;
+            for (int row = 0; row < rows; row++)
             {
-                TableCell? cell = _document.AnchorCellAt(row, column);
-                if (cell == null || cell.ColumnSpan > 1) continue;
-                double width = MeasureText(cell.Text, cell.Header) + Padding * 2 + LineWidth * 2;
-                _columnWidths[column] = Math.Max(_columnWidths[column], width);
-            }
-        }
-
-        for (int column = 0; column < columns; column++)
-            _columnWidths[column] = Math.Min(MaximumColumnWidth, _columnWidths[column]);
-
-        // 合并格：跨几列就按这几列合计补足
-        for (int row = 0; row < rows; row++)
-        {
-            for (int column = 0; column < columns; column++)
-            {
-                TableCell? cell = _document.AnchorCellAt(row, column);
-                if (cell == null || cell.ColumnSpan <= 1) continue;
-                int span = Math.Min(cell.ColumnSpan, columns - column);
-                double available = 0;
-                for (int offset = 0; offset < span; offset++) available += _columnWidths[column + offset];
-                double needed = Math.Min(MaximumColumnWidth * span,
-                    MeasureText(cell.Text, cell.Header) + Padding * 2 + LineWidth * 2);
-                if (needed <= available) continue;
-
-                double extra = (needed - available) / span;
-                for (int offset = 0; offset < span; offset++)
-                    _columnWidths[column + offset] = Math.Min(MaximumColumnWidth,
-                        _columnWidths[column + offset] + extra);
-            }
-        }
-
-        // 装得下就把多余宽度均摊（上游 updateTableMetrics 的同一做法）
-        double total = 0;
-        foreach (double width in _columnWidths) total += width;
-        double availableWidth = Math.Max(_viewportWidth, total) - 2;
-        if (total < availableWidth)
-        {
-            double remaining = availableWidth - total;
-            for (int column = 0; column < columns && remaining > 0; column++)
-            {
-                double share = Math.Max(1, remaining / (columns - column));
-                double growth = Math.Min(share, MaximumColumnWidth - _columnWidths[column]);
-                _columnWidths[column] += growth;
-                remaining -= growth;
-            }
-        }
-
-        // 行高：最多算 3 行的换行高度
-        double lineHeight = LineHeight;
-        for (int row = 0; row < rows; row++)
-        {
-            int lines = 1;
-            for (int column = 0; column < columns; column++)
-            {
-                TableCell? cell = _document.AnchorCellAt(row, column);
-                if (cell == null) continue;
-                int count = cell.Text.Split('\n').Length;
-                lines = Math.Max(lines, Math.Min(3, count));
+                for (int column = 0; column < columns; column++)
+                {
+                    TableCell? cell = _document.AnchorCellAt(row, column);
+                    if (cell == null) continue;
+                    if (cell.RowSpan > _maxRowSpan) _maxRowSpan = Math.Min(rows, cell.RowSpan);
+                    if (cell.ColumnSpan > _maxColumnSpan) _maxColumnSpan = Math.Min(columns, cell.ColumnSpan);
+                }
             }
 
-            _rowHeights[row] = Math.Max(BaseRowHeight,
-                lines * lineHeight + Padding * 2 + LineWidth * 2);
+            _metricsDirty = false;
         }
+
+        // 每次都从基础列宽克隆再按当前视口均摊：视口变窄列宽能缩回，同输入幂等。
+        _columnWidths = TableGridMetrics.ApplyViewport(_baseColumnWidths, _viewportWidth);
+        RebuildOffsets();
+    }
+
+    private void RebuildOffsets()
+    {
+        _columnOffsets = new double[_columnWidths.Length + 1];
+        for (int i = 0; i < _columnWidths.Length; i++)
+            _columnOffsets[i + 1] = _columnOffsets[i] + _columnWidths[i];
+        _rowOffsets = new double[_rowHeights.Length + 1];
+        for (int i = 0; i < _rowHeights.Length; i++)
+            _rowOffsets[i + 1] = _rowOffsets[i] + _rowHeights[i];
     }
 
     /// <summary>第 row 行、第 column 列（跨 span 行 / 列）在控件里的矩形。</summary>
     public Rect CellRect(int row, int column, int rowSpan = 1, int columnSpan = 1)
     {
-        double left = 0, top = 0, width = 0, height = 0;
-        for (int i = 0; i < column && i < _columnWidths.Length; i++) left += _columnWidths[i];
-        for (int i = 0; i < row && i < _rowHeights.Length; i++) top += _rowHeights[i];
+        if (_columnOffsets.Length == _columnWidths.Length + 1 &&
+            _rowOffsets.Length == _rowHeights.Length + 1)
+        {
+            int column0 = Math.Clamp(column, 0, _columnWidths.Length);
+            int column1 = Math.Clamp(column + columnSpan, column0, _columnWidths.Length);
+            int row0 = Math.Clamp(row, 0, _rowHeights.Length);
+            int row1 = Math.Clamp(row + rowSpan, row0, _rowHeights.Length);
+            double left = _columnOffsets[column0];
+            double top = _rowOffsets[row0];
+            return new Rect(left, top,
+                Math.Max(1, _columnOffsets[column1] - left),
+                Math.Max(1, _rowOffsets[row1] - top));
+        }
+
+        double fallbackLeft = 0, fallbackTop = 0, fallbackWidth = 0, fallbackHeight = 0;
+        for (int i = 0; i < column && i < _columnWidths.Length; i++) fallbackLeft += _columnWidths[i];
+        for (int i = 0; i < row && i < _rowHeights.Length; i++) fallbackTop += _rowHeights[i];
         for (int i = column; i < column + columnSpan && i < _columnWidths.Length; i++)
-            width += _columnWidths[i];
+            fallbackWidth += _columnWidths[i];
         for (int i = row; i < row + rowSpan && i < _rowHeights.Length; i++)
-            height += _rowHeights[i];
-        return new Rect(left, top, Math.Max(1, width), Math.Max(1, height));
+            fallbackHeight += _rowHeights[i];
+        return new Rect(fallbackLeft, fallbackTop, Math.Max(1, fallbackWidth), Math.Max(1, fallbackHeight));
     }
 
     /// <summary>坐标 → 行列（表格外返回 (-1, -1)）。</summary>
@@ -875,77 +927,151 @@ internal sealed class CaptureTableGrid : Panel
 
     protected override void OnRender(DrawingContext dc)
     {
-        var surface = ThemeBrush("SurfaceBrush", Brushes.White);
-        var header = ThemeBrush("SurfaceAltBrush", Brushes.WhiteSmoke);
-        var hover = ThemeBrush("HoverBgBrush", Brushes.WhiteSmoke);
-        var selection = ThemeBrush("LightAccentBrush", Brushes.LightBlue);
-        var grid = ThemeBrush("BorderBrush", Brushes.Gray);
-        var focus = ThemeBrush("PrimaryBrush", Brushes.DodgerBlue);
-        var textBrush = ThemeBrush("TextBrush", Brushes.Black);
+        _renderCount++;
+        if (!_themeReady) RefreshTheme();
 
-        dc.DrawRectangle(surface, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        dc.DrawRectangle(_surfaceBrush, null, new Rect(0, 0, ActualWidth, ActualHeight));
         if (_document.IsEmpty) return;
-
-        var gridPen = new Pen(grid, LineWidth);
-        gridPen.Freeze();
-        var focusPen = new Pen(focus, 2);
-        focusPen.Freeze();
 
         int rows = _document.RowCount;
         int columns = _document.ColumnCount;
-        double lineHeight = LineHeight;
         double ppd = PixelsPerDip;
 
-        for (int row = 0; row < rows; row++)
+        ScrollViewer? viewer = FindScrollViewer(this);
+        double offsetX = 0, offsetY = 0;
+        double viewportWidth = double.PositiveInfinity, viewportHeight = double.PositiveInfinity;
+        if (viewer != null)
         {
-            for (int column = 0; column < columns; column++)
+            offsetX = viewer.HorizontalOffset;
+            offsetY = viewer.VerticalOffset;
+            if (viewer.ViewportWidth > 0 && !double.IsNaN(viewer.ViewportWidth))
+                viewportWidth = viewer.ViewportWidth;
+            if (viewer.ViewportHeight > 0 && !double.IsNaN(viewer.ViewportHeight))
+                viewportHeight = viewer.ViewportHeight;
+        }
+
+        int firstRow = 0, lastRow = rows - 1;
+        int firstColumn = 0, lastColumn = columns - 1;
+        if (double.IsFinite(viewportHeight))
+        {
+            firstRow = FirstVisible(_rowOffsets, rows, offsetY);
+            lastRow = LastVisible(_rowOffsets, rows, offsetY + viewportHeight);
+        }
+
+        if (double.IsFinite(viewportWidth))
+        {
+            firstColumn = FirstVisible(_columnOffsets, columns, offsetX);
+            lastColumn = LastVisible(_columnOffsets, columns, offsetX + viewportWidth);
+        }
+
+        // 合并格锚点可能在可见区左上方：往前扩最大跨行 / 跨列，保证跨进视口的合并格也画出来。
+        int startRow = Math.Max(0, firstRow - Math.Max(1, _maxRowSpan) + 1);
+        int startColumn = Math.Max(0, firstColumn - Math.Max(1, _maxColumnSpan) + 1);
+        bool clipped = double.IsFinite(viewportWidth) || double.IsFinite(viewportHeight);
+        double viewLeft = offsetX, viewTop = offsetY;
+        double viewRight = double.IsFinite(viewportWidth) ? offsetX + viewportWidth : double.PositiveInfinity;
+        double viewBottom = double.IsFinite(viewportHeight) ? offsetY + viewportHeight : double.PositiveInfinity;
+
+        for (int row = startRow; row <= lastRow; row++)
+        {
+            for (int column = startColumn; column <= lastColumn; column++)
             {
                 TableCell? cell = _document.AnchorCellAt(row, column);
                 if (cell == null) continue;
 
-                Rect rect = CellRect(row, column);
+                Rect rect = CellRect(row, column, cell.RowSpan, cell.ColumnSpan);
+                if (clipped && (rect.Right < viewLeft || rect.Left > viewRight ||
+                                rect.Bottom < viewTop || rect.Top > viewBottom))
+                    continue;
+
                 bool selected = false;
                 for (int r = row; r < row + cell.RowSpan && !selected; r++)
                     for (int c = column; c < column + cell.ColumnSpan && !selected; c++)
                         selected = _selection.Contains(r, c);
 
-                Brush background = selected ? selection
-                    : _hover == (row, column) ? hover
-                    : cell.Header ? header
-                    : surface;
+                Brush background = selected ? _selectionBrush
+                    : _hover == (row, column) ? _hoverBrush
+                    : cell.Header ? _headerBrush
+                    : _surfaceBrush;
 
                 dc.DrawRectangle(background, null, rect);
-                dc.DrawRectangle(null, gridPen, Inset(rect, LineWidth / 2));
+                dc.DrawRectangle(null, _gridPen, Inset(rect, LineWidth / 2));
 
                 string text = cell.Text;
                 if (text.Length > 0)
                 {
-                    var typeface = cell.Header ? BoldTypeface : Typeface;
-                    var formatted = new FormattedText(text, CultureInfo.CurrentUICulture,
-                        FlowDirection.LeftToRight, typeface, FontSize, textBrush, ppd)
+                    double maxWidth = Math.Max(1, rect.Width - Padding * 2 - LineWidth * 2);
+                    double maxHeight = Math.Max(1, rect.Height - Padding * 2 - LineWidth * 2);
+                    var key = new CellTextKey(text, cell.Header, FontSize, ppd, maxWidth, maxHeight);
+                    if (!_formattedCache.TryGetValue(key, out FormattedText? formatted))
                     {
-                        MaxTextWidth = Math.Max(1, rect.Width - Padding * 2 - LineWidth * 2),
-                        MaxTextHeight = Math.Max(1, rect.Height - Padding * 2 - LineWidth * 2),
-                        MaxLineCount = 3,
-                        Trimming = TextTrimming.CharacterEllipsis,
-                    };
+                        if (_formattedCache.Count >= FormattedTextCacheLimit) _formattedCache.Clear();
+                        _formattedTextBuilds++;
+                        var typeface = cell.Header ? BoldTypeface : Typeface;
+                        formatted = new FormattedText(text, CultureInfo.CurrentUICulture,
+                            FlowDirection.LeftToRight, typeface, FontSize, _textBrush, ppd)
+                        {
+                            MaxTextWidth = maxWidth,
+                            MaxTextHeight = maxHeight,
+                            MaxLineCount = 3,
+                            Trimming = TextTrimming.CharacterEllipsis,
+                        };
+                        _formattedCache[key] = formatted;
+                    }
 
                     double top = rect.Top + Math.Max(Padding, (rect.Height - formatted.Height) / 2);
                     dc.DrawText(formatted, new Point(rect.Left + Padding + LineWidth, top));
                 }
 
                 if ((row, column) == _current && !IsEditing)
-                    dc.DrawRectangle(null, focusPen, Inset(rect, 1));
+                    dc.DrawRectangle(null, _focusPen, Inset(rect, 1));
             }
         }
+    }
 
-        _ = lineHeight;
+    private static ScrollViewer? FindScrollViewer(DependencyObject start)
+    {
+        DependencyObject? current = start;
+        while (current != null)
+        {
+            current = VisualTreeHelper.GetParent(current);
+            if (current is ScrollViewer viewer) return viewer;
+        }
+
+        return null;
+    }
+
+    private static int FirstVisible(double[] offsets, int count, double start)
+    {
+        int index = 0;
+        while (index < count - 1 && offsets[index + 1] <= start) index++;
+        return index;
+    }
+
+    private static int LastVisible(double[] offsets, int count, double end)
+    {
+        int index = count - 1;
+        while (index > 0 && offsets[index] >= end) index--;
+        return index;
     }
 
     private static Rect Inset(Rect rect, double amount) => new(
         rect.X + amount, rect.Y + amount,
         Math.Max(0, rect.Width - amount * 2), Math.Max(0, rect.Height - amount * 2));
 
-    private Brush ThemeBrush(string key, Brush fallback) =>
-        TryFindResource(key) as Brush ?? fallback;
+    private static Brush ThemeBrush(string key, Brush fallback)
+    {
+        Brush brush = Application.Current?.TryFindResource(key) as Brush ?? fallback;
+        if (brush.IsFrozen) return brush;
+        Brush frozen = brush.CloneCurrentValue();
+        frozen.Freeze();
+        return frozen;
+    }
+
+    private static Pen FrozenPen(Brush brush, double thickness)
+    {
+        var pen = new Pen(brush, thickness);
+        pen.Freeze();
+        return pen;
+    }
 }

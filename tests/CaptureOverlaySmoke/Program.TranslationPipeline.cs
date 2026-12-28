@@ -160,8 +160,9 @@ internal static partial class Program
             Check(publishes < changes, $"33ms 节流合并发布：发布 {publishes} 次 < 变化 {changes} 次");
             Check(publishes >= midPublishes + 1, "完成时补发最终译文");
             int finalCache = (int)Get(canvas, "LayoutCacheCount");
-            Check(finalCache > midCache,
-                $"增量发布保留旧排版计划缓存（中途 {midCache} → 完成 {finalCache}，未清空重算）");
+            int finalSlots = (int)Get(canvas, "LayoutSlotCount");
+            Check(finalCache >= midCache && finalCache == 4 && finalSlots == 4,
+                $"增量发布保留原文 / 译文两层排版槽（中途 {midCache} → 完成 {finalCache}，槽位 {finalSlots}，未清空重算）");
 
             translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); // 回到原文，准备局部失败用例
             Pump(window);

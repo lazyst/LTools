@@ -56,6 +56,13 @@ public partial class CaptureResultWindow : Window
         DocumentPage.Visibility = document ? Visibility.Visible : Visibility.Collapsed;
         LatexPage.Visibility = latex ? Visibility.Visible : Visibility.Collapsed;
 
+        // 明显切离文字页签时立刻取消在途计划 / 回填；IsVisibleChanged 同时兜底（贴图 / 最小化）。
+        if (OcrCanvas != null)
+        {
+            if (text) OcrCanvas.ResumeBackgroundWork();
+            else OcrCanvas.SuspendBackgroundWork();
+        }
+
         // LaTeX 源码跟着「当前的识别文字」走（用户在文字页改过字就重新挑公式）
         if (latex)
         {
@@ -115,11 +122,10 @@ public partial class CaptureResultWindow : Window
         UpdateTranslateBar();
         UpdateTransformBar();
 
-        // 表格页时贴选区摆好的窗口可能装不下整张表：切过去先把画布宽度对齐视口
+        // 表格页时贴选区摆好的窗口可能装不下整张表：切过去先把画布宽度对齐视口（不强制同步布局）。
         if (_tab == "table")
         {
-            TableScroll.UpdateLayout();
-            TableCanvas.SetViewportWidth(TableScroll.ViewportWidth);
+            SyncTableViewportWidth();
             RefreshTableCommands();
         }
     }

@@ -92,6 +92,7 @@ public partial class CaptureResultWindow : Window
         FillTransformOptions();
         WirePreview();
         WireResize();
+        WireWindowLifecycle();
         Place();
         Loaded += (_, _) =>
         {
@@ -103,12 +104,17 @@ public partial class CaptureResultWindow : Window
                 OpenPreview();
             }
         };
+    }
+
+    /// <summary>两个构造函数共用的窗口生命周期接线（尺寸 / 状态变化 / 按键输入）。</summary>
+    private void WireWindowLifecycle()
+    {
         SizeChanged += (_, _) =>
         {
             UpdateZoom();
             FollowOriginalPreview();
             // 用户拖边框改尺寸后按新内容区重排原文栏（能 1:1 了就切回 1:1）
-            if (!_maximized) ReplanPreview();
+            if (!_maximized && WindowState != WindowState.Minimized) ReplanPreview();
         };
         LocationChanged += (_, _) => FollowOriginalPreview();
         PreviewKeyDown += OnPreviewKeyDown;
@@ -117,7 +123,17 @@ public partial class CaptureResultWindow : Window
         // 从任务栏回来时可能已经落在屏幕外（换过分辨率 / 显示器）：夹回工作区
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Normal) EnsureOnScreen();
+            if (WindowState == WindowState.Minimized)
+            {
+                OcrCanvas?.SuspendBackgroundWork();
+                return;
+            }
+
+            if (WindowState == WindowState.Normal)
+            {
+                EnsureOnScreen();
+                OcrCanvas?.ResumeBackgroundWork();
+            }
         };
     }
 
@@ -137,6 +153,7 @@ public partial class CaptureResultWindow : Window
         FillTransformOptions();
         WirePreview();
         WireResize();
+        WireWindowLifecycle();
         Place();
         Apply(result);
 
@@ -275,6 +292,13 @@ public partial class CaptureResultWindow : Window
 
         _layer = result.TextLayer.Count > 0 ? result.TextLayer : OcrTextLayer.FromLines(result.Lines);
 
+        if (_model != null)
+        {
+            _model.Changed -= RefreshStatus;
+            _model.Changed -= DropTransformsOnUserEdit;
+            _model.Changed -= OnSourceTextChangedForTranslation;
+        }
+
         var model = new OcrTextEditModel();
         model.Load(_layer.Select(line => line.Text));
         model.Changed += RefreshStatus;
@@ -291,6 +315,7 @@ public partial class CaptureResultWindow : Window
         OcrCanvas.SetImageBase(true);
         OcrCanvas.SetFillStyle(TextRecognitionStore.FillStyle);
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
+        OcrCanvas.SelectionChanged -= RefreshStatus;
         OcrCanvas.SelectionChanged += RefreshStatus;
         OcrCanvas.LineDoubleClicked += _ => RefreshStatus();
         OcrCanvas.TranslationSelectionChanged -= OnCanvasTranslationSelectionChanged;

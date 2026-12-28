@@ -76,6 +76,8 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "识别：表格 HTML / TSV 往返（span / 表头 / 嵌套表）", TableHtmlCases));
         cases.Add(new("capturePro", "识别：表格粘贴规则（放不下 / 切合并格）", TablePasteCases));
         cases.Add(new("capturePro", "识别：表格导出 xlsx（part / 引用 / 转义）", TableXlsxCases));
+        cases.Add(new("capturePro", "识别：当前层排版计划槽与画布单飞 / 代际 / 取消", OcrPlanSlotsCases));
+        cases.Add(new("capturePro", "识别：表格网格度量幂等与视口缩回", TableGridMetricsCases));
         cases.Add(new("capturePro", "识别：二维码缩放 / 网址 / 气泡落点", QrGeometryCases));
         cases.Add(new("capturePro", "识别：二维码检测（同图两枚 / 空白图）", QrDetectCases));
         cases.Add(new("capturePro", "转换：版面 → 块（标题 / 段落 / 列表 / 表格）", ConversionBlockCases));

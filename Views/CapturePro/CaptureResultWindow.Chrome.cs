@@ -118,11 +118,25 @@ public partial class CaptureResultWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         // 关窗：取消在途识别与翻译，停掉增量发布定时器，释放画布缓存；不再碰界面。
+        _closed = true;
+        _previewReplanQueued = false;
+        _tableViewportSyncQueued = false;
         _recognizeCts?.Cancel();
         base.OnClosed(e);
 
         ShutdownTranslationSession();
+        if (_model != null)
+        {
+            _model.Changed -= RefreshStatus;
+            _model.Changed -= DropTransformsOnUserEdit;
+            _model.Changed -= OnSourceTextChangedForTranslation;
+            _model = null;
+        }
+
         OcrCanvas.TranslationSelectionChanged -= OnCanvasTranslationSelectionChanged;
+        OcrCanvas.TranslationFailedLineClicked -= OnCanvasTranslationFailedClicked;
+        OcrCanvas.SelectionChanged -= RefreshStatus;
+        OcrCanvas.SuspendBackgroundWork();
         OcrCanvas.ReleaseCaches();
         ClosePreview();
     }

@@ -40,6 +40,9 @@ internal sealed class OriginalPreviewView : UserControl
     private bool _dragging;
     private Point _dragStart;
     private double _dragOffsetX, _dragOffsetY;
+    private int _setImageCount;
+    private int _applyCount;
+    private int _propertyWriteCount;
 
     public OriginalPreviewView()
     {
@@ -131,7 +134,12 @@ internal sealed class OriginalPreviewView : UserControl
 
         Content = root;
 
-        SizeChanged += (_, _) => { if (_fitted) FitToViewport(); };
+        SizeChanged += (_, e) =>
+        {
+            if (_fitted && (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.01 ||
+                            Math.Abs(e.NewSize.Height - e.PreviousSize.Height) > 0.01))
+                FitToViewport();
+        };
     }
 
     /// <summary>点了「弹出」：宿主把这一栏换成独立小窗。</summary>
@@ -159,15 +167,44 @@ internal sealed class OriginalPreviewView : UserControl
     /// <summary>当前显示的图。</summary>
     internal BitmapSource? Image => _image;
 
+    /// <summary>源图 DPI 缩放（1 源像素 = 1/scale DIP）。</summary>
+    internal double ImageScale => _scale;
+
+    /// <summary>SetImage 实际替换图片 / 缩放的次数（同图同缩放不重置手动缩放，不计）。</summary>
+    internal int SetImageCount => _setImageCount;
+
+    /// <summary>Apply 写入布局属性的调用次数（无变化时属性写入计数不增）。</summary>
+    internal int ApplyCount => _applyCount;
+
+    /// <summary>宽度 / 高度 / 对齐 / 采样模式 / 状态文字的属性写入次数。</summary>
+    internal int PropertyWriteCount => _propertyWriteCount;
+
+    /// <summary>当前显示的图是否就是这张（且缩放相同）。</summary>
+    internal bool HasImage(BitmapSource image, double scale)
+    {
+        double normalized = scale > 0.1 ? scale : 1;
+        return ReferenceEquals(_image, image) && Math.Abs(_scale - normalized) < 1e-9;
+    }
+
     /// <summary>100% 的缩放（1 源像素 = 1 物理像素）。</summary>
     private double ActualZoom => _scale > 0 ? 1 / _scale : 1;
 
-    /// <summary>换一张图：一律以「适应窗口」开场（整张原图一眼看全）。</summary>
+    /// <summary>
+    /// 换一张图：一律以「适应窗口」开场（整张原图一眼看全）。
+    /// 同一张图且缩放未变时不重置手动缩放 / 平移；缩放变化时重设源并按新预算适应。
+    /// </summary>
     public void SetImage(BitmapSource image, double scale)
     {
+        double normalized = scale > 0.1 ? scale : 1;
+        bool imageChanged = !ReferenceEquals(_image, image);
+        bool scaleChanged = Math.Abs(_scale - normalized) > 1e-9;
+        if (!imageChanged && !scaleChanged) return;
+
         _image = image;
-        _scale = scale > 0.1 ? scale : 1;
+        _scale = normalized;
         _picture.Source = image;
+        _propertyWriteCount++;
+        _setImageCount++;
         _fitted = true;
         FitToViewport();
     }
@@ -185,8 +222,25 @@ internal sealed class OriginalPreviewView : UserControl
         _zoom = Math.Clamp(Math.Min(fit, ActualZoom), MinZoom, MaxZoom);
         _fitted = true;
         Apply();
-        _scroller.ScrollToHorizontalOffset(0);
-        _scroller.ScrollToVerticalOffset(0);
+        if (_scroller.HorizontalOffset != 0) _scroller.ScrollToHorizontalOffset(0);
+        if (_scroller.VerticalOffset != 0) _scroller.ScrollToVerticalOffset(0);
+    }
+
+    /// <summary>窗口 / 栏宽变化后的自适应：只在「适应窗口」态重算，保留手动缩放与平移。</summary>
+    internal void RefitIfFitted()
+    {
+        if (_fitted) FitToViewport();
+    }
+
+    /// <summary>程序设置 1:1 并保持「适应窗口」态（窗口变小后仍可自动退回适应）。</summary>
+    internal void ShowOneToOne()
+    {
+        if (_image == null) return;
+        _zoom = Math.Clamp(ActualZoom, MinZoom, MaxZoom);
+        _fitted = true;
+        Apply();
+        if (_scroller.HorizontalOffset != 0) _scroller.ScrollToHorizontalOffset(0);
+        if (_scroller.VerticalOffset != 0) _scroller.ScrollToVerticalOffset(0);
     }
 
     /// <summary>
@@ -236,22 +290,57 @@ internal sealed class OriginalPreviewView : UserControl
     private void Apply()
     {
         if (_image == null) return;
+        _applyCount++;
 
-        _picture.Width = Math.Max(1, _image.PixelWidth * _zoom);
-        _picture.Height = Math.Max(1, _image.PixelHeight * _zoom);
+        double width = Math.Max(1, _image.PixelWidth * _zoom);
+        double height = Math.Max(1, _image.PixelHeight * _zoom);
+        if (Math.Abs(_picture.Width - width) > 0.01 || double.IsNaN(_picture.Width))
+        {
+            _picture.Width = width;
+            _propertyWriteCount++;
+        }
+
+        if (Math.Abs(_picture.Height - height) > 0.01 || double.IsNaN(_picture.Height))
+        {
+            _picture.Height = height;
+            _propertyWriteCount++;
+        }
 
         // 图比可视区小就居中（小图贴左上角看着像没对齐）；放大到超出时回到左上，滚动才正常
         double viewWidth = ViewWidth();
         double viewHeight = ViewHeight();
-        _picture.HorizontalAlignment = _picture.Width <= viewWidth + 0.5
+        HorizontalAlignment horizontal = width <= viewWidth + 0.5
             ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        _picture.VerticalAlignment = _picture.Height <= viewHeight + 0.5
-            ? VerticalAlignment.Center : VerticalAlignment.Top;
+        if (_picture.HorizontalAlignment != horizontal)
+        {
+            _picture.HorizontalAlignment = horizontal;
+            _propertyWriteCount++;
+        }
 
-        RenderOptions.SetBitmapScalingMode(_picture,
-            _zoom >= ActualZoom - 1e-6 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
-        _status.Text = $"{_image.PixelWidth} × {_image.PixelHeight} · " +
-                       $"{Math.Round(_zoom * _scale * 100)}%";
+        VerticalAlignment vertical = height <= viewHeight + 0.5
+            ? VerticalAlignment.Center : VerticalAlignment.Top;
+        if (_picture.VerticalAlignment != vertical)
+        {
+            _picture.VerticalAlignment = vertical;
+            _propertyWriteCount++;
+        }
+
+        BitmapScalingMode mode = _zoom >= ActualZoom - 1e-6
+            ? BitmapScalingMode.NearestNeighbor
+            : BitmapScalingMode.HighQuality;
+        if (RenderOptions.GetBitmapScalingMode(_picture) != mode)
+        {
+            RenderOptions.SetBitmapScalingMode(_picture, mode);
+            _propertyWriteCount++;
+        }
+
+        string status = $"{_image.PixelWidth} × {_image.PixelHeight} · " +
+                        $"{Math.Round(_zoom * _scale * 100)}%";
+        if (!string.Equals(_status.Text, status, StringComparison.Ordinal))
+        {
+            _status.Text = status;
+            _propertyWriteCount++;
+        }
     }
 
     // ============ 输入 ============

@@ -23,6 +23,7 @@ LTools.exe --selftest --filter capturePro --verbose
 - **不碰真窗口、真鼠标、真光标、剪贴板、文件系统以外的东西**（临时文件可以有）。
 - 新增功能时先在这里补断言：能变成纯函数的部分都搬成纯函数。
 - OCR 背景估色 / 3.0 对比度 / 译文扩展拟合 / 矩形识别底图对齐 Snow Shot v1.9.2 的断言在 `CaptureProSuite.OcrV192.cs`（`LTools.exe --selftest --filter capturePro`）。
+- 画布排版计划槽（`OcrPlanSlots`：容量 = 当前层行数 / 无淘汰 / `LayoutKey` 精准失效 / 层隔离 / 取消代际）与表格几何（`TableGridMetrics` 幂等、视口回缩、上下限）断言在 `CaptureProSuite.OcrPlanSlots.cs`；`CaptureProSuite.Performance.cs` 的性能口径同步为当前层计划槽（不再有 LRU 64）。
 
 ## 2. 冒烟（本目录，不进 CI）
 
@@ -54,7 +55,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `toolbarui` | 工具条外观：拖动把手在最前 / 覆盖层「移动 + 选择元素」两格与竖线 / 移动模式进出 / 移动参数条 15 项与两条竖线（形状 4 + 单位 2、28 格）/ 加区武装与取消 / 紧凑落文档 / 单位切 px↔dp / 参数图标格 26（形状 / 描边 / 笔触 / 填充是图标）、色板 18 / 三条面板右对齐且末尾不留悬空竖线 / 蒙层上的十字是自绘准星 / 编辑窗两格 / 识别并翻译图标墨迹大小·居中·同排面积防回归 |
 | `actionlayout` | 完成动作布局：默认顺序（录屏 → 贴图 / 实时 → 识别 → 识别并翻译 → 长截图 → …）/ 三叠与悬停弹层 / 编辑器改顺序与收起 / 落盘往返 / 编辑窗按可用集过滤 / 恢复默认 / 上一版默认（识别叠在最左）读盘自动迁到当前顺序 |
 | `qr` | 二维码：移动参数条上的开关 / 后台识别两枚码 / 标记落点与气泡 / Esc 只关气泡 / 换工具收起 / 复制文本结束这次截图 |
-| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别（含 B4 贴图文字层 zoom 0.8 真鼠标单击 / 拖动命中）/ 剪贴板元数据；查看大图无宿主 `ShowInTaskbar=true`·不置顶，有宿主归宿主·不单独占任务栏·不强制置顶 |
+| `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别（含 B4 贴图文字层 zoom 0.8 真鼠标单击 / 拖动命中；67 行文字层槽位常驻、退出隐藏取消、切回复用 0 新计划、`ReleaseCaches` 归零）/ 剪贴板元数据；查看大图无宿主 `ShowInTaskbar=true`·不置顶，有宿主归宿主·不单独占任务栏·不强制置顶 |
 | `pinmanager` | 贴图管理页：左栏分组（来自 pins.json，含已关闭）/ 日期快捷档 / 来源筛选 / 批量贴回与混组置灰 / 删除 / 分页 |
 | `pinmenu` | 贴图右键菜单的「点外关闭」：菜单开着时状态推给执行器 / 点菜单里不关 / 点贴图本体上关 / 菜单被别的窗口压住时也能关 |
 | `record` / `webcam` / `autohide` / `render` / `globalscreen`(`globalcanvas`) | 录屏：区域框 / 选项 / 画中画 / 自动收起 / 后期渲染（`RecordRenderWindow` 无宿主时任务栏有按钮、不强制置顶）/ 全屏画布；`record` 里的「裁剪 · 倍速」验轨道（抓手 / 游标把手 / 分割 / 选段 / 删除 / 撤销 / 倍速胶囊 / 导出弹层） |
@@ -65,6 +66,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
 | `recapture` | 重新截图（原位重抓）：选区 / 标注 / 撤销栈保留 / 只换底图 / 覆盖层不进画面 |
 | `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 / B4 真鼠标划选（zoom 0.8·1.25 单击与拖动、合并行左右列、Shift 扩展、双击整行、拖出画布释放安全、译文选区） |
+| `resultidle` | 结果窗空闲稳定性（固定 730×999 图 + 67/128 行 + 10×4 表格 + 自动原文预览）：当前层计划槽常驻（67/67）、单任务 / 无自激、文字页空闲 1s 无新计划 / 无重绘；128 行首帧后切表格一 UI 周期取消计划与回填、落稳后空闲 1s 无新计划 / 回调 / 重绘且进程 CPU 增量 < 50ms；表格列宽 88..360、宽视口无横滚、缩窄回落 / 放大回涨、连续改宽只合并同步 1 次、稳定 500ms 无重复 Measure/Render/FormattedText；预览自动开栏 ≤2 次 Apply/SetPaneSide、手动缩放保持、3 次 `ReplanPreview` 只排队 / 执行 1 次；关窗槽位 / 回填归零（临时配置在 `%TEMP%\opencode\result-idle-config\`，跑完删除） |
 | `ocrbaseline` | OCR 回填固定样本基线：真 WPF 渲染 10 个样本 → 真识别（`v6small`）→ 量 coverage / meanIoU / backgroundResidual / mergeError / overflowLongLines；证据写 `%TEMP%\opencode\ocr-backfill-p4\`，口径见 `tests/ocr-backfill-samples/README.md` |
 | `perf` | P7 性能探针：4K（3840×2160）24 行长行首次回填后台完成与 UI 心跳最大阻塞（≤50ms）、真 WPF 缩放 / 平移帧工作 p95（≤16.7ms）与合成帧间隔、本地假流式端点翻译首请求开销（≤100ms）/ 首 delta 到画布（≤50ms）、切 50 / 100 张图缓存计数封顶；证据写 `%TEMP%\opencode\ocr-backfill-p7\perf.json` 与 `perf.md` |
 | `matrix` | P7 DPI / zoom 回归矩阵：进程内 DPI 100/125/150/200 × zoom 0.5/1/1.25/2 真窗口核对断行 100% 一致、字号比例误差 ≤0.1%、缩放重新栅格非位图拉伸、暗色主题、长文 / 4K 导出；证据写 `%TEMP%\opencode\ocr-backfill-p7\matrix.json`、`matrix.md` 与 `matrix/*.png` |

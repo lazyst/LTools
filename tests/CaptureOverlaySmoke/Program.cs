@@ -507,6 +507,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "resultidle")
+        {
+            ResultIdleSection();
+            Console.WriteLine(_failed == 0 ? "resultidle-only：通过" : $"resultidle-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "b5merge")
         {
             B5MergeSection();
@@ -758,6 +765,9 @@ internal static partial class Program
 
         // ============ 识别结果窗 ============
         ResultWindow();
+
+        // ============ 识别结果窗空闲稳定性（计划槽 / 表格 / 原文预览） ============
+        ResultIdleSection();
 
         // ============ 采集历史 ============
         HistoryPageSection();
@@ -4080,6 +4090,15 @@ internal static partial class Program
         Check(((Grid)Field(window, "TablePage")).Visibility == Visibility.Visible, "切到表格页");
         Check((string)((Button)Field(window, "CopyBtn")).Content == "复制表格", "表格页的复制按钮是「复制表格」");
         Check(((CheckBox)Field(window, "OriginalToggle")).IsEnabled, "表格页也能开原文栏（对照表格和原图）");
+
+        // 开发机上的真实配置可能开着「原文预览」：内嵌原文栏会把小窗挤窄、把表格页压矮，
+        // 先关掉再验表格 / 文字层（后面的原文预览段再自己勾开）。
+        var originalToggleEarly = (CheckBox)Field(window, "OriginalToggle");
+        if (originalToggleEarly.IsChecked == true)
+        {
+            originalToggleEarly.IsChecked = false;
+            Pump(window);
+        }
 
         // —— 表格页的真鼠标交互：单击进编辑 / 拖动选一片 / 合并 / 撤销 / 重置 / 复制 ——
         ForceForeground(window);

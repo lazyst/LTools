@@ -190,15 +190,49 @@ internal static partial class CaptureProSuite
             }
         }
 
-        Check.Equal(0, canvas.LayoutCacheCount, "50 张图切换后排版缓存计数 = 0");
+        Check.Equal(0, canvas.LayoutCacheCount, "50 张图切换后排版计划计数 = 0");
         Check.Equal(0, canvas.BackfillCacheCount, "50 张图切换后回填缓存计数 = 0");
         Check.Equal(0, canvas.CacheEntryCount, "50 张图切换后画布缓存总计数 = 0");
-        Check.Equal(64, canvas.LayoutCacheCapacity, "画布排版缓存上限 64");
+        Check.Equal(1, canvas.LayoutSlotCount, "Attach 新图后槽位数 = 新层行数（1）");
+        Check.Equal(1, canvas.LayoutCacheCapacity, "槽位随当前层重建，不沿用旧层容量");
+        Check.Equal(0, canvas.LayoutCacheCount, "新层槽位内无旧层已算计划残留");
+
+        // 当前层排版计划槽容量 = 当前层行数（不再固定 64、不参与 LRU 淘汰）。
+        var finalModel = new OcrTextEditModel();
+        finalModel.Load(new[] { "第一行", "第二行" });
+        var finalLayer = new[]
+        {
+            new OcrTextLine
+            {
+                Index = 0,
+                Text = "第一行",
+                Quad = TextQuad.FromRect(0, 0, 160, 24),
+                Direction = OcrTextDirection.Horizontal,
+                TextColor = Rgb.Black,
+                BackgroundColor = Rgb.White,
+            },
+            new OcrTextLine
+            {
+                Index = 1,
+                Text = "第二行",
+                Quad = TextQuad.FromRect(0, 28, 160, 24),
+                Direction = OcrTextDirection.Horizontal,
+                TextColor = Rgb.Black,
+                BackgroundColor = Rgb.White,
+            },
+        };
+        canvas.Attach(finalModel, finalLayer, 200, 80);
+        Check.Equal(2, canvas.LayoutCacheCapacity, "当前层排版槽容量 = 当前层行数（2）");
+        Check.Equal(0, canvas.BuildPlansForTest(), "两行小批同步补完计划（missing = 0）");
+        Check.Equal(2, canvas.LayoutCacheCount, "两行计划常驻槽位");
+        Check.False(canvas.PlansPending, "小批同步补完无在途计划任务");
+
         canvas.ReleaseCaches();
-        Check.Equal(0, canvas.LayoutCacheCount, "ReleaseCaches 后排版缓存 = 0");
+        Check.Equal(0, canvas.LayoutCacheCount, "ReleaseCaches 后排版计划 = 0");
         Check.Equal(0, canvas.BackfillCacheCount, "ReleaseCaches 后回填缓存 = 0");
         Check.False(canvas.BackfillPending, "ReleaseCaches 后没有在途回填");
-        Check.True(canvas.LayoutCacheCapacity == 64, "ReleaseCaches 不改变缓存容量");
+        Check.False(canvas.PlansPending, "ReleaseCaches 后没有在途计划");
+        Check.Equal(0, canvas.LayoutCacheCapacity, "ReleaseCaches 后排版槽容量归零");
     }
 
     private static void CancellationCases()

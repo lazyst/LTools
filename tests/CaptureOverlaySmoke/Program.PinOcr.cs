@@ -416,6 +416,136 @@ internal static partial class Program
             manager.GetMethod("CloseAll", Stat)!.Invoke(null, null);
         }
 
+        // ============ 贴图文字层 >64 行（67 行）：槽位常驻、隐藏取消、切回无重算 ============
+        Window? manyPin = null;
+        try
+        {
+            BitmapSource manyImage = BuildShot(730, 800);
+            manyPin = manager.GetMethod("Pin")!.Invoke(null,
+                    new object[]
+                    {
+                        manyImage, new Int32Rect(20, 10, manyImage.PixelWidth, manyImage.PixelHeight),
+                        "screenshot", null,
+                    })
+                as Window;
+            Check(manyPin != null && manyPin.IsVisible, "贴图文字（67 行）：先贴一张图");
+            if (manyPin != null)
+            {
+                var manyType = manyPin.GetType();
+                object ManyCall(string name, params object[] args) =>
+                    manyType.GetMethod(name, Inst)!.Invoke(manyPin, args);
+                bool ManyMode() => (bool)manyType.GetProperty("OcrMode", Inst)!.GetValue(manyPin)!;
+                var manyCanvas = Field(manyPin, "OcrCanvas")!;
+                var manyCanvasType = manyCanvas.GetType();
+                T Many<T>(string name) =>
+                    (T)manyCanvasType.GetProperty(name, Inst)!.GetValue(manyCanvas)!;
+                void WaitMany(int ms)
+                {
+                    long until = Environment.TickCount64 + ms;
+                    while (Environment.TickCount64 < until)
+                    {
+                        manyPin.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                        Thread.Sleep(12);
+                    }
+                }
+
+                string[] texts = Enumerable.Range(0, 67)
+                    .Select(i => $"Row {i + 1} content sample text for pin ocr idle check")
+                    .ToArray();
+                object[] manyLines = texts.Select((t, i) => Line(t, 20, 10 + i * 11, 580, 8)).ToArray();
+                manyType.GetField("OcrFixture", Inst)!.SetValue(manyPin,
+                    Fixture(string.Join("\n", texts), manyLines));
+
+                WaitMany(120);
+                manyPin.UpdateLayout();
+                ManyCall("ToggleOcrMode");
+                long readyUntil = Environment.TickCount64 + 5000;
+                while (Environment.TickCount64 < readyUntil)
+                {
+                    WaitMany(10);
+                    if (Many<bool>("BackfillReady") && !Many<bool>("PlansPending")) break;
+                }
+
+                Check(ManyMode(), "贴图文字（67 行）：进入文字层");
+                Check(Many<bool>("BackfillReady") && !Many<bool>("PlansPending") &&
+                      !Many<bool>("BackfillPending"),
+                    "贴图文字（67 行）：文字层排版计划与后台回填在 5 秒内就绪");
+                int cap = Many<int>("LayoutCacheCapacity");
+                int count = Many<int>("LayoutCacheCount");
+                Check(cap == 67, $"贴图文字（67 行）：当前层槽容量 = 67（实际 {cap}）");
+                Check(count == 67, $"贴图文字（67 行）：67 行计划常驻槽位（实际 {count}）");
+
+                int jobs0 = Many<int>("PlanJobsStarted");
+                int built0 = Many<int>("PlansBuilt");
+                int renders0 = Many<int>("RenderCount");
+                int invalidates0 = Many<int>("PlanInvalidateCount");
+                WaitMany(600);
+                Check(Many<int>("PlanJobsStarted") == jobs0 && Many<int>("PlansBuilt") == built0 &&
+                      Many<int>("PlanInvalidateCount") == invalidates0,
+                    $"贴图文字（67 行）：文字层空闲 600ms 不重启计划任务 / 不重建计划（{jobs0}/{built0}）");
+                Check(Many<int>("RenderCount") <= renders0 + 1,
+                    $"贴图文字（67 行）：文字层空闲 600ms 无持续重绘（+{Many<int>("RenderCount") - renders0}）");
+
+                // 退出文字层：只隐藏 / 取消在途，不丢已算好的当前层槽位。
+                ManyCall("ToggleOcrMode");
+                WaitMany(150);
+                Check(!ManyMode(), "贴图文字（67 行）：退出文字层");
+                Check(Many<int>("LayoutCacheCount") == 67,
+                    $"贴图文字（67 行）：退出文字层保留已算好的槽位（实际 {Many<int>("LayoutCacheCount")}）");
+                int jobsExit = Many<int>("PlanJobsStarted");
+                int builtExit = Many<int>("PlansBuilt");
+                int rendersExit = Many<int>("RenderCount");
+                WaitMany(600);
+                Check(!Many<bool>("PlansPending") && !Many<bool>("BackfillPending"),
+                    "贴图文字（67 行）：退出文字层后无在途计划 / 回填");
+                Check(Many<int>("PlanJobsStarted") == jobsExit && Many<int>("PlansBuilt") == builtExit &&
+                      Many<int>("PlanInvalidateCount") == invalidates0,
+                    "贴图文字（67 行）：退出文字层空闲 600ms 无新计划任务 / 排版回调");
+                Check(Many<int>("RenderCount") == rendersExit,
+                    $"贴图文字（67 行）：退出文字层空闲 600ms 无文字层重绘（+{Many<int>("RenderCount") - rendersExit}）");
+
+                // 切回文字层：Attach 不再重建槽位，所有行命中已有槽（0 新任务 / 0 新计划）。
+                ManyCall("ToggleOcrMode");
+                WaitMany(300);
+                Check(ManyMode(), "贴图文字（67 行）：能切回文字层");
+                Check(!Many<bool>("PlansPending") && !Many<bool>("BackfillPending"),
+                    "贴图文字（67 行）：切回文字层后无在途计划 / 回填");
+                Check(Many<int>("LayoutCacheCapacity") == 67 && Many<int>("LayoutCacheCount") == 67,
+                    $"贴图文字（67 行）：切回文字层仍复用 67 个槽位（{Many<int>("LayoutCacheCount")}/{Many<int>("LayoutCacheCapacity")}）");
+                Check(Many<int>("PlanJobsStarted") == jobsExit && Many<int>("PlansBuilt") == builtExit &&
+                      Many<int>("PlanInvalidateCount") == invalidates0,
+                    $"贴图文字（67 行）：切回文字层不重启计划任务 / 不重建计划（jobs={Many<int>("PlanJobsStarted")} built={Many<int>("PlansBuilt")}）");
+                int rendersBack = Many<int>("RenderCount");
+                WaitMany(600);
+                Check(Many<int>("RenderCount") <= rendersBack + 1 &&
+                      Many<int>("PlanJobsStarted") == jobsExit && Many<int>("PlansBuilt") == builtExit,
+                    "贴图文字（67 行）：切回后空闲 600ms 无持续重绘 / 新计划");
+
+                // ReleaseCaches（换图 / 关窗路径）：槽位、回填与在途任务全部清空。
+                ManyCall("ToggleOcrMode");
+                WaitMany(100);
+                manyCanvasType.GetMethod("ReleaseCaches", Inst)!.Invoke(manyCanvas, null);
+                WaitMany(100);
+                Check(Many<int>("LayoutCacheCapacity") == 0 && Many<int>("LayoutCacheCount") == 0 &&
+                      Many<int>("CacheEntryCount") == 0 && !Many<bool>("PlansPending") &&
+                      !Many<bool>("BackfillPending"),
+                    "贴图文字（67 行）：ReleaseCaches 后槽位 / 回填 / 在途任务归零");
+            }
+        }
+        finally
+        {
+            if (manyPin != null)
+            {
+                try
+                {
+                    manyPin.GetType().GetField("OcrFixture", Inst)?.SetValue(manyPin, null);
+                }
+                catch { /* 已关闭 */ }
+            }
+
+            manager.GetMethod("CloseAll", Stat)!.Invoke(null, null);
+        }
+
         // ============ 超过 3840×2160 的图不给识别 ============
         try
         {

@@ -165,8 +165,7 @@
 
                         <ScrollViewer x:Name="TableScroll" Padding="0"
                                       HorizontalScrollBarVisibility="Auto"
-                                      VerticalScrollBarVisibility="Auto"
-                                      SizeChanged="TableScroll_SizeChanged">
+                                      VerticalScrollBarVisibility="Auto">
                             <local:CaptureTableGrid x:Name="TableCanvas"/>
                         </ScrollViewer>
 
