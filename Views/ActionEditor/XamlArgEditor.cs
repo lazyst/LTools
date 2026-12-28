@@ -55,7 +55,9 @@ internal sealed class XamlArgEditor : IArgEditor
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         bar.Children.Add(Button("校验", "检查 XAML 能否解析、事件引用的子动作是否存在（不会执行）", Validate));
         bar.Children.Add(Button("预览…", "用示例数据把窗口显示出来（按钮不执行事件）", Preview));
-        bar.Children.Add(Button("模板", "插入一个带标题 / 列表 / 按钮的起步模板", InsertTemplate));
+        var templateButton = Button("模板 ▾", "选择一份官方界面模板插入（当前内容非空会先确认）", null);
+        templateButton.Click += (_, _) => OpenTemplates(templateButton);
+        bar.Children.Add(templateButton);
         bar.Children.Add(Button("导入…", "从 .xaml 文件读取", Import));
         bar.Children.Add(Button("导出…", "把当前 XAML 存成 .xaml 文件", Export));
         bar.Children.Add(_status);
@@ -77,7 +79,7 @@ internal sealed class XamlArgEditor : IArgEditor
 
     public ValueField? Field => null;
 
-    private Button Button(string label, string tip, Action click)
+    private Button Button(string label, string tip, Action? click)
     {
         var button = new Button
         {
@@ -88,7 +90,7 @@ internal sealed class XamlArgEditor : IArgEditor
             Margin = new Thickness(0, 0, 6, 0),
             ToolTip = tip,
         };
-        button.Click += (_, _) => click();
+        if (click != null) button.Click += (_, _) => click();
         return button;
     }
 
@@ -150,19 +152,41 @@ internal sealed class XamlArgEditor : IArgEditor
         }
     }
 
-    private void InsertTemplate()
+    private void OpenTemplates(Button anchor)
+    {
+        var menu = new ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
+
+        foreach (XamlTemplate template in XamlTemplates.All)
+        {
+            var item = new MenuItem
+            {
+                Header = template.Name,
+                ToolTip = template.Description,
+            };
+            item.Click += (_, _) => InsertTemplate(template);
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private void InsertTemplate(XamlTemplate template)
     {
         string current = (_box.Text ?? "").Trim();
         if (current.Length > 0
             && !ConfirmDialog.Confirm(Window.GetWindow(_context.Owner), "插入模板",
-                "当前 XAML 会被替换成模板，继续？", danger: false, okText: "替换"))
+                $"当前 XAML 会被替换成「{template.Name}」，继续？", danger: false, okText: "替换"))
         {
             return;
         }
 
-        _box.Text = Template;
+        _box.Text = template.Xaml;
         _box.CaretIndex = 0;
-        ShowStatus("已插入模板；把 {Binding 标题} 换成动作里的变量名即可。", ok: true);
+        ShowStatus($"已插入模板「{template.Name}」；把 {{Binding 键}} 换成动作变量，并为 sub:* 建同名子动作。", ok: true);
     }
 
     private void Import()
@@ -262,33 +286,4 @@ internal sealed class XamlArgEditor : IArgEditor
         _status.Foreground = (Brush)_context.Owner.FindResource(ok ? "SecondaryTextBrush" : "DangerBrush");
         _status.Text = text;
     }
-
-    private const string Template = """
-        <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"
-                Title="我的界面" Width="720" Height="520"
-                Background="{StaticResource BgBrush}"
-                Foreground="{StaticResource TextBrush}"
-                FontFamily="{StaticResource UiFont}"
-                FontSize="{StaticResource FontSizeBody}">
-            <Grid Margin="20">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <TextBlock Text="{Binding 标题}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
-
-                <ListBox Grid.Row="1" ItemsSource="{Binding 图片}" DisplayMemberPath="name"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
-
-                <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                    <Button Content="打印" MinWidth="88" lt:Att.Action="sub:print"/>
-                    <Button Content="取消" MinWidth="88" Margin="8,0,0,0" lt:Att.Action="close"/>
-                </StackPanel>
-            </Grid>
-        </Window>
-        """;
 }

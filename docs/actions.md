@@ -252,7 +252,12 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   不占动作那次运行的步数 / 时长预算），所以不会因为动作收尾释放令牌而报
   `CancellationTokenSource has been disposed`；会话停止时跟着取消。
 - 主题：用户窗口自动合并 `Modern.xaml` + `LTools.Ui/Themes/Ui.xaml`；不带 `Style` 的
-  `Button` / `TextBox` / `ListBox` 已跟随主题，工具条按钮用 `LtToolbarButton`（主按钮 `BtnPrimary`、次按钮 `BtnGhost`）。
+  `Button` / `TextBox` / `ListBox` / `RadioButton` / `TabControl` / `TabItem` / `ProgressBar` 已跟随主题，
+  工具条按钮用 `LtToolbarButton`（主按钮 `BtnPrimary`、次按钮 `BtnGhost`）。`Window.Resources` 可直接写
+  隐式 `Style` / `DataTemplate` / 转换器，也支持显式 `ResourceDictionary` 与手动合并主题（不重复注入）。
+  组件（含 `ui:Switch` / `ui:Callout`）、附加属性（`lt:Att.Placeholder` 仅 `TextBox` 占位、
+  `lt:Att.DragMove` 无边框窗口拖动；仅拖动，无缩放 / 贴靠）、`ui:Icon` 字体回退（Fluent → MDL2）、主题键、
+  键控样式、官方模板清单与写法见 [ui-kit.md](ui-kit.md)。
 - 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
 - 窗口都非模态；停止热键关窗并中止运行。等待窗口期间走 `ActionRunState.WaitForUser()`：
@@ -261,7 +266,10 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   （避免事件子动作和步骤线程同时碰同一份运行状态）；动作结束后才开始执行，直到用户关窗。
   关窗时丢掉还没开始跑的事件，只等正在执行的那一条（最多 3 秒）；`wait` 模式同理。
 - XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.UiKit`（程序集 `LTools.Ui`）：拒绝 `x:Class` / `x:Code` / `x:Static` /
-  未知 `clr-namespace`；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
+  未知 `clr-namespace`；拒绝 `WebBrowser` / `Frame` / `MediaElement` / `Hyperlink` 与远程 / 文件 URI 字面量；
+  单份 XAML 上限 512 KB；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
+- `DataTemplate` / `ContextMenu` / `Popup` / `ToolTip` 内元素不在构造期逻辑树，`lt:Att.Action` 不保证触发；
+  模板与文档明确限制：列表用列表级 `selectionchanged` + 外部按钮，不逐项放事件。
 
 ## 6. 校验
 
@@ -270,7 +278,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - `out` 的键必须是该单元 `Outputs` 里的键（拼错 = error）。
 - 当前选项不支持的参数 = warning；枚举 / 多选参数填了变量或取值 = error。
 - `flow.return` 出现在动作里 = error；子动作输出变量没人赋值 = warning；自调用成环按「正在写的这一份」算。
-- `ui.xaml` 的 XAML（或 `xamlFile` 读到的文件）要能过净化（XML / 白名单 / 外部资源字典），`xaml` 与
+- `ui.xaml` 的 XAML（或 `xamlFile` 读到的文件）要能过净化（XML / 白名单 / 外部资源字典 / 禁用元素与 URI /
+  512 KB 大小上限），`xaml` 与
   `xamlFile` 至少一个；`sub:` 与 `tickAction` 引用的子动作必须存在、同名必须唯一；
   变量拼出来的 XAML 到运行期才知道，静态不猜。
 - 结果是可点击诊断列表（见 [action-editor.md](action-editor.md)），不是弹框。

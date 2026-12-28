@@ -52,7 +52,22 @@ internal static class UiXamlLoader
     private static readonly HashSet<string> BannedElements = new(StringComparer.OrdinalIgnoreCase)
     {
         "ObjectDataProvider", "XmlDataProvider", "Code",
+        "WebBrowser", "Frame", "MediaElement", "Hyperlink",
     };
+
+    /// <summary>允许出现在 URI 属性里的本地盘符路径（不做网络 / 文件 URI 解释）。</summary>
+    private static readonly Regex SchemePattern = new(@"^\s*([A-Za-z][A-Za-z0-9+.-]*):", RegexOptions.CultureInvariant);
+
+    /// <summary>可能触发资源加载 / 导航的 URI 属性；这些属性上的字面远程地址一律拒绝。</summary>
+    private static readonly HashSet<string> UriAttributes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Source", "ImageSource", "UriSource", "NavigateUri", "BaseUri", "Uri", "Href", "StreamSource",
+    };
+
+    /// <summary>单份 XAML 的大小上限（UTF-8 字节）。</summary>
+    public const int MaxXamlBytes = 512 * 1024;
+
+    private const string MaxXamlSizeText = "512 KB";
 
     /// <summary>
     /// 加载成 <see cref="Window"/>；失败返回 null 并写 <paramref name="error"/>（带行号）。
@@ -91,13 +106,22 @@ internal static class UiXamlLoader
     /// <summary>
     /// 净化 + 注入主题资源；失败返回 null。返回的字符串可以直接交给 <see cref="XamlReader"/>。
     /// </summary>
-    public static string? Sanitize(string xaml, out string? error)
+    /// <param name="source">出错时说明 XAML 来源（内联 / 文件路径）。</param>
+    public static string? Sanitize(string xaml, out string? error, string? source = null)
     {
         error = null;
         xaml ??= "";
         if (xaml.Trim().Length == 0)
         {
             error = "XAML 是空的。";
+            return null;
+        }
+
+        int bytes = System.Text.Encoding.UTF8.GetByteCount(xaml);
+        if (bytes > MaxXamlBytes)
+        {
+            error = $"XAML 超过 {MaxXamlSizeText} 大小上限（{MaxXamlBytes:N0} 字节），当前 {bytes:N0} 字节；"
+                + $"来源：{source ?? "内联 XAML"}。请精简界面，大段文本放到变量 / 文件里。";
             return null;
         }
 
@@ -188,6 +212,44 @@ internal static class UiXamlLoader
         return actions;
     }
 
+    /// <summary>写了 <c>lt:Att.Placeholder</c> 但不是 <c>TextBox</c> 的元素名（运行期忽略，校验期给 warning）。</summary>
+    public static IReadOnlyList<string> MisplacedPlaceholders(string xaml)
+    {
+        var elements = new List<string>();
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+            };
+            using var reader = XmlReader.Create(new System.IO.StringReader(xaml ?? ""), settings);
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+
+            foreach (XmlNode node in document.GetElementsByTagName("*"))
+            {
+                if (node is not XmlElement element || element.LocalName == "TextBox") continue;
+
+                foreach (XmlAttribute attribute in element.Attributes)
+                {
+                    bool isPlaceholder = attribute.LocalName is "Att.Placeholder" or "Placeholder";
+                    if (isPlaceholder && IsUserUiNamespace(attribute.NamespaceURI))
+                    {
+                        elements.Add(element.LocalName);
+                        break;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 语法错误由 Sanitize / Load 报；这里只是给编辑器做提示。
+        }
+
+        return elements;
+    }
+
     // ============ 检查 ============
 
     private static string? Inspect(XmlElement element)
@@ -197,7 +259,15 @@ internal static class UiXamlLoader
             return $"不允许从 XAML 引用命名空间「{ns}」（只能用 WPF 控件或 LTools.Features.UserUi）。";
 
         if (BannedElements.Contains(element.LocalName))
-            return $"XAML 里不允许使用 <{element.LocalName}>。";
+        {
+            return element.LocalName switch
+            {
+                "WebBrowser" or "Frame" => $"XAML 里不允许使用 <{element.LocalName}>：不能加载外部页面或导航。",
+                "MediaElement" => "XAML 里不允许使用 <MediaElement>：不支持媒体播放。",
+                "Hyperlink" => "XAML 里不允许使用 <Hyperlink>：无法拦截导航，需要链接请用按钮事件交给子动作。",
+                _ => $"XAML 里不允许使用 <{element.LocalName}>。",
+            };
+        }
 
         foreach (XmlAttribute attribute in element.Attributes)
         {
@@ -216,7 +286,16 @@ internal static class UiXamlLoader
 
             // 没有命名空间的普通属性（Width / Content / Click…）交给 WPF 自己的解析器。
             if (an.Length == 0 || attribute.Name == "xmlns" || an == "http://www.w3.org/2000/xmlns/")
+            {
+                if (UriAttributes.Contains(attribute.LocalName)
+                    && !(element.LocalName == "ResourceDictionary" && attribute.LocalName == "Source")
+                    && IsDisallowedUri(attribute.Value))
+                {
+                    return $"XAML 里不允许在 {attribute.LocalName} 上使用远程 / 文件 URI：{attribute.Value}";
+                }
+
                 continue;
+            }
 
             if (an == XamlNs)
             {
@@ -281,6 +360,27 @@ internal static class UiXamlLoader
             || source.StartsWith("/LTools.Ui;component/", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 字面 URI 只允许本地盘符路径与相对路径；远程 scheme、file:、pack:、UNC / 协议相对地址拒绝。
+    /// 绑定表达式（<c>{Binding ...}</c>）交给运行期数据，不在这里按字符串判断。
+    /// </summary>
+    private static bool IsDisallowedUri(string? raw)
+    {
+        string value = (raw ?? "").Trim();
+        if (value.Length == 0 || value.StartsWith('{')) return false;
+        if (value.StartsWith("//", StringComparison.Ordinal)
+            || value.StartsWith(@"\\", StringComparison.Ordinal))
+            return true;
+
+        Match match = SchemePattern.Match(value);
+        if (!match.Success) return false;
+
+        string scheme = match.Groups[1].Value;
+        // C:\dir\a.png 这种单字母盘符路径不是 URI。
+        if (scheme.Length == 1 && value.Length > 2 && (value[2] == '\\' || value[2] == '/')) return false;
+        return true;
+    }
+
     private static bool IsUserUiNamespace(string ns) =>
         string.Equals(ns, UserUiNs, StringComparison.OrdinalIgnoreCase)
         || string.Equals(ns, "clr-namespace:LTools.Features.UserUi", StringComparison.OrdinalIgnoreCase);
@@ -320,46 +420,131 @@ internal static class UiXamlLoader
 
     // ============ 主题资源 ============
 
+    private const string ModernThemeSource = "pack://application:,,,/LTools;component/Themes/Modern.xaml";
+    private const string UiThemeSource = "pack://application:,,,/LTools.Ui;component/Themes/Ui.xaml";
+
+    /// <summary>
+    /// 把用户 <c>Window.Resources</c> 规整成一个显式 <c>ResourceDictionary</c>：
+    /// 直接写的 <c>Style</c> / <c>DataTemplate</c> / 转换器（隐式字典）包进字典，
+    /// 主题源放在 <c>MergedDictionaries</c> 最前（用户 <c>StaticResource</c> 在解析时就能找到），
+    /// 用户已有的合并字典原样保留，已手动合并的主题不重复追加。
+    /// </summary>
     private static void InjectTheme(XmlElement root)
     {
         XmlDocument document = root.OwnerDocument!;
 
         XmlElement resources = FindDirectChild(root, "Window.Resources")
             ?? Create(document, "Window.Resources");
-
         if (resources.ParentNode == null)
             root.PrependChild(resources);
 
-        XmlElement? dictionary = resources.ChildNodes.OfType<XmlElement>()
-            .FirstOrDefault(e => e.LocalName == "ResourceDictionary" && e.NamespaceURI == PresentationNs);
+        XmlElement dictionary = NormalizeResources(document, resources);
 
-        if (dictionary == null)
+        XmlElement? merged = dictionary.ChildNodes.OfType<XmlElement>()
+            .FirstOrDefault(e => e.LocalName == "ResourceDictionary.MergedDictionaries"
+                                 && e.NamespaceURI == PresentationNs);
+        if (merged == null)
         {
-            dictionary = Create(document, "ResourceDictionary");
-            resources.AppendChild(dictionary);
+            merged = Create(document, "ResourceDictionary.MergedDictionaries");
+            dictionary.PrependChild(merged);
+        }
+        else if (!ReferenceEquals(dictionary.FirstChild, merged))
+        {
+            dictionary.RemoveChild(merged);
+            dictionary.PrependChild(merged);
         }
 
-        XmlElement merged = dictionary.ChildNodes.OfType<XmlElement>()
-            .FirstOrDefault(e => e.LocalName == "ResourceDictionary.MergedDictionaries")
-            ?? Create(document, "ResourceDictionary.MergedDictionaries");
+        // 收集已有合并字典（按 Source 去重主题项），主题排最前后接用户自己的字典。
+        var existing = merged.ChildNodes.OfType<XmlElement>()
+            .Where(e => e.LocalName == "ResourceDictionary" && e.NamespaceURI == PresentationNs)
+            .ToList();
+        var other = new List<XmlElement>();
+        var theme = new Dictionary<string, XmlElement>(StringComparer.OrdinalIgnoreCase);
 
-        if (merged.ParentNode == null)
-            dictionary.PrependChild(merged);
+        foreach (XmlElement entry in existing)
+        {
+            string source = entry.GetAttribute("Source").Trim();
+            if (IsThemeSource(source, "Modern.xaml"))
+                theme.TryAdd(ModernThemeSource, entry);
+            else if (IsThemeSource(source, "Ui.xaml"))
+                theme.TryAdd(UiThemeSource, entry);
+            else
+                other.Add(entry);
+        }
 
-        AddSource(document, merged, "pack://application:,,,/LTools;component/Themes/Modern.xaml");
-        AddSource(document, merged, "pack://application:,,,/LTools.Ui;component/Themes/Ui.xaml");
+        foreach (XmlNode node in merged.ChildNodes.Cast<XmlNode>().Where(n => n is XmlElement).ToList())
+            merged.RemoveChild(node);
+
+        foreach (string source in new[] { ModernThemeSource, UiThemeSource })
+        {
+            if (!theme.TryGetValue(source, out XmlElement? entry))
+            {
+                entry = Create(document, "ResourceDictionary");
+                entry.SetAttribute("Source", source);
+            }
+
+            merged.AppendChild(entry);
+        }
+
+        foreach (XmlElement entry in other)
+            merged.AppendChild(entry);
     }
 
-    private static void AddSource(XmlDocument document, XmlElement merged, string source)
-    {
-        bool exists = merged.ChildNodes.OfType<XmlElement>().Any(e =>
-            e.LocalName == "ResourceDictionary"
-            && string.Equals(e.GetAttribute("Source"), source, StringComparison.OrdinalIgnoreCase));
-        if (exists) return;
+    private static bool IsThemeSource(string source, string fileName) =>
+        source.EndsWith("/Themes/" + fileName, StringComparison.OrdinalIgnoreCase);
 
-        XmlElement item = Create(document, "ResourceDictionary");
-        item.SetAttribute("Source", source);
-        merged.AppendChild(item);
+    /// <summary>把 Window.Resources 的内容统一成单个 ResourceDictionary，返回该字典。</summary>
+    private static XmlElement NormalizeResources(XmlDocument document, XmlElement resources)
+    {
+        var elements = resources.ChildNodes.OfType<XmlElement>().ToList();
+        XmlElement? single = elements.Count == 1
+            && elements[0].LocalName == "ResourceDictionary"
+            && elements[0].NamespaceURI == PresentationNs
+                ? elements[0]
+                : null;
+
+        if (single != null && !single.HasAttribute("Source"))
+            return single;
+
+        if (single != null)
+        {
+            // <Window.Resources><ResourceDictionary Source="…"/></Window.Resources>：
+            // 这个带 Source 的字典只能当合并项，外面再包一层容器。
+            resources.RemoveChild(single);
+            var container = Create(document, "ResourceDictionary");
+            var merged = Create(document, "ResourceDictionary.MergedDictionaries");
+            merged.AppendChild(single);
+            container.AppendChild(merged);
+            resources.AppendChild(container);
+            return container;
+        }
+
+        if (elements.Count == 0)
+        {
+            XmlElement empty = Create(document, "ResourceDictionary");
+            resources.AppendChild(empty);
+            return empty;
+        }
+
+        // 隐式资源：直接把 Style / DataTemplate / 转换器 / MergedDictionaries 搬进显式字典。
+        var wrapped = Create(document, "ResourceDictionary");
+        foreach (XmlNode node in resources.ChildNodes.Cast<XmlNode>().ToList())
+        {
+            resources.RemoveChild(node);
+            if (node is XmlElement element
+                && element.LocalName == "ResourceDictionary.MergedDictionaries"
+                && element.NamespaceURI == PresentationNs)
+            {
+                wrapped.AppendChild(element);
+                continue;
+            }
+
+            if (node is XmlElement || node is XmlComment)
+                wrapped.AppendChild(node);
+        }
+
+        resources.AppendChild(wrapped);
+        return wrapped;
     }
 
     private static XmlElement? FindDirectChild(XmlElement parent, string localName) =>

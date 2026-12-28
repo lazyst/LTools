@@ -23,6 +23,7 @@
 | 脚本动作（源码即动作、Main 参数、动作级菜单） | [script-actions.md](script-actions.md) |
 | 动作编辑器、工具箱、抽屉、撤销、试用 | [action-editor.md](action-editor.md) |
 | 参数表单、取值来源、可见性、参数对话框 | [params.md](params.md) |
+| `ui.xaml` 组件 / 主题样式 / 官方模板 / 安全边界 | [ui-kit.md](ui-kit.md) |
 | 并发运行、子运行、并行分支、值守、输入闸、停止热键、日志与历史 | [runtime.md](runtime.md) |
 | CapsLock、钩子、热键、生效范围 | [hotkeys.md](hotkeys.md) |
 | 键鼠回放：录制、回放、数据存哪 | [macros.md](macros.md) |

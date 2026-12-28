@@ -31,6 +31,11 @@ internal static class Program
     private static int _fail;
     private static Segmented? _segmented;
     private static Button? _plainButton;
+    private static TabControl? _tabs;
+    private static RadioButton? _radio;
+    private static ProgressBar? _progress;
+    private static Switch? _switch;
+    private static Callout? _callout;
 
     [STAThread]
     private static int Main()
@@ -80,6 +85,8 @@ internal static class Program
 
         CheckSegmented();
         CheckPlainButton();
+        CheckDefaultStyles();
+        CheckNewComponents();
 
         string path = Path.Combine(Path.GetTempPath(), "opencode", OutDir, "ui-kit.png");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -127,7 +134,35 @@ internal static class Program
                     },
                 })));
 
+        var normalPage = new StackPanel { Margin = new Thickness(8) };
+        _radio = new RadioButton { Content = "覆盖原文件", IsChecked = true };
+        normalPage.Children.Add(_radio);
+        normalPage.Children.Add(new RadioButton { Content = "另存为副本", Margin = new Thickness(0, 6, 0, 8) });
+
+        _tabs = new TabControl { Width = 340, Height = 112, SelectedIndex = 0 };
+        _tabs.Items.Add(new TabItem { Header = "常规", Content = normalPage });
+        _tabs.Items.Add(new TabItem
+        {
+            Header = "高级",
+            Content = new TextBlock { Text = "高级设置", Margin = new Thickness(8) },
+        });
+
+        _progress = new ProgressBar
+        {
+            Width = 340,
+            Height = 8,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 42,
+            Margin = new Thickness(0, 12, 0, 0),
+        };
+        var defaultStyles = new StackPanel();
+        defaultStyles.Children.Add(_tabs);
+        defaultStyles.Children.Add(_progress);
+
         panel.Children.Add(Row(
+            Section("页签 / 单选 / 进度", "用户窗口默认样式：TabControl / TabItem / RadioButton / ProgressBar 跟随主题。",
+                defaultStyles),
             Section("徽标", "<ui:Badge> 的 5 种语气。",
                 Line(
                     new Badge { Content = "neutral" },
@@ -142,6 +177,42 @@ internal static class Program
                     SelectedIndex = 0,
                     ItemsSource = new[] { "动作单元", "子动作", "公共子动作" },
                 })));
+
+        var callouts = new StackPanel { Width = 382 };
+        _callout = CalloutBox("需要注意", BadgeTone.warning, "修改后需要重新校验并应用。");
+        callouts.Children.Add(_callout);
+        callouts.Children.Add(CalloutBox("", BadgeTone.info, "提示条不抢焦点，也不会自动消失。"));
+        callouts.Children.Add(CalloutBox("保存失败", BadgeTone.error, "请检查路径后重试。"));
+        callouts.Children.Add(CalloutBox("", BadgeTone.success, "已保存。"));
+        callouts.Children.Add(CalloutBox("", BadgeTone.neutral, "中性提示。"));
+
+        panel.Children.Add(Row(
+            Section("开关", "<ui:Switch> 继承 ToggleButton，圆角轨道 + 滑块，支持禁用态。",
+                Line(
+                    _switch = new Switch
+                    {
+                        Content = "自动保存",
+                        IsChecked = true,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 4, 20, 0),
+                    },
+                    new Switch
+                    {
+                        Content = "关闭",
+                        IsChecked = false,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 4, 20, 0),
+                    },
+                    new Switch
+                    {
+                        Content = "禁用",
+                        IsChecked = true,
+                        IsEnabled = false,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 4, 0, 0),
+                    })),
+            Section("提示条", "<ui:Callout> 标题 + 内容，Tone 复用 BadgeTone 的 5 种语气。",
+                callouts)));
 
         panel.Children.Add(Row(
             Section("表单字段", "<ui:Field> 标题 + 内容 + 提示。",
@@ -296,6 +367,14 @@ internal static class Program
         return new StackPanel { Children = { toolbar } };
     }
 
+    private static Callout CalloutBox(string title, BadgeTone tone, string text) => new()
+    {
+        Title = title,
+        Tone = tone,
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
+        Margin = new Thickness(0, 0, 0, 8),
+    };
+
     private static Button Btn(string text, string? style)
     {
         var button = new Button { Content = text, Margin = new Thickness(0, 0, 8, 0) };
@@ -352,6 +431,60 @@ internal static class Program
 
         Check(_plainButton.Background is SolidColorBrush { Color.A: 0 },
             "不带 Style 的按钮走主题（透明底）", _plainButton.Background?.ToString() ?? "null");
+    }
+
+    /// <summary>用户窗口默认样式真的套上了（TabControl / RadioButton / ProgressBar）。</summary>
+    private static void CheckDefaultStyles()
+    {
+        if (_tabs == null || _radio == null || _progress == null)
+        {
+            Check(false, "画廊里有页签 / 单选 / 进度");
+            return;
+        }
+
+        _tabs.ApplyTemplate();
+        _radio.ApplyTemplate();
+        _progress.ApplyTemplate();
+
+        Check(_tabs.Template?.FindName("PART_SelectedContentHost", _tabs) != null,
+            "TabControl 套上主题模板（无 Tag 也能用）");
+        Check(_tabs.Template?.FindName("HeaderPanel", _tabs) is System.Windows.Controls.Primitives.TabPanel,
+            "TabControl 页签头是 TabPanel");
+        Check(_radio.Template?.FindName("ring", _radio) != null,
+            "RadioButton 套上主题圆点模板");
+        Check(_progress.Template?.FindName("PART_Track", _progress) != null
+              && _progress.Template?.FindName("PART_Indicator", _progress) != null,
+            "ProgressBar 套上主题进度模板");
+    }
+
+    /// <summary>Switch / Callout 默认样式套上，Callout 语气色条用主题色。</summary>
+    private static void CheckNewComponents()
+    {
+        if (_switch == null || _callout == null)
+        {
+            Check(false, "画廊里有开关 / 提示条");
+            return;
+        }
+
+        _switch.ApplyTemplate();
+        _callout.ApplyTemplate();
+        _callout.UpdateLayout();
+
+        Check(_switch.Template?.FindName("Track", _switch) != null
+              && _switch.Template?.FindName("Thumb", _switch) != null,
+            "Switch 套上圆角轨道 / 滑块模板");
+        Check(_callout.Template?.FindName("Accent", _callout) != null
+              && _callout.Template?.FindName("Glyph", _callout) != null,
+            "Callout 套上色条 / 图标模板");
+
+        var accent = _callout.Template?.FindName("Accent", _callout) as Border;
+        var warning = Brush("WarningBrush") as SolidColorBrush;
+        Check(accent?.Background is SolidColorBrush accentBrush && warning != null
+              && accentBrush.Color == warning.Color,
+            "Callout warning 色条使用 WarningBrush",
+            accent?.Background?.ToString() ?? "null");
+        Check(Icon.GlyphFont.Source.Contains("Segoe MDL2 Assets", StringComparison.Ordinal),
+            "Icon 字形字体带 Segoe MDL2 Assets 回退");
     }
 
     private static void Check(bool ok, string what, string? detail = null)

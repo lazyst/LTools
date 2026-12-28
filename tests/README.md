@@ -266,12 +266,28 @@ Host 不是环回 403、POST 非 JSON 415、坏 JSON / 缺 action 400、动作 /
 
 ```powershell
 cd tests\UiGallery
-dotnet run                                # 4 条断言 + PNG，约 1 秒
+dotnet run                                # 12 条断言 + PNG，约 1 秒
 ```
 
 用真实的 `LTools.UiKit` + `Modern.xaml` 渲染整张画廊，输出 `%TEMP%\opencode\ui-gallery\ui-kit.png`。
 改组件模板 / 主题 token 后肉眼看一眼；同时回归 `Segmented` 每段等宽并铺满整条、
-不带 `Style` 的 `Button` 必须走主题（透明底，不是 WPF 默认灰）。
+不带 `Style` 的 `Button` 必须走主题（透明底，不是 WPF 默认灰）、
+用户窗口隐式 `TabControl` / `TabItem` / `RadioButton` / `ProgressBar` 套上主题模板（页签无 Tag 也能用）、
+`Switch` 轨道 / 滑块模板、`Callout` 色条 / 图标与 `WarningBrush` 语气色、`Icon` 字体带 MDL2 回退。
+
+### `UserUiSmoke`（用户 XAML 真窗口 / 事件 / 样式 / 模板 / 样张）
+
+```powershell
+cd tests\UserUiSmoke
+dotnet run                                # 绑定事件 + Debounce + 样式 + Switch/Callout/附加属性 + 10 套模板 + 样张
+```
+
+离屏真窗口验证 `ui.xaml` 绑定 / 事件 / 补丁 / Debounce、用户窗口隐式 `TabControl` /
+`RadioButton` / `ProgressBar` 的主题模板与写回、`ui:Switch` 真勾选写回与禁用态、`ui:Callout`
+Tone / 标题与 Content 内按钮事件、`lt:Att.Placeholder` 占位显示与输入收起、`lt:Att.DragMove`
+挂接与不误触按钮、10 套官方模板逐份加载、按钮事件可点、
+渲染 PNG 到 `%TEMP%\opencode\ui-templates\<id>.png`，以及「DataTemplate / Popup 内事件不挂接」
+的现状记录；样张「图片打印助手」的裁剪、拖入、Ctrl+V 与关闭 DSL 仍全部回归。
 
 ### `ScriptSmoke`（C# 脚本：普通权限宿主 / MTA·STA·WPF / 程序集 / dotnet 文件应用）
 

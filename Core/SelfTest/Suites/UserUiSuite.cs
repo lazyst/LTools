@@ -3,9 +3,14 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LTools.Core.Actions;
+using LTools.Views.Controls;
 using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Features.UserUi;
@@ -28,6 +33,19 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝 x:Static", RejectsStatic));
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝未知 clr-namespace", RejectsNamespace));
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝外部资源字典", RejectsExternalDictionary));
+        cases.Add(new SelfTestCase("ui", "XAML 资源：Window.Resources 隐式 Style / DataTemplate / 转换器", LoadsImplicitWindowResources));
+        cases.Add(new SelfTestCase("ui", "XAML 资源：显式 ResourceDictionary 合并主题且保留用户资源", LoadsExplicitResourceDictionary));
+        cases.Add(new SelfTestCase("ui", "XAML 资源：已手动合并主题不重复注入", KeepsManualThemeMerge));
+        cases.Add(new SelfTestCase("ui", "XAML 安全：拒绝 WebBrowser / Frame / MediaElement / Hyperlink", RejectsDangerousElements));
+        cases.Add(new SelfTestCase("ui", "XAML 安全：拒绝远程 / 文件 URI", RejectsRemoteUris));
+        cases.Add(new SelfTestCase("ui", "XAML 安全：拒绝超过 512 KB 的 XAML", RejectsOversizedXaml));
+        cases.Add(new SelfTestCase("ui", "XAML 安全：合法绑定 / ui 控件 / 主题样式仍通过", AllowsNormalMarkup));
+        cases.Add(new SelfTestCase("ui", "用户窗口样式：TabControl / TabItem / RadioButton / ProgressBar 默认样式", DefaultStylesApply));
+        cases.Add(new SelfTestCase("ui", "组件库：Switch / Callout 样式与属性", SwitchCalloutStyles));
+        cases.Add(new SelfTestCase("ui", "组件库：Icon 字形字体回退（Fluent → MDL2）", IconFontFallback));
+        cases.Add(new SelfTestCase("ui", "附加属性：Placeholder 传递 / DragMove 挂接与交互控件判断", AttachedProperties));
+        cases.Add(new SelfTestCase("ui", "XAML 模板：每份可净化 / 加载 / 校验（占位 sub 可解析）", TemplatesLoadAndValidate));
+        cases.Add(new SelfTestCase("ui", "XAML 模板：每份都能离屏渲染出图", TemplatesPreviewRender));
         cases.Add(new SelfTestCase("ui", "XAML 引用键扫描", FindsReferencedKeys));
         cases.Add(new SelfTestCase("ui", "XAML 加载：窗口 + 附加事件 + 主题资源", LoadsSimpleWindow));
         cases.Add(new SelfTestCase("ui", "绑定对象：属性与通知", UiObjectProperties));
@@ -100,6 +118,563 @@ internal static class UserUiSuite
         string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
         Check.True(cleaned == null, "未知 clr-namespace 不该通过");
         Check.Contains(error, "clr-namespace:System");
+    }
+
+    private static void LoadsImplicitWindowResources()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="隐式资源" Width="400" Height="280"
+                    Background="{DynamicResource BgBrush}">
+                <Window.Resources>
+                    <BooleanToVisibilityConverter x:Key="B2V"/>
+                    <Style x:Key="TitleStyle" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                        <Setter Property="FontSize" Value="18"/>
+                    </Style>
+                    <DataTemplate x:Key="RowTemplate">
+                        <TextBlock Text="{Binding name}"
+                                   Foreground="{StaticResource SecondaryTextBrush}"/>
+                    </DataTemplate>
+                </Window.Resources>
+                <StackPanel>
+                    <TextBlock x:Name="标题" Style="{StaticResource TitleStyle}" Text="你好"/>
+                    <ListBox x:Name="列表" ItemTemplate="{StaticResource RowTemplate}"
+                             Visibility="{Binding 显示, Converter={StaticResource B2V}}">
+                        <ListBoxItem Content="a"/>
+                    </ListBox>
+                    <ui:Card x:Name="卡片" Header="卡片">
+                        <TextBlock Text="{Binding 标题}"/>
+                    </ui:Card>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "隐式 Window.Resources 应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            var title = FindNamed<TextBlock>(window, "标题");
+            Check.True(title != null && Math.Abs(title.FontSize - 18) < 0.01,
+                "本地 Style 应生效（FontSize=18）");
+            Check.True(title?.Foreground != null, "本地 Style 里的主题 StaticResource 应解析");
+            var list = FindNamed<ListBox>(window, "列表");
+            Check.True(list?.ItemTemplate != null, "本地 DataTemplate 应可用");
+            Check.True(list?.GetBindingExpression(UIElement.VisibilityProperty) != null,
+                "本地转换器应可被 Binding 引用");
+            var card = FindNamed<LTools.UiKit.Card>(window, "卡片");
+            card?.Measure(new Size(400, 280));
+            Check.True(card?.Template != null, "主题 UiKit 模板仍应生效");
+            Check.Equal(2, window.Resources.MergedDictionaries.Count, "注入后应合并 Modern + Ui 两份主题");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void LoadsExplicitResourceDictionary()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    Title="显式字典" Width="320" Height="200">
+                <Window.Resources>
+                    <ResourceDictionary>
+                        <ResourceDictionary.MergedDictionaries>
+                            <ResourceDictionary Source="pack://application:,,,/LTools.Ui;component/Themes/Ui.xaml"/>
+                        </ResourceDictionary.MergedDictionaries>
+                        <Style x:Key="TitleStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                        </Style>
+                    </ResourceDictionary>
+                </Window.Resources>
+                <TextBlock x:Name="标题" Style="{StaticResource TitleStyle}" Text="显式"/>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "显式 ResourceDictionary 应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            Check.True(FindNamed<TextBlock>(window, "标题")?.Foreground != null,
+                "显式字典里的本地 Style 与主题资源应生效");
+            Check.Equal(2, window.Resources.MergedDictionaries.Count,
+                "已手动合并 Ui 时只补 Modern，不重复");
+            Check.True(window.Resources.Contains("TitleStyle"), "用户资源键应保留");
+            var sources = window.Resources.MergedDictionaries
+                .Select(dict => dict.Source?.ToString() ?? "").ToList();
+            Check.Equal(1, sources.Count(source => source.EndsWith("Modern.xaml", StringComparison.OrdinalIgnoreCase)),
+                "Modern 合并一次");
+            Check.Equal(1, sources.Count(source => source.EndsWith("Ui.xaml", StringComparison.OrdinalIgnoreCase)),
+                "Ui 合并一次");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void KeepsManualThemeMerge()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    Title="手动合并" Width="320" Height="200">
+                <Window.Resources>
+                    <ResourceDictionary>
+                        <ResourceDictionary.MergedDictionaries>
+                            <ResourceDictionary Source="pack://application:,,,/LTools;component/Themes/Modern.xaml"/>
+                            <ResourceDictionary Source="pack://application:,,,/LTools.Ui;component/Themes/Ui.xaml"/>
+                        </ResourceDictionary.MergedDictionaries>
+                        <Style x:Key="TitleStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                        </Style>
+                    </ResourceDictionary>
+                </Window.Resources>
+                <TextBlock x:Name="标题" Style="{StaticResource TitleStyle}" Text="手动"/>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "手动合并主题的窗口应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            Check.Equal(2, window.Resources.MergedDictionaries.Count,
+                "已手动合并两份主题时不再追加");
+            Check.True(window.Resources.Contains("TitleStyle"), "用户本地资源应保留");
+            Check.True(FindNamed<TextBlock>(window, "标题")?.Foreground != null,
+                "用户本地 Style 仍能引用主题 StaticResource");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void RejectsDangerousElements()
+    {
+        foreach (string element in new[] { "WebBrowser", "Frame", "MediaElement", "Hyperlink" })
+        {
+            string xaml = $"""
+                <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                    <{element}/>
+                </Window>
+                """;
+            string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
+            Check.True(cleaned == null, $"<{element}> 不该通过");
+            Check.Contains(error, element);
+        }
+    }
+
+    private static void RejectsRemoteUris()
+    {
+        foreach (string source in new[]
+                 {
+                     "https://example.com/a.png",
+                     "http://example.com/a.png",
+                     "file:///C:/secret.png",
+                     "\\\\server\\share\\a.png",
+                     "//server/share/a.png",
+                 })
+        {
+            string xaml = $"""
+                <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                    <Image Source="{source}"/>
+                </Window>
+                """;
+            string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
+            Check.True(cleaned == null, $"远程 / 文件 URI 不该通过：{source}");
+            Check.Contains(error, "URI");
+        }
+    }
+
+    private static void RejectsOversizedXaml()
+    {
+        string huge = "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">"
+            + "<StackPanel>" + new string(' ', 512 * 1024 + 1) + "</StackPanel></Window>";
+        string? cleaned = UiXamlLoader.Sanitize(huge, out string? error);
+        Check.True(cleaned == null, "超过 512 KB 的 XAML 不该通过");
+        Check.Contains(error, "512 KB");
+        Check.Contains(error, "来源");
+    }
+
+    private static void AllowsNormalMarkup()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="合法标记" Width="420" Height="320">
+                <StackPanel Margin="12">
+                    <TextBlock Text="{Binding 标题}"/>
+                    <Button Content="确认" lt:Att.Action="sub:确认"/>
+                    <ui:Card Header="卡片">
+                        <RadioButton Content="选项" IsChecked="{Binding 选项}"/>
+                    </ui:Card>
+                    <TabControl>
+                        <TabItem Header="页">
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding 进度}"/>
+                        </TabItem>
+                    </TabControl>
+                </StackPanel>
+            </Window>
+            """;
+        string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
+        Check.True(cleaned != null, "合法 XAML 应通过：" + error);
+        if (cleaned == null) return;
+        Window? window = UiXamlLoader.Load(xaml, out error);
+        Check.True(window != null, "合法 XAML 应能加载：" + error);
+        window?.Close();
+    }
+
+    private static void DefaultStylesApply()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"
+                    Title="默认样式" Width="460" Height="320">
+                <StackPanel Margin="12">
+                    <TabControl x:Name="页签" SelectedIndex="0" lt:Att.Action="sub:切换">
+                        <TabItem x:Name="第一页" Header="常规">
+                            <StackPanel Margin="8">
+                                <RadioButton x:Name="单选" Content="选项 A" IsChecked="True"/>
+                                <ProgressBar x:Name="进度" Minimum="0" Maximum="100" Value="42" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </TabItem>
+                        <TabItem Header="高级">
+                            <TextBlock Text="高级设置"/>
+                        </TabItem>
+                    </TabControl>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "默认样式窗口应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            window.Measure(new Size(460, 320));
+            window.Arrange(new Rect(0, 0, 460, 320));
+            window.UpdateLayout();
+
+            var tab = FindNamed<TabControl>(window, "页签");
+            var item = FindNamed<TabItem>(window, "第一页");
+            var radio = FindNamed<RadioButton>(window, "单选");
+            var progress = FindNamed<ProgressBar>(window, "进度");
+
+            Check.True(tab != null, "应找到 TabControl");
+            Check.True(item != null, "应找到 TabItem");
+            Check.True(radio != null, "应找到 RadioButton");
+            Check.True(progress != null, "应找到 ProgressBar");
+            if (tab == null || item == null || radio == null || progress == null) return;
+
+            tab.ApplyTemplate();
+            item.ApplyTemplate();
+            radio.ApplyTemplate();
+            progress.ApplyTemplate();
+
+            Check.True(tab.Template?.FindName("PART_SelectedContentHost", tab) != null,
+                "TabControl 应套上带内容宿主的主题模板（无 Tag 也能用）");
+            Check.True(tab.Template?.FindName("HeaderPanel", tab) is System.Windows.Controls.Primitives.TabPanel,
+                "TabControl 页签头应是 TabPanel");
+            Check.Equal(0, tab.SelectedIndex, "TabControl 选中页可用");
+            Check.True(item.Template?.FindName("Root", item) != null
+                       && item.Template?.FindName("Underline", item) != null,
+                "TabItem 应套上下划线页签模板");
+            Check.True(radio.Template?.FindName("ring", radio) != null
+                       && radio.Template?.FindName("dot", radio) != null,
+                "RadioButton 应套上主题圆点模板");
+            Check.True(progress.Template?.FindName("PART_Track", progress) != null
+                       && progress.Template?.FindName("PART_Indicator", progress) != null,
+                "ProgressBar 应套上主题进度模板");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void SwitchCalloutStyles()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="开关与提示条" Width="420" Height="320">
+                <StackPanel Margin="12">
+                    <ui:Switch x:Name="开关" Content="自动保存" IsChecked="True"
+                               AutomationProperties.Name="自动保存开关"/>
+                    <ui:Switch x:Name="禁用开关" Content="禁用" IsEnabled="False" Margin="0,8,0,0"/>
+                    <ui:Callout x:Name="提示" Tone="error" Title="保存失败" Margin="0,12,0,0">
+                        <TextBlock Text="请检查路径" TextWrapping="Wrap"/>
+                    </ui:Callout>
+                    <ui:Callout x:Name="无标题" Tone="success" Content="已完成" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "Switch / Callout 窗口应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            window.Measure(new Size(420, 320));
+            window.Arrange(new Rect(0, 0, 420, 320));
+            window.UpdateLayout();
+
+            var sw = FindNamed<LTools.UiKit.Switch>(window, "开关");
+            var disabled = FindNamed<LTools.UiKit.Switch>(window, "禁用开关");
+            var callout = FindNamed<LTools.UiKit.Callout>(window, "提示");
+            var untitled = FindNamed<LTools.UiKit.Callout>(window, "无标题");
+            Check.True(sw != null, "应找到 Switch");
+            Check.True(disabled != null, "应找到禁用的 Switch");
+            Check.True(callout != null, "应找到 Callout");
+            Check.True(untitled != null, "应找到无标题 Callout");
+            if (sw == null || disabled == null || callout == null || untitled == null) return;
+
+            sw.ApplyTemplate();
+            disabled.ApplyTemplate();
+            callout.ApplyTemplate();
+            untitled.ApplyTemplate();
+
+            Check.True(sw is ToggleButton, "Switch 应继承 ToggleButton（沿用勾选与事件模型）");
+            Check.True(sw.Template?.FindName("Track", sw) != null
+                       && sw.Template?.FindName("Thumb", sw) != null,
+                "Switch 应套上圆角轨道 / 滑块模板");
+            Check.True(sw.IsChecked == true, "Switch IsChecked 初值");
+            Check.True(sw.Focusable && sw.IsTabStop, "Switch 应可键盘聚焦 / Tab");
+            Check.Equal("自动保存开关", AutomationProperties.GetName(sw), "Switch AutomationProperties.Name");
+            Check.True(!disabled.IsEnabled, "禁用态应传给 Switch");
+            Check.True(disabled.Template?.FindName("Track", disabled) != null,
+                "禁用的 Switch 仍应套上模板");
+
+            Check.True(callout.Template?.FindName("Accent", callout) != null
+                       && callout.Template?.FindName("Glyph", callout) != null,
+                "Callout 应套上色条 / 图标模板");
+            Check.Equal("保存失败", callout.Title, "Callout Title");
+            Check.Equal(LTools.UiKit.BadgeTone.error, callout.Tone, "Callout Tone 复用 BadgeTone");
+            Check.True(callout.Content is TextBlock, "Callout Content 应保留子元素");
+            Check.True(((TextBlock?)callout.Template?.FindName("TitleText", callout))?.Visibility == Visibility.Visible,
+                "有标题时 Callout 标题可见");
+            Check.Equal(LTools.UiKit.BadgeTone.success, untitled.Tone, "Callout Tone=success");
+            Check.Equal("", untitled.Title, "无标题 Callout");
+            Check.True(((TextBlock?)untitled.Template?.FindName("TitleText", untitled))?.Visibility == Visibility.Collapsed,
+                "无标题时 Callout 标题收起");
+            Check.True(!callout.Focusable && !callout.IsTabStop, "Callout 是展示型控件，不进 Tab");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void IconFontFallback()
+    {
+        Check.True(LTools.UiKit.Icon.GlyphFont.Source.Contains("Segoe Fluent Icons", StringComparison.Ordinal),
+            "Icon 字形字体应优先 Segoe Fluent Icons");
+        Check.True(LTools.UiKit.Icon.GlyphFont.Source.Contains("Segoe MDL2 Assets", StringComparison.Ordinal),
+            "Icon 字形字体应回退 Segoe MDL2 Assets");
+
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="图标" Width="200" Height="120">
+                <StackPanel>
+                    <ui:Icon x:Name="图标" Glyph="&#xE8B7;" Size="32"/>
+                    <ui:EmptyState x:Name="空状态" Title="空" Description="没有内容"/>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "Icon / EmptyState 窗口应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            window.Measure(new Size(200, 120));
+            window.Arrange(new Rect(0, 0, 200, 120));
+            window.UpdateLayout();
+
+            var icon = FindNamed<LTools.UiKit.Icon>(window, "图标");
+            var empty = FindNamed<LTools.UiKit.EmptyState>(window, "空状态");
+            Check.True(icon != null && empty != null, "应找到 Icon 与 EmptyState");
+            if (icon == null || empty == null) return;
+
+            icon.ApplyTemplate();
+            empty.ApplyTemplate();
+            Check.True(empty.Template?.FindName("GlyphIcon", empty) is LTools.UiKit.Icon,
+                "EmptyState.Glyph 复用 ui:Icon（共享字体回退）");
+
+            bool rendered = true;
+            try
+            {
+                var bitmap = new RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(icon);
+            }
+            catch
+            {
+                rendered = false;
+            }
+            Check.True(rendered, "离屏渲染 Icon 字形不抛异常");
+
+            var typeface = new Typeface(LTools.UiKit.Icon.GlyphFont, FontStyles.Normal,
+                FontWeights.Normal, FontStretches.Normal);
+            var formatted = new FormattedText("\uE8B7", System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight, typeface, 16, Brushes.Black, 1.0);
+            Check.True(formatted.Width > 0 && formatted.Height > 0, "回退字体族能排版字形");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void AttachedProperties()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"
+                    Title="附加属性" Width="360" Height="220">
+                <StackPanel>
+                    <TextBox x:Name="搜索框" lt:Att.Placeholder="搜索名称" Text="{Binding 关键字}"/>
+                    <Border x:Name="非输入框" lt:Att.Placeholder="忽略"/>
+                    <Border x:Name="标题栏" Height="32" Background="Transparent" lt:Att.DragMove="True">
+                        <Button x:Name="标题按钮" Content="标题按钮"/>
+                    </Border>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "附加属性窗口应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            var box = FindNamed<TextBox>(window, "搜索框");
+            var border = FindNamed<Border>(window, "标题栏");
+            var button = FindNamed<Button>(window, "标题按钮");
+            Check.True(box != null && border != null && button != null, "应找到搜索框 / 标题栏 / 按钮");
+            if (box == null || border == null || button == null) return;
+
+            Check.Equal("搜索名称", Att.GetPlaceholder(box), "lt:Att.Placeholder 应保留在附加属性上");
+            Check.Equal("", TextBoxPlaceholder.GetText(box), "宿主挂接前还不应设置占位");
+            Check.True(Att.GetDragMove(border), "lt:Att.DragMove 应保留在附加属性上");
+
+            var host = new UiXamlHostWindow(window,
+                new UiWindowOpenRequest("attach", "attach", xaml, new Dictionary<string, Value>()));
+            try
+            {
+                Check.Equal("搜索名称", TextBoxPlaceholder.GetText(box),
+                    "宿主 Attach 应把 Placeholder 传给 TextBoxPlaceholder.Text");
+            }
+            finally
+            {
+                host.Close("attach");
+            }
+
+            Check.True(UiXamlHostWindow.IsInteractiveSource(button, border),
+                "按钮上的按下不应启动窗口拖动");
+            Check.False(UiXamlHostWindow.IsInteractiveSource(border, border),
+                "标题栏空白处按下应允许启动窗口拖动");
+
+            var program = new ActionProgram { Id = "placeholder", Name = "占位提示" };
+            program.Steps.Add(Step.Of("ui.xaml").WithText("xaml", xaml));
+            ActionValidationResult validation = ActionValidator.Validate(program);
+            Check.True(validation.Issues.Any(issue => issue.Severity == IssueSeverity.warning
+                                                      && issue.Message.Contains("Placeholder", StringComparison.Ordinal)
+                                                      && issue.Message.Contains("Border", StringComparison.Ordinal)),
+                "非 TextBox 的 Placeholder 校验应给出 warning");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void TemplatesLoadAndValidate()
+    {
+        Check.True(XamlTemplates.All.Count is >= 8 and <= 10,
+            $"模板库应有 8–10 套（实际 {XamlTemplates.All.Count}）");
+        Check.Equal(XamlTemplates.All.Count,
+            XamlTemplates.All.Select(template => template.Id).Distinct().Count(), "模板 id 唯一");
+        Check.Equal(XamlTemplates.All.Count,
+            XamlTemplates.All.Select(template => template.Name).Distinct().Count(), "模板名唯一");
+
+        foreach (XamlTemplate template in XamlTemplates.All)
+        {
+            Check.True(template.Name.Trim().Length > 0 && template.Description.Trim().Length > 0,
+                $"模板 {template.Id} 应有名称与说明");
+            string xaml = template.Xaml;
+            Check.Contains(xaml, "xmlns:lt=", $"模板 {template.Id} 应带 xmlns:lt");
+            Check.Contains(xaml, "DynamicResource", $"模板 {template.Id} 应用 DynamicResource 主题键");
+            foreach (string banned in new[] { "x:Class", "x:Static", "mc:Ignorable", "controls:", "<Hyperlink" })
+                Check.NotContains(xaml, banned, $"模板 {template.Id} 不应使用 {banned}");
+
+            string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
+            Check.True(cleaned != null, $"模板 {template.Id} 应通过净化：" + error);
+            if (cleaned == null) continue;
+
+            Window? window = UiXamlLoader.Load(xaml, out error);
+            Check.True(window != null, $"模板 {template.Id} 应能加载：" + error);
+            window?.Close();
+
+            IReadOnlyList<string> references = UiXamlLoader.ActionReferences(xaml);
+            Check.True(references.Count > 0, $"模板 {template.Id} 应有占位事件");
+            foreach (string action in references)
+            {
+                string text = action.Trim();
+                Check.True(text.StartsWith("sub:", StringComparison.OrdinalIgnoreCase)
+                           || text.StartsWith("close", StringComparison.OrdinalIgnoreCase)
+                           || text.StartsWith("set:", StringComparison.OrdinalIgnoreCase),
+                    $"模板 {template.Id} 的事件引用语法应合法：{text}");
+            }
+
+            var program = new ActionProgram { Id = "tpl-" + template.Id, Name = template.Name };
+            foreach (string id in references
+                         .Where(action => action.Trim().StartsWith("sub:", StringComparison.OrdinalIgnoreCase))
+                         .Select(action => action.Trim()[4..].Trim())
+                         .Where(id => id.Length > 0)
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                program.SubActions.Add(new SubActionDef { Id = id, Name = id });
+            }
+
+            program.Steps.Add(Step.Of("ui.xaml").WithText("xaml", xaml));
+            ActionValidationResult validation = ActionValidator.Validate(program);
+            string issues = string.Join("；", validation.Issues
+                .Where(issue => issue.Severity == IssueSeverity.error)
+                .Select(issue => issue.Message));
+            Check.True(validation.Ok, $"模板 {template.Id} 配齐占位子动作后应通过校验：{issues}");
+        }
+    }
+
+    private static void TemplatesPreviewRender()
+    {
+        foreach (XamlTemplate template in XamlTemplates.All)
+        {
+            ModelContextProtocol.Protocol.CallToolResult result =
+                LTools.Core.Ai.AiToolHandlers.UiPreview(template.Xaml, null);
+            Check.False(result.IsError == true, $"模板 {template.Id} 预览应成功");
+            Check.True(result.Content.Count >= 2, $"模板 {template.Id} 预览应回传文本 + 图片");
+        }
     }
 
     private static void FindsReferencedKeys()
@@ -869,6 +1444,47 @@ internal static class UserUiSuite
         Check.Contains(text, "ltools_ui_preview");
         Check.Contains(text, "ui:Card");
         Check.Contains(text, "sub:");
+        Check.Contains(text, "ProgressBar");
+        Check.Contains(text, "TabControl");
+        Check.Contains(text, "RadioButton");
+        Check.Contains(text, "模板");
+        Check.Contains(text, "DataTemplate");
+        Check.Contains(text, "docs/ui-kit.md");
+        Check.Contains(text, "ui:Switch");
+        Check.Contains(text, "ui:Callout");
+        Check.Contains(text, "lt:Att.Placeholder");
+        Check.Contains(text, "lt:Att.DragMove");
+
+        string? doc = FindRepoFile("docs/ui-kit.md");
+        Check.True(doc != null, "docs/ui-kit.md 应存在");
+        if (doc == null) return;
+
+        string uiKit = File.ReadAllText(doc);
+        foreach (string expected in new[]
+                 {
+                     "ui:Card", "ui:Toolbar", "ui:Badge", "ui:EmptyState", "ui:Segmented",
+                     "ui:ImageList", "ui:ImagePreview", "ui:CropBox", "ui:Icon", "ui:Field",
+                     "ui:Switch", "ui:Callout", "lt:Att.Placeholder", "lt:Att.DragMove",
+                     "Segoe Fluent Icons", "Segoe MDL2 Assets", "{path,name}",
+                     "BtnPrimary", "LtToolbarButton", "PanelTabControl", "PanelTabItem",
+                     "TabControl", "RadioButton", "ProgressBar", "512 KB",
+                     "info-card", "list-toolbar", "form-card", "settings-tabs", "master-detail",
+                     "image-crop", "progress-status", "drop-shortcuts", "collapsible-settings", "empty-start",
+                 })
+            Check.Contains(uiKit, expected, $"docs/ui-kit.md 应覆盖 {expected}");
+    }
+
+    private static string? FindRepoFile(string relative)
+    {
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidate = Path.Combine(dir, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(candidate)) return candidate;
+            dir = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar));
+        }
+
+        return null;
     }
 
     private static void PreviewToolRenders()

@@ -53,7 +53,8 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
 | `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器 / 脚本↔组合互调与成环 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / SSE / 只读档） |
-| `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
+| `UiGallery` | UiKit 组件外观 / 主题 / 分段等分 / 用户窗口隐式样式 Tab·Radio·ProgressBar（出 PNG，不进 CI） |
+| `UserUiSmoke` | 用户 XAML 真窗口：绑定 / 事件 / Debounce / 隐式样式 / 10 套模板加载出图与事件 / 样张裁剪拖放（模板 PNG 在 `%TEMP%\opencode\ui-templates`） |
 | `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal）/ 真 COM 附着 / `assembly → csharp`、`assembly → dotnet` 组合链 |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
 | `AiSmoke` | AI 写作闭环：guide / units / create / patch / check / save / history / diff / export / preview / restore / run 护栏 + 配置读写 / 采纳 / 删除，含 revision 冲突与错误包形状 |

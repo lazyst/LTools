@@ -1375,12 +1375,19 @@ internal static class ActionValidator
             return;
         }
 
-        if (UiXamlLoader.Sanitize(xaml, out string? error) == null)
+        string xamlSource = fileGiven
+            ? "XAML 文件 " + (ProgramWalker.LiteralText(step, "xamlFile")?.Trim() ?? "")
+            : "内联 XAML";
+        if (UiXamlLoader.Sanitize(xaml, out string? error, xamlSource) == null)
         {
             issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
                 error ?? "XAML 不合法", IssueSeverity.error));
             return;
         }
+
+        foreach (string misplaced in UiXamlLoader.MisplacedPlaceholders(xaml).Distinct(StringComparer.OrdinalIgnoreCase))
+            issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                $"lt:Att.Placeholder 只对 TextBox 生效，<{misplaced}> 上会被忽略", IssueSeverity.warning));
 
         var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string action in UiXamlLoader.ActionReferences(xaml))

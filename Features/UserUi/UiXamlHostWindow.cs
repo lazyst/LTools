@@ -14,6 +14,7 @@ using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Views;
+using LTools.Views.Controls;
 
 namespace LTools.Features.UserUi;
 
@@ -211,8 +212,17 @@ internal sealed class UiXamlHostWindow
 
     private void Attach(DependencyObject root)
     {
-        if (root is FrameworkElement element && Att.GetAction(element).Trim().Length > 0)
-            Wire(element);
+        if (root is FrameworkElement element)
+        {
+            if (Att.GetAction(element).Trim().Length > 0)
+                Wire(element);
+
+            if (element is TextBox textBox && Att.GetPlaceholder(textBox).Length > 0)
+                TextBoxPlaceholder.SetText(textBox, Att.GetPlaceholder(textBox));
+
+            if (Att.GetDragMove(element))
+                WireDragMove(element);
+        }
 
         System.Collections.IEnumerable children;
         try { children = LogicalTreeHelper.GetChildren(root); }
@@ -221,6 +231,57 @@ internal sealed class UiXamlHostWindow
         foreach (object? child in children)
             if (child is DependencyObject dependencyObject)
                 Attach(dependencyObject);
+    }
+
+    private static void WireDragMove(FrameworkElement element)
+    {
+        element.AddHandler(UIElement.MouseLeftButtonDownEvent, new MouseButtonEventHandler((_, e) =>
+        {
+            if (e.Handled || e.ButtonState != MouseButtonState.Pressed) return;
+            if (IsInteractiveSource(e.OriginalSource as DependencyObject, element)) return;
+            if (Window.GetWindow(element) is not Window window) return;
+
+            try
+            {
+                window.DragMove();
+                e.Handled = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // 鼠标已松开或窗口还没显示：不拖动，也不把异常抛给用户。
+            }
+        }));
+    }
+
+    /// <summary>按下点落在按钮 / 输入 / 滑块等交互控件里时不启动窗口拖动。</summary>
+    internal static bool IsInteractiveSource(DependencyObject? source, DependencyObject root)
+    {
+        for (DependencyObject? current = source; current != null; current = ParentOf(current))
+        {
+            if (current is ButtonBase or TextBoxBase or PasswordBox or Slider or Thumb
+                or ScrollBar or ComboBox or Selector)
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(current, root)) break;
+        }
+
+        return false;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject current)
+    {
+        try
+        {
+            if (current is Visual or System.Windows.Media.Media3D.Visual3D)
+                return VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
+            return LogicalTreeHelper.GetParent(current);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void Wire(FrameworkElement element)

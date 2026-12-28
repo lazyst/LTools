@@ -469,8 +469,8 @@
     },
     "ui.xaml": {
       "aliases": ["用户界面", "窗口界面", "XAML 表单"],
-      "summary": "写一段 WPF XAML 做卡片 / 表单 / 列表窗口，事件交给动作内子动作。",
-      "pitfalls": ["根必须是 Window；不许 x:Class / x:Code / x:Static。", "mode=wait 会等人关窗，MCP 真跑返回 needs_human。"],
+      "summary": "写一段 WPF XAML 做卡片 / 表单 / 列表窗口，事件交给动作内子动作；编辑器带 10 套模板，含 Switch / Callout / 占位 / 拖动。",
+      "pitfalls": ["根必须是 Window；不许 x:Class / x:Code / x:Static；禁 WebBrowser / Frame / MediaElement / Hyperlink 与远程 URI；XAML ≤512KB。", "DataTemplate / ContextMenu / Popup 内 lt:Att.Action 不保证触发，列表用列表级事件。", "mode=wait 会等人关窗，MCP 真跑返回 needs_human。"],
       "refs": ["skills/ui"],
       "example": {
         "name": "显示一个只读信息窗",

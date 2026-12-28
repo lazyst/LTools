@@ -26,6 +26,14 @@ public static class Att
     public static readonly DependencyProperty DebounceProperty = DependencyProperty.RegisterAttached(
         "Debounce", typeof(string), typeof(Att), new PropertyMetadata("0"));
 
+    /// <summary>输入框占位文字：宿主挂接时转给 <c>TextBoxPlaceholder.Text</c>，只对 <TextBox> 生效。</summary>
+    public static readonly DependencyProperty PlaceholderProperty = DependencyProperty.RegisterAttached(
+        "Placeholder", typeof(string), typeof(Att), new PropertyMetadata(""));
+
+    /// <summary>按住这个元素可拖动所属窗口：只搬运窗口，不提供缩放 / 贴靠 / 双击最大化。</summary>
+    public static readonly DependencyProperty DragMoveProperty = DependencyProperty.RegisterAttached(
+        "DragMove", typeof(bool), typeof(Att), new PropertyMetadata(false));
+
     public static string GetAction(DependencyObject element) =>
         (string?)element?.GetValue(ActionProperty) ?? "";
 
@@ -43,4 +51,16 @@ public static class Att
 
     public static void SetDebounce(DependencyObject element, string value) =>
         element?.SetValue(DebounceProperty, value ?? "0");
+
+    public static string GetPlaceholder(DependencyObject element) =>
+        (string?)element?.GetValue(PlaceholderProperty) ?? "";
+
+    public static void SetPlaceholder(DependencyObject element, string value) =>
+        element?.SetValue(PlaceholderProperty, value ?? "");
+
+    public static bool GetDragMove(DependencyObject element) =>
+        element?.GetValue(DragMoveProperty) is true;
+
+    public static void SetDragMove(DependencyObject element, bool value) =>
+        element?.SetValue(DragMoveProperty, value);
 }

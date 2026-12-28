@@ -23,6 +23,9 @@ public class Icon : Control
         new FrameworkPropertyMetadata(16d,
             FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>字形字体：Win11 优先 Fluent Icons，Win10 回退 Segoe MDL2 Assets（同宿主 IconCatalog 约定）。</summary>
+    public static FontFamily GlyphFont { get; } = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
     public Geometry? Data
     {
         get => (Geometry?)GetValue(DataProperty);
@@ -75,7 +78,8 @@ public class Icon : Control
         if (string.IsNullOrEmpty(Glyph)) return;
 
         var text = new FormattedText(Glyph, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe Fluent Icons"), Math.Max(8, Math.Min(rect.Width, rect.Height) * 0.78),
+            new Typeface(GlyphFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            Math.Max(8, Math.Min(rect.Width, rect.Height) * 0.78),
             brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawText(text, new Point((rect.Width - text.Width) / 2, (rect.Height - text.Height) / 2));
     }

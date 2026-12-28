@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace LTools.UiKit;
 
@@ -44,6 +45,40 @@ public enum BadgeTone
     success,
     warning,
     error,
+}
+
+/// <summary>开关：圆角轨道 + 滑块，沿用 <see cref="ToggleButton"/> 的勾选与事件模型。</summary>
+public class Switch : ToggleButton
+{
+    static Switch() =>
+        DefaultStyleKeyProperty.OverrideMetadata(typeof(Switch),
+            new FrameworkPropertyMetadata(typeof(Switch)));
+}
+
+/// <summary>提示条：可选标题 + 内容，按 <see cref="Tone"/> 显示左侧色条与图标。</summary>
+public class Callout : ContentControl
+{
+    public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(
+        nameof(Title), typeof(string), typeof(Callout), new PropertyMetadata(""));
+
+    public static readonly DependencyProperty ToneProperty = DependencyProperty.Register(
+        nameof(Tone), typeof(BadgeTone), typeof(Callout), new PropertyMetadata(BadgeTone.neutral));
+
+    static Callout() =>
+        DefaultStyleKeyProperty.OverrideMetadata(typeof(Callout),
+            new FrameworkPropertyMetadata(typeof(Callout)));
+
+    public string Title
+    {
+        get => (string)GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
+    }
+
+    public BadgeTone Tone
+    {
+        get => (BadgeTone)GetValue(ToneProperty);
+        set => SetValue(ToneProperty, value);
+    }
 }
 
 /// <summary>空状态：图标 + 标题 + 说明，居中显示。</summary>

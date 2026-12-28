@@ -399,7 +399,8 @@ internal static class KnowledgeSuite
     /// P2 上调理由：每页多一行读法句 + 三句引导（§4 #8 / #11 / #12），
     /// runtimes 1,600→1,720、desktop 1,600→1,700、flows / data 1,700→1,820、forms 1,600→1,710、
     /// server 1,400→1,530、edit 1,300→1,400、browser 2,600→2,700；
-    /// config 因开放 8 个设置域（面板 / 各域校验 / 密钥掩码 / 警告）预算 3,000。数字与实测只差余量，别再随手加。
+    /// config 因开放 8 个设置域（面板 / 各域校验 / 密钥掩码 / 警告）预算 3,000；
+    /// ui 因补齐组件 / 默认样式 / 模板速查 3,000→3,600（完整目录在 docs/ui-kit.md）。数字与实测只差余量，别再随手加。
     /// </remarks>
     private static IEnumerable<(string Name, int Budget)> SkillBudgets()
     {
@@ -408,7 +409,7 @@ internal static class KnowledgeSuite
         yield return ("runtimes", 1720);
         yield return ("edit", 1400);
         yield return ("browser", 2700);
-        yield return ("ui", 3000);
+        yield return ("ui", 3600);
         yield return ("desktop", 2100);
         yield return ("flows", 1820);
         yield return ("data", 1820);

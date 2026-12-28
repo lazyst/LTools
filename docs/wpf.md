@@ -201,6 +201,10 @@
   （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
   （模板里的 `ContentPresenter` 绑 `Tag`）；键盘行为保持 TabControl 默认（Tab 进内容、
   方向键 / Ctrl+Tab 切页），别把页签的 `IsTabStop` 关掉，焦点框用 `SubtleFocusVisual`。
+  用户 XAML 窗口另有一份只并入 `LTools.Ui/Themes/Ui.xaml` 的隐式 `TabControl / TabItem / RadioButton / ProgressBar`
+  （见 [ui-kit.md](ui-kit.md)），不要把它们挪进 `Modern.xaml`。
+  组件库 `ui:Icon` / `EmptyState.Glyph` 独立工程不能引用 `IconCatalog`，同样用字体族回退
+  `Segoe Fluent Icons, Segoe MDL2 Assets`（`LTools.Ui/Icon.cs` 的 `Icon.GlyphFont`），别写死单一 Fluent。
 - **提示卡片只报「看不见的结果」**：启动、失败 / 警告、长任务完成（录屏保存、合并、导出、试运行）、
   排队 / 停止、被拦下的无效操作。截图成功与取消、复制、对话框另存、贴图、删除、调大小 / 透明度这些
   一眼看得见的常规操作不要再 `ToastService.Show`。

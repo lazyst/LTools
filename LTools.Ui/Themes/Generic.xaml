@@ -101,7 +101,7 @@
                 <ControlTemplate TargetType="{x:Type ui:EmptyState}">
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Margin="{TemplateBinding Padding}">
-                        <ui:Icon Glyph="{TemplateBinding Glyph}" Size="34"
+                        <ui:Icon x:Name="GlyphIcon" Glyph="{TemplateBinding Glyph}" Size="34"
                                  HorizontalAlignment="Center"
                                  Foreground="{DynamicResource HintTextBrush}"/>
                         <TextBlock Text="{TemplateBinding Title}" FontWeight="SemiBold"
@@ -128,6 +128,125 @@
                                    TextWrapping="Wrap" Margin="0,4,0,0"
                                    Foreground="{DynamicResource SecondaryTextBrush}"/>
                     </StackPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type ui:Switch}">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource UiFont}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource SubtleFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ui:Switch}">
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <Border x:Name="Track" Width="40" Height="22" CornerRadius="11"
+                                Background="{DynamicResource SurfaceAltBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"
+                                VerticalAlignment="Center" SnapsToDevicePixels="True">
+                            <Border x:Name="Thumb" Width="16" Height="16" CornerRadius="8"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0"
+                                    SnapsToDevicePixels="True"/>
+                        </Border>
+                        <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True"
+                                          TextBlock.Foreground="{TemplateBinding Foreground}"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background"
+                                    Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter TargetName="Track" Property="BorderBrush"
+                                    Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                            <Setter TargetName="Thumb" Property="Background"
+                                    Value="{DynamicResource OnPrimaryTextBrush}"/>
+                            <Setter TargetName="Thumb" Property="BorderBrush"
+                                    Value="{DynamicResource OnPrimaryTextBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush"
+                                    Value="{DynamicResource SecondaryTextBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type ui:Callout}">
+        <Setter Property="Padding" Value="12,10"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ui:Callout}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Accent" Width="3" CornerRadius="2" Margin="0,-2,10,-2"
+                                    Background="{DynamicResource SecondaryTextBrush}"/>
+                            <ui:Icon x:Name="Glyph" Grid.Column="1" Glyph="&#xE946;" Size="14"
+                                     Margin="0,2,8,0" VerticalAlignment="Top"
+                                     Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="TitleText" Text="{TemplateBinding Title}"
+                                           FontWeight="SemiBold" TextWrapping="Wrap"
+                                           Margin="0,0,0,2"/>
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Title" Value="">
+                            <Setter TargetName="TitleText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <DataTrigger Binding="{Binding Tone, RelativeSource={RelativeSource Self}}" Value="info">
+                            <Setter TargetName="Accent" Property="Background"
+                                    Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter TargetName="Glyph" Property="Foreground"
+                                    Value="{DynamicResource PrimaryBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Tone, RelativeSource={RelativeSource Self}}" Value="success">
+                            <Setter TargetName="Accent" Property="Background"
+                                    Value="{DynamicResource SuccessBrush}"/>
+                            <Setter TargetName="Glyph" Property="Foreground"
+                                    Value="{DynamicResource SuccessBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Tone, RelativeSource={RelativeSource Self}}" Value="warning">
+                            <Setter TargetName="Accent" Property="Background"
+                                    Value="{DynamicResource WarningBrush}"/>
+                            <Setter TargetName="Glyph" Property="Foreground"
+                                    Value="{DynamicResource WarningBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Tone, RelativeSource={RelativeSource Self}}" Value="error">
+                            <Setter TargetName="Accent" Property="Background"
+                                    Value="{DynamicResource DangerBrush}"/>
+                            <Setter TargetName="Glyph" Property="Foreground"
+                                    Value="{DynamicResource DangerBrush}"/>
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
