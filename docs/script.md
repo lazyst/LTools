@@ -16,7 +16,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `script.action` | **无** | 整个动作是一段 C#：`Main` 参数 = 动作参数、返回值 = 结果、`[ActionMenu]` = 动作右键菜单（[script-actions.md](script-actions.md)） |
 | `script.assembly` | **无**（Roslyn 随包） | 编译 DLL 给后续脚本 `Assembly.LoadFrom` |
 | `script.ahk` | **无**（`runtime\autohotkey` 随包，不依赖本机安装） | 输入模拟、热键 / 窗口的语义化写法 |
-| `script.powershell` | 系统自带（pwsh 7 优先，否则 5.1） | 系统管理、现成的 PS 脚本 |
+| `script.powershell` | 系统自带（默认自动优先 pwsh 7，其次 5.1；`version` 可固定 7 / 5.1） | 系统管理、现成的 PS 脚本 |
 | `script.dotnet` | 本机 **.NET SDK** | 多文件工程、NuGet、`dotnet run --file` |
 | `script.python` | 本机 **CPython** | 必须用第三方库（openpyxl / pandas / pdfplumber…） |
 
@@ -76,6 +76,20 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 `code`（内联）与 `codeFile`（相对资源根的 `.py` / `.ps1` / `.ahk` / `.cs`）二选一、文件优先、缺文件按
 `precondition` 报。运行方式没变：前三个仍把源码经标准输入交给解释器（不落临时脚本），程序集仍用 Roslyn
 编译成 DLL；文件只决定「源码从哪来」。
+
+### 1.2 PowerShell 版本（`script.powershell`）
+
+- 参数 `version`（标签「PowerShell 版本」，常规参数）：默认 `auto`（旧动作没写这个参数也按自动）；
+  也可是 `pwsh7` 或 `pwsh5`。取值与界面文案在 `ScriptHost.PowerShellVersionOptions` / `PowerShellVersionLabels`，
+  运行时解析在 `ScriptHost.ResolvePowerShell`。
+- `auto`：优先 PowerShell 7（`pwsh.exe`），没有就回退系统自带的 Windows PowerShell 5.1（`powershell.exe`）。
+  固定版本用于脚本依赖 5.1 的 .NET Framework / WindowsPowerShell 专有模块（如 `Get-WmiObject`、`ServerManager`），
+  或必须用 7 才有的语法 / 模块（`??`、三元、`ForEach-Object -Parallel` 等），也便于复现问题。
+- 路径探测与「终端路径」共用 `TerminalLauncher.Resolve`：`pwsh7` 查 PATH + `Program Files\PowerShell\7`
+  （含 x86），`pwsh5` 查 `System32\WindowsPowerShell\v1.0` 再查 PATH，并尊重设置里的终端路径覆盖。
+- 选了两个版本里的某一个但本机缺失：步骤校验、执行与「检查语法」都按 `precondition` 返回同一条中文提示，
+  告诉用户安装对应版本或把「PowerShell 版本」改回「自动」；**不静默换另一个版本**。旧动作缺省 `version`
+  行为不变（自动 7 → 5.1）。语法检查的 `Parser::ParseInput` 跟着所选解释器走；PowerShell 仍不提供格式化。
 
 ## 2. `lt`：脚本唯一的宿主入口
 
@@ -396,6 +410,7 @@ lt.Vars.SetNumber("sum", System.Convert.ToDouble(result));
 ## 9. 验证
 
 - 纯逻辑：`LTools.exe --selftest --filter csharp`（COM 重写、错误性质、公寓 / 协议校验都在这组）；
+  `--filter helpers` 覆盖 `script.powershell` 的版本解析 / 自动回退 / 缺失版本前置错误；
   `--filter assembly` 覆盖 `script.assembly` 的编译契约、缓存、命名与资产。
 - 端到端：`cd tests/ScriptSmoke; dotnet build -v q; dotnet run --no-build`
   （普通权限令牌、WPF 窗口、MTA / STA、程序集编译与加载、dotnet 列表参数 / 源码路径；需要管理员，非管理员只跑 inherit）。

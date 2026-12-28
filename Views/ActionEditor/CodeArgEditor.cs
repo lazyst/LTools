@@ -33,6 +33,7 @@ internal sealed class CodeArgEditor : IArgEditor
             SyntaxLanguage = language,
             Text = context.Current?.Literal.AsText() ?? "",
             MinHeight = 260,
+            MaxHeight = LongTextInput.MaxHeight,
             WordWrap = false,
             ShowCheck = kind != CodeCheckKind.none,
             EditorTitle = "编辑 " + CodeLanguages.NameOf(language),
@@ -76,7 +77,8 @@ internal sealed class CodeArgEditor : IArgEditor
                     bool uiThread = string.Equals(
                         context.StepArg?.Invoke("thread")?.Literal.AsText(), "ui",
                         StringComparison.OrdinalIgnoreCase);
-                    var options = new CodeCheckOptions(references, context.ResourceRoot, uiThread);
+                    string? powerShellVersion = context.StepArg?.Invoke("version")?.Literal.AsText();
+                    var options = new CodeCheckOptions(references, context.ResourceRoot, uiThread, powerShellVersion);
                     ScriptCheckResult result = await Task.Run(() => CodeCheck.Run(kind, text, options));
                     Status(status, result.Ok, result.Message);
                 }

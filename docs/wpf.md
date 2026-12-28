@@ -260,6 +260,9 @@
   `InputDialog` / 确认框 / 录入框复用）。
 - 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
   不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
+  放在表单 / 抽屉里的长文本框（多行 / 代码 / XAML 参数、备注、说明、列表 / 对象变量默认值）统一用
+  `Views/Controls/LongTextInput.MaxHeight`（320 DIP）夹最大高度：超出在框内滚动，短内容仍按内容 /
+  `MinHeight` 紧凑显示；填满可用区域的长文本编辑器（源码视图、文本编辑器正文等）由外层布局夹取，不套这个上限。
 - **行号与语言无关**：`SyntaxEditor.ShowLineNumbers` 默认开，纯文本多行、文本编辑器的纯文本模式
   也一样显示；语言（`SyntaxLanguage`）只决定高亮 / 等宽字体 / 格式化，别再把行号绑到 `CodeLanguages.IsCode`。
 - `SyntaxEditor` 的 AvalonEdit 在**鼠标移动**（`PreviewMouseMove`）和**输入文字**（`OnTextInput`）里都会调

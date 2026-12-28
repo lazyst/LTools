@@ -1146,7 +1146,8 @@
                             </StackPanel>
 
                             <TextBlock Style="{StaticResource SectionLabel}" Text="说明" Margin="0,0,0,4"/>
-                            <TextBox x:Name="DescriptionBox" MinHeight="52" MaxHeight="132"
+                            <TextBox x:Name="DescriptionBox" MinHeight="52"
+                                     MaxHeight="{x:Static controls:LongTextInput.MaxHeight}"
                                      AcceptsReturn="True" TextWrapping="Wrap"
                                      VerticalScrollBarVisibility="Auto" Margin="0,0,0,12"
                                      controls:TextBoxPlaceholder.Text="这个动作做什么、什么时候用（面板 / 悬浮的悬停提示会显示）"

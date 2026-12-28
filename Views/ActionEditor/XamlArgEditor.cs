@@ -36,6 +36,7 @@ internal sealed class XamlArgEditor : IArgEditor
             SyntaxLanguage = CodeLanguage.xaml,
             Text = context.Current?.Literal.AsText() ?? "",
             MinHeight = 320,
+            MaxHeight = LongTextInput.MaxHeight,
             WordWrap = false,
             ShowCheck = false,
             EditorTitle = "编辑 XAML",

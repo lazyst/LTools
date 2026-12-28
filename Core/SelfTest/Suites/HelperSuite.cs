@@ -34,6 +34,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
         cases.Add(new("helpers", "脚本单元地基：解释器探测 + 真 PowerShell 跑一段", ScriptHostBasics));
+        cases.Add(new("helpers", "PowerShell 版本选择：自动回退 / 指定缺失是前置错误", PowerShellVersionRules));
         cases.Add(new("helpers", "Python helper：类型化变量 / flush / 超时收集", PythonHelperVariables));
         cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
         cases.Add(new("helpers", "等出现 / 等消失：done 的判定", WaitModeRules));
@@ -617,6 +618,109 @@ internal static class HelperSuite
         finally
         {
             try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// <c>script.powershell</c> 的版本选项：默认自动优先 pwsh 7、其次 5.1；显式选版本但本机缺失时
+    /// 校验 / 执行 / 语法检查都按前置条件报清楚，不静默换成另一个版本。路径探测用假定位器，不依赖本机安装。
+    /// </summary>
+    private static void PowerShellVersionRules()
+    {
+        UnitSpec spec = StepRegistry.Default.Get("script.powershell").Spec;
+        InputSpec version = spec.Inputs.Single(input => input.Key == "version");
+        Check.Equal(InputEditor.enumList, version.Editor, "PowerShell 版本用枚举下拉");
+        Check.Equal("PowerShell 版本", version.Label, "参数标签是「PowerShell 版本」");
+        Check.Equal("auto", version.Default?.AsText(), "版本默认是自动");
+        Check.Equal("auto,pwsh7,pwsh5", string.Join(",", version.Options ?? Array.Empty<string>()),
+            "版本选项只有自动 / PowerShell 7 / Windows PowerShell 5.1");
+        Check.False(version.Advanced, "版本选项放在常规参数，不藏进高级参数");
+        Check.Contains(version.Labels?["auto"] ?? "", "自动", "自动选项文案写清自动");
+        Check.Equal("PowerShell 7（pwsh）", version.Labels?["pwsh7"] ?? "", "7 的界面文案带 pwsh");
+        Check.Equal("Windows PowerShell 5.1（powershell.exe）", version.Labels?["pwsh5"] ?? "",
+            "5.1 的界面文案带 powershell.exe");
+
+        Check.Equal("auto", ScriptHost.NormalizePowerShellVersion(null), "没写版本 = 自动");
+        Check.Equal("auto", ScriptHost.NormalizePowerShellVersion(""), "空字符串 = 自动");
+        Check.Equal("pwsh7", ScriptHost.NormalizePowerShellVersion("PWSH7"), "版本键大小写不敏感");
+        Check.Equal("pwsh5", ScriptHost.NormalizePowerShellVersion("pwsh5"), "5.1 键原样");
+        ActionException badVersion = Check.Throws<ActionException>(
+            () => ScriptHost.NormalizePowerShellVersion("7"), "不认识的版本值按前置条件报错");
+        Check.Equal(ActionErrorKind.precondition, badVersion.Kind, "未知版本是 precondition");
+        Check.Contains(badVersion.Message, "pwsh7", "未知版本提示可选英文键");
+
+        const string path7 = @"C:\fake\pwsh.exe";
+        const string path5 = @"C:\fake\powershell.exe";
+        static string? Both(string key) => key == "pwsh7" ? path7 : key == "pwsh5" ? path5 : null;
+        static string? Only5(string key) => key == "pwsh5" ? path5 : null;
+        static string? Only7(string key) => key == "pwsh7" ? path7 : null;
+        static string? None(string key) => null;
+
+        var both = ScriptHost.ResolvePowerShell("auto", Both);
+        Check.Equal(path7, both.Exe, "自动优先 PowerShell 7");
+        Check.Equal("-NoProfile -NonInteractive -Command -", both.Args, "执行参数与旧版一致（stdin 走 -Command -）");
+        Check.Equal(path7, ScriptHost.ResolvePowerShell("pwsh7", Both).Exe, "指定 7 用 pwsh");
+        Check.Equal(path5, ScriptHost.ResolvePowerShell("pwsh5", Both).Exe, "指定 5.1 用 powershell.exe");
+        Check.Equal(path5, ScriptHost.ResolvePowerShell(null, Only5).Exe, "自动在没有 7 时回退 5.1");
+        Check.Equal(path5, ScriptHost.ResolvePowerShell("auto", Only5).Exe, "显式自动同样回退 5.1");
+
+        ActionException missing7 = Check.Throws<ActionException>(
+            () => ScriptHost.ResolvePowerShell("pwsh7", Only5), "指定 7 但本机只有 5.1 要报前置错误");
+        Check.Equal(ActionErrorKind.precondition, missing7.Kind, "缺 PowerShell 7 是 precondition");
+        Check.Contains(missing7.Message, "PowerShell 7");
+        Check.Contains(missing7.Message, "改回", "提示可以改回自动");
+
+        ActionException missing5 = Check.Throws<ActionException>(
+            () => ScriptHost.ResolvePowerShell("pwsh5", Only7), "指定 5.1 但本机只有 7 要报前置错误");
+        Check.Equal(ActionErrorKind.precondition, missing5.Kind, "缺 Windows PowerShell 5.1 是 precondition");
+        Check.Contains(missing5.Message, "Windows PowerShell 5.1");
+        Check.Contains(missing5.Message, "改回", "提示可以改回自动");
+
+        ActionException missingBoth = Check.Throws<ActionException>(
+            () => ScriptHost.ResolvePowerShell("auto", None), "自动也找不到任何 PowerShell 时报前置错误");
+        Check.Equal(ActionErrorKind.precondition, missingBoth.Kind, "都没有是 precondition");
+
+        using (ScriptHost.UsePowerShellLocatorForTests(Only5))
+        {
+            ActionException execMissing = Check.Throws<ActionException>(
+                () => ScriptHost.Run(ScriptLanguage.powershell, "Write-Output 1", null, "", 5000,
+                    new VariableScope(), null, "pwsh7"),
+                "执行时选了缺失的 7 按前置条件失败");
+            Check.Equal(ActionErrorKind.precondition, execMissing.Kind, "执行缺失版本是 precondition");
+            Check.Contains(execMissing.Message, "PowerShell 7");
+
+            ScriptCheckResult checkMissing = ScriptCheck.PowerShell("Write-Output 1", "pwsh7");
+            Check.True(!checkMissing.Ok, "检查语法也按所选版本解析");
+            Check.Contains(checkMissing.Message, "PowerShell 7", "检查语法的缺失提示与执行一致");
+
+            ScriptCheckResult viaOptions = CodeCheck.Run(CodeCheckKind.powershell, "Write-Output 1",
+                new CodeCheckOptions(null, null, false, "pwsh7"));
+            Check.True(!viaOptions.Ok && viaOptions.Message.Contains("PowerShell 7", StringComparison.Ordinal),
+                "CodeCheckOptions 把 PowerShell 版本传给语法检查");
+
+            var bad = new ActionProgram { Name = "PowerShell 版本校验" };
+            bad.Steps.Add(Step.Of("script.powershell")
+                .WithText("code", "Write-Output 1")
+                .WithText("version", "pwsh7"));
+            ActionValidationResult badResult = ActionValidator.Validate(bad, null, null, draftCheck: false);
+            Check.True(badResult.Issues.Any(issue => issue.Severity == IssueSeverity.error
+                                                    && issue.Key == "version"
+                                                    && issue.Message.Contains("PowerShell 7", StringComparison.Ordinal)),
+                "步骤校验：显式选了缺失版本报 error");
+
+            var good = new ActionProgram { Name = "PowerShell 版本校验通过" };
+            good.Steps.Add(Step.Of("script.powershell")
+                .WithText("code", "Write-Output 1")
+                .WithText("version", "pwsh5"));
+            ActionValidationResult goodResult = ActionValidator.Validate(good, null, null, draftCheck: false);
+            Check.False(goodResult.Issues.Any(issue => issue.Severity == IssueSeverity.error && issue.Key == "version"),
+                "步骤校验：选的版本本机存在就通过");
+
+            var old = new ActionProgram { Name = "旧 PowerShell 动作" };
+            old.Steps.Add(Step.Of("script.powershell").WithText("code", "Write-Output 1"));
+            ActionValidationResult oldResult = ActionValidator.Validate(old, null, null, draftCheck: false);
+            Check.False(oldResult.Issues.Any(issue => issue.Severity == IssueSeverity.error && issue.Key == "version"),
+                "旧动作没写 version：校验保持原样，运行期按自动解析");
         }
     }
 

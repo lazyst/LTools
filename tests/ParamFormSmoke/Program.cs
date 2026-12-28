@@ -114,6 +114,7 @@ internal static partial class Program
 
         DrawerSection();
         SyntaxEditorSection();
+        LongTextHeightSection();
         DrawerNavSection();
         TargetNavSection();
         VariableCleanupSection();
@@ -2225,6 +2226,111 @@ internal static partial class Program
         Field(editor, "DrawerHost") is ContentControl { Content: DependencyObject root }
             ? FindFirst<SyntaxEditor>(root)
             : null;
+
+    /// <summary>
+    /// 嵌入式长文本框统一最大高度（<see cref="LongTextInput.MaxHeight"/>）：长内容到上限后框内滚动，
+    /// 短内容仍按内容紧凑显示；步骤备注 / 动作说明 / 变量默认值同口径。
+    /// </summary>
+    private static void LongTextHeightSection()
+    {
+        string longText = string.Join("\n", Enumerable.Range(1, 120)
+            .Select(i => $"第 {i} 行：这是一段很长的多行文本"));
+        string longCode = string.Join("\n", Enumerable.Range(1, 120)
+            .Select(i => $"Console.WriteLine(\"line {i}\");"));
+        string longXaml = "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">\n"
+            + string.Join("\n", Enumerable.Range(1, 120).Select(i => $"  <!-- {i} -->"))
+            + "\n</Window>";
+
+        var program = new ActionProgram { Name = "长文本框高度" };
+        var multiline = new Step { Unit = "ui.toast", In = { ["text"] = StepArg.FromText(longText) } };
+        var code = new Step { Unit = "script.csharp", In = { ["code"] = StepArg.FromText(longCode) } };
+        var xaml = new Step { Unit = "ui.xaml", In = { ["xaml"] = StepArg.FromText(longXaml) } };
+        var shortStep = new Step { Unit = "ui.toast", In = { ["text"] = StepArg.FromText("一行") } };
+        program.Steps.Add(multiline);
+        program.Steps.Add(code);
+        program.Steps.Add(xaml);
+        program.Steps.Add(shortStep);
+        program.Variables.Add(new VariableDef
+        {
+            Key = "items",
+            Type = ValueKind.list,
+            Default = Value.FromList(new[] { Value.FromText("a"), Value.FromText("b") }),
+        });
+        program.Variables.Add(new VariableDef { Key = "plain", Type = ValueKind.text, Default = Value.FromText("x") });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "长文本框高度", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        Call(editor, "OpenRootEdit", multiline, program.Steps, 0, false);
+        editor.UpdateLayout();
+        SyntaxEditor? longEditor = DrawerSyntax(editor);
+        Check(longEditor != null, "长多行参数找到 SyntaxEditor");
+        if (longEditor != null)
+        {
+            Check(Math.Abs(longEditor.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+                $"多行 SyntaxEditor 上限统一为 {LongTextInput.MaxHeight}（实际 {longEditor.MaxHeight:F0}）");
+            Check(longEditor.ActualHeight <= LongTextInput.MaxHeight + 1,
+                $"多行参数再长也不超过上限（实际 {longEditor.ActualHeight:F0}）");
+            Check(longEditor.ActualHeight >= LongTextInput.MaxHeight - 2,
+                $"长内容撑到上限而不是被压扁（实际 {longEditor.ActualHeight:F0}）");
+
+            object? inner = Prop(longEditor, "Editor");
+            var scroll = inner == null ? null : Prop(inner, "ScrollViewer") as ScrollViewer;
+            Check(scroll != null && scroll.ScrollableHeight > 0,
+                $"长内容在框内可滚（ScrollableHeight={scroll?.ScrollableHeight:F0}）");
+            longEditor.ScrollToEnd();
+            editor.UpdateLayout();
+            double offset = inner == null ? 0 : Convert.ToDouble(Prop(inner, "VerticalOffset") ?? 0.0);
+            Check(offset > 0, $"滚到末尾后内部滚动偏移 > 0（实际 {offset:F0}）");
+        }
+
+        var form = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+        var noteBox = form == null ? null : Field(form, "NoteBox") as TextBox;
+        Check(noteBox != null && Math.Abs(noteBox.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+            $"步骤备注上限统一（实际 {noteBox?.MaxHeight:F0}）");
+        var descBox = Field(editor, "DescriptionBox") as TextBox;
+        Check(descBox != null && Math.Abs(descBox.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+            $"动作说明上限统一（实际 {descBox?.MaxHeight:F0}）");
+
+        var varRows = Field(editor, "VariableRows") as Panel;
+        var boxes = varRows == null ? new List<TextBox>() : FindAll<TextBox>(varRows);
+        TextBox? listDefault = boxes.FirstOrDefault(box => box.AcceptsReturn);
+        TextBox? plainDefault = boxes.FirstOrDefault(box =>
+            !box.AcceptsReturn && box.ToolTip?.ToString()?.StartsWith("留空 = 空文本", StringComparison.Ordinal) == true);
+        Check(listDefault != null && Math.Abs(listDefault.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+            $"列表变量默认值上限统一（实际 {listDefault?.MaxHeight:F0}）");
+        Check(plainDefault != null && double.IsPositiveInfinity(plainDefault.MaxHeight),
+            "单行变量默认值不设高度上限");
+
+        Call(editor, "OpenRootEdit", shortStep, program.Steps, 3, false);
+        editor.UpdateLayout();
+        SyntaxEditor? shortEditor = DrawerSyntax(editor);
+        object? shortInner = shortEditor == null ? null : Prop(shortEditor, "Editor");
+        int shortLines = shortInner == null ? 0 : Convert.ToInt32(Prop(shortInner, "LineCount") ?? 0);
+        Check(shortEditor != null && shortEditor.ActualHeight < LongTextInput.MaxHeight - 1,
+            $"短内容仍按内容紧凑显示（实际 {shortEditor?.ActualHeight:F0} < {LongTextInput.MaxHeight:F0}；{shortLines} 行）");
+
+        Call(editor, "OpenRootEdit", code, program.Steps, 1, false);
+        editor.UpdateLayout();
+        SyntaxEditor? codeEditor = DrawerSyntax(editor);
+        Check(codeEditor != null && Math.Abs(codeEditor.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+            "代码参数 SyntaxEditor 同样套统一上限");
+        Check(codeEditor != null && codeEditor.ActualHeight <= LongTextInput.MaxHeight + 1,
+            $"长代码超过上限后在框内滚动（实际 {codeEditor?.ActualHeight:F0}）");
+
+        Call(editor, "OpenRootEdit", xaml, program.Steps, 2, false);
+        editor.UpdateLayout();
+        SyntaxEditor? xamlEditor = DrawerSyntax(editor);
+        Check(xamlEditor != null && Math.Abs(xamlEditor.MaxHeight - LongTextInput.MaxHeight) < 0.01,
+            "XAML 参数 SyntaxEditor 同样套统一上限");
+        Check(xamlEditor != null && xamlEditor.ActualHeight <= LongTextInput.MaxHeight + 1,
+            $"长 XAML 不超过上限（实际 {xamlEditor?.ActualHeight:F0}）");
+
+        SavePng(editor, "long-text-capped.png");
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
 
     /// <summary>
     /// 参数抽屉：开一步、改完「保存」→ 写回原位但**右栏不关**（三栏面板不是弹窗），

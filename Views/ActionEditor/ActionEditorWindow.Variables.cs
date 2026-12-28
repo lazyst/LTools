@@ -381,7 +381,7 @@ public partial class ActionEditorWindow
         row.Default.AcceptsReturn = multiline;
         row.Default.TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap;
         row.Default.MinHeight = multiline ? 48 : 26;
-        row.Default.MaxHeight = multiline ? 120 : double.PositiveInfinity;
+        row.Default.MaxHeight = multiline ? LongTextInput.MaxHeight : double.PositiveInfinity;
         row.Default.VerticalScrollBarVisibility = multiline
             ? ScrollBarVisibility.Auto
             : ScrollBarVisibility.Disabled;

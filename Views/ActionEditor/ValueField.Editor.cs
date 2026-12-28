@@ -39,6 +39,7 @@ public partial class ValueField
             Box.AcceptsReturn = value;
             Box.TextWrapping = value ? TextWrapping.Wrap : TextWrapping.NoWrap;
             Box.MinHeight = value ? 76 : 30;
+            Box.MaxHeight = value ? LongTextInput.MaxHeight : double.PositiveInfinity;
             Box.VerticalContentAlignment = value ? VerticalAlignment.Top : VerticalAlignment.Center;
             Box.VerticalScrollBarVisibility =
                 value ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
@@ -104,6 +105,7 @@ public partial class ValueField
         {
             SyntaxLanguage = _language,
             MinHeight = 76,
+            MaxHeight = LongTextInput.MaxHeight,
             WordWrap = true,
             EditorTitle = "编辑 " + CodeLanguages.NameOf(_language),
         };

@@ -137,6 +137,8 @@ UnitSpec
   否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、
   `script.dotnet`、`script.python`、`script.powershell`（前五个都有 `code` 内联与 `codeFile` 文件两个入口，文件优先；
+  `script.powershell` 另有 `version` 选 PowerShell 版本：`auto` 默认优先 pwsh 7 其次 5.1，也可固定 `pwsh7` / `pwsh5`，
+  选了缺失版本按 precondition 报错）；
   `script.dotnet` 的文件参数叫 `file`）；
   `script.action` 是「整个动作就是源码」的形态（`Main` 参数 = 动作参数、`return` = 结果、`[ActionMenu]` = 动作右键菜单，
   见 [script-actions.md](script-actions.md)）

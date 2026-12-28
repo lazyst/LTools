@@ -298,6 +298,24 @@ public sealed class SyntaxEditor : UserControl
     /// <summary>底层的 AvalonEdit 编辑器（只给同一程序集里的宿主做查找 / 缩放 / 自动配对等增强）。</summary>
     internal TextEditor Editor => _editor;
 
+    /// <summary>
+    /// 嵌入式长文本框（宿主设了有限 <see cref="FrameworkElement.MaxHeight"/>）按内容自然高度量，
+    /// 再夹在 MinHeight 与 MaxHeight 之间：AvalonEdit 的模板在受限高度下会拉伸填满，短内容也会被撑到上限。
+    /// 没设 MaxHeight（填满可用区域的编辑器：文本编辑器 / 源码视图 / 独立脚本窗口）保持默认拉伸。
+    /// </summary>
+    protected override Size MeasureOverride(Size constraint)
+    {
+        if (double.IsInfinity(MaxHeight))
+            return base.MeasureOverride(constraint);
+
+        Size desired = base.MeasureOverride(new Size(constraint.Width, double.PositiveInfinity));
+        double cap = double.IsInfinity(constraint.Height) ? MaxHeight : Math.Min(MaxHeight, constraint.Height);
+        double height = Math.Clamp(desired.Height, MinHeight, Math.Max(MinHeight, cap));
+        // 再按夹好的高度量一次：让内部的 Grid / ScrollViewer 收到有限高度，长内容才会在框内滚。
+        Size fitted = base.MeasureOverride(new Size(constraint.Width, height));
+        return new Size(fitted.Width, height);
+    }
+
     public void FocusEditor() => _editor.Focus();
 
     public void SelectAll() => _editor.SelectAll();

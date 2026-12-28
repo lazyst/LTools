@@ -218,20 +218,88 @@ internal static class ScriptHost
     private static readonly Regex PyPathPattern =
         new(@"[A-Za-z]:\\[^\r\n]*?\.exe", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    /// <summary>PowerShell：优先 pwsh 7，其次系统自带的 5.1（Windows 一定有）。</summary>
-    public static (string Exe, string Args) ResolvePowerShell()
+    /// <summary>PowerShell 版本选项：与「终端路径」的键一致（<c>auto</c> / <c>pwsh7</c> / <c>pwsh5</c>）。</summary>
+    public static readonly IReadOnlyList<string> PowerShellVersionOptions = new[] { "auto", "pwsh7", "pwsh5" };
+
+    /// <summary>PowerShell 版本选项的界面文案（脚本单元参数标签，不跟着终端页的短标签走）。</summary>
+    public static readonly IReadOnlyDictionary<string, string> PowerShellVersionLabels =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["auto"] = "自动（优先 PowerShell 7，其次 5.1）",
+            ["pwsh7"] = "PowerShell 7（pwsh）",
+            ["pwsh5"] = "Windows PowerShell 5.1（powershell.exe）",
+        };
+
+    public const string PowerShellAuto = "auto";
+    public const string PowerShell7 = "pwsh7";
+    public const string PowerShell51 = "pwsh5";
+
+    public const string PowerShellMissing =
+        "找不到 PowerShell：系统自带的 powershell.exe 也不在，这台机器的安装可能被裁掉了；"
+        + "装一个 PowerShell 7，或确认 Windows PowerShell 5.1 完整后重试";
+
+    public const string PowerShell7Missing =
+        "找不到 PowerShell 7（pwsh.exe）：请安装 PowerShell 7 后重试，或把「PowerShell 版本」改回「自动」";
+
+    public const string PowerShell51Missing =
+        "找不到 Windows PowerShell 5.1（powershell.exe）：请确认系统自带的 Windows PowerShell 完整，"
+        + "或把「PowerShell 版本」改回「自动」";
+
+    /// <summary>版本探测与「终端路径」共用 <see cref="TerminalLauncher.Resolve"/>（PATH + 常见安装目录 + 配置覆盖）。</summary>
+    private static Func<string, string?> _powerShellLocator = TerminalLauncher.Resolve;
+
+    /// <summary>自测里替换 PowerShell 路径探测，不依赖本机装了哪个版本；用完 <see cref="IDisposable.Dispose"/> 还原。</summary>
+    internal static IDisposable UsePowerShellLocatorForTests(Func<string, string?> locate)
     {
-        string? pwsh = FindOnPath("pwsh.exe");
-        if (pwsh != null) return (pwsh, "-NoProfile -NonInteractive -Command -");
+        Func<string, string?> previous = _powerShellLocator;
+        _powerShellLocator = locate;
+        return new RestoreScope(() => _powerShellLocator = previous);
+    }
 
-        string legacy = Path.Combine(Environment.SystemDirectory,
-            "WindowsPowerShell", "v1.0", "powershell.exe");
-        if (File.Exists(legacy)) return (legacy, "-NoProfile -NonInteractive -Command -");
+    private sealed class RestoreScope : IDisposable
+    {
+        private readonly Action _undo;
+        public RestoreScope(Action undo) => _undo = undo;
+        public void Dispose() => _undo();
+    }
 
-        string? viaPath = FindOnPath("powershell.exe");
-        if (viaPath != null) return (viaPath, "-NoProfile -NonInteractive -Command -");
+    /// <summary>把版本参数规范成 <c>auto</c> / <c>pwsh7</c> / <c>pwsh5</c>；空 = 自动，未知值按前置条件报错。</summary>
+    public static string NormalizePowerShellVersion(string? raw)
+    {
+        string value = (raw ?? "").Trim().ToLowerInvariant();
+        if (value.Length == 0 || value == PowerShellAuto) return PowerShellAuto;
+        if (value is PowerShell7 or PowerShell51) return value;
+        throw ActionErrors.Precondition(
+            $"不支持的 PowerShell 版本「{(raw ?? "").Trim()}」：可选自动（{PowerShellAuto}）/ "
+            + $"PowerShell 7（{PowerShell7}）/ Windows PowerShell 5.1（{PowerShell51}）");
+    }
 
-        throw ActionErrors.Precondition("找不到 PowerShell：系统自带的 powershell.exe 也不在，这台机器的安装可能被裁掉了");
+    /// <summary>
+    /// PowerShell：自动优先 pwsh 7，其次系统自带的 5.1；指定版本缺失按前置条件报错（不静默换另一个版本）。
+    /// 路径探测与「终端路径」共用一份（<see cref="TerminalLauncher.Resolve"/>）。
+    /// </summary>
+    public static (string Exe, string Args) ResolvePowerShell(string? version = null,
+        Func<string, string?>? locate = null)
+    {
+        string choice = NormalizePowerShellVersion(version);
+        locate ??= _powerShellLocator;
+        const string args = "-NoProfile -NonInteractive -Command -";
+
+        if (choice is PowerShellAuto or PowerShell7)
+        {
+            string? pwsh7 = locate(PowerShell7);
+            if (!string.IsNullOrWhiteSpace(pwsh7)) return (pwsh7, args);
+            if (choice == PowerShell7) throw ActionErrors.Precondition(PowerShell7Missing);
+        }
+
+        if (choice is PowerShellAuto or PowerShell51)
+        {
+            string? pwsh5 = locate(PowerShell51);
+            if (!string.IsNullOrWhiteSpace(pwsh5)) return (pwsh5, args);
+            if (choice == PowerShell51) throw ActionErrors.Precondition(PowerShell51Missing);
+        }
+
+        throw ActionErrors.Precondition(PowerShellMissing);
     }
 
     /// <summary>
@@ -239,13 +307,14 @@ internal static class ScriptHost
     /// 变量写回**在抛错之前**（与 AutoHotkey 脚本一致）：脚本跑到一半失败也能看它算到哪儿。
     /// </summary>
     public static ScriptRunResult Run(ScriptLanguage language, string code, string? interpreter,
-        string? workdir, int timeoutMs, VariableScope scope, RunContext? ctx)
+        string? workdir, int timeoutMs, VariableScope scope, RunContext? ctx,
+        string? powershellVersion = null)
     {
         (string Exe, string Args) tool = language switch
         {
             ScriptLanguage.python => ResolvePython(interpreter, AppState.PythonInterpreter)
                 ?? throw ActionErrors.Precondition(PythonMissing),
-            _ => ResolvePowerShell(),
+            _ => ResolvePowerShell(powershellVersion),
         };
 
         Dictionary<string, string> env = ScriptVars.Prepare(scope.Flatten(), out string? varsDir);

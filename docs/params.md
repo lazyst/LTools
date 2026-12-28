@@ -50,6 +50,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   图片参数里「引用资源目录…」只写 `${__resources}/…`、不复制文件（复制进动作走「换图…」/ 粘贴）。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
   清空 / 格式化 / 在文本编辑器中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
+  嵌入表单的长文本框统一用 `Views/Controls/LongTextInput.MaxHeight` 夹最大高度（320 DIP），超出后框内滚动，短内容仍按内容 / `MinHeight` 紧凑显示；步骤备注、动作说明、列表 / 对象变量默认值同口径。
 - 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程 / 应用、
   屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。搜索同时匹配条目文字与值。
 - 弹层只列这个参数适用的项：`InputSpec.Pickers`（`PickerKind`，flags）声明，未声明按 `InputEditor` 推默认

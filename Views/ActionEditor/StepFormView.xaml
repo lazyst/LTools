@@ -202,7 +202,8 @@
                                   Checked="Option_Changed" Unchecked="Option_Changed"/>
 
                         <TextBlock Text="备注" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,10,0,4"/>
-                        <TextBox x:Name="NoteBox" MinHeight="60" MaxHeight="140"
+                        <TextBox x:Name="NoteBox" MinHeight="60"
+                                 MaxHeight="{x:Static controls:LongTextInput.MaxHeight}"
                                  AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto"
                                  controls:TextBoxPlaceholder.Text="这一步的备注（只给自己看，不参与运行）"

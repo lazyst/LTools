@@ -63,12 +63,12 @@ internal static class ScriptCheck
     }
 
     /// <summary>PowerShell：<c>Parser::ParseInput</c> 只解析不执行。</summary>
-    public static ScriptCheckResult PowerShell(string code)
+    public static ScriptCheckResult PowerShell(string code, string? version = null)
     {
         (string Exe, string Args) tool;
         try
         {
-            tool = ScriptHost.ResolvePowerShell();
+            tool = ScriptHost.ResolvePowerShell(version);
         }
         catch (ActionException ex)
         {
@@ -125,9 +125,9 @@ internal enum CodeCheckKind
     powershell,
 }
 
-/// <summary>语法检查的附加材料：C# 的引用列表、资源根与是否 UI 线程（决定补 WPF 引用）。</summary>
+/// <summary>语法检查的附加材料：C# 的引用列表、资源根、是否 UI 线程（决定补 WPF 引用）与 PowerShell 版本。</summary>
 internal readonly record struct CodeCheckOptions(
-    string? References, string? BaseDirectory, bool UiThread = false);
+    string? References, string? BaseDirectory, bool UiThread = false, string? PowerShellVersion = null);
 
 /// <summary>
 /// 代码参数「检查语法」的分流：**按动作单元键**，别按「不是 C# 就当 AHK」兜底。
@@ -180,7 +180,7 @@ internal static class CodeCheck
         CodeCheckKind.assembly => Wrap(AssemblyCompiler.Check(
             code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory)),
         CodeCheckKind.python => ScriptCheck.Python(code),
-        CodeCheckKind.powershell => ScriptCheck.PowerShell(code),
+        CodeCheckKind.powershell => ScriptCheck.PowerShell(code, options.PowerShellVersion),
         _ => ScriptCheckResult.Pass,
     };
 

@@ -18,6 +18,13 @@ internal static class UiPolishSuite
         cases.Add(new("uiPolish", "icon slot metrics", IconSlotLogic));
         cases.Add(new("uiPolish", "menu builder items", MenuBuildItems));
         cases.Add(new("uiPolish", "edit context menu shape", EditMenuShape));
+        cases.Add(new("uiPolish", "long text input max height", LongTextHeight));
+    }
+
+    private static void LongTextHeight()
+    {
+        Check.Equal(320.0, LongTextInput.MaxHeight, "embedded long text inputs share one max height");
+        Check.True(LongTextInput.MaxHeight >= 200, "max height leaves enough room for multi-line reading");
     }
 
     private static void WheelTarget()

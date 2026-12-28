@@ -754,7 +754,7 @@ internal static partial class AiToolHandlers
 
             bool uiThread = string.Equals(Literal(step, "thread"), "ui", StringComparison.OrdinalIgnoreCase);
             ScriptCheckResult result = CodeCheck.Run(kind, code,
-                new CodeCheckOptions(references, filesDir, uiThread));
+                new CodeCheckOptions(references, filesDir, uiThread, Literal(step, "version")));
             if (!result.Ok)
                 yield return new ActionIssue(path, label, step.Unit, "code",
                     $"脚本语法检查失败：{result.Message}", IssueSeverity.error);
