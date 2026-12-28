@@ -273,6 +273,7 @@ internal static partial class BackupService
         foreach (TriggerRule rule in cfg.Triggers?.Rules ?? new List<TriggerRule>())
             CheckActionRef(rule.ActionRef, "triggers.json 的规则引用了不存在的动作 Id：", liveActions, check);
 
+        // 动作组只收录动作库里的动作 Id，内置功能不进动作组（与 ActionGroupRules.RemoveMissingActionReferences 同口径）。
         foreach (ActionGroupDto group in cfg.ActionGroups?.Groups ?? new List<ActionGroupDto>())
         {
             foreach (string actionId in group.ActionIds ?? new List<string>())
@@ -282,6 +283,7 @@ internal static partial class BackupService
             }
         }
 
+        // 托盘菜单的内置功能用 Kind=feature；Kind=action 只认动作库里的动作 Id（与 TrayMenuCatalog.ResolveKind 同口径）。
         foreach (TrayMenuItemFile item in cfg.TrayMenu?.Items ?? new List<TrayMenuItemFile>())
         {
             if (!string.Equals(item.Kind, TrayMenuKinds.Action, StringComparison.Ordinal)) continue;
@@ -306,7 +308,8 @@ internal static partial class BackupService
 
     private static void CheckPanelAction(string actionId, HashSet<string> liveActions, ItemCheck check)
     {
-        if (string.IsNullOrWhiteSpace(actionId) || liveActions.Contains(actionId)) return;
+        if (string.IsNullOrWhiteSpace(actionId)) return;
+        if (BindingRef.IsLive(actionId, liveActions)) return;
         check.Error($"panel.json 的分组引用了不存在的动作 Id：{actionId}");
     }
 

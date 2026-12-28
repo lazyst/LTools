@@ -757,6 +757,155 @@ internal static partial class BackupSuite
         }
     }
 
+    // ============ 内置功能引用的导出 / 导入校验 ============
+
+    private static void BuiltinReferenceValidation()
+    {
+        string root = TempRoot("builtin-refs");
+        string src = Path.Combine(root, "src");
+        string dst = Path.Combine(root, "dst");
+        string archive = Path.Combine(root, "builtin-core.ltbak");
+        Directory.CreateDirectory(dst);
+        try
+        {
+            SourceFixture source;
+            using (AppPaths.UseDataRootForTests(src))
+            {
+                source = BuildSource(src);
+                string anchor = Path.Combine(src, "LTools.json");
+                PanelStore.Modify(anchor, p =>
+                {
+                    p.Panel!.Global.Scenes[0].Groups[0].Actions.Add("common.windowPin");
+                    p.Panel.Context.Scenes.Add(new PanelSceneDto
+                    {
+                        Id = "ctx-scene",
+                        Name = "上下文场景",
+                        Groups =
+                        {
+                            new PanelGroupDto { Id = "ctx-group", Name = "常用", Actions = { "common.quickSearch" } },
+                        },
+                    });
+                    p.Panel.Context.Common.Add(new PanelGroupDto
+                    {
+                        Id = "ctx-common",
+                        Name = "兜底",
+                        Actions = { "common.windowPin" },
+                    });
+                });
+                HotkeyStore.Modify(anchor, h =>
+                {
+                    HotkeyGroup group = h.Groups.First(x => x.Name == "导入预设组");
+                    group.Bindings.Add(new HotkeyBinding
+                    {
+                        Id = "hk-feature", Chord = "ctrl+alt+p", ActionId = "common.windowPin",
+                    });
+                });
+                TriggerStore.Modify(anchor, t =>
+                {
+                    t.Rules.Add(new TriggerRule
+                    {
+                        Id = "tr-feature", Note = "内置触发", ActionRef = "common.quickSearch", EventType = "test.builtin",
+                    });
+                });
+                UiStore.Modify(anchor, u =>
+                {
+                    u.TrayMenu ??= new TrayMenuFile();
+                    u.TrayMenu.Items.Add(new TrayMenuItemFile { Kind = TrayMenuKinds.Feature, Ref = "common.windowPin" });
+                });
+
+                IReadOnlyList<string> warnings = BackupService.Export(archive, BackupSelection.Of("core"));
+                Check.Equal(0, warnings.Count, "内置功能引用导出 core 无警告");
+            }
+
+            using (AppPaths.UseDataRootForTests(dst))
+            {
+                BackupService.ImportPreview preview = BackupService.Inspect(archive);
+                try
+                {
+                    BackupService.Import(preview);
+                }
+                finally
+                {
+                    BackupService.Cleanup(preview);
+                }
+
+                string anchor = Path.Combine(dst, "LTools.json");
+                AppConfig cfg = AppConfig.Load(anchor);
+                Check.True(cfg.Panel!.Global.Scenes[0].Groups[0].Actions.Contains("common.windowPin"),
+                    "面板全局场景分组保留内置功能引用");
+                Check.True(cfg.Panel.Context.Scenes.Any(s =>
+                        s.Id == "ctx-scene" && s.Groups[0].Actions.Contains("common.quickSearch")),
+                    "面板上下文场景分组保留内置功能引用");
+                Check.True(cfg.Panel.Context.Common.Any(g => g.Id == "ctx-common" && g.Actions.Contains("common.windowPin")),
+                    "面板上下文通用分组保留内置功能引用");
+                Check.True(ConfigBundle.ReadHotkeysStrict(anchor).Groups
+                        .SelectMany(g => g.Bindings)
+                        .Any(b => b.Id == "hk-feature" && b.ActionId == "common.windowPin"),
+                    "快捷键绑定保留内置功能引用");
+                Check.True(ConfigBundle.ReadTriggersStrict(anchor).Rules
+                        .Any(r => r.Id == "tr-feature" && r.ActionRef == "common.quickSearch"),
+                    "自动触发规则保留内置功能引用");
+                Check.True(cfg.TrayMenu?.Items.Any(i =>
+                        i.Kind == TrayMenuKinds.Feature && i.Ref == "common.windowPin") == true,
+                    "托盘菜单保留 kind=feature 的内置功能引用");
+            }
+
+            // 面板上下文分组引用不存在的用户动作 Id：导出拒绝。
+            AssertCoreExportRejects(root, "bad-panel-context",
+                s => PanelStore.Modify(Path.Combine(s, "LTools.json"), p =>
+                    p.Panel!.Context.Common[0].Actions.Add("ghost-panel-context")),
+                "panel.json 的分组引用了不存在的动作 Id", "ghost-panel-context");
+
+            // 动作组只认动作库里的动作 Id：内置功能引用严格拒绝（导出 + 导入）。
+            AssertCoreExportRejects(root, "builtin-group",
+                s => ActionGroupStore.Modify(Path.Combine(s, "LTools.json"), g =>
+                    g.Groups[0].ActionIds.Add("common.windowPin")),
+                "actiongroups.json 的动作组", "common.windowPin");
+
+            // 托盘 kind=action 只认动作库里的动作 Id：内置功能引用严格拒绝（导出 + 导入）。
+            AssertCoreExportRejects(root, "builtin-tray-action",
+                s => UiStore.Modify(Path.Combine(s, "LTools.json"), u =>
+                    u.TrayMenu = new TrayMenuFile
+                    {
+                        Items = { new TrayMenuItemFile { Kind = TrayMenuKinds.Action, Ref = "common.windowPin" } },
+                    }),
+                "ui.json 的托盘菜单引用了不存在的动作 Id", "common.windowPin");
+
+            string badPanelText = ReadArchiveEntryText(archive, "configs/panel.json");
+            PanelFile badPanel = JsonSerializer.Deserialize<PanelFile>(badPanelText, ConfigBundle.Options)!;
+            badPanel.Panel!.Context.Common[0].Actions.Add("ghost-panel-import");
+            ExpectBadArchive(root, archive, "core-panel-context-missing",
+                new[] { "配置与动作", "panel.json 的分组引用了不存在的动作 Id", "ghost-panel-import" },
+                replaceEntry: "configs/panel.json",
+                replacementText: JsonSerializer.Serialize(badPanel, ConfigBundle.Options));
+
+            string badGroupText = ReadArchiveEntryText(archive, "configs/actiongroups.json");
+            ActionGroupFile badGroup = JsonSerializer.Deserialize<ActionGroupFile>(badGroupText, ConfigBundle.Options)!;
+            badGroup.Groups[0].ActionIds.Add("common.windowPin");
+            ExpectBadArchive(root, archive, "core-group-builtin",
+                new[] { "配置与动作", "actiongroups.json 的动作组", "common.windowPin" },
+                replaceEntry: "configs/actiongroups.json",
+                replacementText: JsonSerializer.Serialize(badGroup, ConfigBundle.Options));
+
+            string badUiText = ReadArchiveEntryText(archive, "configs/ui.json");
+            UiStateFile badUi = JsonSerializer.Deserialize<UiStateFile>(badUiText, ConfigBundle.Options)!;
+            badUi.TrayMenu = new TrayMenuFile
+            {
+                Items = { new TrayMenuItemFile { Kind = TrayMenuKinds.Action, Ref = "common.windowPin" } },
+            };
+            ExpectBadArchive(root, archive, "core-tray-builtin",
+                new[] { "配置与动作", "ui.json 的托盘菜单引用了不存在的动作 Id", "common.windowPin" },
+                replaceEntry: "configs/ui.json",
+                replacementText: JsonSerializer.Serialize(badUi, ConfigBundle.Options));
+
+            _ = source;
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     private static void AssertCoreExportRejects(string root, string tag, Action<string> mutate,
         params string[] expectedParts)
     {

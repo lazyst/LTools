@@ -32,6 +32,7 @@ internal static partial class BackupSuite
         cases.Add(new("backup", "备份组合：默认 6 项、全选、guides+notes、captures+pins、ai+api、core+settings、core+captures", SelectedCombinations));
         cases.Add(new("backup", "导出估算：每项 Exists/SizeBytes/FileCount 与实际 zip 内容一致，默认合计与勾选联动", EstimateMatchesArchive));
         cases.Add(new("backup", "导出校验与警告：空选择报错、core 断链拒绝、缺失资产记警告并跳过", ExportValidationAndWarnings));
+        cases.Add(new("backup", "引用校验：面板 / 热键 / 触发 / 托盘内置功能引用放行，动作组与托盘 kind=action 严格拒绝", BuiltinReferenceValidation));
         cases.Add(new("backup", "坏包拒绝矩阵：v1 / 未知项 / 重复 / 空 items / item 版本 / 未声明条目 / 缺声明文件 / 坏索引 / 越界", BadArchiveMatrix));
         cases.Add(new("backup", "配置按域部分合并：只导入 settings 或 core 时本机其它域文件字节保持原样", ConfigPartialMerge));
         cases.Add(new("backup", "索引引用资产缺失：导出跳过并警告、导入允许并警告，采集/贴图/指南加载器不崩", MissingAssetWarningsTolerated));
