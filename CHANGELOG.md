@@ -2,6 +2,28 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.91] - 2026-12-29
+
+### ✨ 新增
+
+- **用户界面（XAML）官方模板库**：编辑器「模板 ▾」提供 10 套模板（信息卡片 / 确认、列表 + 工具栏 + 空状态、表单卡片、设置页、主从分栏页签、图片预览裁剪、进度状态、拖放文件 / 快捷键、可折叠设置分组、空状态），当前内容非空时先确认再替换。
+- **用户界面组件与附加属性**：新增 `ui:Switch`（开关）与 `ui:Callout`（行内提示条，五种语气）；新增 `lt:Att.Placeholder`（输入框占位提示，非 TextBox 时校验警告）与 `lt:Att.DragMove`（无边框窗口拖动，不劫持交互控件）；`ui:Icon` / `ui:EmptyState` 字形补充 `Segoe MDL2 Assets` 回退。
+- **用户窗口默认样式**：`TabControl / TabItem`、`RadioButton`、`ProgressBar` 自动套用主题样式（只作用于用户窗口，不改主程序主题）。
+- **组件目录文档**：新增 `docs/ui-kit.md`，集中列出组件、主题资源键、键控 / 隐式样式、模板、安全边界与各界面单元分工。
+- **PowerShell 脚本版本选择**：`script.powershell` 新增「PowerShell 版本」参数：自动（默认，优先 PowerShell 7 其次 5.1）、PowerShell 7（`pwsh7`）、Windows PowerShell 5.1（`pwsh5`）；路径探测与终端路径设置共用，显式版本本机缺失时在校验 / 执行 / 语法检查统一报前置条件错误，不静默切换。
+
+### 🐞 修复
+
+- **动作编辑器长文本框撑破布局**：参数表单的多行 / 代码 / XAML 输入框、步骤备注、动作说明、变量多行默认值统一最大高度 320 DIP，超出后在框内滚动；短内容仍按内容高度紧凑显示。
+- **用户窗口本地资源注入**：`Window.Resources` 中直接写 `Style` / `DataTemplate` / 转换器时不再与主题合并冲突；主题资源排在最前可用，已手动合并主题时不重复注入。
+- **用户 XAML 安全边界**：禁止 `WebBrowser` / `Frame` / `MediaElement` / `Hyperlink`，属性中的字面远程 / `file:` / `pack:` / UNC / 协议相对 URI 被拒绝（绑定变量与本地盘符路径保留）；XAML 超过 512 KB 时拒绝并在校验错误中标出来源。
+
+### 🔧 兼容性与升级提示
+
+- 用户 XAML 不能再使用 `Hyperlink`、`WebBrowser`、`Frame`、`MediaElement` 或字面 URL / `file:` / UNC 资源地址；需要打开链接或选择文件请用按钮事件交给子动作（如 `file.select`）。`DataTemplate` / `ContextMenu` 内的逐项事件不会挂接，列表交互请用列表级事件（详见 `docs/ui-kit.md`）。
+- 知识页 `skills/ui.md` 单页预算由 3000 调整为 3600 字符，内容已压缩重写。
+- 旧动作的 `script.powershell` 未写「PowerShell 版本」时行为不变（自动优先 7，其次 5.1）。
+
 ## [v2.6.90] - 2026-12-28
 
 ### 🐞 修复
