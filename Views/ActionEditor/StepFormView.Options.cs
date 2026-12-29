@@ -148,7 +148,9 @@ public partial class StepFormView
 
     private void FocusFirstEditor()
     {
-        var first = _rows.FirstOrDefault(r => r.Host.Visibility == Visibility.Visible);
+        // 候选名称字段自动聚焦时会切回原始 Id：打开表单时跳过它，让右栏一进来仍显示名称。
+        var first = _rows.FirstOrDefault(r => r.Host.Visibility == Visibility.Visible
+                                              && r.Editor.Field?.IsShowingChoiceLabel != true);
         if (first == null)
         {
             _conditions?.FocusFirst();

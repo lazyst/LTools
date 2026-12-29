@@ -1238,9 +1238,27 @@ internal static class ActionValidator
         {
             if (variable.Direction != VariableDirection.input) continue;
             string key = (variable.Key ?? "").Trim();
-            if (key.Length == 0 || step.In.ContainsKey(key)) continue;
-            if (!IsEmptyValue(variable.Seed())) continue;
+            if (key.Length == 0) continue;
 
+            if (step.In.TryGetValue(key, out StepArg? arg))
+            {
+                if (variable.Required && SubActionParams.IsEmptyArg(arg))
+                {
+                    issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
+                        $"必填参数「{key}」还是空的（子动作「{name}」）", IssueSeverity.error));
+                }
+                continue;
+            }
+
+            bool emptySeed = SubActionParams.IsEmptyValue(variable.Seed());
+            if (variable.Required && (variable.Default == null || emptySeed))
+            {
+                issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
+                    $"缺少必填参数「{key}」（子动作「{name}」）", IssueSeverity.error));
+                continue;
+            }
+
+            if (!emptySeed) continue;
             issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
                 $"子动作「{name}」的输入「{key}」既没有传值，也没有默认值（运行时是空的）",
                 IssueSeverity.warning));

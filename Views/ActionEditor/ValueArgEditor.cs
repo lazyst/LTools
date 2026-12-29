@@ -26,16 +26,17 @@ internal sealed class ValueArgEditor : IArgEditor
             VariableInfoSource = context.VariableInfos,
             ResourceRoot = context.ResourceRoot,
         };
+        // 候选型参数（按键 / 子动作）：候选随用户数据变化，收进 ▾ 的「从列表选…」，
+        // 行内不再摆下拉。先接候选源再写值：显示名称的自定义字段加载时才能立刻对上候选。
+        field.ShowChoiceLabel = context.ChoiceLabel;
+        field.ChoiceNoun = context.ChoiceNoun;
+        if (context.Choices != null) field.ChoiceSource = context.Choices;
         field.Value = context.Current ?? StepArg.FromText("");
         field.Changed += context.Edited;
         if (context.Captured != null) field.Captured += context.Captured;
         if (context.PointPicked != null) field.PointPicked += context.PointPicked;
         if (context.DragPicked != null) field.DragPicked += context.DragPicked;
         if (context.ControlPicked != null) field.ControlPicked += context.ControlPicked;
-
-        // 候选型参数（按键 / 子动作）：候选随用户数据变化，收进 ▾ 的「从列表选…」，
-        // 行内不再摆下拉。
-        if (context.Choices != null) field.ChoiceSource = context.Choices;
 
         context.RegisterField(text => field.LiteralText = text);
         if (context.Spec.Editor == InputEditor.region)

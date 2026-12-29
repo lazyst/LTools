@@ -469,7 +469,7 @@ public partial class ActionEditorWindow
         if (_isSubAction)
         {
             EmptyHint.Text = "（空子动作）从左侧点一个动作单元开始，例如：设置变量 → 提示弹窗";
-            VariablesHint.Text = "子动作的变量：输入 = 调用方传入；输出 = 运行完带回；本地 = 只在子动作里用。";
+            VariablesHint.Text = "子动作的变量：输入 = 调用方传入（可标必填、写说明）；输出 = 运行完带回；本地 = 只在子动作里用。";
         }
         else
         {

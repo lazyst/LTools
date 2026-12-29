@@ -204,6 +204,19 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   这类步骤的校验会出一条 warning「引用的是暂存区里的子动作草稿」；采纳动作草稿前必须先把被引用的
   子动作草稿采纳掉（否则正式动作里会指向不存在或不一致的子动作），删除被引用的子动作草稿也会被拦住。
 - **公共子动作**：没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
+- **输入参数的必填与说明**：`variables[]` 里方向为 `input` 的项可写 `required`（缺省 `false`）与
+  `description`（可选，缺省空串）；JSON 不写这两项就是非必填、无说明。判定规则统一收在
+  `Core/Actions/SubActionParams.cs`，编辑器右栏、静态校验、运行时共用：
+  - 必填检查覆盖静态校验与运行时（`ActionEngine.RunSubAction`，界面事件 / `CallSub` / HTTP 路由 /
+    子动作草稿试跑也走同一口径）：缺值或显式空值报错并点名参数；`${变量}` 与变量引用在静态校验 / 编辑期
+    视为已填；空文本 / 空列表 / 空对象算空，数字 `0` 与布尔 `false` 不算空。
+  - 默认值口径：调用时没传该参数，声明的非空 `Default` 可兜底；没有 `Default` 或默认值为空算缺失；
+    显式传空值覆盖默认值仍算缺失（必填数字没默认值、没传值时不会拿 `0` 兜底）。
+  - 静态校验：必填缺失或显式空字面量报 `error`（`缺少必填参数「…」` / `必填参数「…」还是空的`）；
+    非必填且无默认值仍保留原 `warning`。运行时抛 `Precondition`：
+    `子动作「名称」缺少必填参数：参数名…`。
+  - 编辑器「调用子动作」右栏按输入变量生成参数行（必填星标、说明、缺失提示），见
+    [action-editor.md](action-editor.md) 与 [params.md](params.md#9-动作参数)。
 - **资源根按作用域切换**：动作内子动作继承调用方 `files/`；公共子动作进入自己的
   `subactions/<id>/files/`，返回后恢复调用方。相对路径永远按当前作用域的根解析，不会借用调用方素材。
 - **内置变量**：`__files` = 当前作用域的资源根（绝对路径），文件类单元需要读组件素材时先拼
@@ -348,7 +361,8 @@ ui.toast text="打印 ${张数} 份"
 ```
 
 - 节头只有 `[action]` / `[variables]` / `[steps]` / `[sub 名字]`；变量一行一个
-  `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine`。
+  `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine @required`。
+  子动作的输入变量用 `@required` 声明必填、`@description` 写说明（见 §5）。
 - 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs / onRepeat / onRepeatAction / stepDefaults`），
   所以同一份动作每次写出的文本完全一样；写出 → 解析 → 再写出必须一字不差。
   `onRepeat` 只认 `notify` / `ignore` / `action`（默认 `notify` 省略，非法值解析报错）；`onRepeatAction` 只写非空值。

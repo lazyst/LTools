@@ -640,6 +640,26 @@ public sealed class ActionEngine
                 throw new ActionException($"子动作「{label}」没有输入「{key}」");
         }
 
+        // 必填声明：调用步骤与其它入口（界面事件 / 脚本 / HTTP 路由）都从这里过。
+        var missing = new List<string>();
+        foreach (VariableDef variable in def.Variables)
+        {
+            if (variable.Direction != VariableDirection.input) continue;
+            string key = variable.Key?.Trim() ?? "";
+            if (key.Length == 0) continue;
+
+            bool provided = args.Has(key);
+            Value? value = provided ? args.TryGet(key) : null;
+            if (SubActionParams.IsMissingAtRuntime(variable, provided, value))
+                missing.Add(key);
+        }
+
+        if (missing.Count > 0)
+        {
+            throw ActionErrors.Precondition(
+                $"子动作「{label}」缺少必填参数：{string.Join("、", missing)}");
+        }
+
         bool local = (caller.ProgramOverride ?? caller.State.Program).SubActions
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
         string? resourceRoot = local

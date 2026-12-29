@@ -46,6 +46,8 @@ public partial class StepFormView
                 return "动作内子动作";
         }
 
+        if (DraftSubActions.IsDraftRoot(ResourceRoot) && DraftSubActions.TryLoad(key) != null)
+            return "草稿子动作（未采纳）";
         return SubActionStore.Load(key) == null ? "未找到" : "全局子动作库";
     }
 

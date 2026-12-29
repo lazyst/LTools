@@ -8,6 +8,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- 输入行：严格两列。非开关类参数都直接在这里写字面量 / ${变量} / 文本模板；
@@ -77,6 +78,11 @@
             <TextBlock x:Name="StatusText" Grid.Column="1" Style="{StaticResource HintLabel}"
                        TextWrapping="Wrap"/>
         </Grid>
+
+        <!-- 参数说明（可选）：状态行被「来自变量 / 必填未填 / 找不到」占用时另起一行，
+             保证写了说明就始终看得到；说明为空或已显示在状态行里时收起。 -->
+        <TextBlock x:Name="DescText" Grid.Row="3" Style="{StaticResource HintLabel}"
+                   TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed"/>
 
         <!-- 来源面板：StaysOpen=True 后由 ValueField 自己管关闭（点外部 / 滚动 / 移窗 / 失焦） -->
         <Popup x:Name="Menu" PlacementTarget="{Binding ElementName=SourceButton}"

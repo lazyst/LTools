@@ -42,6 +42,13 @@ public sealed class VariableDef
     [JsonPropertyName("multiLine")]
     public bool MultiLine { get; set; }
 
+    /// <summary>
+    /// 必填（只对子动作的输入变量有意义）：调用时必须给出非空值。
+    /// 缺省 false = 非必填；有显式默认值时省略不算缺失。
+    /// </summary>
+    [JsonPropertyName("required")]
+    public bool Required { get; set; }
+
     [JsonPropertyName("direction")]
     public VariableDirection Direction { get; set; }
 
@@ -58,6 +65,7 @@ public sealed class VariableDef
         Description = Description,
         Options = Options,
         MultiLine = MultiLine,
+        Required = Required,
         Direction = Direction,
     };
 

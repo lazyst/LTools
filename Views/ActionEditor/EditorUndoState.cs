@@ -15,6 +15,8 @@ namespace LTools.Views;
 /// <param name="Origin">「谁写进来的」那行小字（步骤自动登记 / 手动创建）。</param>
 /// <param name="AutoType">类型是否仍由步骤声明自动决定（用户改过类型就是 false）。</param>
 /// <param name="LastName">上一次确认过的名字（改名同步用）。</param>
+/// <param name="Required">子动作输入是否必填。</param>
+/// <param name="Description">子动作输入的说明（可选）。</param>
 internal sealed record VariableDraft(
     string Name,
     ValueKind Kind,
@@ -22,7 +24,9 @@ internal sealed record VariableDraft(
     string Default,
     string Origin,
     bool AutoType,
-    string LastName);
+    string LastName,
+    bool Required = false,
+    string Description = "");
 
 /// <summary>
 /// 一次编辑动作的快照：步骤树 + 变量表 + 动作内子动作 + 这次操作叫什么。

@@ -22,6 +22,9 @@ public partial class StepFormView
             RegisterField = setter => { _fieldSetters[input.Key] = setter; },
             RegisterRect = setter => { _rectSetters[input.Key] = setter; },
             Choices = ChoiceSourceFor(input),
+            ChoiceLabel = _step.Unit == "sub.run"
+                          && string.Equals(input.Key, "subAction", StringComparison.OrdinalIgnoreCase),
+            ChoiceNoun = "子动作",
             Program = Program,
             VariableNames = VariableNameSource,
             VariableInfos = VariableInfoSource,

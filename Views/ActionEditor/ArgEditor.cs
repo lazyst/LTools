@@ -69,6 +69,12 @@ internal sealed class ArgEditorContext
     /// <summary>「从列表选…」的候选（按键 / 子动作）；null = 这个参数不是候选型。</summary>
     public Func<IEnumerable<StepChoice>>? Choices { get; init; }
 
+    /// <summary>候选值是给人看的实体名称（如子动作）：输入框直接显示名称，状态行回显 Id。</summary>
+    public bool ChoiceLabel { get; init; }
+
+    /// <summary>找不到候选项时状态行里的名词（如「子动作」）。</summary>
+    public string ChoiceNoun { get; init; } = "项";
+
     public ActionProgram? Program { get; init; }
 
     public Func<IEnumerable<string>>? VariableNames { get; init; }

@@ -135,6 +135,7 @@ internal static partial class Program
         ParallelOutSection();
         StepMenuSection();
         SubActionJumpSection();
+        SubActionParamsSection();
         MouseDragSection();
         SpecialValuesSection();
         ScriptThreadSection();

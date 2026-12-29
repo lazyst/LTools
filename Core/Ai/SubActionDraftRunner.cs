@@ -78,19 +78,40 @@ internal static class SubActionDraftRunner
             allowReturn: true, outputKeys: SubActionDraft.OutputKeys(def));
     }
 
-    /// <summary>把界面上的「变量名 → 值」写进声明为 input 的变量；未知键直接报错。</summary>
+    /// <summary>把界面上的「变量名 → 值」写进声明为 input 的变量；未知键与缺失的必填项都直接报错。</summary>
     public static void ValidateInputs(SubActionDef def, IReadOnlyDictionary<string, Value>? inputs)
     {
-        if (inputs == null || inputs.Count == 0) return;
+        if (inputs != null && inputs.Count > 0)
+        {
+            var declared = new HashSet<string>(
+                SubActionDraft.InputKeys(def), StringComparer.OrdinalIgnoreCase);
+            var unknown = inputs.Keys
+                .Where(key => !declared.Contains(key))
+                .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (unknown.Count > 0)
+                throw new ActionException("子动作没有这些输入：" + string.Join("、", unknown));
+        }
 
-        var declared = new HashSet<string>(
-            SubActionDraft.InputKeys(def), StringComparer.OrdinalIgnoreCase);
-        var unknown = inputs.Keys
-            .Where(key => !declared.Contains(key))
-            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (unknown.Count > 0)
-            throw new ActionException("子动作没有这些输入：" + string.Join("、", unknown));
+        // 与 ActionEngine.RunSubAction 同一条必填口径：试跑也得拦下缺的必填输入。
+        var missing = new List<string>();
+        foreach (VariableDef variable in def.Variables)
+        {
+            if (variable.Direction != VariableDirection.input) continue;
+            string key = variable.Key?.Trim() ?? "";
+            if (key.Length == 0) continue;
+
+            Value? value = null;
+            bool provided = inputs != null && inputs.TryGetValue(key, out value);
+            if (SubActionParams.IsMissingAtRuntime(variable, provided, provided ? value : null))
+                missing.Add(key);
+        }
+
+        if (missing.Count > 0)
+        {
+            string label = string.IsNullOrWhiteSpace(def.Name) ? def.Id : def.Name;
+            throw new ActionException($"子动作「{label}」缺少必填参数：{string.Join("、", missing)}");
+        }
     }
 
     /// <summary>只接受顶层 <c>/steps/N</c>；嵌套路径会让前面的控制流被跳过，等于什么都没跑。</summary>

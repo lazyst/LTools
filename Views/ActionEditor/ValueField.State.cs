@@ -32,6 +32,8 @@ public partial class ValueField
             value ??= StepArg.FromText("");
             _boundVariable = null;
             _listLiteral = null;
+            _displayChoice = false;
+            _displayLiteral = "";
 
             switch (value.Kind)
             {
@@ -50,6 +52,7 @@ public partial class ValueField
                     break;
             }
 
+            RefreshChoiceDisplay();
             UpdatePanels();
         }
         finally { _loading = false; }
@@ -85,6 +88,9 @@ public partial class ValueField
     {
         if (_loading) return;
 
+        // 用户改了输入框（含框内清除 ×）：不再显示候选项名称，按当前文本走原值。
+        _displayChoice = false;
+        _displayLiteral = "";
         ClearBrowserPickNote();
 
         // 手动改过文本就不再是「整串一个变量」：${a}${b} 这种模板仍按文本存。
@@ -111,6 +117,8 @@ public partial class ValueField
 
     private void InsertVariable(string name)
     {
+        _displayChoice = false;
+        _displayLiteral = "";
         if (VariableNameMode)
         {
             SetCurrentText(name, name.Length);
@@ -167,8 +175,59 @@ public partial class ValueField
     {
         _boundVariable = null;
         _listLiteral = null;
+        _displayChoice = false;
+        _displayLiteral = "";
         SetCurrentText("");
         UpdatePanels();
         Changed?.Invoke();
+    }
+
+    // ============ 候选项名称显示 ============
+
+    /// <summary>输入框里现在代表存的值的原文（显示候选项名称时是记下的原始值）。</summary>
+    private string StoredText => _displayChoice ? _displayLiteral : CurrentText;
+
+    /// <summary>当前原文能对上候选项时，把输入框换成候选项名称显示（值仍按原文存）。</summary>
+    private void RefreshChoiceDisplay()
+    {
+        if (!ShowChoiceLabel || _boundVariable != null || _multiline) return;
+        string raw = CurrentText;
+        if (raw.Trim().Length == 0 || raw.Contains("${", StringComparison.Ordinal)) return;
+
+        StepChoice? match = FindChoice(raw.Trim());
+        if (match == null) return;
+
+        _displayChoice = true;
+        _displayLiteral = raw;
+        bool previous = _loading;
+        _loading = true;
+        try
+        {
+            Box.Text = match.Label;
+            Box.CaretIndex = 0;
+        }
+        finally { _loading = previous; }
+    }
+
+    /// <summary>点进输入框准备改 / 粘贴时，切回真正存进步骤的原文。</summary>
+    private void BeginChoiceEdit()
+    {
+        if (!_displayChoice) return;
+        string raw = _displayLiteral;
+        _displayChoice = false;
+        _displayLiteral = "";
+        bool previous = _loading;
+        _loading = true;
+        try { SetCurrentText(raw, raw.Length); }
+        finally { _loading = previous; }
+        UpdatePanels();
+    }
+
+    /// <summary>离开输入框：原文对上候选项时换回名称显示。</summary>
+    private void EndChoiceEdit()
+    {
+        if (!ShowChoiceLabel) return;
+        RefreshChoiceDisplay();
+        UpdatePanels();
     }
 }

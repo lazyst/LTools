@@ -141,6 +141,7 @@ internal static class ActionSchema
             ["description"] = new JsonObject { ["type"] = "string" },
             ["options"] = new JsonObject { ["type"] = "string" },
             ["multiLine"] = new JsonObject { ["type"] = "boolean" },
+            ["required"] = new JsonObject { ["type"] = "boolean" },
         },
     };
 

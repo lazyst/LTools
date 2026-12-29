@@ -29,51 +29,77 @@ public partial class ValueField
         StatusText.ClearValue(TextBlock.ForegroundProperty);
         UpdateSpecialChip();
 
+        string description = _spec?.Description?.Trim() ?? "";
+        bool descriptionInStatus = false;
+
         if (_missing)
         {
             StatusText.Text = "必填：这一项还没填";
             StatusText.Foreground = (Brush)FindResource("DangerBrush");
-            return;
         }
-
         // 刚拾取过：先报匹配数（匹配大于 1 是提醒，不是错误）。
-        if (_browserPickNote.Length > 0)
+        else if (_browserPickNote.Length > 0)
         {
             StatusText.Text = _browserPickNote;
             StatusText.Foreground = (Brush)FindResource(_browserPickWarn ? "WarningBrush" : "SuccessBrush");
-            return;
         }
-
-        string hint = _spec == null ? "" : InputHint.Of(_spec);
-        StatusText.ToolTip = hint.Length > 0 ? hint : null;
-
-        if (_boundVariable != null)
+        else
         {
-            var info = VariableInfos().FirstOrDefault(v =>
-                string.Equals(v.Name, _boundVariable, StringComparison.OrdinalIgnoreCase));
-            string type = info == null ? "" : "（" + ValueKindText.Of(info.Kind) + "）";
-            string from = string.IsNullOrWhiteSpace(info?.Origin) ? "" : " · " + info!.Origin;
-            StatusText.Text = $"来自变量 {_boundVariable}{type}{from}";
-            return;
+            string hint = _spec == null ? "" : InputHint.Of(_spec);
+            StatusText.ToolTip = hint.Length > 0 ? hint : null;
+
+            if (_boundVariable != null)
+            {
+                var info = VariableInfos().FirstOrDefault(v =>
+                    string.Equals(v.Name, _boundVariable, StringComparison.OrdinalIgnoreCase));
+                string type = info == null ? "" : "（" + ValueKindText.Of(info.Kind) + "）";
+                string from = string.IsNullOrWhiteSpace(info?.Origin) ? "" : " · " + info!.Origin;
+                StatusText.Text = $"来自变量 {_boundVariable}{type}{from}";
+            }
+            else
+            {
+                // 文本里正好写了某个变量名（没加 ${}）：运行时会被当成字面量，「如果」就永远成立。
+                // 变量名输入框（flow.set 的变量名）里本来就该是裸名字，跳过。
+                string literal = StoredText.Trim();
+                if (!VariableNameMode && literal.Length > 0
+                    && !literal.Contains("${", StringComparison.Ordinal)
+                    && VariableInfos().Any(v =>
+                        string.Equals(v.Name, literal, StringComparison.OrdinalIgnoreCase)))
+                {
+                    StatusText.Text = $"这里写的是文本「{literal}」；要取值请写成 ${{{literal}}}";
+                    StatusText.Foreground = (Brush)FindResource("DangerBrush");
+                }
+                else if (ShowChoiceLabel && literal.Length > 0
+                         && !literal.Contains("${", StringComparison.Ordinal))
+                {
+                    // 名称已经显示在输入框里：状态行给 Id 与来源；找不到时明确说找不到。
+                    StepChoice? match = FindChoice(literal);
+                    if (match != null)
+                    {
+                        string group = string.IsNullOrWhiteSpace(match.Group) ? "" : " · " + match.Group;
+                        StatusText.Text = "Id：" + literal + group;
+                    }
+                    else
+                    {
+                        StatusText.Text = $"找不到{ChoiceNoun}「{literal}」";
+                        StatusText.Foreground = (Brush)FindResource("DangerBrush");
+                    }
+                }
+                else
+                {
+                    string selected = ChoiceLabelOf(literal);
+                    StatusText.Text = selected.Length == 0
+                        ? hint
+                        : hint.Length == 0 ? selected : selected + " · " + hint;
+                    descriptionInStatus = description.Length > 0 && string.Equals(hint, description, StringComparison.Ordinal);
+                }
+            }
         }
 
-        // 文本里正好写了某个变量名（没加 ${}）：运行时会被当成字面量，「如果」就永远成立。
-        // 变量名输入框（flow.set 的变量名）里本来就该是裸名字，跳过。
-        string literal = CurrentText.Trim();
-        if (!VariableNameMode && literal.Length > 0
-            && !literal.Contains("${", StringComparison.Ordinal)
-            && VariableInfos().Any(v =>
-                string.Equals(v.Name, literal, StringComparison.OrdinalIgnoreCase)))
-        {
-            StatusText.Text = $"这里写的是文本「{literal}」；要取值请写成 ${{{literal}}}";
-            StatusText.Foreground = (Brush)FindResource("DangerBrush");
-            return;
-        }
-
-        string selected = ChoiceLabelOf(literal);
-        StatusText.Text = selected.Length == 0
-            ? hint
-            : hint.Length == 0 ? selected : selected + " · " + hint;
+        // 说明始终显示在输入框下方：状态行被别的提示占用时另起一行，不挤掉绑定 / 必填提示。
+        string note = description.Length > 0 && !descriptionInStatus ? description : "";
+        DescText.Text = note;
+        DescText.Visibility = note.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -85,7 +111,7 @@ public partial class ValueField
         SpecialValue? special = null;
         if (!_missing && _boundVariable == null && _spec?.SpecialValues is { Count: > 0 } values)
             special = values.FirstOrDefault(v =>
-                string.Equals(v.Value, CurrentText, StringComparison.Ordinal));
+                string.Equals(v.Value, StoredText, StringComparison.Ordinal));
 
         if (special == null)
         {
@@ -105,18 +131,24 @@ public partial class ValueField
     /// </summary>
     private string ChoiceLabelOf(string literal)
     {
+        StepChoice? match = FindChoice(literal);
+        return match == null ? "" : "已选「" + match.Label + "」";
+    }
+
+    /// <summary>按原始值找候选项（按键 / 子动作库）；候选源取不到时按没匹配处理。</summary>
+    private StepChoice? FindChoice(string literal)
+    {
         if (literal.Length == 0 || ChoiceSource == null || !Pickers.HasFlag(PickerKind.choices))
-            return "";
+            return null;
 
         try
         {
-            var match = ChoiceSource().FirstOrDefault(c =>
+            return ChoiceSource().FirstOrDefault(c =>
                 string.Equals(c.Value, literal, StringComparison.OrdinalIgnoreCase));
-            return match == null ? "" : "已选「" + match.Label + "」";
         }
         catch
         {
-            return "";
+            return null;
         }
     }
 

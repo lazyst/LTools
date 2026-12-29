@@ -27,9 +27,10 @@ internal static partial class AiToolHandlers
             {
                 ["key"] = v.Key,
                 ["type"] = v.Type.ToString(),
-                ["required"] = IsEmptyValue(v.Seed()),
+                ["required"] = v.Required,
                 ["default"] = v.Seed(),
-                ["description"] = v.Label,
+                ["label"] = v.Label,
+                ["description"] = v.Description,
             })
             .ToList(),
         ["outputs"] = def.Variables
@@ -41,14 +42,6 @@ internal static partial class AiToolHandlers
                 ["description"] = v.Label,
             })
             .ToList(),
-    };
-
-    private static bool IsEmptyValue(Value value) => value.Kind switch
-    {
-        ValueKind.text => value.AsText().Length == 0,
-        ValueKind.list => value.Items.Count == 0,
-        ValueKind.@object => value.Members.Count == 0,
-        _ => false,
     };
 
     /// <summary>

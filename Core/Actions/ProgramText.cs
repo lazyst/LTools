@@ -154,6 +154,7 @@ public static class ProgramText
                 sb.Append(" @description=").Append(Quote(variable.Description));
             if (!string.IsNullOrEmpty(variable.Options)) sb.Append(" @options=").Append(Quote(variable.Options));
             if (variable.MultiLine) sb.Append(" @multiLine");
+            if (variable.Required) sb.Append(" @required");
             sb.Append('\n');
         }
     }
@@ -621,8 +622,9 @@ public static class ProgramText
                 case "description": def.Description = Text(raw ?? "\"\""); break;
                 case "options": def.Options = Text(raw ?? "\"\""); break;
                 case "multiline": def.MultiLine = raw == null || Flag(raw); break;
+                case "required": def.Required = raw == null || Flag(raw); break;
                 default:
-                    error = $"不认识的变量属性 @{name}（只有 direction / label / description / options / multiLine）";
+                    error = $"不认识的变量属性 @{name}（只有 direction / label / description / options / multiLine / required）";
                     return false;
             }
         }

@@ -34,6 +34,10 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "列表 / 对象穿过子动作与 sub.run 仍是列表", ListValuesSurvive));
         cases.Add(new("subactions", "output 没被赋值：运行成功，按运行去重记警告", UnassignedOutputWarnsOnce));
         cases.Add(new("subactions", "校验：有脚本步骤时不报「输出没赋值」", ScriptOutputNotWarned));
+        cases.Add(new("subactions", "参数：必填 / 说明 JSON 往返、缺省与文本读写", ParamMetadata));
+        cases.Add(new("subactions", "参数：动态规格带必填与说明，未写说明用类型提示", DynamicSpecs));
+        cases.Add(new("subactions", "校验：必填参数缺失 / 空串 / 变量引用", RequiredValidation));
+        cases.Add(new("subactions", "运行：必填缺失或空串失败，默认值与变量引用放行", RequiredRuntime));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -965,6 +969,307 @@ internal static class SubActionSuite
             try { SubActionStore.Delete("g1"); } catch { /* 已删 */ }
         }
     });
+    private static void ParamMetadata() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        // 缺省（JSON 不写 required / description）：自然默认非必填、无说明。
+        var plain = SubActionStore.Deserialize("""
+            {"id":"g1","name":"简单定义","variables":[{"key":"host","type":"text","direction":"input"}],"steps":[]}
+            """);
+        Check.False(plain.Variables[0].Required, "没写 required 默认非必填");
+        Check.Equal("", plain.Variables[0].Description, "没写 description 默认空");
+
+        var def = new SubActionDef { Id = "g2", Name = "发信" };
+        def.Variables.Add(new VariableDef
+        {
+            Key = "服务器", Type = ValueKind.text, Direction = VariableDirection.input,
+            Required = true, Description = "SMTP 服务器地址",
+        });
+        def.Variables.Add(new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Default = Value.FromNumber(465),
+        });
+
+        SubActionStore.Save(def, createNew: true);
+        SubActionDef loaded = SubActionStore.Load("g2")!;
+        Check.True(loaded.Variables[0].Required, "必填写盘后读回");
+        Check.Equal("SMTP 服务器地址", loaded.Variables[0].Description, "说明写盘后读回");
+        Check.False(loaded.Variables[1].Required, "未声明必填读回仍是非必填");
+        Check.Equal("", loaded.Variables[1].Description, "未写说明读回空");
+
+        SubActionDef clone = loaded.Clone();
+        Check.True(clone.Variables[0].Required, "克隆保留必填");
+        Check.Equal("SMTP 服务器地址", clone.Variables[0].Description, "克隆保留说明");
+
+        // 文本 DSL（MCP / 草稿）也认 @required 与已有的 @description。
+        var program = new ActionProgram { Name = "文本" };
+        program.Variables.Add(new VariableDef
+        {
+            Key = "服务器", Type = ValueKind.text, Direction = VariableDirection.input,
+            Required = true, Description = "SMTP 服务器地址",
+        });
+        program.Variables.Add(new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Default = Value.FromNumber(465),
+        });
+        string text = ProgramText.Write(program);
+        Check.Contains(text, "@required", "DSL 写出必填");
+        Check.Contains(text, "@description=\"SMTP 服务器地址\"", "DSL 写出说明");
+        Check.True(ProgramText.TryParse(text, out ActionProgram back, out string? error),
+            "DSL 应能读回：" + error);
+        Check.True(back.Variables[0].Required, "DSL 读回必填");
+        Check.Equal("SMTP 服务器地址", back.Variables[0].Description, "DSL 读回说明");
+        Check.False(back.Variables[1].Required, "DSL 未写必填仍为 false");
+    });
+
+    private static void DynamicSpecs()
+    {
+        var def = new SubActionDef { Id = "s1", Name = "发信" };
+        var host = new VariableDef
+        {
+            Key = "服务器", Type = ValueKind.text, Direction = VariableDirection.input,
+            Required = true, Description = "  SMTP 服务器地址  ",
+        };
+        var port = new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Default = Value.FromNumber(465),
+        };
+        var blankDesc = new VariableDef
+        {
+            Key = "安全方式", Type = ValueKind.text, Direction = VariableDirection.input,
+            Description = "   ",
+        };
+        def.Variables.Add(host);
+        def.Variables.Add(port);
+        def.Variables.Add(blankDesc);
+        def.Variables.Add(new VariableDef { Key = "内部", Type = ValueKind.text, Direction = VariableDirection.local });
+        def.Variables.Add(new VariableDef { Key = "结果", Type = ValueKind.text, Direction = VariableDirection.output });
+
+        IReadOnlyList<VariableDef> inputs = SubActionParams.InputsOf(def);
+        Check.Equal(3, inputs.Count, "只列输入变量");
+        Check.Equal("服务器", inputs[0].Key, "保持声明顺序");
+
+        InputSpec hostSpec = SubActionParams.SpecFor(host);
+        Check.Equal("服务器（文本）", hostSpec.Label, "动态标签带类型");
+        Check.True(hostSpec.Required, "动态规格带必填");
+        Check.Equal("SMTP 服务器地址", hostSpec.Description, "说明去掉首尾空白");
+        Check.Equal("SMTP 服务器地址", InputHint.Of(hostSpec), "写了说明就显示说明");
+
+        InputSpec portSpec = SubActionParams.SpecFor(port);
+        Check.False(portSpec.Required, "非必填不带标记");
+        Check.True(portSpec.Description == null, "未写说明时规格不带说明");
+        Check.Equal("数字；可用 ${变量}", InputHint.Of(portSpec), "未写说明仍显示类型提示");
+
+        InputSpec blankSpec = SubActionParams.SpecFor(blankDesc);
+        Check.True(blankSpec.Description == null, "纯空白说明按没写处理");
+        Check.Equal("文本；可用 ${变量} 引用变量", InputHint.Of(blankSpec), "空白说明不显示额外文字");
+
+        // 判空口径：空串 / 空列表算空；0 与 false 不算空；变量引用视为已填。
+        Check.True(SubActionParams.IsEmptyValue(Value.FromText("")), "空文本算空");
+        Check.False(SubActionParams.IsEmptyValue(Value.FromNumber(0)), "数字 0 不算空");
+        Check.False(SubActionParams.IsEmptyValue(Value.FromBool(false)), "false 不算空");
+        Check.True(SubActionParams.IsEmptyValue(Value.FromList()), "空列表算空");
+        Check.False(SubActionParams.IsEmptyArg(StepArg.FromVar("x")), "变量引用视为已填");
+        Check.False(SubActionParams.IsMissingInEditor(host, StepArg.FromText("${x}")), "模板视为已填");
+
+        Check.True(SubActionParams.IsMissingInEditor(host, StepArg.FromText("")), "必填空着要标缺失");
+        var withDefault = new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Required = true, Default = Value.FromNumber(465),
+        };
+        Check.False(SubActionParams.IsMissingInEditor(withDefault, StepArg.FromText("")),
+            "有非空默认值时留空不算缺失");
+        Check.True(SubActionParams.IsMissingAtRuntime(withDefault, provided: false, value: null) == false,
+            "运行期省略但有默认值不算缺失");
+        Check.True(SubActionParams.IsMissingAtRuntime(withDefault, provided: true, value: Value.FromText("")),
+            "运行期显式传空串覆盖默认值仍算缺失");
+        var requiredNumber = new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Required = true,
+        };
+        Check.True(SubActionParams.IsMissingAtRuntime(requiredNumber, provided: false, value: null),
+            "必填数字没默认值、没传值算缺失（不拿 0 兜底）");
+        Check.False(SubActionParams.IsMissingAtRuntime(requiredNumber, provided: true, value: Value.FromNumber(0)),
+            "必填数字显式传 0 算已填");
+    }
+
+    private static void RequiredValidation()
+    {
+        var def = new SubActionDef { Id = "send", Name = "发信" };
+        def.Variables.Add(new VariableDef
+        {
+            Key = "服务器", Type = ValueKind.text, Direction = VariableDirection.input, Required = true,
+        });
+        def.Variables.Add(new VariableDef
+        {
+            Key = "端口", Type = ValueKind.number, Direction = VariableDirection.input,
+            Required = true, Default = Value.FromNumber(465),
+        });
+        def.Variables.Add(new VariableDef
+        {
+            Key = "备注", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        def.Steps.Add(Step.Of("flow.return"));
+
+        ActionValidationResult Validate(Step call)
+        {
+            var program = new ActionProgram { Id = "a1", Name = "调用方" };
+            program.Variables.Add(new VariableDef { Key = "host", Type = ValueKind.text });
+            program.SubActions.Add(def);
+            program.Steps.Add(call);
+            return ActionValidator.Validate(program);
+        }
+
+        bool HasMsg(ActionValidationResult r, string part, IssueSeverity severity =
+            IssueSeverity.error) =>
+            r.Issues.Any(i => i.Severity == severity && i.Message.Contains(part, StringComparison.Ordinal));
+
+        ActionValidationResult missing = Validate(Step.Of("sub.run").WithText("subAction", "send"));
+        Check.True(HasMsg(missing, "缺少必填参数「服务器」"), "没传必填输入报 error");
+        Check.False(missing.Issues.Any(i => i.Message.Contains("端口", StringComparison.Ordinal)
+                                             && i.Message.Contains("必填", StringComparison.Ordinal)),
+            "有非空默认值的必填输入不报缺失");
+        Check.False(missing.Issues.Any(i => i.Message.Contains("备注", StringComparison.Ordinal)
+                                             && i.Severity == IssueSeverity.error),
+            "非必填输入缺失不报 error");
+
+        ActionValidationResult empty = Validate(Step.Of("sub.run").WithText("subAction", "send")
+            .WithText("服务器", ""));
+        Check.True(HasMsg(empty, "必填参数「服务器」还是空的"), "显式空串报 error");
+
+        ActionValidationResult template = Validate(Step.Of("sub.run").WithText("subAction", "send")
+            .WithText("服务器", "${host}"));
+        Check.False(template.Issues.Any(i => i.Message.Contains("必填", StringComparison.Ordinal)),
+            "${变量} 模板视为已填写");
+
+        ActionValidationResult variable = Validate(Step.Of("sub.run").WithText("subAction", "send")
+            .WithVar("服务器", "host"));
+        Check.False(variable.Issues.Any(i => i.Message.Contains("必填", StringComparison.Ordinal)),
+            "变量引用视为已填写");
+
+        ActionValidationResult filled = Validate(Step.Of("sub.run").WithText("subAction", "send")
+            .WithText("服务器", "smtp.qq.com"));
+        Check.False(filled.Issues.Any(i => i.Message.Contains("必填", StringComparison.Ordinal)),
+            "填了值不报必填问题");
+
+        // 必填但显式传空串：即使有默认值也报错（空串覆盖默认值）。
+        ActionValidationResult emptyWithDefault = Validate(Step.Of("sub.run").WithText("subAction", "send")
+            .WithText("服务器", "x").WithText("端口", ""));
+        Check.True(HasMsg(emptyWithDefault, "必填参数「端口」还是空的"),
+            "有默认值的必填参数显式空串仍报错");
+    }
+
+    private static void RequiredRuntime()
+    {
+        ActionRunResult RunCall(SubActionDef def, Action<Step>? fill, out ActionProgram program)
+        {
+            program = new ActionProgram { Id = "a1", Name = "调用方" };
+            program.Variables.Add(new VariableDef { Key = "got", Type = ValueKind.text });
+            program.Variables.Add(new VariableDef
+            {
+                Key = "name", Type = ValueKind.text, Default = Value.FromText("变量值"),
+            });
+            program.SubActions.Add(def);
+            Step call = Step.Of("sub.run").WithText("subAction", def.Id).Output("got", "got");
+            fill?.Invoke(call);
+            program.Steps.Add(call);
+            return new ActionEngine().Run(program);
+        }
+
+        var mandatory = new SubActionDef { Id = "send", Name = "发信" };
+        mandatory.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input, Required = true,
+        });
+        mandatory.Variables.Add(new VariableDef
+        {
+            Key = "got", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        mandatory.Steps.Add(Step.Of("flow.set").WithText("name", "got").WithText("value", "给 ${who}"));
+        mandatory.Steps.Add(Step.Of("flow.return"));
+
+        ActionRunResult missing = RunCall(mandatory, null, out _);
+        Check.False(missing.Ok, "缺必填参数应失败");
+        Check.Contains(missing.Error ?? "", "缺少必填参数", "错误说明缺必填");
+        Check.Contains(missing.Error ?? "", "who", "错误点名缺哪个参数");
+
+        ActionRunResult empty = RunCall(mandatory, call => call.In["who"] = StepArg.FromText(""), out _);
+        Check.False(empty.Ok, "显式空串应失败");
+        Check.Contains(empty.Error ?? "", "who", "空串错误点名参数");
+
+        ActionRunResult template = RunCall(mandatory, call =>
+        {
+            call.In["who"] = StepArg.FromText("${name}");
+        }, out _);
+        Check.True(template.Ok, "${变量} 模板能提供值并放行：" + template.Error);
+        Check.Equal("给 变量值", TextOf(template, "got"), "模板求值结果传给子动作");
+
+        ActionRunResult fromVar = RunCall(mandatory, call =>
+        {
+            call.In["who"] = StepArg.FromVar("name");
+        }, out _);
+        Check.True(fromVar.Ok, "变量引用能提供值并放行：" + fromVar.Error);
+        Check.Equal("给 变量值", TextOf(fromVar, "got"), "变量引用求值结果传给子动作");
+
+        var withDefault = new SubActionDef { Id = "send2", Name = "带默认" };
+        withDefault.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+            Required = true, Default = Value.FromText("兜底"),
+        });
+        withDefault.Variables.Add(new VariableDef
+        {
+            Key = "got", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        withDefault.Steps.Add(Step.Of("flow.set").WithText("name", "got").WithText("value", "${who}"));
+        withDefault.Steps.Add(Step.Of("flow.return"));
+
+        ActionRunResult defaulted = RunCall(withDefault, null, out _);
+        Check.True(defaulted.Ok, "省略但有非空默认值应成功：" + defaulted.Error);
+        Check.Equal("兜底", TextOf(defaulted, "got"), "默认值生效");
+
+        ActionRunResult defaultOverridden = RunCall(withDefault,
+            call => call.In["who"] = StepArg.FromText(""), out _);
+        Check.False(defaultOverridden.Ok, "显式空串覆盖默认值仍算缺失");
+
+        var requiredNumber = new SubActionDef { Id = "port", Name = "必填数字" };
+        requiredNumber.Variables.Add(new VariableDef
+        {
+            Key = "port", Type = ValueKind.number, Direction = VariableDirection.input, Required = true,
+        });
+        requiredNumber.Steps.Add(Step.Of("flow.return"));
+        ActionRunResult numberMissing = RunCall(requiredNumber, null, out _);
+        Check.False(numberMissing.Ok, "必填数字没默认值、没传值应失败（不拿 0 兜底）");
+        Check.Contains(numberMissing.Error ?? "", "port", "错误点名数字参数");
+        ActionRunResult numberZero = RunCall(requiredNumber,
+            call => call.In["port"] = StepArg.FromNumber(0), out _);
+        Check.True(numberZero.Ok, "必填数字显式传 0 应成功：" + numberZero.Error);
+
+        // AI 子动作试跑（草稿 / MCP）走 ValidateInputs，也必须拦下缺失的必填输入。
+        ActionException noInputs = Check.Throws<ActionException>(
+            () => SubActionDraftRunner.ValidateInputs(mandatory, null), "试跑缺必填参数应报错");
+        Check.Contains(noInputs.Message, "缺少必填参数", "试跑错误说明缺必填");
+        Check.Contains(noInputs.Message, "who", "试跑错误点名缺哪个参数");
+        bool inputsOk = true;
+        try
+        {
+            SubActionDraftRunner.ValidateInputs(withDefault, null);
+            SubActionDraftRunner.ValidateInputs(mandatory,
+                new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase) { ["who"] = Value.FromText("x") });
+        }
+        catch (ActionException)
+        {
+            inputsOk = false;
+        }
+        Check.True(inputsOk, "试跑默认值兜底与显式传值放行");
+    }
+
     private static void InTemp(Action<string> body)
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-subaction-" + IdFactory.ShortId(4));

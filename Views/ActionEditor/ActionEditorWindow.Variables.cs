@@ -66,7 +66,8 @@ public partial class ActionEditorWindow
             _variables.Clear();
 
             foreach (var def in _program.Variables)
-                AddVariableRow(def.Key, def.Type, def.Default, def.Direction);
+                AddVariableRow(def.Key, def.Type, def.Default, def.Direction,
+                    required: def.Required, description: def.Description);
         }
         finally
         {
@@ -145,7 +146,9 @@ public partial class ActionEditorWindow
             row.Default.Text ?? "",
             row.Origin,
             row.AutoType,
-            row.LastName)).ToList();
+            row.LastName,
+            row.Required?.IsChecked == true,
+            row.Description?.Text ?? "")).ToList();
 
     /// <summary>按撤销快照重建变量表（整表替换，连同「谁写进来的」小字一起回去）。</summary>
     private void RestoreVariables(List<VariableDraft> drafts)
@@ -159,7 +162,7 @@ public partial class ActionEditorWindow
             foreach (VariableDraft draft in drafts)
             {
                 VariableRowUi row = AddVariableRow(draft.Name, draft.Kind, null, draft.Direction,
-                    draft.Origin, draft.AutoType);
+                    draft.Origin, draft.AutoType, draft.Required, draft.Description);
 
                 // 默认值写回原文：列表 / 对象是多行文本，重新解析再格式化会把用户写的形状改掉。
                 row.Default.Text = draft.Default;
@@ -176,15 +179,16 @@ public partial class ActionEditorWindow
 
     private VariableRowUi AddVariableRow(string key, ValueKind kind, Value? defaultValue,
         VariableDirection direction = VariableDirection.local,
-        string origin = "", bool autoType = false)
+        string origin = "", bool autoType = false, bool required = false, string description = "")
     {
         var row = new VariableRowUi();
 
-        // 两行卡片：名称独占第一行（宽度随面板走，长变量名不截断），
-        // 类型 / 方向 / 默认值在第二行，来源小字在第三行。
+        // 多行卡片：名称独占第一行（宽度随面板走，长变量名不截断），
+        // 类型 / 方向 / 默认值在第二行；子动作输入多一行「必填 + 说明」；来源小字在最后一行。
         var card = new Grid { Margin = new Thickness(0, 0, 0, 6) };
         card.ColumnDefinitions.Add(new ColumnDefinition());
         card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -284,6 +288,41 @@ public partial class ActionEditorWindow
         Grid.SetColumnSpan(meta, 2);
         card.Children.Add(meta);
 
+        // 子动作输入参数：能否必填 + 说明（可选）；只在方向 = 输入时显示这一行。
+        if (_isSubAction)
+        {
+            var paramRow = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            paramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            paramRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            row.Required = new CheckBox
+            {
+                Content = "必填",
+                MinHeight = 24,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+                IsChecked = required,
+                ToolTip = "勾选后调用这个子动作时必须填；调用值为空时校验报错、运行前拦下。",
+            };
+            row.Description = new TextBox
+            {
+                MinHeight = 26,
+                FontSize = (double)FindResource("FontSizeHint"),
+                VerticalAlignment = VerticalAlignment.Top,
+                Text = description ?? "",
+                ToolTip = "写在调用步骤的参数下方；留空则不显示说明。",
+            };
+            TextBoxPlaceholder.SetText(row.Description, "说明（可选）");
+
+            paramRow.Children.Add(row.Required);
+            Grid.SetColumn(row.Description, 1);
+            paramRow.Children.Add(row.Description);
+            Grid.SetRow(paramRow, 2);
+            Grid.SetColumnSpan(paramRow, 2);
+            card.Children.Add(paramRow);
+            row.ParamRow = paramRow;
+        }
+
         // 每一种编辑器都要「方向」：子动作是 输入 / 本地 / 输出，动作只有 输入 / 本地
         // （输入 = 运行前问你，见 Features/ActionParams）。
         row.Direction = new ComboBox
@@ -304,6 +343,17 @@ public partial class ActionEditorWindow
             .FirstOrDefault(d => d.Direction == direction);
         Grid.SetColumn(row.Direction, 1);
         meta.Children.Add(row.Direction);
+
+        if (_isSubAction && row.ParamRow != null)
+        {
+            void SyncParamRow()
+            {
+                bool input = (row.Direction.SelectedItem as DirectionChoice)?.Direction == VariableDirection.input;
+                row.ParamRow.Visibility = input ? Visibility.Visible : Visibility.Collapsed;
+            }
+            row.Direction.SelectionChanged += (_, _) => SyncParamRow();
+            SyncParamRow();
+        }
 
         // 脚本动作的参数以源码为准：输入变量是 Main 签名的镜像，改这里会被下次同步覆盖。
         if (IsScriptOnly(_program) && direction == VariableDirection.input)
@@ -329,7 +379,7 @@ public partial class ActionEditorWindow
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 3, 0, 0),
         };
-        Grid.SetRow(row.OriginText, 2);
+        Grid.SetRow(row.OriginText, _isSubAction ? 3 : 2);
         Grid.SetColumnSpan(row.OriginText, 2);
         card.Children.Add(row.OriginText);
 
@@ -899,19 +949,27 @@ public partial class ActionEditorWindow
             VariableDef? existing = _program.Variables
                 .FirstOrDefault(v => string.Equals((v.Key ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
 
+            VariableDirection direction = (row.Direction?.SelectedItem as DirectionChoice)?.Direction
+                ?? VariableDirection.local;
+            bool subActionInput = _isSubAction && direction == VariableDirection.input;
+
             list.Add(new VariableDef
             {
                 Key = key,
                 Type = kind,
                 Default = value,
-                Direction = (row.Direction?.SelectedItem as DirectionChoice)?.Direction
-                    ?? VariableDirection.local,
-                // 显示名 / 说明 / 选项 / 多行没有编辑框（AI 写的、脚本动作同步来的、文件里手写的有），
-                // 保存时别把它们抹掉。
+                Direction = direction,
+                // 动作变量的显示名 / 选项 / 多行没有编辑框（AI 写的、脚本动作同步来的、文件里手写的有），
+                // 保存时别把它们抹掉；子动作输入在这张表里编辑必填与说明。
                 Label = existing?.Label ?? "",
-                Description = existing?.Description ?? "",
+                Description = _isSubAction
+                    ? (row.Description?.Text ?? "").Trim()
+                    : existing?.Description ?? "",
                 Options = existing?.Options ?? "",
                 MultiLine = existing?.MultiLine ?? false,
+                Required = _isSubAction
+                    ? subActionInput && row.Required?.IsChecked == true
+                    : existing?.Required ?? false,
             });
         }
 

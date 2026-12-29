@@ -201,8 +201,8 @@ public partial class StepFormView
         // 现在子动作是文本框 + ▾，按值变没变来判断）。
         if (_step.Unit is "sub.run" or "run.start" && _spec.DynamicInputs)
         {
-            string id = DynamicTargetId();
-            if (!string.Equals(id, _dynamicSubAction, StringComparison.OrdinalIgnoreCase))
+            string key = DynamicKey();
+            if (!string.Equals(key, _dynamicSubAction, StringComparison.OrdinalIgnoreCase))
             {
                 DropUnknownDynamicArgs();
                 RebuildDynamic();
@@ -210,6 +210,7 @@ public partial class StepFormView
             }
         }
 
+        RefreshDynamicMissing();
         UpdateVisibility();
     }
 

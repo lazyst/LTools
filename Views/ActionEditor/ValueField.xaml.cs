@@ -48,6 +48,23 @@ public partial class ValueField : UserControl
     /// <summary>整串就是 <c>${名}</c> 时记下名字，保存时写成变量引用（保留 list / object 类型）。</summary>
     private string? _boundVariable;
 
+    /// <summary>
+    /// 候选型参数字段直接显示候选项名称：为 true 时输入框里是名称，
+    /// <see cref="_displayLiteral"/> 记着真正存进步骤的原始值（如子动作 Id）；
+    /// 聚焦编辑时切回原始值，失焦 / 重新加载时再换回名称。
+    /// </summary>
+    private bool _displayChoice;
+    private string _displayLiteral = "";
+
+    /// <summary>是否在输入框里直接显示候选项名称（不在字段里显示原始值）。</summary>
+    internal bool ShowChoiceLabel { get; set; }
+
+    /// <summary>找不到候选项时状态行里的名词（如「子动作」）。</summary>
+    internal string ChoiceNoun { get; set; } = "项";
+
+    /// <summary>输入框当前正显示候选项名称（打开表单自动聚焦时跳过它，别把名称切成原文）。</summary>
+    internal bool IsShowingChoiceLabel => _displayChoice;
+
     private readonly List<MenuRow> _rows = new();
     private MenuRow? _active;
 
@@ -75,6 +92,8 @@ public partial class ValueField : UserControl
     public ValueField()
     {
         InitializeComponent();
+        Box.GotKeyboardFocus += (_, _) => BeginChoiceEdit();
+        Box.LostKeyboardFocus += (_, _) => EndChoiceEdit();
         HotkeyCapture.Attach(KeyBox, OnKeyRecorded);
         KeyBox.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((_, e) =>
         {
@@ -129,6 +148,7 @@ public partial class ValueField : UserControl
         set
         {
             StatusRow.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            if (value) DescText.Visibility = Visibility.Collapsed;
             Box.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
             if (_editor != null)
                 _editor.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
@@ -172,7 +192,7 @@ public partial class ValueField : UserControl
     {
         get
         {
-            string text = CurrentText.Trim();
+            string text = StoredText.Trim();
 
             if (VariableNameMode)
             {
@@ -205,12 +225,15 @@ public partial class ValueField : UserControl
     /// <summary>字面量文本（选择器回填路径 / 坐标 / 颜色用）。</summary>
     public string LiteralText
     {
-        get => CurrentText;
+        get => StoredText;
         set
         {
             _boundVariable = null;
             _listLiteral = null;
+            _displayChoice = false;
+            _displayLiteral = "";
             SetCurrentText(value ?? "");
+            RefreshChoiceDisplay();
             UpdatePanels();
         }
     }

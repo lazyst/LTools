@@ -245,12 +245,10 @@ public partial class ActionEditorWindow : Window
             if (DrawerOpen) ApplyDrawerWidth();
             else ClampRightColumn();
         };
-        if (!_isSubAction)
-        {
-            VariablesHint.Text =
-                "步骤写出的变量（输出、设置变量）会自动登记在这里。方向选「输入」的变量会在运行前问你，" +
-                "填过的值会记住；「本地」直接用默认值。";
-        }
+        VariablesHint.Text = _isSubAction
+            ? "子动作的变量：输入 = 调用方传入（可标必填、写说明）；输出 = 运行完带回；本地 = 只在子动作里用。"
+            : "步骤写出的变量（输出、设置变量）会自动登记在这里。方向选「输入」的变量会在运行前问你，" +
+              "填过的值会记住；「本地」直接用默认值。";
 
         if (!string.IsNullOrWhiteSpace(title)) Title = title;
         _baseTitle = Title;
@@ -361,6 +359,11 @@ public partial class ActionEditorWindow : Window
         public TextBox Default = null!;
         public Grid Host = null!;
         public TextBlock OriginText = null!;
+
+        /// <summary>子动作输入参数的「必填」与「说明」控件（动作变量没有这两行）。</summary>
+        public Grid? ParamRow;
+        public CheckBox? Required;
+        public TextBox? Description;
 
         /// <summary>这个变量是谁写进来的（「第 2 步 · 截图（输出 file）」/「手动创建」）。</summary>
         public string Origin = "";
