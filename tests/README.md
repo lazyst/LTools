@@ -305,16 +305,20 @@ dotnet run --no-build window              # 脚本动作窗口：打开 / 检查
 先构建产品（`dotnet build -p:NoWin32Manifest=true`），冒烟会把 `LTools.ScriptHost.exe` 拷到自己的输出目录。
 需要管理员：普通权限用例要真的用 Explorer 令牌启动宿主；非管理员只跑 `script.dotnet` 的 inherit 分支。
 
-### `IndicatorSmoke`（运行指示器：没有运行时收起 / 恢复不留空条）
+### `IndicatorSmoke`（运行指示器：没有运行时收起 / 恢复不留空条 / 运行与回放的鼠标穿透 / 顶部运行提示总开关）
 
 ```powershell
 cd tests\IndicatorSmoke
-dotnet run                                # 14 条，约 2 秒
+dotnet run                                # 58 条，约 3 秒
 ```
 
 真开 `RecordingIndicatorWindow`：没有运行时 `HideAutomationForCapture()` 返回 false、`RestoreAutomation`
 是空操作（截图 Pro 的识别以前在这里恢复了一次，屏幕顶部就留一条**空指示条**）；有运行时（往注册表放
 一个假运行）显示在屏幕顶部、截图作用域收起 / 恢复成对、运行移除后自己收起、计时器不会把空窗口画回来。
+自动化态断言窗口真的带 `WS_EX_TRANSPARENT | WS_EX_LAYERED`（点击穿透），指针移到 ✕ 上临时摘掉穿透让按钮可点，
+标记宏回放期间即使指针压在按钮上也强制穿透，移出后恢复默认穿透。
+「显示顶部运行提示」开关在临时数据根写盘，经 `ConfigStore.ReloadRuntime("settings.json")` 热更新验证：
+关闭后自动化 / 录制 / 倒计时都隐藏并停掉定时器，打开后按当前状态恢复；关闭态新调用不显示也不开空窗。
 
 ### `TextWindowSmoke`（文本编辑器：默认不置顶 / 图钉 / 最小化不留小标题栏 / 第一次显示就在最前 / 真鼠标点底栏 / 编辑辅助）
 
@@ -536,17 +540,18 @@ dotnet run                                # 13 条，约 2 秒
 再验只读进程里 `ConfigStore.Save` / `PanelLibrary.Save` 被拒绝（返回 false、目录不变），
 最后拿一个**空数据根**调 `InitializeReadOnly`，断言它不会把默认面板凭空写出来。
 
-### `PanelDragSmoke`（面板拖放：占位不再一明一灭 + 钉住 = 工具盘 + 多级菜单回程 + 简单动作）
+### `PanelDragSmoke`（面板拖放：占位不再一明一灭 + 钉住 = 工具盘 + 多级菜单回程 + 简单动作 + 悬浮菜单文字）
 
 ```powershell
 cd tests\PanelDragSmoke
-dotnet run                                # 408 条，约 15 秒
+dotnet run                                # 414 条，约 15 秒
 ```
 
 真开一扇 `SuperPanelWindow`（临时数据根里 6 个动作塞进一个分组），用真鼠标把文件从源窗口拖到
 磁贴网格上，**停在网格上左右抖 40 次**，期间每 5ms 采样一次「虚线占位还挂在可视树里」：
 断言挂着比例 ≥ 95%（2026-11-25 那个 bug 是 50%，一次挂一次不挂，看起来就是一直闪）。
 再验松手能落成动作、拖走（不在面板上松手）不建动作且占位收掉。
+②d 再真做一遍「分组悬浮 → 取消分组悬浮 → 磁贴右键菜单」：打开菜单看到「取消悬浮」，关闭悬浮项后再打开菜单回到「悬浮此动作」，并断言悬浮库真实状态同步。
 
 为什么会闪：占位是 `IsHitTestVisible=false` 的，插到光标那一格时 `InputHitTest` 会穿过它落到
 块容器上；旧实现靠命中测试找网格 → 判不出来 → 每个 `DragOver` 把占位清掉再加回来。

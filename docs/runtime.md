@@ -173,8 +173,15 @@
 ## 6. 可见性
 
 - 指示器栈 `RecordingIndicatorWindow` 在注册表所在进程直接读 `RunningActions.Snapshot()`；
-  自动化态去掉 `WS_EX_TRANSPARENT` 才能点 ✕。**常驻运行不进这条栈**（否则会一直挂一条），
-  它只出现在运行列表与托盘计数里。
+  四种状态（录制 / 回放倒计时 / 自动化运行 / 宏回放）统一受 `AppConfig.ShowRunIndicator`（默认开）控制：
+  关掉后整条窗口不显示，录制 / 倒计时 / 自动化都不留窗口或定时器。设置页在宿主里写 `settings.json`，
+  沿用既有 `config.changed` → `ConfigStore.ReloadRuntime` → `ApplyRuntime` 链路调用
+  `RecordingIndicatorWindow.ApplySetting()` 立即隐藏 / 按当前状态恢复（**不要另加链路事件**）；
+  自动化态仍保留指针悬停按钮临时可点与宏回放强制穿透。
+  录制 / 倒计时与自动化态都默认带 `WS_EX_TRANSPARENT | WS_EX_LAYERED`（对鼠标命中透明，宏回放里的点击才不会被屏幕顶部这条吃掉）。
+  自动化态的 ✕ / 全部… 仍能用：指针真正停在可点按钮上时临时摘掉 `WS_EX_TRANSPARENT`（照全屏画布的工具条），
+  宏回放期间（`MacroPlayer.IsPlaying`）整窗强制穿透，指针移出后回到穿透。
+  **常驻运行不进这条栈**（否则会一直挂一条），它只出现在运行列表与托盘计数里。
 - `Views/RunningActionsWindow` 读 `RunCoordinator.SnapshotAll()`（普通 + 常驻），托盘提示
   （`TrayMenu.TooltipText`）把两边都算上；**不要加 `runs.list` / `runs.stop` 链路命令**。
   跨进程只有试运行（`run.program` / `run.stop` + 事件）。
@@ -259,8 +266,9 @@
 - 成功：按 `AppConfig.RunNotice`（默认只在失败时提示）；停止给 2 秒 info。
 - 编辑器试运行强制提示（成功 2.5 秒 / 失败 LongMs），便于就地验证。
 - 不要再退回 `TrayService.Notify` / `MouseTip`；不要再给内部提示传 0 时长。
-- 屏幕顶部的运行指示器由 `AppConfig.ShowRunIndicator`（默认开）控制；关掉后
-  `RecordingIndicatorWindow` 不再显示「自动化中…」，但运行列表 / 托盘 / 停止热键 / 结果提示都不变。
+- 屏幕顶部的运行提示窗由 `AppConfig.ShowRunIndicator`（默认开）控制；关掉后整条
+  `RecordingIndicatorWindow`（录制 / 回放倒计时 / 自动化运行 / 宏回放）都不显示，但运行列表 / 托盘 /
+  停止热键 / 结果提示 / 录制功能都不变。
 
 ## 11. 日志与历史
 

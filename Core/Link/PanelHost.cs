@@ -221,12 +221,7 @@ internal static class PanelHost
         ActionRegistry.All
             .Select(a => new ActionSummary(a.Id, a.Name, a.Icon ?? "", a.Program?.Steps.Count ?? 0))
             .ToList(),
-        FloatingLibrary.Items
-            .SelectMany(item => item.Members)
-            .Select(member => member.ActionId)
-            .Where(id => !string.IsNullOrEmpty(id))
-            .Distinct(StringComparer.Ordinal)
-            .ToList(),
+        FloatingStatePublisher.BuildSnapshot().ToList(),
         RunStatePublisher.BuildSnapshot().ToList());
 
     // ============ 写 ============

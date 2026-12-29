@@ -361,8 +361,9 @@ public sealed class AppConfig
     public RunNoticeMode RunNotice { get; set; } = RunNoticeMode.onFailure;
 
     /// <summary>
-    /// 运行普通动作时是否在屏幕顶部显示运行指示器（默认开）。关掉后仍可从托盘 / 运行列表查看和停止；
-    /// 只影响顶部那条自动收起的指示器，不影响失败提示与停止热键。
+    /// 是否在屏幕顶部显示运行提示窗（录制 / 回放倒计时 / 动作运行 / 宏回放，默认开）。
+    /// 关掉后整条 <c>RecordingIndicatorWindow</c> 都不显示，仍可从托盘 / 运行列表查看和停止；
+    /// 不影响失败提示与停止热键。
     /// </summary>
     public bool ShowRunIndicator { get; set; } = true;
 

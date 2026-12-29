@@ -72,10 +72,7 @@ public partial class SuperPanelWindow
         // 改的是动作的全局配置（与场景 / 分组无关），面板里不做排序 / 启停 / 删除。
         AppendEntryMenu(menu, id);
         menu.Items.Add(new Separator());
-        bool floating = IsFloating(id);
-        string label = !floating ? "悬浮此动作"
-            : _preview || FloatingManager.IsOnDesktop(id) ? "取消悬浮" : "显示悬浮";
-        AddMenuItem(menu, label, () => ToggleFloat(id), icon: "float");
+        AppendFloatToggleItem(menu, id, feature: false);
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref), icon: "remove");
         AddMenuItem(menu, "删除动作", () => DeleteAction(tref.ActionId), danger: true, icon: "delete");
@@ -161,15 +158,32 @@ public partial class SuperPanelWindow
         menu.Items.Add(new Separator());
 
         // 悬浮窗是提权进程里的窗口：宿主里改成 panel.op，状态从快照里那一份读。
-        {
-            bool floating = IsFloating(id);
-            string label = !floating ? "悬浮此功能"
-                : _preview || FloatingManager.IsOnDesktop(id) ? "取消悬浮" : "显示悬浮";
-            AddMenuItem(menu, label, () => ToggleFloat(id), icon: "float");
-            menu.Items.Add(new Separator());
-        }
+        AppendFloatToggleItem(menu, id, feature: true);
+        menu.Items.Add(new Separator());
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref), icon: "remove");
         return menu;
+    }
+
+    /// <summary>
+    /// 磁贴菜单的「悬浮此动作 / 悬浮此功能 / 取消悬浮 / 显示悬浮」：每次打开菜单都按当前状态重算文字，
+    /// 菜单建好之后悬浮状态变了（比如取消分组悬浮）也不会停在旧的「取消悬浮」。
+    /// </summary>
+    private void AppendFloatToggleItem(ContextMenu menu, string actionId, bool feature)
+    {
+        MenuItem item = MenuBuild.Item(FloatMenuLabel(actionId, feature),
+            () => InvokeAfterMenuClosed(menu, () => ToggleFloat(actionId)), "float");
+        item.Tag = "floatToggle";
+        menu.Items.Add(item);
+        menu.Opened += (_, _) => item.Header = FloatMenuLabel(actionId, feature);
+    }
+
+    private string FloatMenuLabel(string actionId, bool feature)
+    {
+        bool floating = IsFloating(actionId);
+        bool onDesktop = _preview || FloatingManager.IsOnDesktop(actionId);
+        return feature
+            ? FloatingMenuText.Feature(floating, onDesktop)
+            : FloatingMenuText.Action(floating, onDesktop);
     }
 
     /// <summary>
@@ -568,9 +582,11 @@ public partial class SuperPanelWindow
         var item = new MenuItem
         {
             Header = "悬浮此分组",
-            IsEnabled = group.Actions.Count > 0 && FloatingManager.CanFloatGroup(group),
             ToolTip = "把这一组的动作放到桌面上（已在桌面上的动作会跳过）",
         };
+        bool CanFloat() => group.Actions.Count > 0 && group.Actions.Any(id => !IsFloating(id));
+        item.IsEnabled = CanFloat();
+        menu.Opened += (_, _) => item.IsEnabled = CanFloat();
         MenuIcons.Apply(item, "float");
         item.Click += (_, _) => FloatGroupToDesktop(group);
         menu.Items.Add(item);

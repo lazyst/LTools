@@ -46,7 +46,9 @@
 
 - 面板磁贴 / 分组右键「悬浮 / 悬浮整组」；面板管理可「关闭全部悬浮项」（走 `panel.op floatCloseAll`）。
 - 设置页只改 `floating.json`；执行器靠 `config.changed` → `FloatingLibrary.Reload()` + `RefreshAll()` 重建。
-- 菜单里的「悬浮 / 取消悬浮」标签读 `PanelHostBridge.IsFloating`（来自 `panel.snapshot`）。
+- 菜单里的「悬浮 / 取消悬浮」标签读 `PanelHostBridge.IsFloating`（来自 `panel.snapshot`）；悬浮库每次
+  增删 / 合并 / 拆分 / 成员变化都触发 `FloatingLibrary.Changed` → `FloatingStatePublisher` 推
+  `floating.changed` 事件更新宿主镜像（悬浮窗自己的菜单关闭不走 `panel.op`），面板磁贴菜单每次打开也按当前状态重算文字。
 
 ## 6. 硬约束
 

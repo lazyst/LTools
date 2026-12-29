@@ -245,6 +245,61 @@ internal static class Program
                 }
             }
 
+            // ---- ②d 分组悬浮 → 取消分组悬浮：磁贴右键菜单文字跟着真实悬浮状态 ----
+            {
+                Type floatingManager = Lt.GetType("LTools.Features.Floating.FloatingManager", true)!;
+                Type floatingLibrary = Lt.GetType("LTools.Features.Floating.FloatingLibrary", true)!;
+                var flItems = (System.Collections.IList)floatingLibrary.GetProperty("Items", Any)!
+                    .GetValue(null)!;
+                int floatBefore = flItems.Count;
+
+                ContextMenu? fMenu = EnsureMenuOf(panel, TileButtonOf(panel, ids[2]));
+                string FloatHeader()
+                {
+                    if (fMenu == null) return "";
+                    if (fMenu.PlacementTarget == null)
+                        fMenu.PlacementTarget = TileButtonOf(panel, ids[2]);
+                    fMenu.IsOpen = true;
+                    Pump(panel, 80);
+                    string header = fMenu.Items.OfType<MenuItem>()
+                        .FirstOrDefault(i => (i.Tag as string) == "floatToggle")?.Header as string ?? "";
+                    fMenu.IsOpen = false;
+                    Pump(panel, 80);
+                    return header;
+                }
+
+                string initial = FloatHeader();
+                Check("②d 起始磁贴菜单显示悬浮此动作", initial == "悬浮此动作", initial);
+
+                Call(floatingManager, "FloatGroup", group);
+                Check("②d 分组悬浮建出悬浮项", flItems.Count == floatBefore + 1,
+                    $"{floatBefore} → {flItems.Count}");
+                string floated = FloatHeader();
+                Check("②d 分组悬浮后磁贴菜单显示取消悬浮", floated == "取消悬浮", floated);
+
+                string? floatId = null;
+                foreach (object? entry in flItems)
+                {
+                    if (entry?.GetType().GetProperty("Members", Any)?.GetValue(entry)
+                        is not System.Collections.IEnumerable members) continue;
+                    foreach (object? member in members)
+                    {
+                        if (member?.GetType().GetProperty("ActionId", Any)?.GetValue(member) as string != ids[2])
+                            continue;
+                        floatId = entry.GetType().GetProperty("Id", Any)?.GetValue(entry) as string;
+                    }
+                }
+                Check("②d 找到刚建的分组悬浮项", floatId != null, floatId ?? "（没有）");
+                if (floatId != null) Call(floatingManager, "Close", floatId);
+
+                Check("②d 取消分组悬浮后悬浮库不含该动作",
+                    !(bool)Call(floatingLibrary, "IsFloating", ids[2])!, "仍标记为悬浮");
+                string afterClose = FloatHeader();
+                Check("②d 取消分组悬浮后磁贴菜单回到悬浮此动作",
+                    afterClose == "悬浮此动作", afterClose);
+                if (flItems.Count > floatBefore) Call(floatingManager, "CloseAll");
+            }
+
             // ---- ③ 真鼠标：源窗口 → 网格中间，停住并来回抖，期间采样占位 ----
             string file = Path.Combine(root, "拖我.txt");
             File.WriteAllText(file, "panel-drag");

@@ -37,6 +37,15 @@ internal static class FloatingLibrary
     /// <summary>桌面上的悬浮项（**运行期，只有内存**；顺序即创建顺序）。</summary>
     public static List<FloatingItemDto> Items { get; } = new();
 
+    /// <summary>
+    /// 悬浮项集合变了（增删 / 合并 / 拆分 / 成员变化）：宿主靠它刷新「悬浮 / 取消悬浮」状态。
+    /// 只在集合真的变化后触发一次。
+    /// </summary>
+    public static event Action? Changed;
+
+    /// <summary>通知订阅者悬浮项集合变了（直接改成员字段的少数地方补调）。</summary>
+    internal static void NotifyChanged() => Changed?.Invoke();
+
     /// <summary>绑定配置路径并读入偏好（启动时由 <see cref="App"/> 调用）。</summary>
     public static void Initialize(string path)
     {
@@ -130,6 +139,7 @@ internal static class FloatingLibrary
             Members = new List<FloatingMemberDto> { new() { ActionId = actionId } },
         };
         Items.Add(item);
+        NotifyChanged();
         return item;
     }
 
@@ -167,14 +177,25 @@ internal static class FloatingLibrary
             Members = members,
         };
         Items.Add(item);
+        NotifyChanged();
         return item;
+    }
+
+    /// <summary>清空全部悬浮项（「关闭全部悬浮」）。</summary>
+    public static void Clear()
+    {
+        if (Items.Count == 0) return;
+        Items.Clear();
+        NotifyChanged();
     }
 
     /// <summary>关闭一个悬浮项（整组）。</summary>
     public static void RemoveItem(string? itemId)
     {
         var item = Find(itemId);
-        if (item != null) Items.Remove(item);
+        if (item == null) return;
+        Items.Remove(item);
+        NotifyChanged();
     }
 
     /// <summary>把某个成员从悬浮项里移除；移除后没有成员就删掉整项。</summary>
@@ -182,9 +203,10 @@ internal static class FloatingLibrary
     {
         var item = Find(itemId);
         if (item == null) return;
-        item.Members.RemoveAll(m => m.ActionId == actionId);
+        if (item.Members.RemoveAll(m => m.ActionId == actionId) == 0) return;
         if (item.Members.Count == 0) Items.Remove(item);
         else if (item.Members.Count == 1) item.Name = "";
+        NotifyChanged();
     }
 
     /// <summary>
@@ -211,6 +233,7 @@ internal static class FloatingLibrary
             into.Name = from.Name;      // 先保留被拖那一方的组名（可能为空）
 
         Items.Remove(from);
+        NotifyChanged();
         return into;
     }
 
@@ -240,6 +263,7 @@ internal static class FloatingLibrary
         item.Members.RemoveAll(m => m.ActionId == actionId);
         if (item.Members.Count == 1) item.Name = "";
         Items.Add(single);
+        NotifyChanged();
         return single;
     }
 
@@ -273,6 +297,7 @@ internal static class FloatingLibrary
         }
 
         Items.Remove(item);
+        NotifyChanged();
         return result;
     }
 
@@ -300,6 +325,7 @@ internal static class FloatingLibrary
                 changed = true;
             }
         }
+        if (changed) NotifyChanged();
         return changed;
     }
 

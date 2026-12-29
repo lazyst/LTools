@@ -139,10 +139,6 @@ internal static class FloatingManager
         CreateWindow(item);
     }
 
-    /// <summary>能否「悬浮此分组」：至少有一个动作还没被悬浮。</summary>
-    public static bool CanFloatGroup(PanelGroupDto group) =>
-        group.Actions.Any(id => !FloatingLibrary.IsFloating(id));
-
     /// <summary>这个动作现在真的有一个窗口在桌面上（配置里有、但没建窗口 = 未显示）。</summary>
     public static bool IsOnDesktop(string actionId)
     {
@@ -171,7 +167,7 @@ internal static class FloatingManager
                 try { w.Close(); } catch { /* 已关 */ }
             }
             Windows.Clear();
-            FloatingLibrary.Items.Clear();
+            FloatingLibrary.Clear();
             PublishMirror();
         });
     }

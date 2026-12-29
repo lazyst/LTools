@@ -355,6 +355,16 @@ public partial class App : Application
                 }));
                 break;
 
+            case LinkMethods.EventFloatingChanged:
+                FloatingStateEvent? floatingState = message.Read<FloatingStateEvent>();
+                if (floatingState == null) return;
+                PanelHostBridge.SetFloating(floatingState.Floating);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    Features.SuperPanel.Refresh();
+                }));
+                break;
+
             case LinkMethods.EventPanelShow:
                 PanelShowRequest? show = message.Read<PanelShowRequest>();
                 if (show == null) return;

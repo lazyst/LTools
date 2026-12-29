@@ -629,10 +629,13 @@
                                         </ComboBox>
                                     </Grid>
                                     <CheckBox x:Name="ShowRunIndicatorBox"
-                                              Content="运行动作时在屏幕顶部显示运行状态"
+                                              Content="显示顶部运行提示（录制 / 倒计时 / 动作运行 / 回放）"
                                               Margin="0,8,0,0"
                                               Checked="RunNotice_Changed" Unchecked="RunNotice_Changed"
-                                              ToolTip="关掉后不再显示顶部那条「自动化中…」；运行仍可在托盘 →「运行中的动作」里查看和停止，失败提示与停止热键不受影响。"/>
+                                              ToolTip="控制屏幕顶部的运行提示窗（录制 / 回放倒计时 / 动作运行 / 宏回放）；关掉后仍可用托盘菜单、运行列表与停止热键。"/>
+                                    <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="关掉后录制、回放倒计时、动作运行与宏回放都不显示屏幕顶部提示；录制仍可在托盘菜单「停止录制键鼠回放」或按停止热键结束，运行仍可在托盘 →「运行中的动作」里查看和停止。"/>
                                     <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
                                                TextWrapping="Wrap"
                                                Text="失败提示常驻（点一下关，下一次运行自动替换），标题带「第 3 行 › 否则 › 第 1 行」这样的位置；按停止也会给一条。成功提示 2.5 秒后自动消失。「提示弹窗」步骤里位置选「跟随设置」时用这里的落点。"/>

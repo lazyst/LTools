@@ -1,14 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Features;
 using LTools.Features.Running;
+using LTools.Native;
 using LTools.Views;
 
 namespace IndicatorSmoke;
@@ -126,6 +132,70 @@ internal static class Program
             RecordingIndicatorWindow.HideAutomation();
         }
 
+        // ---- 2.1 自动化运行态鼠标穿透：默认穿透；指针在按钮上可点；宏回放强制穿透 ----
+        ActionRunSession hitRun = FakeRun("穿透冒烟");
+        RunningActions.TryAdd(hitRun);
+        Win32.GetCursorPos(out Win32.Point savedCursor);
+        bool cursorMoved = false;
+        bool forcedPlaying = false;
+        try
+        {
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(220);
+            RecordingIndicatorWindow? indicator = Application.Current.Windows
+                .OfType<RecordingIndicatorWindow>().FirstOrDefault(w => w.IsVisible);
+            IntPtr hwnd = indicator == null ? IntPtr.Zero : new WindowInteropHelper(indicator).Handle;
+            long ExStyle() => hwnd == IntPtr.Zero ? 0 : Win32.GetWindowLongPtr(hwnd, Win32.GwlExstyle).ToInt64();
+
+            Check("自动化态指示器窗口在场", indicator != null && hwnd != IntPtr.Zero);
+            Check("自动化态默认带 WS_EX_TRANSPARENT（点击穿透）",
+                (ExStyle() & Win32.WsExTransparent) != 0);
+            Check("自动化态同时带 WS_EX_LAYERED（穿透对分层窗口才生效）",
+                (ExStyle() & Win32.WsExLayered) != 0);
+
+            Button? stopButton = indicator == null ? null : Descendants<Button>(indicator)
+                .FirstOrDefault(b => b.IsVisible && Equals(b.Content, "✕"));
+            Check("自动化指示器有停止按钮", stopButton != null);
+            if (stopButton != null)
+            {
+                Point center = stopButton.PointToScreen(
+                    new Point(stopButton.ActualWidth / 2, stopButton.ActualHeight / 2));
+                Win32.SetCursorPos((int)center.X, (int)center.Y);
+                cursorMoved = true;
+                Pump(160);
+                Check("指针停在停止按钮上：临时摘掉穿透（按钮可点）",
+                    (ExStyle() & Win32.WsExTransparent) == 0);
+
+                var playingField = typeof(MacroPlayer).GetField("_playing",
+                    BindingFlags.NonPublic | BindingFlags.Static)!;
+                playingField.SetValue(null, 1);
+                forcedPlaying = true;
+                Pump(160);
+                Check("宏回放期间指针压在按钮上也强制穿透",
+                    (ExStyle() & Win32.WsExTransparent) != 0);
+                playingField.SetValue(null, 0);
+                forcedPlaying = false;
+                Pump(160);
+                Check("宏回放结束后指针在按钮上恢复可点",
+                    (ExStyle() & Win32.WsExTransparent) == 0);
+
+                Win32.SetCursorPos(5, 5);
+                Pump(160);
+                Check("指针移出指示器后恢复默认穿透",
+                    (ExStyle() & Win32.WsExTransparent) != 0);
+            }
+        }
+        finally
+        {
+            if (forcedPlaying)
+                typeof(MacroPlayer).GetField("_playing", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .SetValue(null, 0);
+            if (cursorMoved) Win32.SetCursorPos(savedCursor.X, savedCursor.Y);
+            RunningActions.Remove(hitRun);
+            RecordingIndicatorWindow.HideAutomation();
+            Pump(120);
+        }
+
         // ---- 3. 最后再确认一次：计时器不会把空窗口又画回来 ----
         Pump(700);
         Check("空跑 0.7 秒后仍然没有指示器", !RecordingIndicatorWindow.IsAutomationShowing);
@@ -168,6 +238,133 @@ internal static class Program
             AppState.ShowRunIndicator = true;
             RunningActions.Remove(hiddenRun);
             RecordingIndicatorWindow.HideAutomation();
+        }
+
+        // ---- 3.7 顶部运行提示总开关：临时配置读盘 + 配置热更新 + 自动化 / 录制 / 倒计时即时切换 ----
+        bool savedShow = AppState.ShowRunIndicator;
+        string oldConfigPath = ConfigStore.ConfigPath;
+        string settingRoot = Path.Combine(Path.GetTempPath(),
+            "ltools-indicator-smoke-" + Guid.NewGuid().ToString("N")[..8]);
+        string settingAnchor = Path.Combine(settingRoot, "LTools.json");
+        void ApplyTempSetting(bool visible)
+        {
+            SettingsStore.Modify(settingAnchor, s => s.ShowRunIndicator = visible);
+            ConfigStore.ReloadRuntime("settings.json");
+        }
+        try
+        {
+            using var dataRootScope = AppPaths.UseDataRootForTests(settingRoot);
+            // 先确保临时配置存在（settings.json 落盘）；之后每次切开关都走执行器配置热更新路径。
+            SettingsStore.Modify(settingAnchor, s => s.ShowRunIndicator = false);
+            Check("3.7 临时配置关闭开关写盘并读回", !SettingsStore.Read(settingAnchor).ShowRunIndicator);
+            ConfigStore.UsePathOnly(settingAnchor);
+            ApplyTempSetting(false);
+            Pump(60);
+            Check("3.7 配置热更新关闭：AppState 同步 false", !AppState.ShowRunIndicator);
+            Check("3.7 关闭后没有残留提示窗", VisibleIndicator() == null);
+
+            ApplyTempSetting(true);
+            Pump(60);
+            Check("3.7 配置热更新打开：AppState 同步 true", AppState.ShowRunIndicator);
+            Check("3.7 打开但没有运行 / 录制 / 倒计时：不开空窗", VisibleIndicator() == null);
+
+            ActionRunSession toggleRun = FakeRun("开关即时切换");
+            RunningActions.TryAdd(toggleRun);
+            try
+            {
+                RecordingIndicatorWindow.ShowAutomation();
+                Pump(140);
+                Check("3.7 自动化运行中显示提示", RecordingIndicatorWindow.IsAutomationShowing);
+
+                ApplyTempSetting(false);
+                Pump(40);
+                Check("3.7 运行中关闭：立即隐藏（不等 500ms 刷新）",
+                    !RecordingIndicatorWindow.IsAutomationShowing && VisibleIndicator() == null);
+                Check("3.7 运行中关闭：定时器全部停掉", IndicatorTimersStopped());
+                Pump(560);
+                Check("3.7 关闭后定时器没有把提示窗画回来", VisibleIndicator() == null);
+
+                RecordingIndicatorWindow.ShowAutomation();
+                Pump(80);
+                Check("3.7 关闭态新调用显示：不显示", !RecordingIndicatorWindow.IsAutomationShowing);
+
+                ApplyTempSetting(true);
+                Pump(140);
+                Check("3.7 运行中打开：立即恢复自动化提示", RecordingIndicatorWindow.IsAutomationShowing);
+            }
+            finally
+            {
+                RunningActions.Remove(toggleRun);
+                RecordingIndicatorWindow.HideAutomation();
+                Pump(80);
+            }
+
+            bool fakeRecording = false;
+            try
+            {
+                typeof(MacroRecorder).GetField("_recording", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .SetValue(null, true);
+                fakeRecording = true;
+                RecordingIndicatorWindow.ShowIndicator();
+                Pump(100);
+                Check("3.7 录制中显示录制提示", VisibleIndicatorIndicatorText()?.Contains("录制中") == true,
+                    VisibleIndicatorIndicatorText());
+
+                ApplyTempSetting(false);
+                Pump(40);
+                Check("3.7 录制中关闭：立即隐藏且无残留窗", VisibleIndicator() == null);
+                Check("3.7 录制中关闭：定时器全部停掉", IndicatorTimersStopped());
+                RecordingIndicatorWindow.ShowIndicator();
+                Pump(60);
+                Check("3.7 关闭态 ShowIndicator 不显示", VisibleIndicator() == null);
+
+                ApplyTempSetting(true);
+                Pump(100);
+                Check("3.7 录制中打开：恢复录制提示", VisibleIndicatorIndicatorText()?.Contains("录制中") == true,
+                    VisibleIndicatorIndicatorText());
+            }
+            finally
+            {
+                if (fakeRecording)
+                {
+                    typeof(MacroRecorder).GetField("_recording", BindingFlags.NonPublic | BindingFlags.Static)!
+                        .SetValue(null, false);
+                }
+                RecordingIndicatorWindow.HideIndicator();
+                Pump(80);
+            }
+
+            try
+            {
+                RecordingIndicatorWindow.ShowCountdown("3");
+                Pump(80);
+                Check("3.7 倒计时显示回放倒计时", VisibleIndicatorIndicatorText()?.Contains("3 秒后回放") == true,
+                    VisibleIndicatorIndicatorText());
+
+                ApplyTempSetting(false);
+                Pump(40);
+                Check("3.7 倒计时中关闭：立即隐藏", VisibleIndicator() == null);
+                Check("3.7 倒计时中关闭：定时器全部停掉", IndicatorTimersStopped());
+
+                ApplyTempSetting(true);
+                Pump(100);
+                Check("3.7 倒计时中打开：恢复倒计时提示",
+                    VisibleIndicatorIndicatorText()?.Contains("3 秒后回放") == true,
+                    VisibleIndicatorIndicatorText());
+            }
+            finally
+            {
+                RecordingIndicatorWindow.HideIndicator();
+                Pump(80);
+            }
+        }
+        finally
+        {
+            AppState.ShowRunIndicator = savedShow;
+            ConfigStore.UsePathOnly(oldConfigPath);
+            RecordingIndicatorWindow.HideIndicator();
+            try { Directory.Delete(settingRoot, recursive: true); } catch { /* 清理失败不影响断言 */ }
+            Pump(60);
         }
 
         // ---- 4. 运行中动作窗口：列渲染 + 每行停止 ----
@@ -252,6 +449,24 @@ internal static class Program
             if (window is RecordingIndicatorWindow && window.IsVisible) return window.Top;
         }
         return -1;
+    }
+
+    private static RecordingIndicatorWindow? VisibleIndicator() =>
+        Application.Current.Windows.OfType<RecordingIndicatorWindow>().FirstOrDefault(w => w.IsVisible);
+
+    private static string? VisibleIndicatorIndicatorText() =>
+        (VisibleIndicator()?.FindName("IndicatorText") as TextBlock)?.Text;
+
+    /// <summary>三个运行提示定时器（录制文字 / 自动化刷新 / 穿透轮询）是不是都停了。</summary>
+    private static bool IndicatorTimersStopped()
+    {
+        foreach (string name in new[] { "_timer", "_automationTimer", "_clickPollTimer" })
+        {
+            var timer = typeof(RecordingIndicatorWindow)
+                .GetField(name, BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as DispatcherTimer;
+            if (timer?.IsEnabled == true) return false;
+        }
+        return true;
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

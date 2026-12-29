@@ -242,6 +242,9 @@ public partial class App : Application
         // 宿主没起 / 出错时 DataBridge 返回 false，ConfigBundle 照旧本地写。
         DataBridge.Attach();
         FloatingLibrary.Initialize(cfgPath);
+        // 悬浮项在悬浮窗自己的菜单里增删 / 关闭时不走 panel.op：单独把变化推给宿主，
+        // 否则宿主面板的「悬浮 / 取消悬浮」菜单文字会停在旧状态。
+        Features.Floating.FloatingStatePublisher.Start();
         // 速记的窗口与 速记/ 的写者都在宿主（M3-1）：这里不再初始化仓库、也不建目录。
         ConfigHelper.Initialize(cfgPath);
         // 用户资源目录：首次启动建目录并放说明；之后 LTools 不往里写、不建子目录、不清理。

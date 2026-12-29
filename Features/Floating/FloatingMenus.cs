@@ -228,6 +228,7 @@ internal static class FloatingMenus
         {
             if (member.ActionId == reference) member.ActionId = updated;
         }
+        FloatingLibrary.NotifyChanged();
         FloatingManager.RefreshItem(item.Id);
     }
 

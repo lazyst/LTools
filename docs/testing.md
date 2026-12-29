@@ -51,7 +51,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseGestureSmoke` | 鼠标手势来源分类（真 `WH_MOUSE_LL` + 远程无标签 / 触控 / 自身注入） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
-| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器 / 脚本↔组合互调与成环 |
+| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器（含穿透与「显示顶部运行提示」总开关即时切换）/ 脚本↔组合互调与成环 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / SSE / 只读档） |
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分 / 用户窗口隐式样式 Tab·Radio·ProgressBar（出 PNG，不进 CI） |
 | `UserUiSmoke` | 用户 XAML 真窗口：绑定 / 事件 / Debounce / 隐式样式 / 10 套模板加载出图与事件 / 样张裁剪拖放（模板 PNG 在 `%TEMP%\opencode\ui-templates`） |

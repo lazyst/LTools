@@ -899,6 +899,16 @@ internal static class LinkSuite
             new ConfigChangedEvent("settings.json"))).Read<ConfigChangedEvent>();
         Check.Equal("settings.json", cfgChanged?.Reason, "配置变更通知：原因原样");
 
+        FloatingStateEvent? floatingState = RoundTrip(LinkMessage.Request(63, LinkMethods.EventFloatingChanged,
+            new FloatingStateEvent(new List<string> { "a1", "a2" }))).Read<FloatingStateEvent>();
+        Check.Equal("floating.changed", LinkMethods.EventFloatingChanged, "悬浮状态变更通知方法名");
+        Check.True(floatingState?.Floating.SequenceEqual(new[] { "a1", "a2" }) == true,
+            "悬浮状态变更通知：引用列表原样");
+        PanelHostBridge.SetFloating(floatingState?.Floating);
+        Check.True(PanelHostBridge.IsFloating("a1") && PanelHostBridge.IsFloating("a2"),
+            "宿主镜像能灌入变更通知的引用");
+        PanelHostBridge.SetFloating(null);
+
         MacroRecordRequest? macroReq = RoundTrip(LinkMessage.Request(60, MacroMethods.Record,
             new MacroRecordRequest(MacroRecordTargetText.Step, "t1"))).Read<MacroRecordRequest>();
         Check.Equal("step", macroReq?.Target, "录制请求：目标原样");

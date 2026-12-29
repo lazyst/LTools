@@ -79,8 +79,8 @@ internal static class AppState
     public static RecordOptions Record = new();
 
     /// <summary>
-    /// 运行普通动作时是否显示屏幕顶部的运行指示器（默认开）。
-    /// 设置页写完经 <see cref="ApplySettings(Config.SettingsFile)"/> 同步；运行器与指示器都读这一份。
+    /// 是否在屏幕顶部显示运行提示窗（录制 / 回放倒计时 / 动作运行 / 宏回放，默认开）。
+    /// 设置页写完经 <see cref="ApplySettings(Config.SettingsFile)"/> 同步；执行器收到配置热更新后立即套用。
     /// </summary>
     public static volatile bool ShowRunIndicator = true;
 

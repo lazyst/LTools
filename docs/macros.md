@@ -32,6 +32,10 @@
   默认关闭，录到的输入与目标程序实际收到的一致。
 - 停止 = 录制热键 / 界面按钮。`Stop` 不落盘，只触发 `Recorded(MacroRecordResult)`：
   结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
+- 录制中顶部的状态条 `RecordingIndicatorWindow` 受设置 → 通用 →「运行提示 → 显示顶部运行提示」
+  （`ShowRunIndicator`，默认开）控制；关掉后录制照常进行，没有顶部窗，按录制热键或托盘菜单
+  「停止录制键鼠回放」结束（托盘菜单文字会随录制状态变化），开着的编辑器 / 简单动作表单仍显示录制中。
+  开关切换经执行器配置热更新即时隐藏 / 恢复，不需要重启。
 - 按键所有权（`Hooks/HookKeyOwnership`）：透明录制中按下的 CapsLock 归录制（吞掉、不录进宏，抬起成对吞掉；
   停止后才松开也一样）；录制开始前就按住的 CapsLock 归 `CapsLockStateMachine`，录制中松开仍送回状态机收尾并清
   `CapsLockIsDown`。录制热键、停止热键等吞掉的 keydown 都由同一张表负责自动重复与配对 keyup
@@ -60,6 +64,8 @@
   （默认 `CapsLock+F3`，与普通动作共用）；常驻停止键（`CapsLock+F4`）只停 `resident: true` 的那段回放，
   不会误停普通动作里的宏。`resident` 由 `StepContext.Resident`（本次运行为常驻）传入。
   回放本身不弹「键鼠回放中」提示（动作步骤有运行指示器，试放也是用户主动发起）；只有停止热键被别的程序占用时才会提示。
+  回放倒计时与顶部运行提示同样受 `ShowRunIndicator` 总开关控制；关闭后整条 `RecordingIndicatorWindow` 不显示，回放照常进行。
+  顶部运行指示器在运行 / 回放期间对鼠标命中透明（宏回放期间整窗强制穿透），录制的点击会落到下层窗口。
 - 坐标按「录制时桌面矩形 → 当前虚拟桌面」等比换算；没记录尺寸的数据（0）按原坐标放。
 - 整段回放占住 `InputGate`；每个事件也照常进闸。
 - 「回放内容」（全部 / 仅键盘 / 仅鼠标）**只在回放侧过滤**：唯一实现 `MacroPlaybackContents`，

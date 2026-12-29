@@ -171,6 +171,12 @@ internal static class LinkMethods
     public const string EventRunState = "run.state";
 
     /// <summary>
+    /// 悬浮项集合变了（悬浮 / 取消悬浮 / 分组拆合 / 关闭）：负载 <see cref="FloatingStateEvent"/>。
+    /// 宿主据此刷新面板磁贴右键菜单的「悬浮 / 取消悬浮」文字；重连后的兜底在 <see cref="PanelSnapshot.Floating"/>。
+    /// </summary>
+    public const string EventFloatingChanged = "floating.changed";
+
+    /// <summary>
     /// 执行器把磁盘配置整份重读了（导入备份 / 设置页「重新加载」）：宿主的只读副本已经过期，
     /// 要跟着重读一遍，否则面板还显示旧磁贴、点下去是「动作不存在」。
     /// </summary>
@@ -200,6 +206,9 @@ internal sealed record RunTileState(string ActionId, int Count);
 
 /// <summary>运行表整份快照（事件 <see cref="LinkMethods.EventRunState"/> 的负载）。</summary>
 internal sealed record RunStateEvent(List<RunTileState> Runs);
+
+/// <summary>正在悬浮的动作引用整份快照（事件 <see cref="LinkMethods.EventFloatingChanged"/> 的负载）。</summary>
+internal sealed record FloatingStateEvent(List<string> Floating);
 
 /// <summary>面板快照：整份配置 + 动作摘要表 + 正在悬浮的动作引用 + 正在运行的动作（宿主据此重建界面、菜单标签与角标）。</summary>
 internal sealed record PanelSnapshot(

@@ -11,6 +11,7 @@ using LTools.Core.Share;
 using LTools.Core.Storage;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
+using LTools.Views;
 
 namespace LTools.Features;
 
@@ -227,6 +228,10 @@ internal static class ConfigStore
         MacroSettings.Load(cfg);
         SubActionStore.Invalidate();       // 导入备份会整份换掉 subactions/
         DraftSubActionIndex.Invalidate();  // 导入备份会整份换掉 staging/
+
+        // 顶部运行提示总开关：执行器里的 RecordingIndicatorWindow 是静态窗口，配置热更新后
+        // 立即隐藏 / 按当前状态恢复（宿主里没有这条窗口，不要碰）。
+        if (!AppRole.IsUiHost) RecordingIndicatorWindow.ApplySetting();
     }
 
     /// <summary>
