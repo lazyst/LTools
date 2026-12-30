@@ -61,6 +61,18 @@ internal static class SchemaSuite
         Check.Contains(rootProperties["onRepeat"]!.ToJsonString(), "notify", "onRepeat schema 含 notify");
         Check.Contains(rootProperties["onRepeat"]!.ToJsonString(), "action", "onRepeat schema 含 action");
         Check.True(rootProperties.ContainsKey("onRepeatAction"), "schema 顶层有 onRepeatAction");
+        Check.True(rootProperties.ContainsKey("allowMultipleInstances"), "schema 顶层有 allowMultipleInstances");
+        Check.Equal("boolean", rootProperties["allowMultipleInstances"]?["type"]?.GetValue<string>(),
+            "allowMultipleInstances schema 类型是 boolean");
+        IReadOnlyList<SchemaIssue> allowOk = ActionSchema.ValidateJson(
+            """{ "name": "好", "allowMultipleInstances": true, "steps": [] }""");
+        Check.False(allowOk.Any(), "合法的 allowMultipleInstances 不该有 schema 问题："
+            + string.Join(" / ", allowOk.Select(i => i.Pointer + " " + i.Message)));
+        IReadOnlyList<SchemaIssue> allowBad = ActionSchema.ValidateJson(
+            """{ "name": "坏", "allowMultipleInstances": "yes", "steps": [] }""");
+        Check.True(allowBad.Any(i => i.Pointer == "/allowMultipleInstances" && i.Severity == IssueSeverity.error),
+            "allowMultipleInstances 非布尔报 schema error："
+            + string.Join(" / ", allowBad.Select(i => i.Pointer + " " + i.Message)));
         IReadOnlyList<SchemaIssue> repeatBad = ActionSchema.ValidateJson(
             """{ "name": "坏", "onRepeat": "bogus", "steps": [] }""");
         Check.True(repeatBad.Any(i => i.Pointer == "/onRepeat" && i.Severity == IssueSeverity.error),

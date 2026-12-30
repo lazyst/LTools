@@ -6,7 +6,7 @@
 
 ```text
 ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
-ActionProgram      Description / Resident / Restart / RestartBackoffMs / OnRepeat / OnRepeatAction / StepDefaults / Variables[] / Steps[] / SubActions[]
+ActionProgram      Description / Resident / AllowMultipleInstances / Restart / RestartBackoffMs / OnRepeat / OnRepeatAction / StepDefaults / Variables[] / Steps[] / SubActions[]
 ActionStepDefaults OnFail / DelayMs / Retry / RetryDelayMs（动作级默认；缺省 stop / 0 / 0 / 500）
 Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
                    Note / Disabled / OnFail? / DelayMs? / Retry? / RetryDelayMs? / RetryOn
@@ -29,6 +29,12 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - 整串 `${名}` 按引用求值（保留类型），夹在文本里是拼接；这条运行时也成立。变量路径支持列表下标
   `${list[0]}`（从 0 开始）、对象成员 `${obj.name}`、嵌套 `${list[0].name}` / `${obj.items[1]}`；
   列表用 `.count` 取项数，文本用 `.length` 取字符数。
+
+- 运行实例：`program.allowMultipleInstances`（JSON 同名，文本 DSL 动作头 `allowMultipleInstances=true`，缺省 `false` 不写）。
+  默认单实例：同动作已有顶层运行（含同动作试运行）或已在队列时再次提交直接拒绝并提示，不排队；开启后完全按全局
+  运行档位并发 / 排队（`exclusive` / `interop` 仍拒绝，`queue` 第二次入队、第三次同名去重，`concurrent` 有空位开 `#2/#3`）。
+  只约束顶层提交（Child / 试运行 / 触发特判在前）；常驻固定单实例，模型上 `resident=true` + `allowMultipleInstances=true`
+  校验给 warning、运行时忽略。完整规则见 [runtime.md](runtime.md)。
 
 ## 2. 引擎
 
@@ -59,6 +65,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 ## 2.1 常驻运行
 
 - `program.resident = true`：**正式运行**时 `Unlimited`——不设时长 / 步数 / 循环轮次上限，慢步骤看门狗关闭。
+  常驻**固定单实例**，`allowMultipleInstances` 对常驻无效（校验 warning、运行时忽略）。
 - 只对正式运行生效；编辑器 / MCP / 子动作的**试运行**仍按普通预算（试运行永远不是常驻）。
 - 常驻单独登记（`ResidentActions`），不占普通运行的并发 / 队列；试运行、MCP、自动触发在常驻运行时照常可以开。
 - 停止常驻用常驻停止键（默认 `CapsLock+F4`，只停常驻）；普通停止键（默认 `CapsLock+F3`）只停普通 + 宏回放。

@@ -17,7 +17,7 @@ public enum ActionRunMode
     /// <summary>运行中照常使用；第二个动作排队，前一个结束自动开始。</summary>
     queue,
 
-    /// <summary>最多 <see cref="RunLimits.MaxConcurrentCeiling"/> 个同时跑（同一动作也可以），满了排队。</summary>
+    /// <summary>最多 <see cref="RunLimits.MaxConcurrentCeiling"/> 个同时跑（装有「允许并发多实例」的动作也可多份），满了排队。</summary>
     concurrent,
 }
 
@@ -38,6 +38,9 @@ public enum RunSubmission
 
     /// <summary>拒绝了（已有运行 / 队列已满 / 同一动作已在队列里）。</summary>
     Rejected,
+
+    /// <summary>动作是单实例，同动作已有顶层运行或已在队列。</summary>
+    SingleInstance,
 
     /// <summary>引用找不到（动作已删 / 拼错）。</summary>
     NotFound,
@@ -86,8 +89,8 @@ public sealed record ActionRunConfig(
     int MaxQueued = RunLimits.DefaultMaxQueued)
 {
     /// <summary>
-    /// 出厂默认：最终形态「并发运行」（同一动作也能多份）。要回到旧行为把 <c>Mode</c> 调成
-    /// <see cref="ActionRunMode.exclusive"/> 即可——这是发布开关，不是结构变化。
+    /// 出厂默认：最终形态「并发运行」（动作默认单实例；勾选允许并发多实例后才可多份）。要回到旧行为把
+    /// <c>Mode</c> 调成 <see cref="ActionRunMode.exclusive"/> 即可——这是发布开关，不是结构变化。
     /// </summary>
     public static ActionRunConfig Default { get; } = new();
 

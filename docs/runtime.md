@@ -6,7 +6,7 @@
 
 - `Features/Running/RunCoordinator`：`SubmitAction` / `SubmitTrial` / `Submit` / `Drain` / `Cancel` / `CancelAll` /
   `CancelTrials` / `Snapshot`。
-- 登记表 `RunningActions` 按 `runId`；同一个动作可以有多份（`#2` / `#3`）。
+- 登记表 `RunningActions` 按 `runId`；动作开启「允许动作并发多实例」后同一个动作可以有多份（`#2` / `#3`），默认单实例只有一份。
 - 钩子、面板、悬浮、托盘、自动触发**只提交**，不自己判准入。结果（`RunSubmission`）由协调器统一提示。
 - 本地接口 `POST /api/exec`（`Features/Api/ApiHost`）也走同一套提交，见 2.3。
 - 试运行（编辑器 / MCP / 子动作）与正式运行共用 `AutomationRunner.RunCore`。
@@ -18,17 +18,31 @@
 | 档 | 行为 |
 | --- | --- |
 | `exclusive` | 运行中整段让路，第二个直接拒绝（产品回退档） |
-| `interop` | 第二个可以开，但不提示 |
+| `interop` | 运行中照常使用 LTools，第二个直接拒绝（不排队） |
 | `queue` | 第二个排队，前一个结束自动开始 |
 | `concurrent` | 上限内并行，超出排队（默认） |
 
 - 上限只在 `RunLimits` 一处：并发 32 / 队列 32，默认 32 / 8。
-- 准入顺序：试运行 / MCP / 子动作忙时直接拒 → 自动触发忙时直接拒 → 并发允许且有位 → 同名已在队列 → 队列有位 → 拒。
-- 「同一个动作」不是「同一份运行」：同动作可以并行，队列去重只约束排队。
+- 准入顺序：子运行 / 试运行 / 自动触发特判 → 单实例冲突（未允许并发且同动作正在跑或已排队）→ 空闲直开 →
+  并发允许且有位 → 同名已在队列 → 队列有位 → 拒。
+- **动作默认单实例**：`program.allowMultipleInstances` 缺省 `false`（旧动作缺字段也是 `false`）：同一个动作已有顶层普通运行
+  （含同动作试运行）或已在队列时，第二次从各入口提交直接拒绝并提示，不排队。单实例冲突优先级高于容量与队列；
+  只约束顶层提交，`run.start` / 并行分支 / 异步组（Child）与试运行 / 自动触发特判在它之前（Child 复用父动作 Id，
+  套单实例会把父自己拦死）。
+- **允许动作并发多实例**（动作编辑器右栏「运行」页复选框，写 `program.allowMultipleInstances = true`）：不追加单实例限制，
+  完全按全局档位与容量：`concurrent` 有空位就再开一份 `#2/#3`，`queue` 同动作第二次入队、第三次同名去重，
+  `exclusive` / `interop` 仍被全局拒绝；队列去重、副本编号、32/8 上限与停止逻辑不变。全局档位与开关是「同时满足才并发」，
+  编辑器不因全局非并发档禁用复选框。
+- **常驻运行固定单实例**：常驻走 `SubmitResident` / `onRepeat`，不经过普通准入；模型上同时 `resident=true` +
+  `allowMultipleInstances=true` 校验只给 warning，运行时忽略该开关。勾选常驻时编辑器禁用并取消多实例复选框。
+- 「同一个动作」的并发先看动作开关，再看全局档位；队列去重仍只约束排队。
+- 默认单实例拒绝提示用 `ToastKind.info` + `key: "run:singleInstance"`（标题「动作被拒绝」，文案说明单实例及可在动作编辑器「运行」页
+  勾选「允许动作并发多实例」），与通用 `run:busy` 分开，并写一条 `Flow` 日志；接口 / 子运行 / 值守 / MCP / 自动触发不弹桌面提示。
 
 ## 2.1 常驻运行
 
 - 动作的 `program.resident = true` = **常驻运行**：不设时长 / 步数 / 循环轮次上限，`Unlimited = true`。
+  **固定单实例**（`allowMultipleInstances` 对常驻无效，校验只给 warning、运行时按常驻路径忽略）。
 - 常驻登记在 `ResidentActions`，**不经过准入、不排队**，同一个动作只允许一份；普通运行的 32 并发 / 队列不数它。
 - 常驻在跑时，试运行 / MCP / 自动触发照常可以开（它们只看 `RunningActions`）。
 - 事件 / 定时不能拉起常驻动作，**「启动后」可以**（开机自动恢复常驻）；运行时会拒事件 / 定时，触发器编辑按类型放行。
@@ -59,6 +73,8 @@
     不报错）；运行句柄同样只留这份清单，整份变量表不会挂在句柄上 10 分钟；单个值超过 32 KB 截成文本并注明
     「已截断」（句柄要留约 10 分钟，大列表整个挂上去会吃内存）；
   - 子运行**只在「并发」档**且有空位时开跑，**永不排队**（父运行可能正卡在 `run.wait`，排队会父子互等）；
+    子运行（以及并行分支 / 异步组，复用父动作 Id）**不受动作单实例限制**；
+  - 默认单实例的 `sameActionRunning` 只数顶层普通运行（含正在跑的同动作试运行），不含子运行与常驻。
   - 父运行被停止 / 失败 → 子运行一起停；父运行正常结束（含 `flow.stop`）→ `run.start` 拉起的子运行继续；
     **异步步骤组例外**：它在父正常收尾前必须汇合或取消（见 2.4.1）；
   - 上限：同一父同时 8 个、累计 256 个、深度 2 层（顶层 = 0）；`run.start` / 并行分支 / 异步步骤组共享这三项。
@@ -70,6 +86,7 @@
 ## 2.3 本地接口提交的运行
 
 - `POST /api/exec` 走 `RunCoordinator.SubmitCore`，和面板 / 热键同一套准入：按 `ActionRun.Mode` 直接开 / 排队 / 拒。
+- 默认单实例动作被拒返回 409 `{ error = "single_instance", submission = "SingleInstance" }`；其余准入拒绝仍是 409 `not_started`。
 - 固定 `NeedsAsk=false`、`Notify=false`：不弹参数框、不写运行提示；`RunSource.Api`，运行历史来源「本地接口」。
 - 常驻动作直接 409：接口不负责拉起一份永不结束的运行（常驻归「启动后」/ 事件）。
 - `AllowExec` 是接口自己的写开关，只挡 POST；关着时 `GET /api/runs` 与 SSE 照常。
@@ -79,7 +96,9 @@
 ### 2.3.1 MCP 提交的正式动作
 
 - `ltools_actions_run`（需「允许 AI 真跑」）走同一套 `RunCoordinator.SubmitCore` 准入：按 `ActionRun.Mode`
-  直接开 / 排队 / 拒，来源 `RunSource.Mcp`，运行历史来源「AI」；被拒时回 `busy` 且不弹桌面提示。
+  直接开 / 排队 / 拒，来源 `RunSource.Mcp`，运行历史来源「AI」；被拒时回 `busy` 且不弹桌面提示
+  （默认单实例被拒时 `busy` 文案说明「是单实例动作，已经在运行或等待运行」并提示可在动作编辑器勾选
+  「允许动作并发多实例」）。
 - 固定 `NeedsAsk=false`、`Notify=false`；`inputs` 只接受声明的 `input` 变量；常驻动作拒绝（`resident_action`）。
 - 正式运行与试运行分开：`ltools_staging_run` 仍走整段独占输入的 `AiRuns`，不写运行历史；`ltools_actions_run`
   是真正的顶层运行，可被 `run_stop`（`ltools_run_stop`）、停止热键、运行列表一起停。

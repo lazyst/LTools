@@ -124,6 +124,7 @@ internal static partial class Program
         DrawerWidthSection();
         RunPanelSection();
         ActionTabsHelpSection();
+        ActionRunInstanceSection();
         RuntimeDefaultsSection();
         AppPickerSection();
         DrawerAddSection();

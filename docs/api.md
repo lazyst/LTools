@@ -46,7 +46,8 @@ Authorization: Bearer la_...
 - `variables` 只接受目标动作声明为 `direction=input` 的变量，未声明直接 400；没传的输入变量用动作自己的默认值。
 - 固定 `NeedsAsk=false`、`Notify=false`：不会弹参数框，也不会写运行提示。
 - 常驻动作拒绝（409）：接口不负责拉起永不结束的运行。
-- 准入被拒（独占 / 队列满 / 并发满）返回 409。
+- 动作默认单实例：同动作已有顶层运行或已在队列时返回 409 `{ "error": "single_instance", "submission": "SingleInstance" }`，不排队。
+- 其余准入被拒（独占 / 队列满 / 并发满）返回 409 `not_started`。
 - `wait=true` 最多等 60 秒；到点返回 202 + `runId`。等待发生在这次请求自己的线程上，Kestrel 仍接别的请求；
   客户端断开只取消等待，不默认停运行。
 

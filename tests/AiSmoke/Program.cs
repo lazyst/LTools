@@ -1292,6 +1292,40 @@ internal static class Program
                 () => AiToolHandlers.ActionsRun(residentActionId, null, wait: false),
                 "actions_run 拒绝常驻动作");
 
+            Dictionary<string, object?> fieldCreated = AiToolHandlers.StagingCreate(
+                "冒烟允许并发字段", "allowMultipleInstances field smoke", null, text: """
+                    [action] name="冒烟允许并发字段" allowMultipleInstances=true
+                    [steps]
+                    flow.delay ms=1
+                    """);
+            string fieldDraftId = (string)fieldCreated["draftId"]!;
+            draftIds.Add(fieldDraftId);
+            Dictionary<string, object?> fieldCheck = AiToolHandlers.StagingCheck(fieldDraftId);
+            object? fieldOk = fieldCheck.TryGetValue("ok", out object? okValue) ? okValue : null;
+            Ok(fieldCheck["ok"] is true,
+                $"staging_check 接受 allowMultipleInstances=true（ok={fieldOk}）");
+
+            CreateAction("冒烟单实例执行", """
+                [action] name="冒烟单实例执行"
+                [steps]
+                flow.delay ms=1200
+                """, out string singleActionId);
+            Dictionary<string, object?> singleFirst = AiToolHandlers.ActionsRun(singleActionId, null, wait: false);
+            string singleRunId = (string)singleFirst["runId"]!;
+            try
+            {
+                AiToolHandlers.ActionsRun(singleActionId, null, wait: false);
+                Ok(false, "actions_run 默认单实例同动作第二次应 busy");
+            }
+            catch (AiToolException ex)
+            {
+                Ok(ex.Code == "busy"
+                   && ex.Message.Contains("单实例", StringComparison.Ordinal)
+                   && ex.Message.Contains("允许动作并发多实例", StringComparison.Ordinal),
+                    "actions_run 默认单实例 busy 并说明可在动作编辑器勾选（" + ex.Code + "：" + ex.Message + "）");
+            }
+            AiToolHandlers.RunStop(singleRunId);
+
             AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
             Dictionary<string, object?> audit = AiToolHandlers.AuditQuery("mcp", 50, 0, "ltools_health", "ok");
             Ok((int)audit["total"]! >= 1 && audit["entries"] is List<Dictionary<string, object?>> auditRows

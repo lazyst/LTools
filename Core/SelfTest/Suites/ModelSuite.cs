@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LTools.Config;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 
 namespace LTools.Core.SelfTest;
 
@@ -17,6 +18,7 @@ internal static class ModelSuite
         cases.Add(new("model", "不认识的键当对象字面量", UnknownObjectIsLiteral));
         cases.Add(new("model", "程序整体往返", ProgramRoundTrip));
         cases.Add(new("model", "再次运行策略 JSON 往返与克隆", RepeatRoundTrip));
+        cases.Add(new("model", "允许并发多实例：缺字段默认 false、往返、克隆与子动作归零", AllowMultipleInstancesRoundTrip));
         cases.Add(new("model", "重试设置随克隆复制", RetrySurvivesClone));
         cases.Add(new("model", "动作级默认与步骤跟随 / 显式覆盖解析", StepDefaultsResolve));
         cases.Add(new("model", "动作级默认的持久化与旧格式读取", StepDefaultsStorage));
@@ -199,6 +201,30 @@ internal static class ModelSuite
         ActionProgram absent = JsonSerializer.Deserialize<ActionProgram>("{\"name\":\"旧\"}")!;
         Check.Equal(ResidentRepeat.notify, absent.OnRepeat, "旧 JSON 缺 onRepeat = notify");
         Check.Equal("", absent.OnRepeatAction, "旧 JSON 缺 onRepeatAction = 空串");
+    }
+
+    private static void AllowMultipleInstancesRoundTrip()
+    {
+        Check.False(new ActionProgram { Name = "默认" }.AllowMultipleInstances, "缺省默认 false（单实例）");
+        ActionProgram absent = JsonSerializer.Deserialize<ActionProgram>("{\"name\":\"旧\"}")!;
+        Check.False(absent.AllowMultipleInstances, "旧 JSON 缺 allowMultipleInstances = false");
+
+        var program = new ActionProgram { Name = "并发", AllowMultipleInstances = true };
+        string json = JsonSerializer.Serialize(program);
+        Check.Contains(json, "\"allowMultipleInstances\":true", "JSON 写出 allowMultipleInstances");
+        ActionProgram back = JsonSerializer.Deserialize<ActionProgram>(json)!;
+        Check.True(back.AllowMultipleInstances, "JSON 往返保留 true");
+        Check.Equal(json, JsonSerializer.Serialize(back), "JSON 往返一致");
+
+        ActionProgram clone = program.Clone();
+        Check.True(clone.AllowMultipleInstances, "Clone 保留 allowMultipleInstances=true");
+        clone.AllowMultipleInstances = false;
+        Check.True(program.AllowMultipleInstances, "Clone 是独立副本");
+
+        var subDraft = new ActionProgram { Name = "子动作", AllowMultipleInstances = true, Resident = true };
+        SubActionDraft.Normalize(subDraft, "sub-x");
+        Check.False(subDraft.AllowMultipleInstances, "子动作规范化把 allowMultipleInstances 归零");
+        Check.False(subDraft.Resident, "子动作规范化把 resident 归零");
     }
 
     /// <summary>重试设置要随 <see cref="Step.Clone"/> 一起复制（编辑器「复制一份」/ 撤销快照都靠它）。</summary>

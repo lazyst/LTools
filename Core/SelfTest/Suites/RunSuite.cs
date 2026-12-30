@@ -26,6 +26,7 @@ internal static class RunSuite
         cases.Add(new("runAdmission", "排队档：忙碌排队，队列满了才拒", QueueMode));
         cases.Add(new("runAdmission", "并发档：未满就再开一份（同一动作也算）", Concurrent));
         cases.Add(new("runAdmission", "队列里已有同名：拒（不越按越多）", SameActionQueued));
+        cases.Add(new("runAdmission", "单实例：默认拒绝同动作重复 / 开关与四档组合矩阵", SingleInstanceMatrix));
         cases.Add(new("runAdmission", "自动触发 / 试运行：忙碌不排队", TriggerAndTrial));
         cases.Add(new("runChild", "子运行：只在并发档开跑，永不排队", ChildAdmission));
         cases.Add(new("runChild", "停顶层运行能级联停到孙运行（按 runId 链）", FamilyGrandchild));
@@ -66,18 +67,18 @@ internal static class RunSuite
     private static void Exclusive()
     {
         var cfg = new ActionRunConfig(ActionRunMode.exclusive);
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Panel), "空闲直开");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Panel),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Panel, false, true), "空闲直开");
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Panel, false, true),
             "独占档忙碌直接拒");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, true, RunSource.Panel),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, true, RunSource.Panel, false, true),
             "独占档不看同名排队");
     }
 
     private static void Interop()
     {
         var cfg = new ActionRunConfig(ActionRunMode.interop);
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Hotkey), "空闲直开");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Hotkey),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Hotkey, false, true), "空闲直开");
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Hotkey, false, true),
             "互操作档不排队");
         Check.Equal(0, cfg.Normalized().EffectiveMaxQueued, "互操作档的有效队列上限是 0");
     }
@@ -85,10 +86,10 @@ internal static class RunSuite
     private static void QueueMode()
     {
         var cfg = new ActionRunConfig(ActionRunMode.queue, MaxQueued: 2);
-        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Hotkey), "忙碌排队");
-        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 1, 1, false, RunSource.Hotkey),
+        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Hotkey, false, true), "忙碌排队");
+        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 1, 1, false, RunSource.Hotkey, false, true),
             "队列还没满继续排");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 2, false, RunSource.Hotkey),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 2, false, RunSource.Hotkey, false, true),
             "队列满了才拒");
         Check.Equal(1, cfg.EffectiveMaxConcurrent, "排队档仍是单跑");
     }
@@ -96,44 +97,138 @@ internal static class RunSuite
     private static void Concurrent()
     {
         var cfg = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 3, MaxQueued: 5);
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Floating),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Floating, false, true),
             "未满就再开一份");
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, true, RunSource.Floating),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, true, RunSource.Floating, false, true),
             "同一动作也可以再开一份");
-        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 3, 0, false, RunSource.Floating),
+        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(cfg, 3, 0, false, RunSource.Floating, false, true),
             "满了排队");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 3, 5, false, RunSource.Floating),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 3, 5, false, RunSource.Floating, false, true),
             "满员且队列满就拒");
     }
 
     private static void SameActionQueued()
     {
         var cfg = new ActionRunConfig(ActionRunMode.queue, MaxQueued: 5);
-        Check.Equal(AdmissionOutcome.RefuseQueued, RunAdmission.Decide(cfg, 1, 1, true, RunSource.Panel),
+        Check.Equal(AdmissionOutcome.RefuseQueued, RunAdmission.Decide(cfg, 1, 1, true, RunSource.Panel, false, true),
             "队列里已有同名：拒");
         var conc = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 1, MaxQueued: 5);
-        Check.Equal(AdmissionOutcome.RefuseQueued, RunAdmission.Decide(conc, 1, 1, true, RunSource.Panel),
+        Check.Equal(AdmissionOutcome.RefuseQueued, RunAdmission.Decide(conc, 1, 1, true, RunSource.Panel, false, true),
             "并发档满了也按同名去重");
     }
 
     private static void TriggerAndTrial()
     {
         var cfg = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 8, MaxQueued: 8);
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Trigger),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Trigger, false, true),
             "自动触发忙碌丢弃");
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Trigger),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Trigger, false, true),
             "自动触发空闲照跑");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Editor),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Editor, false, true),
             "试运行忙碌直接拒");
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Editor),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 0, 0, false, RunSource.Editor, false, true),
             "试运行空闲照跑");
-        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.SubAction),
+        Check.Equal(AdmissionOutcome.RefuseFull, RunAdmission.Decide(cfg, 1, 0, false, RunSource.SubAction, false, true),
             "子动作试运行也不排队");
-        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Mcp),
+        Check.Equal(AdmissionOutcome.Start, RunAdmission.Decide(cfg, 1, 0, false, RunSource.Mcp, false, true),
             "MCP 正式动作走并发准入：有空位就开");
         var queueCfg = new ActionRunConfig(ActionRunMode.queue, MaxQueued: 2);
-        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(queueCfg, 1, 0, false, RunSource.Mcp),
+        Check.Equal(AdmissionOutcome.Queued, RunAdmission.Decide(queueCfg, 1, 0, false, RunSource.Mcp, false, true),
             "MCP 正式动作在排队档按普通规则排队");
+    }
+
+    private static void SingleInstanceMatrix()
+    {
+        ActionRunConfig Config(ActionRunMode mode, int maxConcurrent = 2, int maxQueued = 2) =>
+            new(mode, MaxConcurrent: maxConcurrent, MaxQueued: maxQueued);
+
+        foreach (ActionRunMode mode in Enum.GetValues<ActionRunMode>())
+        {
+            ActionRunConfig cfg = Config(mode);
+            Check.Equal(AdmissionOutcome.SingleInstance,
+                RunAdmission.Decide(cfg, 1, 0, false, RunSource.Panel, sameActionRunning: true,
+                    allowMultipleInstances: false), $"{mode}：默认单实例，同动作运行中拒绝");
+            Check.Equal(AdmissionOutcome.SingleInstance,
+                RunAdmission.Decide(cfg, 1, 1, true, RunSource.Panel, sameActionRunning: false,
+                    allowMultipleInstances: false), $"{mode}：默认单实例，同动作排队中拒绝");
+            Check.Equal(AdmissionOutcome.SingleInstance,
+                RunAdmission.Decide(cfg, 0, 1, true, RunSource.Panel, sameActionRunning: false,
+                    allowMultipleInstances: false), $"{mode}：默认单实例，排队占用优先于空闲直开");
+        }
+
+        // 不同动作：完全保持原行为（独占 / 互操作拒，排队档排队，并发档有空位直开）。
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.exclusive), 1, 0, false, RunSource.Panel, false, false),
+            "独占档：不同动作仍被全局拒绝");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.interop), 1, 0, false, RunSource.Panel, false, false),
+            "互操作档：不同动作仍被全局拒绝");
+        Check.Equal(AdmissionOutcome.Queued,
+            RunAdmission.Decide(Config(ActionRunMode.queue), 1, 0, false, RunSource.Panel, false, false),
+            "排队档：不同动作照常排队");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 0, false, RunSource.Panel, false, false),
+            "并发档：不同动作照常并发");
+
+        // 开启开关：完全按全局档位走。
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.exclusive), 1, 0, false, RunSource.Panel, true, true),
+            "开启开关 + 独占档：同动作也按全局拒绝");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.interop), 1, 0, false, RunSource.Panel, true, true),
+            "开启开关 + 互操作档：同动作也按全局拒绝");
+        Check.Equal(AdmissionOutcome.Queued,
+            RunAdmission.Decide(Config(ActionRunMode.queue), 1, 0, false, RunSource.Panel, true, true),
+            "开启开关 + 排队档：同动作第二次入队");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 0, false, RunSource.Panel, true, true),
+            "开启开关 + 并发档：同动作再开一份");
+        Check.Equal(AdmissionOutcome.RefuseQueued,
+            RunAdmission.Decide(Config(ActionRunMode.queue), 1, 1, true, RunSource.Panel, true, true),
+            "开启开关 + 排队档：同动作已在队列仍去重");
+        Check.Equal(AdmissionOutcome.RefuseQueued,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent, maxConcurrent: 1), 1, 1, true, RunSource.Panel,
+                true, true),
+            "开启开关 + 并发档满员：同动作排队去重");
+
+        // 子运行（run.start / 并行分支 / 异步组）不走单实例。
+        foreach (ActionRunMode mode in new[] { ActionRunMode.exclusive, ActionRunMode.interop, ActionRunMode.queue })
+        {
+            Check.Equal(AdmissionOutcome.RefuseFull,
+                RunAdmission.Decide(Config(mode), 0, 0, false, RunSource.Child, sameActionRunning: true,
+                    allowMultipleInstances: false), $"Child + {mode}：仍只按并发档 / 槽位拒绝");
+        }
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 0, false, RunSource.Child, true, false),
+            "Child：同动作父运行中不受单实例限制");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 1, true, RunSource.Child, true, false),
+            "Child：队列同动作也不受单实例限制");
+
+        // 试运行（Editor / SubAction 特判）与自动触发（Trigger）保持原规则。
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 0, 0, false, RunSource.Editor, true, false),
+            "Editor 特判在单实例之前：空闲照旧");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 0, false, RunSource.Editor, true, false),
+            "Editor 忙时仍直接拒");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 0, 0, false, RunSource.SubAction, true, false),
+            "SubAction 特判在单实例之前：空闲照旧");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 1, 0, false, RunSource.Trigger, true, false),
+            "Trigger 忙时仍直接拒");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 0, 0, false, RunSource.Trigger, false, false),
+            "Trigger 空闲照跑");
+        Check.Equal(AdmissionOutcome.SingleInstance,
+            RunAdmission.Decide(Config(ActionRunMode.concurrent), 0, 1, true, RunSource.Panel, false, false),
+            "MCP / 面板同动作排队中：默认单实例拒绝");
+
+        // 队列容量已满时，单实例冲突仍优先于容量拒绝。
+        Check.Equal(AdmissionOutcome.SingleInstance,
+            RunAdmission.Decide(Config(ActionRunMode.queue, maxQueued: 1), 1, 1, true, RunSource.Mcp, true, false),
+            "单实例优先于队列容量判断");
     }
 
     private static void ConfigClamp()
@@ -301,18 +396,18 @@ internal static class RunSuite
         var concurrent = new ActionRunConfig(ActionRunMode.concurrent);
 
         Check.Equal(AdmissionOutcome.RefuseFull,
-            RunAdmission.Decide(exclusive, 0, 0, false, RunSource.Child), "独占档：子运行不开");
+            RunAdmission.Decide(exclusive, 0, 0, false, RunSource.Child, false, true), "独占档：子运行不开");
         Check.Equal(AdmissionOutcome.RefuseFull,
-            RunAdmission.Decide(interop, 0, 0, false, RunSource.Child), "互操作档：子运行不开");
+            RunAdmission.Decide(interop, 0, 0, false, RunSource.Child, false, true), "互操作档：子运行不开");
         Check.Equal(AdmissionOutcome.RefuseFull,
-            RunAdmission.Decide(queue, 0, 0, false, RunSource.Child),
+            RunAdmission.Decide(queue, 0, 0, false, RunSource.Child, false, true),
             "排队档 + 常驻父（不占普通表）：子运行也不开");
         Check.Equal(AdmissionOutcome.Start,
-            RunAdmission.Decide(concurrent, 0, 0, false, RunSource.Child), "并发档空闲：开");
+            RunAdmission.Decide(concurrent, 0, 0, false, RunSource.Child, false, true), "并发档空闲：开");
         Check.Equal(AdmissionOutcome.Start,
-            RunAdmission.Decide(concurrent, 31, 0, false, RunSource.Child), "并发档还有位：开");
+            RunAdmission.Decide(concurrent, 31, 0, false, RunSource.Child, false, true), "并发档还有位：开");
         Check.Equal(AdmissionOutcome.RefuseFull,
-            RunAdmission.Decide(concurrent, 32, 0, false, RunSource.Child), "并发档满了：拒（不排队）");
+            RunAdmission.Decide(concurrent, 32, 0, false, RunSource.Child, false, true), "并发档满了：拒（不排队）");
     }
 
     private static void HandleBasics()

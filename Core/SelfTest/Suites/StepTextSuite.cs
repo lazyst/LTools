@@ -698,6 +698,7 @@ internal static class StepTextSuite
             Description = "说明 | 带竖线",
             Icon = "icon.png",
             Resident = true,
+            AllowMultipleInstances = true,
             Restart = RestartMode.onFailure,
             RestartBackoffMs = 2500,
             OnRepeat = ResidentRepeat.action,
@@ -734,6 +735,7 @@ internal static class StepTextSuite
 
         string text = ProgramText.Write(program);
         Check.Contains(text, "[action] name=\"程序文本\"", "动作头应带名字");
+        Check.Contains(text, "resident=true allowMultipleInstances=true", "动作头写允许并发多实例（仅 true 写）");
         Check.Contains(text, "onRepeat=action onRepeatAction=\"target-1\"", "动作头写非默认再次运行策略与目标");
         Check.Contains(text, "[variables]", "应有变量节");
         Check.Contains(text, "var 向: number = 2", "变量应写类型与默认值");
@@ -748,6 +750,7 @@ internal static class StepTextSuite
         Check.Equal("说明 | 带竖线", back.Description, "说明里的竖线");
         Check.Equal("icon.png", back.Icon, "图标");
         Check.True(back.Resident, "常驻");
+        Check.True(back.AllowMultipleInstances, "允许并发多实例");
         Check.Equal(RestartMode.onFailure, back.Restart, "值守");
         Check.Equal(2500, back.RestartBackoffMs, "退避");
         Check.Equal(ResidentRepeat.action, back.OnRepeat, "再次运行策略");
@@ -796,6 +799,15 @@ internal static class StepTextSuite
         Check.Contains(repeatNumber, "onRepeat");
         Check.False(ProgramText.Write(new ActionProgram { Name = "默认" }).Contains("onRepeat", StringComparison.Ordinal),
             "默认策略不写 onRepeat");
+        Check.False(ProgramText.Write(new ActionProgram { Name = "默认" }).Contains("allowMultipleInstances", StringComparison.Ordinal),
+            "默认不写 allowMultipleInstances");
+        Check.True(ProgramText.TryParse("[action] name=\"旧文本\"\n[steps]\n", out ActionProgram oldText, out string? oldError),
+            "旧文本无该字段应可读回：" + oldError);
+        Check.False(oldText.AllowMultipleInstances, "旧文本缺 allowMultipleInstances = false");
+        Check.True(ProgramText.TryParse("[action] name=\"v\" allowMultipleInstances=true\n[steps]\n",
+            out ActionProgram allowText, out string? allowError), "allowMultipleInstances=true 应可读回：" + allowError);
+        Check.True(allowText.AllowMultipleInstances, "allowMultipleInstances 读回 true");
+        Check.Contains(ProgramText.Write(allowText), "allowMultipleInstances=true", "allowMultipleInstances 写回一致");
 
         Check.True(ProgramText.TryParse("[action] name=\"y\" onRepeat=ignore onRepeatAction=\"t\"\n[steps]\n",
             out ActionProgram repeatBack, out string? repeatOk), "onRepeat / onRepeatAction 应能读回：" + repeatOk);

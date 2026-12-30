@@ -99,7 +99,7 @@
   `@retryDelay=` / `@retryOn=`，显式写出即覆盖动作级默认。
   整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`；
   `[action]` 行尾 `stepDefaults={...}` 设动作级默认 `onFail` / `delayMs` / `retry` / `retryDelayMs`，无默认值不写；
-  `resident=true` / `onRepeat=notify|ignore|action` / `onRepeatAction="动作Id"` 同在这一行，非默认才写）
+  `resident=true` / `allowMultipleInstances=true` / `onRepeat=notify|ignore|action` / `onRepeatAction="动作Id"` 同在这一行，非默认才写）
   用 `staging_read` 读回，写回再读一字不差。
 - 脚本动作：`staging_create(shape="script", text="…")` 建 `script.action` 草稿并写脚本体；
   草稿的脚本步骤带 `sourceFile`（相对草稿 `files/` 的字面量路径）时写进那个文件、回执带 `sourceFile`，
@@ -162,6 +162,8 @@
 - `ltools_actions_run(actionId, inputs?, wait?, timeoutMs?, requestId?)`：**执行正式动作**（需 `AllowRealRun`）。
   先校验动作存在且非空、不是常驻动作（`resident_action`）、`inputs` 只接受动作声明的 `direction=input` 变量；
   经 `RunCoordinator` 走与本地接口相同的准入 / 排队 / 并发规则（来源 `mcp`），不是试运行、不独占输入。
+  动作默认单实例：同动作已有顶层运行或已在队列时回 `busy`，文案说明是单实例动作并提示可在动作编辑器「运行」页勾选
+  「允许动作并发多实例」；开启开关后按全局档位并发 / 排队。
   `wait=true` 阻塞到终态或超时（`timeoutMs` 夹到 1–120000），超时不取消；回执带 `kind=action`、`runId`、
   `actionId`、`state`（`queued / running / ok / failed / stopped / cancelled`）、`finished`、`steps`、`elapsedMs`、
   声明的 `outputs`、`error` / `stopReason` / `parentRunId`（有才写）；`requestId` 幂等复用 `runId`，不重复执行。

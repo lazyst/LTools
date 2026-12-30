@@ -104,8 +104,12 @@ internal static class RunCoordinator
         lock (StartGate)
         {
             ActionRunConfig cfg = AppState.ActionRun;
+            bool sameActionRunning = !string.IsNullOrEmpty(job.ActionId)
+                && RunningActions.SnapshotTopLevel()
+                    .Any(session => string.Equals(session.ActionId, job.ActionId, StringComparison.Ordinal));
             outcome = RunAdmission.Decide(
-                cfg, RunningActions.Count, RunQueue.Count, RunQueue.Contains(job.ActionId), job.Source);
+                cfg, RunningActions.Count, RunQueue.Count, RunQueue.Contains(job.ActionId), job.Source,
+                sameActionRunning, !job.Resident && job.Program.AllowMultipleInstances);
 
             if (outcome == AdmissionOutcome.Start)
             {
@@ -154,6 +158,16 @@ internal static class RunCoordinator
                         ToastService.DefaultDurationMs, ToastKind.info, key: "run:busy");
                 return (RunSubmission.AlreadyQueued, null);
 
+            case AdmissionOutcome.SingleInstance:
+                AppLog.Info("Flow",
+                    $"单实例拒绝：动作「{job.Name}」({job.ActionId}) 来源 {job.Source} 已经在运行或等待运行");
+                if (ShouldNotifyBusy(job))
+                    ToastService.Show(
+                        $"「{job.Name}」是单实例动作，已经在运行或等待运行；需要同时运行多份，请在动作编辑器「运行」页勾选「允许动作并发多实例」",
+                        "动作被拒绝", ToastService.DefaultDurationMs, ToastKind.info, key: "run:singleInstance",
+                        onClick: AutomationRunner.Stop, actionText: "停止运行");
+                return (RunSubmission.SingleInstance, null);
+
             default:
                 if (ShouldNotifyBusy(job))
                     ToastService.Show(
@@ -175,8 +189,9 @@ internal static class RunCoordinator
     /// </summary>
     private static bool ShouldNotifyBusy(RunJob job)
     {
-        // 接口 / 子运行 / 值守 / MCP 是「程序调用」，被拒时由调用方读返回值 / 抛 precondition，不弹桌面提示。
-        if (job.Source is RunSource.Api or RunSource.Child or RunSource.Supervisor or RunSource.Mcp) return false;
+        // 接口 / 子运行 / 值守 / MCP / 自动触发是「程序调用」，被拒时由调用方读返回值 / 抛 precondition，不弹桌面提示。
+        if (job.Source is RunSource.Api or RunSource.Child or RunSource.Supervisor or RunSource.Mcp
+            or RunSource.Trigger) return false;
         if (job.Source != RunSource.Hotkey) return true;
 
         long now = Environment.TickCount64;

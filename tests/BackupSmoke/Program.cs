@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Controls;
@@ -141,8 +142,78 @@ internal static class Program
             v1Error.Contains("过旧", StringComparison.Ordinal)
             && v1Error.Contains("重新导出", StringComparison.Ordinal), v1Error);
 
+        RunActionPackageChecks(backup, Path.Combine(runRoot, "packages"));
         RunDefaultAndSettingsPackages(backup, sourceRoot, runRoot);
         RunBackupUiChecks(sourceRoot);
+    }
+
+    /// <summary>.ltact 字段往返；旧 .ltact 缺 allowMultipleInstances 字段导入后默认 false。</summary>
+    private static void RunActionPackageChecks(Type backup, string packagesRoot)
+    {
+        const string sourceId = "01pkgfieldaction00000000001";
+        Directory.CreateDirectory(packagesRoot);
+        SetDataRoot(packagesRoot);
+        string anchor = Path.Combine(packagesRoot, "LTools.json");
+        WriteAction(packagesRoot, new ActionDto
+        {
+            Id = sourceId,
+            Name = "包字段动作",
+            Icon = "app",
+            Program = new ActionProgram
+            {
+                Id = sourceId, Name = "包字段动作", Icon = "app", AllowMultipleInstances = true,
+            },
+        });
+
+        string roundTripPath = Path.Combine(packagesRoot, "allow.ltact");
+        CallStatic(backup, "ExportActionAt", anchor, sourceId, roundTripPath);
+        Check(".ltact 导出成功", File.Exists(roundTripPath), roundTripPath);
+        object preview = CallStatic(backup, "InspectAction", roundTripPath)!;
+        ActionDto imported = (ActionDto)CallStatic(backup, "ImportActionAt", anchor, preview,
+            "01pkgimported0000000000001", "导入字段动作")!;
+        Check(".ltact 字段往返保留 allowMultipleInstances=true", imported.Program?.AllowMultipleInstances == true);
+
+        // 构造旧 .ltact：action.json 去掉 allowMultipleInstances 字段。
+        string oldPath = Path.Combine(packagesRoot, "old-field.ltact");
+        using (ZipArchive srcZip = ZipFile.OpenRead(roundTripPath))
+        using (ZipArchive dstZip = ZipFile.Open(oldPath, ZipArchiveMode.Create))
+        {
+            foreach (ZipArchiveEntry entry in srcZip.Entries)
+            {
+                if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+                ZipArchiveEntry copy = dstZip.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                using Stream input = entry.Open();
+                using Stream output = copy.Open();
+                if (entry.FullName.EndsWith("action.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var reader = new StreamReader(input, Encoding.UTF8);
+                    JsonNode? node = JsonNode.Parse(reader.ReadToEnd());
+                    if (node is JsonObject obj)
+                    {
+                        string? programKey = obj.Select(p => p.Key)
+                            .FirstOrDefault(k => k.Equals("program", StringComparison.OrdinalIgnoreCase));
+                        if (programKey != null && obj[programKey] is JsonObject programObj)
+                        {
+                            string? key = programObj.Select(p => p.Key)
+                                .FirstOrDefault(k => k.Equals("allowMultipleInstances", StringComparison.OrdinalIgnoreCase));
+                            if (key != null) programObj.Remove(key);
+                        }
+                    }
+                    byte[] bytes = Encoding.UTF8.GetBytes(node?.ToJsonString() ?? "{}");
+                    output.Write(bytes, 0, bytes.Length);
+                }
+                else
+                {
+                    input.CopyTo(output);
+                }
+            }
+        }
+
+        object oldPreview = CallStatic(backup, "InspectAction", oldPath)!;
+        ActionDto oldImported = (ActionDto)CallStatic(backup, "ImportActionAt", anchor, oldPreview,
+            "01pkgimportedold0000000001", "导入旧字段动作")!;
+        Check("旧 .ltact 缺 allowMultipleInstances 字段导入后默认 false",
+            oldImported.Program?.AllowMultipleInstances == false);
     }
 
     private static string InspectErrorMessage(Type backup, string archivePath)
@@ -564,7 +635,10 @@ internal static class Program
                 Id = id,
                 Name = $"备份动作{i}",
                 Icon = icon,
-                Program = new ActionProgram { Id = id, Name = $"备份动作{i}", Icon = icon },
+                Program = new ActionProgram
+                {
+                    Id = id, Name = $"备份动作{i}", Icon = icon, AllowMultipleInstances = i == 1,
+                },
             };
             WriteAction(root, dto);
             WriteBytes(Path.Combine(root, "actions", id, "files", "tpl.png"), new byte[] { 137, 80, 78, 71 });
@@ -615,6 +689,11 @@ internal static class Program
         AssertArchivePreferenceSanitized(archivePath);
         Directory.CreateDirectory(targetRoot);
         BuildOldTarget(targetRoot);
+        // 旧数据 / 旧备份里的动作没有 allowMultipleInstances 字段：反序列化默认单实例。
+        ActionDto oldTargetAction = ReadJson<ActionDto>(
+            Path.Combine(targetRoot, "actions", OldActionId, "action.json"));
+        Check("旧动作缺 allowMultipleInstances 字段默认 false",
+            oldTargetAction.Program?.AllowMultipleInstances == false);
 
         string controlDir = Path.Combine(Path.GetTempPath(), "opencode", "backup-smoke",
             "control-" + Guid.NewGuid().ToString("N")[..8]);
@@ -712,6 +791,14 @@ internal static class Program
                         && groupsOnDisk.Groups[0].ActionIds.SequenceEqual(expectedGroups.Groups[0].ActionIds),
                         ActionGroupSummary(groupsOnDisk));
                 }
+                ActionDto restoredFieldTrue = ReadJson<ActionDto>(
+                    Path.Combine(targetRoot, "actions", "01ma2r9ztef756hfjgmfxek3e1", "action.json"));
+                ActionDto restoredFieldFalse = ReadJson<ActionDto>(
+                    Path.Combine(targetRoot, "actions", "01ma2r9he4p3dwrcsnva9fvtax", "action.json"));
+                Check(".ltbak 往返保留 allowMultipleInstances=true / 默认 false",
+                    restoredFieldTrue.Program?.AllowMultipleInstances == true
+                    && restoredFieldFalse.Program?.AllowMultipleInstances == false,
+                    $"{restoredFieldTrue.Program?.AllowMultipleInstances}/{restoredFieldFalse.Program?.AllowMultipleInstances}");
                 PanelFile panelOnDisk = ReadJson<PanelFile>(Path.Combine(targetRoot, "configs", "panel.json"));
                 SettingsFile settingsOnDisk = ReadJson<SettingsFile>(Path.Combine(targetRoot, "configs", "settings.json"));
                 Check("导入后 panel.json 全局场景数", panelOnDisk.Panel?.Global.Scenes.Count == scenes,

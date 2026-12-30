@@ -14,8 +14,9 @@
     - 自定义页：已上传图标 34×34 格 + `＋` 上传格（拖文件到选择器也可上传）；上传流程先校验规范化（≤512KB、≤512×512、SVG/PNG/ICO，SVG 拒绝脚本 / 外部引用）并显示 15/20/24/36px 预览，点「设为图标」才写 `icons/`；悬停 / 当前项右上角 `×` 删除，被动作 / 子动作引用时阻止并提示「正在被 N 个动作使用，先更换这些动作的图标」，未引用移入 `trash/<时间戳>/icons/`。
     - 图标键见 `Features/IconCatalog.cs`；矢量资源在 `Themes/ActionIcons.xaml`（Phosphor Bold）与 `Themes/ActionIconsRegular.xaml`（Phosphor Regular），MIT，`licenses/Phosphor-NOTICE.txt`，由 `tools/generate-action-icons.ps1` 生成，`ActionIconView.Weight` 选择字重；自定义图标由 `Core/Storage/IconStore.cs` 规范化存储、`Views/CustomIconCache.cs` 加载冻结位图；统一经 `Features/ActionIconRef.cs` + `Features/ActionIconResolver.cs` + `Views/Controls/ActionIconView.cs` 绘制（内置矢量前景色跟随 `Foreground`，自定义位图原色不染色，空值 / 未知键回退 `app`；目标类简单动作另带目标上下文取 shell 图标，见 [panel.md](panel.md) §7 与 [wpf.md](wpf.md)）。动作单元左工具箱与 12px 菜单字形走 `IconCatalog.GlyphFont`（Win11 优先 Segoe Fluent Icons，缺失回退 Segoe MDL2 Assets），不在动作图标管线内。
   - 变量：只有变量表、新建变量、清理无引用；不再混动作属性。
-  - 运行：分组「常驻运行」（常驻开关 + 值守 + 再次运行时）与「步骤默认选项」（动作级默认：失败时 / 执行后等待 /
-    失败时重试 / 重试间隔）；子动作没有动作级默认，隐藏这两组并显示子动作提示。
+  - 运行：分组「运行实例」（允许动作并发多实例）、「常驻运行」（常驻开关 + 值守 + 再次运行时）与「步骤默认选项」
+    （动作级默认：失败时 / 执行后等待 / 失败时重试 / 重试间隔）；子动作没有运行实例、常驻与动作级默认，
+    隐藏这三组并显示子动作提示。
   - 参数：步骤参数表单（`StepFormView`）；未选中步骤时显示空状态提示，不弹回别的页签。
   - 选中页签用主色 2px 下划线 + 主色字 + SemiBold 高亮；未选中悬停浅底（`NavHoverBgBrush`），
     键盘焦点走 `SubtleFocusVisual`。切页只切 `Visibility`：不丢输入、不丢滚动位置、不触发校验。
@@ -232,9 +233,14 @@
 - 步骤写出、还没声明的变量由 `EnsureOutputVariables` 补齐，走扁平的 `AllStepsFlat()` +
   `Step → StepRow` 字典拿「第几步」，别每步重扫行列表。
 
-## 5.1 运行页：常驻开关与步骤默认选项
+## 5.1 运行页：运行实例、常驻开关与步骤默认选项
 
-- 右栏「运行」页分两组：「常驻运行」（动作才显示；子动作隐藏整块）与「步骤默认选项」（动作级默认；子动作隐藏）。
+- 右栏「运行」页分三组：「运行实例」（动作才显示；子动作隐藏整块）、「常驻运行」（动作才显示；子动作隐藏整块）与
+  「步骤默认选项」（动作级默认；子动作隐藏）。
+- 「运行实例」只有一项复选框「允许动作并发多实例」，写 `program.allowMultipleInstances`（默认不勾 = 单实例）：
+  - 勾选常驻时禁用并取消勾选；取消常驻后恢复可勾选；`Read/Write` 同时把常驻下的该字段写回 `false`。
+  - 与全局非并发档无关：`exclusive` / `interop` / `queue` 下仍可勾选保存，运行时完全跟随全局档位（不置灰）。
+  - 子动作永远写 `false`；纯提示文案说明默认单实例、开关作用、常驻固定单实例、子动作无此项，并配 `HelpIcon`。
 - 常驻勾选写 `program.resident`；勾选后出现「值守：结束后自动重启」（不自动重启 / 失败后重启 / 总是重启 + 退避毫秒 500–60000）
   与「再次运行时」下拉（提示已在运行 / 静默忽略 / 运行指定动作）+ 目标动作选择（选普通动作，过滤常驻与自身；可清除）。
   写 `program.onRepeat` / `program.onRepeatAction`：只有 `action` 模式才写目标 Id；子动作永远写 `resident=false`、`restart=off`、
@@ -247,7 +253,7 @@
   非法值弹 `ConfirmDialog.Info` 并聚焦对应输入框）与 `ReadRunSettings`（回填运行页）。
 - 输入框变动时按容错规则更新 `_program.StepDefaults`：已打开的 `StepFormView` 占位 / 默认提示实时刷新，步骤行 chips
   （`StepRowChips.Describe(step, program.StepDefaults)`）与校验问题标记一起刷新；`TryWriteRunSettings` 写回模型。
-- 运行页每个需要解释的项（常驻运行、值守、退避、再次运行时、失败时、执行后等待、失败时重试、重试间隔）旁都有
+- 运行页每个需要解释的项（允许动作并发多实例、常驻运行、值守、退避、再次运行时、失败时、执行后等待、失败时重试、重试间隔）旁都有
   `Views/Controls/HelpIcon`：圆圈问号，悬停时在鼠标旁弹主题 `ToolTip`（`Placement=Mouse`，偏移 12px），
   移开即关；`Tip` 文案写清含义、单位与「动作级默认、步骤级对应选项可覆盖」。纯外观字段（如名称）不放问号。
 - 勾上后校验器提醒：`script.csharp` 的超时不是 `0 / -1` 时，脚本到点会自己结束。

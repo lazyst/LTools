@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views;
@@ -666,6 +667,179 @@ internal static partial class Program
 
         File.WriteAllText(Path.Combine(EvidenceDir(), "runtime-defaults.log"),
             "动作级默认 / 步骤覆盖 真跑证据（内置单元 file.operation + flow.set）\n" + log, System.Text.Encoding.UTF8);
+    }
+
+    /// <summary>
+    /// 运行页「运行实例」分组：三组可见、复选框文案 / 默认值 / 帮助图标、常驻联动、
+    /// 保存重开回显、子动作隐藏、切走自动保存持久化。
+    /// </summary>
+    private static void ActionRunInstanceSection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "opencode",
+            "action-run-instance-" + Guid.NewGuid().ToString("N")[..8]);
+        string previousConfigPath = ConfigStore.ConfigPath;
+        try
+        {
+            ConfigStore.UsePathOnly(Path.Combine(root, "LTools.json"));
+
+            var program = new ActionProgram { Name = "运行实例冒烟" };
+            program.Steps.Add(Step.Of("flow.delay").With("ms", StepArg.FromNumber(10)));
+            var dto = new ActionDto { Id = "act-run-instance-smoke", Name = "运行实例冒烟", Program = program };
+
+            var editor = new ActionEditorWindow("冒烟", dto);
+            editor.Width = 1180;
+            editor.Height = 720;
+            editor.Show();
+            editor.UpdateLayout();
+            PumpFor(editor, 120);
+
+            var runTab = (RadioButton?)Field(editor, "RunTab");
+            var runPage = (ScrollViewer?)Field(editor, "RunPage");
+            if (runTab != null)
+            {
+                runTab.IsChecked = true;
+                editor.UpdateLayout();
+            }
+
+            var instanceSection = (StackPanel?)Field(editor, "InstanceSection");
+            var residentSection = (StackPanel?)Field(editor, "ResidentSection");
+            var defaultsGroup = (StackPanel?)Field(editor, "StepDefaultsGroup");
+            var subHint = (TextBlock?)Field(editor, "RunSubHint");
+            Check(instanceSection?.Visibility == Visibility.Visible, "运行页「运行实例」分组可见");
+            Check(residentSection?.Visibility == Visibility.Visible && defaultsGroup?.Visibility == Visibility.Visible,
+                "动作模式下运行页三组（运行实例 / 常驻运行 / 步骤默认选项）都可见");
+            Check(subHint?.Visibility == Visibility.Collapsed, "动作模式下不显示子动作提示");
+
+            var box = (CheckBox?)Field(editor, "AllowMultipleInstancesBox");
+            var residentBox = (CheckBox?)Field(editor, "ResidentBox");
+            Check(box != null, "有「允许动作并发多实例」复选框");
+            Check((box?.Content as string) == "允许动作并发多实例",
+                $"复选框文案精确为「允许动作并发多实例」（实际「{box?.Content}」）");
+            Check(box?.IsChecked == false, "默认未勾选（单实例）");
+            Check(box?.IsEnabled == true, "普通动作下复选框可用");
+
+            var instanceIcons = instanceSection == null ? new List<HelpIcon>() : FindAll<HelpIcon>(instanceSection);
+            Check(instanceIcons.Count == 1 && !string.IsNullOrWhiteSpace(instanceIcons[0].Tip),
+                "运行实例分组配有帮助图标且 Tip 非空");
+            Check(instanceIcons.Count == 1
+                  && instanceIcons[0].Tip.Contains("单实例", StringComparison.Ordinal)
+                  && instanceIcons[0].Tip.Contains("允许动作并发多实例", StringComparison.Ordinal)
+                  && instanceIcons[0].Tip.Contains("常驻运行固定单实例", StringComparison.Ordinal),
+                "帮助图标说明单实例 / 开关 / 常驻固定单实例");
+            int runPageIcons = runPage == null ? 0 : FindAll<HelpIcon>(runPage).Count;
+            Check(runPage == null || runPageIcons >= 8,
+                $"运行页帮助图标含新增项（{runPageIcons} 个）");
+            SaveEvidence(editor, "13-run-instance-default.png");
+
+            // 常驻联动：勾常驻 → 禁用并取消勾选；取消常驻 → 恢复可用。
+            residentBox!.IsChecked = true;
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            Check(box?.IsEnabled == false && box?.IsChecked == false,
+                "勾选常驻后多实例复选框禁用并取消勾选");
+            var live = (ActionProgram?)Field(editor, "_program");
+            Check(live?.AllowMultipleInstances == false, "常驻联动不写 allowMultipleInstances=true");
+            residentBox.IsChecked = false;
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            Check(box?.IsEnabled == true && box?.IsChecked == false,
+                "取消常驻后复选框恢复可用且仍未勾选");
+            box!.IsChecked = true;
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            Check(live?.AllowMultipleInstances == true, "勾选多实例立即写进模型");
+
+            // 保存 → 结果带字段 → 重开回显。
+            ActionDto? savedResult = null;
+            editor.Closed += (_, _) => savedResult = editor.Result;
+            Call(editor, "Ok_Click", editor, new RoutedEventArgs());
+            PumpFor(editor, 80);
+            Check(!editor.IsVisible && savedResult?.Program?.AllowMultipleInstances == true,
+                "保存后结果携带 allowMultipleInstances=true");
+
+            if (savedResult != null)
+            {
+                var reopened = new ActionEditorWindow("冒烟", savedResult);
+                reopened.Width = 1180;
+                reopened.Height = 720;
+                reopened.Show();
+                reopened.UpdateLayout();
+                PumpFor(reopened, 100);
+                var reopenedRunTab = (RadioButton?)Field(reopened, "RunTab");
+                if (reopenedRunTab != null)
+                {
+                    reopenedRunTab.IsChecked = true;
+                    reopened.UpdateLayout();
+                }
+                var reopenedBox = (CheckBox?)Field(reopened, "AllowMultipleInstancesBox");
+                Check(reopenedBox?.IsChecked == true && reopenedBox.IsEnabled,
+                    "重开编辑器回显 allowMultipleInstances=true 且可用");
+                SaveEvidence(reopened, "14-run-instance-checked.png");
+                reopened.GetType().GetField("_saved", Any)?.SetValue(reopened, true);
+                reopened.Close();
+            }
+
+            // 子动作隐藏整个「运行实例」分组，且模型不写 true。
+            var subEditor = ActionEditorWindow.ForSubAction("冒烟", new SubActionDef { Name = "运行实例子动作" });
+            subEditor.Width = 1100;
+            subEditor.Height = 680;
+            subEditor.Show();
+            subEditor.UpdateLayout();
+            PumpFor(subEditor, 100);
+            var subRunTab = (RadioButton?)Field(subEditor, "RunTab");
+            if (subRunTab != null)
+            {
+                subRunTab.IsChecked = true;
+                subEditor.UpdateLayout();
+            }
+            Check((Field(subEditor, "InstanceSection") as StackPanel)?.Visibility == Visibility.Collapsed,
+                "子动作模式隐藏「运行实例」分组");
+            Check((Field(subEditor, "AllowMultipleInstancesBox") as CheckBox)?.IsChecked == false,
+                "子动作模式多实例复选框不勾选");
+            subEditor.GetType().GetField("_saved", Any)?.SetValue(subEditor, true);
+            subEditor.Close();
+
+            // 切走自动保存：勾选多实例后失活即落盘。
+            var autoProgram = new ActionProgram { Name = "运行实例自动保存", Icon = "app" };
+            autoProgram.Steps.Add(Step.Of("flow.delay").With("ms", StepArg.FromNumber(10)));
+            var autoDto = new ActionDto
+            {
+                Id = "act-run-instance-auto", Name = "运行实例自动保存", Icon = "app", Program = autoProgram,
+            };
+            var autoSaved = new List<ActionDto>();
+            var autoEditor = new ActionEditorWindow("冒烟", autoDto);
+            autoEditor.Width = 1180;
+            autoEditor.Height = 720;
+            autoEditor.AutoSaveActionHandler = result =>
+            {
+                autoSaved.Add(result.Clone());
+                return null;
+            };
+            autoEditor.Show();
+            autoEditor.UpdateLayout();
+            PumpFor(autoEditor, 100);
+            var autoRunTab = (RadioButton?)Field(autoEditor, "RunTab");
+            if (autoRunTab != null)
+            {
+                autoRunTab.IsChecked = true;
+                autoEditor.UpdateLayout();
+            }
+            var autoBox = (CheckBox?)Field(autoEditor, "AllowMultipleInstancesBox");
+            autoBox!.IsChecked = true;
+            autoEditor.UpdateLayout();
+            PumpFor(autoEditor, 60);
+            Call(autoEditor, "OnAutoSaveWindowDeactivated");
+            PumpFor(autoEditor, 120);
+            Check(autoSaved.Count >= 1 && autoSaved[^1].Program?.AllowMultipleInstances == true,
+                $"切走自动保存持久化 allowMultipleInstances=true（保存 {autoSaved.Count} 次）");
+            autoEditor.Close();
+        }
+        finally
+        {
+            ConfigStore.UsePathOnly(previousConfigPath);
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch { /* 临时目录清理失败不影响断言 */ }
+        }
     }
 
     private static string EvidenceDir()

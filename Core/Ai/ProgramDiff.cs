@@ -11,7 +11,7 @@ internal static class ProgramDiff
 {
     private static readonly HashSet<string> ProgramKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        "id", "name", "icon", "description", "resident", "restart", "restartBackoffMs",
+        "id", "name", "icon", "description", "resident", "allowMultipleInstances", "restart", "restartBackoffMs",
         "onRepeat", "onRepeatAction", "stepDefaults", "variables", "steps", "subActions",
     };
 
@@ -31,6 +31,9 @@ internal static class ProgramDiff
             changes.Add(Change("/name", "名称", "set", $"{from?.Name ?? ""} → {to?.Name ?? ""}"));
         if (!string.Equals(from?.Description ?? "", to?.Description ?? "", StringComparison.Ordinal))
             changes.Add(Change("/description", "说明", "set", "已更新"));
+        if ((from?.AllowMultipleInstances ?? false) != (to?.AllowMultipleInstances ?? false))
+            changes.Add(Change("/allowMultipleInstances", "运行实例", "set",
+                $"允许动作并发多实例 {(from?.AllowMultipleInstances ?? false)} → {to?.AllowMultipleInstances ?? false}"));
 
         CompareStepDefaults(from?.StepDefaults, to?.StepDefaults, changes);
         CompareVariables(from, to, changes);

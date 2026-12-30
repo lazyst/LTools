@@ -4,8 +4,12 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
+using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Core.Api;
+using LTools.Features;
 using LTools.Features.Api;
+using LTools.Features.Running;
 
 namespace ApiSmoke;
 
@@ -115,6 +119,8 @@ internal static class Program
 
         await CheckSse(http);
 
+        await CheckSingleInstance(http);
+
         // 不限流：连续高频请求全部 200。
         int rejected = 0;
         for (int i = 0; i < 140; i++)
@@ -141,6 +147,55 @@ internal static class Program
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(cts.Token));
         string? first = await reader.ReadLineAsync(cts.Token);
         Check("SSE 先发 connected 注释", first == ": connected", first ?? "(null)");
+    }
+
+    private static async Task CheckSingleInstance(HttpClient http)
+    {
+        string tag = Guid.NewGuid().ToString("N")[..6];
+        ActionDto Register(string label, bool allowMultiple)
+        {
+            var program = new ActionProgram { Name = label + "-" + tag, AllowMultipleInstances = allowMultiple };
+            program.Steps.Add(new Step
+            {
+                Unit = "flow.delay",
+                In = { ["ms"] = StepArg.FromNumber(1200) },
+            });
+            var action = new ActionDto { Id = $"api-{tag}-{label}", Name = label + "-" + tag, Program = program };
+            ActionRegistry.Register(action);
+            return action;
+        }
+
+        // 默认单实例：同动作第二次 → 409 single_instance，不排队。
+        ActionDto single = Register("单实例", allowMultiple: false);
+        Reply first = await Send(http, HttpMethod.Post, "/api/exec", Token,
+            Json($"{{\"action\":\"{single.Id}\"}}", "application/json"));
+        Check("默认单实例：第一次 200", first.Status == HttpStatusCode.OK, first.Describe());
+        Reply second = await Send(http, HttpMethod.Post, "/api/exec", Token,
+            Json($"{{\"action\":\"{single.Id}\"}}", "application/json"));
+        Check("默认单实例：第二次 409", second.Status == HttpStatusCode.Conflict, second.Describe());
+        Check("默认单实例：错误码 single_instance 且 submission=SingleInstance",
+            second.Body.Contains("\"error\":\"single_instance\"", StringComparison.Ordinal)
+            && second.Body.Contains("\"submission\":\"SingleInstance\"", StringComparison.Ordinal),
+            second.Body);
+
+        // 开启「允许动作并发多实例」：并发档下第二次 200，得到不同 runId。
+        ActionDto multiple = Register("允许多实例", allowMultiple: true);
+        Reply m1 = await Send(http, HttpMethod.Post, "/api/exec", Token,
+            Json($"{{\"action\":\"{multiple.Id}\"}}", "application/json"));
+        Reply m2 = await Send(http, HttpMethod.Post, "/api/exec", Token,
+            Json($"{{\"action\":\"{multiple.Id}\"}}", "application/json"));
+        Check("允许多实例：两次都 200", m1.Status == HttpStatusCode.OK && m2.Status == HttpStatusCode.OK,
+            m1.Describe() + " / " + m2.Describe());
+        Check("允许多实例：两次 runId 不同",
+            m1.Body != m2.Body && m1.Body.Contains("\"runId\"", StringComparison.Ordinal)
+            && m2.Body.Contains("\"runId\"", StringComparison.Ordinal), m1.Body + " / " + m2.Body);
+
+        // 清理：停掉两次运行并注销临时动作。
+        RunCoordinator.CancelAll();
+        for (int i = 0; i < 60 && RunCoordinator.Snapshot().Count > 0; i++)
+            await Task.Delay(25);
+        ActionRegistry.Remove(single.Id);
+        ActionRegistry.Remove(multiple.Id);
     }
 
     // ============ 只读档 ============

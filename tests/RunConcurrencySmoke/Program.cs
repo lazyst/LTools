@@ -35,6 +35,7 @@ internal static partial class Program
             Exclusive();
             ConcurrentDifferent();
             ConcurrentSameAction();
+            SingleInstanceDefault();
             ChildRuns();
             ScriptActionInterop();
             SubActionTitleAddressing();
@@ -118,8 +119,9 @@ internal static partial class Program
         AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
 
         ActionDto x = Make("同动作", 800);
+        x.Program!.AllowMultipleInstances = true;   // 开启「允许动作并发多实例」才并发
         Check("同动作：第一份开跑", Submit(x) == RunSubmission.Started);
-        Check("同动作：第二份也开跑", Submit(x) == RunSubmission.Started);
+        Check("同动作：开启开关后第二份也开跑", Submit(x) == RunSubmission.Started);
         Check("同动作：两份并存",
             WaitFor(() => RunningActions.Count == 2 && RunningActions.CountOf(x.Id) == 2));
 
@@ -132,6 +134,83 @@ internal static partial class Program
 
         RunCoordinator.CancelAll();
         Check("同动作：全停后清空", WaitFor(() => RunningActions.Count == 0, 3000));
+    }
+
+    /// <summary>默认单实例：运行中 / 排队中拒绝，开关后的档位行为、常驻与试运行规则。</summary>
+    private static void SingleInstanceDefault()
+    {
+        // 默认（allowMultipleInstances=false）：并发档同动作第二次直接拒，不排队、不生成第二份。
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+        ActionDto a = Make("默认单实例", 800);
+        Check("默认单实例：第一份开跑", Submit(a) == RunSubmission.Started);
+        Check("默认单实例：第二份被单实例拒绝", Submit(a) == RunSubmission.SingleInstance);
+        Check("默认单实例：仍只有一份", WaitFor(() => RunningActions.Count == 1)
+                                      && RunningActions.CountOf(a.Id) == 1 && RunQueue.Count == 0);
+
+        // 试运行规则不变：开关不作用于试运行，有运行就拒。
+        Check("试运行规则：默认单实例动作在跑时试运行被拒",
+            !AutomationRunner.TryRunProgram("默认单实例旁试运行", FakeProgram(50), null, null, null));
+        RunCoordinator.CancelAll();
+        Check("默认单实例：停止后清空", WaitFor(() => RunningActions.Count == 0, 3000));
+        Check("默认单实例：停止后可再次开跑", Submit(a) == RunSubmission.Started);
+        RunCoordinator.CancelAll();
+        Check("默认单实例：再次停止清空", WaitFor(() => RunningActions.Count == 0, 3000));
+
+        // 排队档：默认单实例不排队；开开关后第二次入队一次，第三次同动作去重。
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.queue, MaxConcurrent: 1, MaxQueued: 4);
+        ActionDto qDefault = Make("排队默认单实例", 700);
+        Check("排队档默认单实例：第一份开跑", Submit(qDefault) == RunSubmission.Started);
+        Check("排队档默认单实例：第二份被单实例拒绝而不是入队",
+            Submit(qDefault) == RunSubmission.SingleInstance && RunQueue.Count == 0);
+        RunCoordinator.CancelAll();
+        Check("排队档默认单实例：停止后清空运行与队列",
+            WaitFor(() => RunningActions.Count == 0 && RunQueue.Count == 0, 3000));
+
+        ActionDto qAllow = Make("排队允许多实例", 700);
+        qAllow.Program!.AllowMultipleInstances = true;
+        Check("排队档开开关：第一份开跑", Submit(qAllow) == RunSubmission.Started);
+        Check("排队档开开关：第二份入队", Submit(qAllow) == RunSubmission.Queued && RunQueue.Count == 1);
+        Check("排队档开开关：第三份同动作去重", Submit(qAllow) == RunSubmission.AlreadyQueued
+                                               && RunQueue.Count == 1);
+        RunCoordinator.CancelAll();
+        Check("排队档开开关：全停清空运行与队列",
+            WaitFor(() => RunningActions.Count == 0 && RunQueue.Count == 0, 3000));
+
+        // 独占 / 互操作档：即使开了开关也按全局档位拒绝（不是单实例错误码）。
+        foreach (ActionRunMode mode in new[] { ActionRunMode.exclusive, ActionRunMode.interop })
+        {
+            AppState.ActionRun = new ActionRunConfig(mode, MaxConcurrent: 4, MaxQueued: 4);
+            ActionDto g = Make("全局档" + mode, 300);
+            g.Program!.AllowMultipleInstances = true;
+            Check($"{mode}：开开关第一份开跑", Submit(g) == RunSubmission.Started);
+            Check($"{mode}：开开关第二份仍按全局拒绝", Submit(g) == RunSubmission.Rejected);
+            RunCoordinator.CancelAll();
+            WaitFor(() => RunningActions.Count == 0, 3000);
+        }
+
+        // 常驻固定单实例：即使模型里同时写了 allowMultipleInstances=true，重复启动仍走常驻拒绝。
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+        ActionDto resident = Make("常驻多实例开关", 3000);
+        resident.Program!.Resident = true;
+        resident.Program.AllowMultipleInstances = true;
+        Check("常驻固定单实例：开跑", Submit(resident) == RunSubmission.Started);
+        Check("常驻固定单实例：已登记", WaitFor(() => ResidentActions.Count == 1));
+        Check("常驻固定单实例：重复提交按常驻拒绝而非新开", Submit(resident) == RunSubmission.Rejected
+                                                       && ResidentActions.Count == 1);
+        Check("常驻固定单实例：不进普通注册表", RunningActions.Count == 0);
+        RunCoordinator.CancelAll();
+        Check("常驻固定单实例：停止清空", WaitFor(() => ResidentActions.Count == 0, 3000));
+
+        // Child 子运行不受单实例约束：父动作默认单实例（false），并行分支复用父 ActionId 仍照常跑。
+        ActionProgram parentProgram = new() { Name = "子运行单实例-" + Tag };
+        var parallel = new Step { Unit = "flow.parallel" };
+        parallel.In["wait"] = StepArg.FromText("all");
+        var branch = new ParallelBranch { Name = "支" };
+        branch.Steps.Add(DelayStep(80));
+        parallel.Branches.Add(branch);
+        parentProgram.Steps.Add(parallel);
+        ActionRunResult? childResult = RunToEnd("子运行单实例", parentProgram);
+        Check("Child 不受单实例限制：并行分支照常跑完", childResult?.Ok == true, childResult?.Error);
     }
 
     private static void ChildRuns()
@@ -542,6 +621,7 @@ internal static partial class Program
 
         ActionDto a = Make("排队A", 700);
         ActionDto b = Make("排队B", 150);
+        b.Program!.AllowMultipleInstances = true;   // 同动作重复排队去重需要先允许并发多实例
 
         Check("排队：A 开跑", Submit(a) == RunSubmission.Started);
         Check("排队：B 入队", Submit(b) == RunSubmission.Queued);

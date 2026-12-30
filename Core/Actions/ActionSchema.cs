@@ -112,6 +112,7 @@ internal static class ActionSchema
                 ["icon"] = new JsonObject { ["type"] = "string" },
                 ["description"] = new JsonObject { ["type"] = "string" },
                 ["resident"] = new JsonObject { ["type"] = "boolean" },
+                ["allowMultipleInstances"] = new JsonObject { ["type"] = "boolean" },
                 ["restart"] = EnumSchema(Enum.GetNames<RestartMode>()),
                 ["restartBackoffMs"] = new JsonObject { ["type"] = "integer" },
                 ["onRepeat"] = EnumSchema(Enum.GetNames<ResidentRepeat>()),

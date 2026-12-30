@@ -89,7 +89,7 @@
 - **截图 → 识别 → 判断**：`screen.capture` / `captureWindow` 给区域与图片，`screen.ocr` / `screen.table` 读文字与表格，结果可写入变量。
 - **取值 → 加工 → 输出**：剪贴板、选中文本、文件、JSON、正则与文本处理等单元可取值，输出写入变量或动作输出。
 - **写脚本**：默认 `script.csharp`（Roslyn 与普通权限宿主随包）；`script.action`（整个动作即源码）/ `script.assembly` / `script.ahk` 零依赖；`script.powershell` 用系统；`script.dotnet` / `script.python` 需本机 SDK / CPython。见 [script.md](docs/script.md)、[script-actions.md](docs/script-actions.md)。
-- **运行控制**：四档 `exclusive / interop / queue / concurrent`，默认 `concurrent`，仅当槽位满时才排队；子运行仅在并发档有空位时启动，不排队。失败 / 等待 / 重试支持动作级默认与步骤覆盖；常驻独立运行，`CapsLock+F3` 停普通动作与回放，`CapsLock+F4` 只停常驻。见 [runtime.md](docs/runtime.md)。
+- **运行控制**：四档 `exclusive / interop / queue / concurrent`，默认 `concurrent`，仅当槽位满时才排队；动作默认单实例（同动作再次提交直接拒绝并提示），需在动作编辑器「运行」页勾选「允许动作并发多实例」后按全局档位并发 / 排队，常驻固定单实例；子运行仅在并发档有空位时启动，不排队。失败 / 等待 / 重试支持动作级默认与步骤覆盖；常驻独立运行，`CapsLock+F3` 停普通动作与回放，`CapsLock+F4` 只停常驻。见 [runtime.md](docs/runtime.md)。
 
 ## AI 助手
 

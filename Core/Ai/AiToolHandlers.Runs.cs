@@ -107,6 +107,8 @@ internal static partial class AiToolHandlers
         {
             string why = submission switch
             {
+                RunSubmission.SingleInstance =>
+                    $"「{action.Name}」是单实例动作，已经在运行或等待运行；如需并发多份请在动作编辑器勾选「允许动作并发多实例」",
                 RunSubmission.AlreadyQueued => "这个动作已经在运行队列里，没有重复提交。",
                 RunSubmission.Rejected => "运行被拒绝：当前运行模式不允许排队，或并发 / 队列已满。",
                 _ => "运行没有启动（" + submission + "）。",

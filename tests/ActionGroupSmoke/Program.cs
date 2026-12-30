@@ -1,8 +1,11 @@
 using System.Collections;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -61,7 +64,11 @@ internal static class Program
                 var action = new ActionDto
                 {
                     Name = name, Icon = "app",
-                    Program = new ActionProgram { Name = name, Icon = "app" },
+                    Program = new ActionProgram
+                    {
+                        Name = name, Icon = "app",
+                        AllowMultipleInstances = name == "贴图到屏幕",
+                    },
                 };
                 Call(configStore, "AddAction", action);
                 actions.Add(action);
@@ -825,6 +832,77 @@ internal static class Program
                 copyGroup == null ? "无副本组" : string.Join(",", copyGroup.ActionIds));
             Check("导入：状态行提示导入成功",
                 StatusText.Text.Contains("已导入动作组「导出测试 副本」", StringComparison.Ordinal), StatusText.Text);
+
+            // .ltag 字段往返：组内两个动作一个 allowMultipleInstances=true、一个默认 false，导入后原样保留。
+            IEnumerable<ActionDto> RegistryActions() =>
+                (IEnumerable<ActionDto>)GetStatic(Lt.GetType("LTools.Features.ActionRegistry", true)!, "All")!;
+            List<ActionDto?> importedFieldActions = copyGroup == null
+                ? new List<ActionDto?>()
+                : copyGroup.ActionIds.Select(id => RegistryActions().FirstOrDefault(a => a.Id == id)).ToList();
+            Check(".ltag 字段往返：导入的成员保留 allowMultipleInstances true 与默认 false",
+                importedFieldActions.Count == 2
+                && importedFieldActions.Any(a => a?.Program?.AllowMultipleInstances == true
+                                                 && (a.Name ?? "").Contains("贴图到屏幕", StringComparison.Ordinal))
+                && importedFieldActions.Any(a => a?.Program?.AllowMultipleInstances == false),
+                string.Join(" / ", importedFieldActions.Select(a =>
+                    $"{a?.Name}:{a?.Program?.AllowMultipleInstances}")));
+
+            // 旧 .ltag 缺 allowMultipleInstances 字段：导入后默认 false（单实例）。
+            string oldLtagPath = Path.Combine(root, "旧字段.ltag");
+            using (ZipArchive srcZip = ZipFile.OpenRead(ltagPath))
+            using (ZipArchive dstZip = ZipFile.Open(oldLtagPath, ZipArchiveMode.Create))
+            {
+                foreach (ZipArchiveEntry entry in srcZip.Entries)
+                {
+                    if (entry.FullName.EndsWith("/", StringComparison.Ordinal)) continue;
+                    ZipArchiveEntry copy = dstZip.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                    using Stream input = entry.Open();
+                    using Stream output = copy.Open();
+                    if (entry.FullName.EndsWith("action.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var reader = new StreamReader(input, Encoding.UTF8);
+                        string text = reader.ReadToEnd();
+                        JsonNode? node = JsonNode.Parse(text);
+                        if (node is JsonObject obj)
+                        {
+                            string? programKey = obj.Select(p => p.Key)
+                                .FirstOrDefault(k => k.Equals("program", StringComparison.OrdinalIgnoreCase));
+                            if (programKey != null && obj[programKey] is JsonObject programObj)
+                            {
+                                string? key = programObj.Select(p => p.Key)
+                                    .FirstOrDefault(k => k.Equals("allowMultipleInstances", StringComparison.OrdinalIgnoreCase));
+                                if (key != null) programObj.Remove(key);
+                            }
+                        }
+                        byte[] bytes = Encoding.UTF8.GetBytes(node?.ToJsonString() ?? "{}");
+                        output.Write(bytes, 0, bytes.Length);
+                    }
+                    else
+                    {
+                        input.CopyTo(output);
+                    }
+                }
+            }
+
+            Type backupType = Lt.GetType("LTools.Core.BackupService", true)!;
+            object oldImportResult = Call(backupType, "ImportActionGroupAt", configPath, oldLtagPath)!;
+            var oldImportedIds = GetProp(oldImportResult, "ActionIds") as IReadOnlyList<string>
+                                 ?? Array.Empty<string>();
+            var oldFieldOptions = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+            };
+            List<ActionDto?> oldImportedActions = oldImportedIds
+                .Select(id => JsonSerializer.Deserialize<ActionDto>(
+                    File.ReadAllText(Path.Combine(root, "actions", id, "action.json"), Encoding.UTF8),
+                    oldFieldOptions))
+                .ToList();
+            Check("旧 .ltag 缺 allowMultipleInstances 字段：导入后默认 false（单实例）",
+                oldImportedActions.Count == 2
+                && oldImportedActions.All(a => a?.Program != null && !a.Program.AllowMultipleInstances),
+                string.Join(" / ", oldImportedActions.Select(a =>
+                    $"{a?.Name}:{a?.Program?.AllowMultipleInstances}")));
 
             // 坏包提示：不阻塞、不写盘。
             string badPath = Path.Combine(root, "坏包.ltag");

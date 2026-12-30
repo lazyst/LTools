@@ -152,6 +152,13 @@ public sealed class ActionProgram
     public bool Resident { get; set; }
 
     /// <summary>
+    /// 允许动作并发多实例：默认 false = 单实例（同一动作已有顶层运行或已在队列时拒绝再次提交）。
+    /// 开启后完全按全局运行档位与容量决定并发 / 排队；常驻动作固定单实例，忽略此开关。
+    /// </summary>
+    [JsonPropertyName("allowMultipleInstances")]
+    public bool AllowMultipleInstances { get; set; }
+
+    /// <summary>
     /// 值守：常驻运行结束后要不要自动重启（见 <see cref="RestartMode"/>）。缺省 <see cref="RestartMode.off"/>。
     /// 只有 <see cref="Resident"/> 为 true 时有效。
     /// </summary>
@@ -224,6 +231,7 @@ public sealed class ActionProgram
             Icon = Icon,
             Description = Description,
             Resident = Resident,
+            AllowMultipleInstances = AllowMultipleInstances,
             Restart = Restart,
             RestartBackoffMs = RestartBackoffMs,
             OnRepeat = OnRepeat,

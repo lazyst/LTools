@@ -73,6 +73,7 @@ public partial class ActionEditorWindow
     {
         bool allowed = !_isSubAction;
         bool resident = allowed && ResidentBox.IsChecked == true;
+        bool allowMultiple = allowed && !resident && AllowMultipleInstancesBox.IsChecked == true;
 
         ResidentRepeat repeat = resident ? SelectedRepeat() : ResidentRepeat.notify;
         string target = resident && repeat == ResidentRepeat.action ? (_repeatActionId ?? "").Trim() : "";
@@ -84,6 +85,7 @@ public partial class ActionEditorWindow
         }
 
         program.Resident = resident;
+        program.AllowMultipleInstances = allowMultiple;
         program.Restart = resident ? SelectedRestart() : RestartMode.off;
         program.RestartBackoffMs = resident
             ? ReadRestartBackoff()
@@ -142,6 +144,7 @@ public partial class ActionEditorWindow
         }
 
         program.Resident = resident;
+        program.AllowMultipleInstances = allowed && !resident && AllowMultipleInstancesBox.IsChecked == true;
         program.Restart = resident ? SelectedRestart() : RestartMode.off;
         program.RestartBackoffMs = resident
             ? ReadRestartBackoff()
@@ -162,6 +165,11 @@ public partial class ActionEditorWindow
         {
             ResidentBox.IsChecked = !_isSubAction && program.Resident;
             ResidentSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
+
+            bool resident = !_isSubAction && program.Resident;
+            InstanceSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
+            AllowMultipleInstancesBox.IsChecked = !_isSubAction && !resident && program.AllowMultipleInstances;
+            AllowMultipleInstancesBox.IsEnabled = !_isSubAction && !resident;
 
             RestartCombo.SelectedIndex = program.Restart switch
             {
@@ -244,6 +252,23 @@ public partial class ActionEditorWindow
             RestartPanel.IsEnabled = !_isSubAction && ResidentBox.IsChecked == true;
         if (RepeatPanel != null)
             RepeatPanel.IsEnabled = !_isSubAction && ResidentBox.IsChecked == true;
+
+        // 常驻运行固定单实例：勾选常驻时多实例复选框禁用并取消勾选。
+        if (AllowMultipleInstancesBox != null)
+        {
+            bool resident = !_isSubAction && ResidentBox.IsChecked == true;
+            AllowMultipleInstancesBox.IsEnabled = !_isSubAction && !resident;
+            if (resident && AllowMultipleInstancesBox.IsChecked == true)
+                AllowMultipleInstancesBox.IsChecked = false;
+        }
+    }
+
+    private void AllowMultipleInstances_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingRunSettings || _program == null || _isSubAction) return;
+        bool allowed = ResidentBox.IsChecked != true;
+        bool multiple = allowed && AllowMultipleInstancesBox.IsChecked == true;
+        if (_program.AllowMultipleInstances != multiple) _program.AllowMultipleInstances = multiple;
     }
 
     private void Repeat_Changed(object sender, SelectionChangedEventArgs e)

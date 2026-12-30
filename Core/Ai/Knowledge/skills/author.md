@@ -1,11 +1,11 @@
 # 从零写动作
 
-> 读法：整篇 ≤3,400 字符；读完再动手，中途只查指向的那一节。
-> 适用：新建组合动作、组合步骤、变量与子动作 ｜ 不适用：新建脚本动作 → `skills/script`；改已有动作 → `skills/edit`。
+> 读法：整篇 ≤3,400 字符；读完再做，中途只查指向小节。
+> 适用：新建组合动作 / 步骤 / 变量 / 子动作 ｜ 不适用：新建脚本动作 → `skills/script`；改已有动作 → `skills/edit`。
 
 ## 何时用 / 不用
 
-- 用：新建组合动作，需逐步查看、单步重试、调整顺序，或弹 `ui.xaml` 界面、仅 1–2 个单元；或多单元 / 复用子动作。
+- 用：新建组合动作，需逐步查看 / 重试 / 调序，或弹 `ui.xaml`、仅 1–2 个单元；或多单元 / 复用子动作。
 - 不用：文本 / 数据 / 文件 / 网络 / 循环等默认脚本动作 → `skills/script`。
 - 不用：Python / PS / AHK / dotnet 先看 `skills/runtimes`。
 
@@ -21,7 +21,7 @@
 2. 单元不确定才 `units(query)` 找键，再 `units(key)` 读参数与示例；一张卡只答一步，别连读。
 3. 变量先声明：`input` 用户填，`local` 中间值，`output` 仅子动作。
 4. 动作只建一份草稿：`staging_create(title, text=整份动作, check=true)`；标题=动作名；同名未保存回 `existingDraftId` 改。
-5. 可回退版本用 `staging_save` 冻结（留 3 份），继续改同一份；error 清零后 `save`；交付前 `staging_list` 看草稿，`staging_delete` 清探针。
+5. 可回退用 `staging_save` 冻结（留 3 份），继续改同一份；error 清零后 `save`；交付前 `staging_list` 看草稿，`staging_delete` 清探针。
 6. 用户要求或静态判不了才 `run`。
 7. `text` 是动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）；没有 JSON 入口。
 8. `create` / `write` / `edit` / `check` 都回 `revision`；只有 `version_conflict` 才重读。
@@ -29,7 +29,7 @@
 
 ## 写入参数 {#params}
 
-- 参数写在这一步：`unit 键=JSON 字面量`；文本带引号，数字 / `true` / `false` 裸写。
+- 参数写在这一步：`unit 键=JSON 字面量`；文本带引号，数字 / 布尔裸写。
 - 可见参数省略即取默认值；隐藏参数照原样保留，不要省。
 - 键以 `units(key).inputs` 为准，不发明；未知参数是 error，按 `fix.edits` 删。
 - 整串只有一个 `${名}` 时取变量本身；夹在文本里才拼成字符串。
@@ -49,10 +49,10 @@ text.clipboard operation="write" text=${clean}
 ```
 
 - 条件写在步骤行：`flow.if left=${clean} op="isEmpty"`；子步骤缩进两格。
-- 属性：`@note` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=…`；动作级默认 `[action] stepDefaults={…}`，步骤覆盖。
+- 属性：`@note` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=…`；动作级默认 `[action] stepDefaults={…}`。
 - `->` 的输出变量在这一步前清成零值；参数在清空前求值，`${同名变量}` 可读旧值。
 - 子动作 `[sub 名字]` 节自带 `[variables]` / `[steps]`；输入可 `@required` / `@description`；`flow.return` 结束。
-- 常驻用 `[action] resident=true`（再次运行策略 `onRepeat=notify|ignore|action`）；不是第四种写法，只有监控 / 服务 / 事件循环才开。
+- 常驻用 `[action] resident=true`（`onRepeat=notify|ignore|action`）；仅监控 / 服务 / 事件循环才开。默认单实例，`allowMultipleInstances=true` 才并发；常驻固定单实例。
 
 ## 坑与修法 {#fix}
 
@@ -60,12 +60,12 @@ text.clipboard operation="write" text=${clean}
 - 枚举值不在选项里：以 `units(key).options` 为准，不写自造值。
 - 缺必填：补参数，不把必填改成默认值。
 - 语义错误没有 `fix`：按 `hint` 改那一行，不整篇重写。
-- 只做用户要求的事；不加时钟、菜单、额外提示。
+- 只做用户要求的事；不加时钟、菜单、提示。
 
 ## 试跑 {#run}
 
 - `staging_run(wait=true, timeoutMs)` 等终态；超时回 `state` 与 `next`，不停。
-- 窗口类动作不会自己结束，超时不是失败；用 `run_stop` 停，不要用外部进程杀 `LTools.ScriptHost`。
+- 窗口类动作不会结束，超时不是失败；用 `run_stop` 停，不要用进程杀 `LTools.ScriptHost`。
 - 脚本传参：`inputs:{"Main 参数名":值}`；见 `fields/binding`。
 - 不可逆步骤放最后，先用 `stopBeforePath`；等人步骤留给用户。
 
@@ -82,7 +82,7 @@ text.clipboard operation="write" text=${clean}
 
 - 每个 `in` 键在 `units(key).inputs` 里，`out` 键在 `outputs` 里，变量已声明。
 - 等待类超时不报错；要当失败就 `flow.if` 判 `done` / `found`。
-- `check` 无 error 即交付，`runnable=true` 才允许跑；warning 交付前逐条看。
+- `check` 无 error 即交付，`runnable=true` 才可跑；warning 交付前逐条看。
 
 ## 离开
 

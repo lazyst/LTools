@@ -101,6 +101,7 @@ public static class ProgramText
         if (!string.IsNullOrEmpty(program.Description))
             sb.Append(" description=").Append(Quote(program.Description));
         if (program.Resident) sb.Append(" resident=true");
+        if (program.AllowMultipleInstances) sb.Append(" allowMultipleInstances=true");
         if (program.Restart != RestartMode.off) sb.Append(" restart=").Append(program.Restart);
         if (program.RestartBackoffMs != ActionProgram.DefaultRestartBackoffMs)
             sb.Append(" restartBackoffMs=").Append(program.RestartBackoffMs.ToString(CultureInfo.InvariantCulture));
@@ -381,6 +382,7 @@ public static class ProgramText
                 case "icon": action.Icon = Text(raw); break;
                 case "description": action.Description = Text(raw); break;
                 case "resident": action.Resident = Flag(raw); break;
+                case "allowmultipleinstances": action.AllowMultipleInstances = Flag(raw); break;
                 case "restart":
                     if (!Enum.TryParse(raw, true, out RestartMode restart))
                     {

@@ -34,6 +34,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
         cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
         cases.Add(new("validator", "再次运行策略：仅常驻可设、action 目标有效且不能是常驻 / 自己", ResidentRepeatRules));
+        cases.Add(new("validator", "常驻 + 允许并发多实例给 warning 不阻断", ResidentAllowMultipleWarning));
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
         cases.Add(new("validator", "单元自带校验：专属规则与普通单元互不影响", UnitOwnedRules));
         cases.Add(new("validator", "步骤组：空组提醒 / 重试提醒 / out 报错 / 深度 / 并行分支", StepGroupRules));
@@ -696,6 +697,25 @@ internal static class ValidatorSuite
                                            && i.Message.Contains("分支变量「missing」", StringComparison.Ordinal)
                                            && i.Message.Contains("父变量 = 分支变量", StringComparison.Ordinal)),
             "来源不是这一支写过的变量：按值检查并报在父变量路径：" + Describe(warning));
+    }
+
+    private static void ResidentAllowMultipleWarning()
+    {
+        ActionProgram nonresident = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        nonresident.AllowMultipleInstances = true;
+        ActionValidationResult ok = Validate(nonresident);
+        Check.True(ok.Ok, "普通动作允许并发多实例不报错");
+        Check.False(ok.Issues.Any(i => i.Path == "/allowMultipleInstances"),
+            "普通动作允许并发多实例不警告：" + Describe(ok));
+
+        nonresident.Resident = true;
+        ActionValidationResult conflict = Validate(nonresident);
+        Check.True(conflict.Ok, "常驻 + 允许并发多实例仍是 warning，不阻断");
+        Check.True(conflict.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                            && i.Path == "/allowMultipleInstances"
+                                            && i.Message.Contains("常驻", StringComparison.Ordinal)
+                                            && i.Message.Contains("单实例", StringComparison.Ordinal)),
+            "常驻 + 允许并发多实例给 warning 并说明固定单实例：" + Describe(conflict));
     }
 
     /// <summary>再次运行策略：非常驻非 notify 报错；action 目标必填且为存在的普通非自身动作；非 action 带目标报错。</summary>

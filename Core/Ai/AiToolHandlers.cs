@@ -115,7 +115,7 @@ internal static partial class AiToolHandlers
             new[] { "skills/author" }, false),
         "needs_human" => ("这一步要人操作：把它留给用户，或改成可自动化的输入。",
             new[] { "skills/desktop" }, false),
-        "busy" => ("当前没有可用运行槽位或同一动作已在队列：等结束或 run_stop；并发与排队按当前运行模式。", new[] { "rules" }, true),
+        "busy" => ("当前没有可用运行槽位、同一动作已在队列，或同动作默认单实例已在运行（在动作编辑器「运行」页勾选「允许动作并发多实例」后按全局档位并发 / 排队）：等结束或 run_stop。", new[] { "rules" }, true),
         "resident_action" => ("常驻动作不能由 MCP 启动：请用户从面板 / 托盘手动运行。", new[] { "rules" }, false),
         "check_failed" => ("先 staging_check 修 error（看 issues.path 与每条的 hint）。",
             new[] { "skills/author", "rules" }, true),

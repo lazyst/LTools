@@ -294,6 +294,12 @@ internal static class ActionValidator
 
         ValidateCustomIcon(program.Icon, "/icon", "图标", issues);
 
+        if (program.Resident && program.AllowMultipleInstances)
+        {
+            issues.Add(new ActionIssue("/allowMultipleInstances", "运行实例", "", "allowMultipleInstances",
+                "常驻运行固定单实例，允许动作并发多实例无效", IssueSeverity.warning));
+        }
+
         ValidateScope(program, resourceRoot, draftCheck, allowReturn, resolveSubAction, issues);
 
         if (program.Steps.Count == 0)

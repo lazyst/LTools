@@ -236,6 +236,11 @@ internal static class ApiHost
             };
 
             var (submission, handle) = RunCoordinator.SubmitCore(job);
+            if (submission == RunSubmission.SingleInstance)
+            {
+                ApiAudit.Write("exec", action.Id, "rejected", Environment.TickCount64 - started, ctx);
+                return Json(409, new { error = "single_instance", submission = submission.ToString() });
+            }
             if (submission is not (RunSubmission.Started or RunSubmission.Queued) || handle == null)
             {
                 ApiAudit.Write("exec", action.Id, "rejected", Environment.TickCount64 - started, ctx);

@@ -224,6 +224,13 @@ internal static class JobSuite
         Check.False(unknownKeys.Any(), "ProgramDiff 不把 onRepeat / onRepeatAction 当未知键：" + string.Join(" / ", unknownKeys));
         Check.Equal("repeat", RunHistory.SourceKey(RunSource.Repeat), "RunSource.Repeat 存盘键");
         Check.Equal("再次触发", RunHistory.SourceLabel("repeat"), "RunSource.Repeat 中文名");
+        using JsonDocument allowJson = JsonDocument.Parse("""{"name":"x","allowMultipleInstances":true}""");
+        Check.False(ProgramDiff.UnknownKeys(allowJson.RootElement).Any(),
+            "ProgramDiff 不把 allowMultipleInstances 当未知键");
+        string diff = System.Text.Json.JsonSerializer.Serialize(ProgramDiff.Describe(
+            new ActionProgram { Name = "x", AllowMultipleInstances = false },
+            new ActionProgram { Name = "x", AllowMultipleInstances = true }));
+        Check.Contains(diff, "/allowMultipleInstances", "ProgramDiff 记录允许并发多实例变化");
     }
 
     private static ActionProgram Program(bool resident, RestartMode restart, int backoffMs)
