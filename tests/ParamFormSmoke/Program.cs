@@ -118,6 +118,8 @@ internal static partial class Program
         DrawerNavSection();
         TargetNavSection();
         VariableCleanupSection();
+        VariableHelpSection();
+        SeparatorWhitespaceSection();
         SwitchPerfSection();
         DrawerWidthSection();
         RunPanelSection();
@@ -2155,6 +2157,312 @@ internal static partial class Program
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
+    }
+
+    /// <summary>
+    /// 变量页写法说明：可见卡片（不是悬停 ToolTip）写清列表下标 / 对象成员 / 嵌套 / .count / .length /
+    /// 整串引用保留类型，以及列表 / 对象默认值格式（JSON 示例）。
+    /// </summary>
+    private static void VariableHelpSection()
+    {
+        var program = new ActionProgram { Name = "变量写法提示" };
+        program.Variables.Add(new VariableDef { Key = "items", Type = ValueKind.list });
+        program.Variables.Add(new VariableDef { Key = "obj", Type = ValueKind.@object });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "变量写法提示", Program = program });
+        editor.Width = 1100;
+        editor.Height = 720;
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 80);
+
+        var page = (ScrollViewer?)Field(editor, "VariablesPage");
+        var card = (FrameworkElement?)Field(editor, "VariableHelpCard");
+        var syntax = (TextBlock?)Field(editor, "VariableSyntaxHint");
+        var defaults = (TextBlock?)Field(editor, "VariableDefaultHint");
+        Check(page != null && card != null && syntax != null && defaults != null,
+            "变量页有写法说明卡片");
+        if (card != null)
+            Check(card.Visibility == Visibility.Visible && card.IsVisible,
+                "写法说明可见（不是只藏在悬停提示里）");
+        if (syntax != null)
+        {
+            Check(syntax.IsVisible && syntax.TextWrapping == TextWrapping.Wrap,
+                "引用写法可见且自动换行");
+            foreach (string key in new[]
+                     {
+                         "${list[0]}", "从 0 开始", "${obj.name}", "${list[0].name}", "${obj.items[1]}",
+                         ".count", ".length", "整串", "保留列表 / 对象类型", "拼成字符串",
+                     })
+                Check(syntax.Text.Contains(key, StringComparison.Ordinal), $"引用写法包含「{key}」");
+        }
+        if (defaults != null)
+        {
+            Check(defaults.IsVisible && defaults.TextWrapping == TextWrapping.Wrap,
+                "默认值格式说明可见且自动换行");
+            foreach (string key in new[]
+                     {
+                         "每行一项或逗号分隔", "JSON 数组", "[\"a,b\", 1]",
+                         "JSON 对象", "{\"name\": \"张三\", \"age\": 18}", "设置变量",
+                     })
+                Check(defaults.Text.Contains(key, StringComparison.Ordinal), $"默认值格式说明包含「{key}」");
+        }
+        if (page != null && card != null)
+        {
+            Check(card.ActualWidth <= page.ActualWidth + 1 && page.ScrollableWidth <= 1,
+                $"写法说明不撑破右栏 360 宽度（卡片 {card.ActualWidth:F0} / 变量页 {page.ActualWidth:F0}，" +
+                $"横向可滚 {page.ScrollableWidth:F0}）");
+        }
+        SavePng(editor, "variables-help.png");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+
+        var subEditor = ActionEditorWindow.ForSubAction("冒烟", new SubActionDef { Name = "子动作写法" });
+        subEditor.Width = 1000;
+        subEditor.Height = 640;
+        subEditor.Show();
+        subEditor.UpdateLayout();
+        var subSyntax = (TextBlock?)Field(subEditor, "VariableSyntaxHint");
+        var subDefaults = (TextBlock?)Field(subEditor, "VariableDefaultHint");
+        Check(subSyntax?.IsVisible == true && subSyntax.Text.Contains("${list[0]}", StringComparison.Ordinal)
+              && subDefaults?.IsVisible == true && subDefaults.Text.Contains("JSON 对象", StringComparison.Ordinal),
+            "子动作编辑器的变量页同样显示写法说明");
+        subEditor.GetType().GetField("_saved", Any)?.SetValue(subEditor, true);
+        subEditor.Close();
+    }
+
+    /// <summary>
+    /// 空格分隔符全链路：▾ 菜单选「空格」→ 抽屉保存写回步骤 → 编辑器提交 → JSON 往返 → 重开编辑器
+    /// 仍是 " " → 校验通过 → 编辑器试运行与引擎正式运行都按空格拆分 / 拼接；查找 / 替换的首尾空格也不被裁掉。
+    /// 文本处理与列表操作两条拆分 / 拼接都覆盖。
+    /// </summary>
+    private static void SeparatorWhitespaceSection()
+    {
+        var program = new ActionProgram { Name = "空格分隔符冒烟" };
+        foreach (string key in new[] { "parts", "listParts" })
+            program.Variables.Add(new VariableDef { Key = key, Type = ValueKind.list });
+        foreach (string key in new[] { "joined", "listJoined", "replaced" })
+            program.Variables.Add(new VariableDef { Key = key, Type = ValueKind.text });
+
+        program.Steps.Add(Step.Of("text.process")
+            .WithText("operation", "split").WithText("text", "a b c")
+            .WithText("separator", ",").Output("list", "parts"));
+        program.Steps.Add(Step.Of("text.process")
+            .WithText("operation", "join").WithVar("list", "parts")
+            .WithText("separator", ",").Output("text", "joined"));
+        program.Steps.Add(Step.Of("data.list")
+            .WithText("operation", "split").WithText("value", "x y z")
+            .WithText("separator", ",").Output("list", "listParts"));
+        program.Steps.Add(Step.Of("data.list")
+            .WithText("operation", "join").WithVar("list", "listParts")
+            .WithText("separator", ",").Output("text", "listJoined"));
+        var replaceStep = Step.Of("text.process")
+            .WithText("operation", "replace").WithText("text", "x a y")
+            .WithText("find", "a").WithText("replace", "-").Output("text", "replaced");
+        program.Steps.Add(replaceStep);
+
+        var dto = new ActionDto { Name = "空格分隔符冒烟", Program = program };
+        var editor = new ActionEditorWindow("冒烟", dto);
+        editor.Width = 1180;
+        editor.Height = 760;
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 80);
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null && live.Steps.Count == 5, "编辑器载入 5 步");
+        if (live == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            Call(editor, "OpenRootEdit", live.Steps[i], live.Steps, i, false);
+            editor.UpdateLayout();
+            var form = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            var field = form == null ? null : FindAll<ValueField>(form).FirstOrDefault(f => f.Spec?.Key == "separator");
+            Check(form != null && field != null, $"第 {i + 1} 步抽屉里有分隔符字段");
+            if (form == null || field == null) continue;
+
+            bool picked = InvokeMenuLabel(field, "空格");
+            Check(picked, $"第 {i + 1} 步分隔符 ▾ 菜单里点「空格」");
+            editor.UpdateLayout();
+            Check(field.LiteralText == " ", $"第 {i + 1} 步选「空格」后输入框是一个空格（实际「{field.LiteralText}」）");
+
+            Call(form, "Ok_Click", form, new RoutedEventArgs());
+            editor.UpdateLayout();
+            Check(live.Steps[i].In.TryGetValue("separator", out StepArg? saved)
+                  && saved.Kind == StepArgKind.literal
+                  && saved.Literal.AsText() == " ",
+                $"第 {i + 1} 步抽屉保存后分隔符原样是一个空格（实际「{saved?.Literal.AsText()}」）");
+            Call(editor, "CloseDrawer");
+            editor.UpdateLayout();
+        }
+
+        // 查找 / 替换里的首尾空格同样不裁掉：直接像用户打字一样写进输入框。
+        Call(editor, "OpenRootEdit", live.Steps[4], live.Steps, 4, false);
+        editor.UpdateLayout();
+        var replaceForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+        var findField = replaceForm == null ? null : FindAll<ValueField>(replaceForm).FirstOrDefault(f => f.Spec?.Key == "find");
+        var replaceField = replaceForm == null ? null : FindAll<ValueField>(replaceForm).FirstOrDefault(f => f.Spec?.Key == "replace");
+        var findBox = findField == null ? null : Field(findField, "Box") as TextBox;
+        var replaceBox = replaceField == null ? null : Field(replaceField, "Box") as TextBox;
+        Check(findBox != null && replaceBox != null, "替换步骤有查找 / 替换为输入框");
+        if (findBox != null && replaceBox != null)
+        {
+            findBox.Text = " a ";
+            replaceBox.Text = " + ";
+            editor.UpdateLayout();
+            if (replaceForm != null) Call(replaceForm, "Ok_Click", replaceForm, new RoutedEventArgs());
+            editor.UpdateLayout();
+            Check(live.Steps[4].In.TryGetValue("find", out StepArg? savedFind)
+                  && savedFind.Literal.AsText() == " a ",
+                $"查找值首尾空格原样保存（实际「{savedFind?.Literal.AsText()}」）");
+            Check(live.Steps[4].In.TryGetValue("replace", out StepArg? savedReplace)
+                  && savedReplace.Literal.AsText() == " + ",
+                $"替换值首尾空格原样保存（实际「{savedReplace?.Literal.AsText()}」）");
+            Call(editor, "CloseDrawer");
+            editor.UpdateLayout();
+        }
+
+        bool committed = (bool?)CallResult(editor, "Commit") == true;
+        ActionDto? result = editor.Result;
+        Check(committed && result?.Program != null, "编辑器提交保存成功");
+        if (result?.Program == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        // 落盘 / 恢复走同一份 JSON：空格不能被序列化 / 反序列化裁掉。
+        string json = System.Text.Json.JsonSerializer.Serialize(result);
+        ActionDto? reloaded = System.Text.Json.JsonSerializer.Deserialize<ActionDto>(json);
+        Check(reloaded?.Program != null && reloaded.Program.Steps.Count == 5, "JSON 往返后 5 步都在");
+        if (reloaded?.Program == null)
+        {
+            editor.Close();
+            return;
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            Check(reloaded.Program.Steps[i].In.TryGetValue("separator", out StepArg? arg)
+                  && arg.Literal.AsText() == " ",
+                $"JSON 往返后第 {i + 1} 步分隔符仍是一个空格（实际「{arg?.Literal.AsText()}」）");
+        }
+
+        // 重开编辑器：五个空间的字段都回显原样。
+        var reopened = new ActionEditorWindow("冒烟", reloaded);
+        reopened.Width = 1180;
+        reopened.Height = 760;
+        reopened.Show();
+        reopened.UpdateLayout();
+        PumpFor(reopened, 80);
+        var live2 = (ActionProgram?)Field(reopened, "_program");
+        Check(live2 != null && live2.Steps.Count == 5, "重开编辑器载入步骤");
+        for (int i = 0; i < 4; i++)
+        {
+            Call(reopened, "OpenRootEdit", live2!.Steps[i], live2.Steps, i, false);
+            reopened.UpdateLayout();
+            var form = (Field(reopened, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            var field = form == null ? null : FindAll<ValueField>(form).FirstOrDefault(f => f.Spec?.Key == "separator");
+            Check(field?.LiteralText == " ", $"重开后第 {i + 1} 步分隔符输入框回显一个空格（实际「{field?.LiteralText}」）");
+            Call(reopened, "CloseDrawer");
+            reopened.UpdateLayout();
+        }
+        Call(reopened, "OpenRootEdit", live2!.Steps[4], live2.Steps, 4, false);
+        reopened.UpdateLayout();
+        var reopenedReplaceForm = (Field(reopened, "DrawerHost") as ContentControl)?.Content as StepFormView;
+        var reopenedFind = reopenedReplaceForm == null ? null
+            : FindAll<ValueField>(reopenedReplaceForm).FirstOrDefault(f => f.Spec?.Key == "find");
+        var reopenedReplace = reopenedReplaceForm == null ? null
+            : FindAll<ValueField>(reopenedReplaceForm).FirstOrDefault(f => f.Spec?.Key == "replace");
+        Check(reopenedFind?.LiteralText == " a " && reopenedReplace?.LiteralText == " + ",
+            "重开后查找 / 替换的首尾空格原样回显");
+        Call(reopened, "CloseDrawer");
+        reopened.UpdateLayout();
+
+        // 校验：没有 error。
+        object? validation = CallResult(reopened, "ValidateCurrent");
+        bool validationOk = validation != null && Prop(validation, "Ok") is true;
+        int validationErrors = validation == null ? -1 : Convert.ToInt32(Prop(validation, "Errors") ?? -1);
+        Check(validationOk && validationErrors == 0,
+            $"重开后静态校验通过（errors={validationErrors}）");
+
+        // 编辑器试运行（与正式运行共用引擎）：按空格拆分 / 拼接，替换保留首尾空格。
+        Call(reopened, "Run_Click", reopened, new RoutedEventArgs());
+        bool ran = PumpUntil(reopened, () =>
+        {
+            if (Field(reopened, "_running") is not false) return false;
+            var prev = Field(reopened, "_previousValues") as Dictionary<string, string>;
+            return prev != null
+                   && prev.TryGetValue("joined", out string? joined) && joined == "a b c"
+                   && prev.TryGetValue("listJoined", out string? listJoined) && listJoined == "x y z"
+                   && prev.TryGetValue("replaced", out string? replaced) && replaced == "x + y";
+        }, 8000);
+        var snapshot = Field(reopened, "_previousValues") as Dictionary<string, string>;
+        Check(ran, "编辑器试运行完成并得到空格拆分 / 拼接结果（" +
+                   $"joined={snapshot?.GetValueOrDefault("joined")} / listJoined={snapshot?.GetValueOrDefault("listJoined")} / " +
+                   $"replaced={snapshot?.GetValueOrDefault("replaced")}）");
+        string partsText = snapshot != null && snapshot.TryGetValue("parts", out string? p) ? p : "";
+        Check(snapshot != null && partsText == "[a, b, c]",
+            $"试运行拆分结果按空格拆成 3 项（实际「{partsText}」）");
+
+        // 正式运行（ActionEngine 与宿主正式运行同一条执行路径）。
+        var formal = new ActionProgram { Name = "空格分隔符正式运行" };
+        foreach (var variable in reloaded.Program.Variables) formal.Variables.Add(variable.Clone());
+        foreach (var step in reloaded.Program.Steps) formal.Steps.Add(step.Clone());
+        ActionRunResult formalRun = new ActionEngine().Run(formal);
+        Check(formalRun.Ok, "正式运行应成功：" + formalRun.Error);
+        if (formalRun.Ok)
+        {
+            Check(formalRun.Variables["joined"].AsText() == "a b c", "正式运行：文本处理空格拼接");
+            Check(formalRun.Variables["listJoined"].AsText() == "x y z", "正式运行：列表操作空格拼接");
+            Check(formalRun.Variables["replaced"].AsText() == "x + y", "正式运行：查找 / 替换保留首尾空格");
+            Check(formalRun.Variables["parts"].Items.Count == 3, "正式运行：文本处理按空格拆出 3 项");
+            Check(formalRun.Variables["listParts"].Items.Count == 3, "正式运行：列表操作按空格拆出 3 项");
+        }
+
+        reopened.GetType().GetField("_saved", Any)?.SetValue(reopened, true);
+        reopened.Close();
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>点 ▾「来源」弹层里标题为 <paramref name="label"/> 的条目（按真实菜单行找，不直接写字段）。</summary>
+    private static bool InvokeMenuLabel(ValueField field, string label)
+    {
+        var source = (Button?)typeof(ValueField).GetField("SourceButton", Any)?.GetValue(field);
+        var menu = (System.Windows.Controls.Primitives.Popup?)typeof(ValueField)
+            .GetField("Menu", Any)?.GetValue(field);
+        if (source == null || menu == null) return false;
+
+        source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Window.GetWindow(field)?.UpdateLayout();
+
+        bool invoked = false;
+        if (Field(field, "_rows") is System.Collections.IEnumerable rows)
+        {
+            foreach (object row in rows)
+            {
+                if (Prop(row, "Invoke") is not Action run) continue;
+                string text = "";
+                if (Prop(row, "Host") is Border { Child: Panel panel })
+                {
+                    var texts = panel.Children.OfType<TextBlock>().ToList();
+                    if (texts.Count >= 2) text = texts[1].Text;
+                }
+                if (!string.Equals(text, label, StringComparison.Ordinal)) continue;
+                menu.IsOpen = false;
+                run();
+                invoked = true;
+                break;
+            }
+        }
+        if (!invoked) menu.IsOpen = false;
+        return invoked;
     }
 
     /// <summary>

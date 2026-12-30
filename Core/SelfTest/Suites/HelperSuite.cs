@@ -17,6 +17,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "可见性：选项门槛", VisibilityOptionGating));
         cases.Add(new("helpers", "可见性：附加条件与兜底", VisibilityFallbacks));
         cases.Add(new("helpers", "列表文本解析与显示", ListTextRules));
+        cases.Add(new("helpers", "变量写法提示文案与示例", VariableHelpRules));
         cases.Add(new("helpers", "分隔符转义", TextEscapesRules));
         cases.Add(new("helpers", "值转换与真值", ValueRules));
         cases.Add(new("helpers", "变量路径解析", ScopePaths));
@@ -1081,8 +1082,48 @@ print("helper-ok", v.flush())
         Check.Contains(numberError, "不是数字");
     }
 
+    private static void VariableHelpRules()
+    {
+        string syntax = VariableHelp.Syntax;
+        Check.Contains(syntax, "${list[0]}", "提示包含列表下标写法");
+        Check.Contains(syntax, "从 0 开始", "提示写清下标从 0 开始");
+        Check.Contains(syntax, "${obj.name}", "提示包含对象成员写法");
+        Check.Contains(syntax, "${list[0].name}", "提示包含嵌套列表项成员写法");
+        Check.Contains(syntax, "${obj.items[1]}", "提示包含嵌套对象列表项写法");
+        Check.Contains(syntax, ".count", "提示包含列表 .count 写法");
+        Check.Contains(syntax, ".length", "提示包含文本 .length 写法");
+        Check.Contains(syntax, "整串", "提示说明整串变量保留类型");
+        Check.Contains(syntax, "保留列表 / 对象类型", "提示写清整串引用保留列表 / 对象类型");
+        Check.Contains(syntax, "拼成字符串", "提示写清夹在文本里会拼成字符串");
+
+        string defaults = VariableHelp.Defaults;
+        Check.Contains(defaults, "每行一项或逗号分隔", "提示写清列表默认值的行 / 逗号写法");
+        Check.Contains(defaults, "JSON 数组", "提示写清列表含逗号 / 换行 / 嵌套时写 JSON 数组");
+        Check.Contains(defaults, "JSON 对象", "提示写清对象默认值写 JSON 对象");
+        Check.Contains(defaults, "设置变量", "提示说明「设置变量」不能直接赋列表 / 对象字面量");
+
+        // 提示里的示例必须真能按 ListText 的规则解析（文案跟实现不跑偏）。
+        Check.True(ListText.TryParseDefault(ValueKind.list, "[\"a,b\", 1]", out Value? list, out string listError),
+            "列表 JSON 示例应能解析：" + listError);
+        Check.Equal(2, list!.Items.Count, "列表 JSON 示例项数");
+        Check.Equal("a,b", list.Items[0].AsText(), "列表 JSON 示例保留带逗号的项");
+        Check.Equal(ValueKind.number, list.Items[1].Kind, "列表 JSON 示例保留数字类型");
+
+        Check.True(ListText.TryParseDefault(ValueKind.list, "a\nb,c", out Value? lines, out string lineError),
+            "每行一项 / 逗号分隔示例应能解析：" + lineError);
+        Check.Equal(3, lines!.Items.Count, "每行一项 + 逗号混写解析出 3 项");
+
+        Check.True(ListText.TryParseDefault(ValueKind.@object,
+                "{\"name\": \"张三\", \"age\": 18}", out Value? obj, out string objectError),
+            "对象 JSON 示例应能解析：" + objectError);
+        Check.Equal("张三", obj!.Members["name"].AsText(), "对象 JSON 示例成员文本");
+        Check.Equal(18d, obj.Members["age"].AsNumber(), "对象 JSON 示例成员数字");
+    }
+
     private static void TextEscapesRules()
     {
+        Check.Equal(" ", TextEscapes.Unescape(" "), "空格分隔符原样保留");
+        Check.Equal(",", TextEscapes.Unescape(","), "逗号分隔符原样保留");
         Check.Equal("\n", TextEscapes.Unescape(@"\n"), "\\n 是换行");
         Check.Equal("\r\n", TextEscapes.Unescape(@"\r\n"), "\\r\\n 是 Windows 换行");
         Check.Equal("\t", TextEscapes.Unescape(@"\t"), "\\t 是制表符");

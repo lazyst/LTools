@@ -50,7 +50,7 @@ public sealed class ListUnit : IStepUnit
             new InputSpec("separator", "分隔符", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
-                Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，例如 , 或 \\r\\n"),
+                Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，首尾空格原样保留（例如只填一个空格）"),
             new InputSpec("key", "分组字段", ValueKind.text,
                 Description: "分组时按项里的哪个成员分组（项是对象时）；留空 = 按整项文本分组",
                 SpecialValues: SpecialValueList.Of(("按整项文本", "", null))),

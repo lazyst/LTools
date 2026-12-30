@@ -249,6 +249,8 @@ public partial class ActionEditorWindow : Window
             ? "子动作的变量：输入 = 调用方传入（可标必填、写说明）；输出 = 运行完带回；本地 = 只在子动作里用。"
             : "步骤写出的变量（输出、设置变量）会自动登记在这里。方向选「输入」的变量会在运行前问你，" +
               "填过的值会记住；「本地」直接用默认值。";
+        VariableSyntaxHint.Text = VariableHelp.Syntax;
+        VariableDefaultHint.Text = VariableHelp.Defaults;
 
         if (!string.IsNullOrWhiteSpace(title)) Title = title;
         _baseTitle = Title;

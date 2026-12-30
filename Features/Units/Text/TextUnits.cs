@@ -148,7 +148,7 @@ public sealed class ProcessTextUnit : IStepUnit
             new InputSpec("separator", "分隔符", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
-                Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，例如 , 或 \\r\\n"),
+                Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，首尾空格原样保留（例如只填一个空格）"),
             new InputSpec("start", "起始位置", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0),
                 Description: "从 0 开始数；超过文本长度会报错"),

@@ -1,5 +1,6 @@
 using LTools.Core.Actions;
 using LTools.Features.Units.Data;
+using LTools.Features.Units.Text;
 
 namespace LTools.Core.SelfTest;
 
@@ -19,6 +20,7 @@ internal static class ListSuite
         cases.Add(new("list", "data.list 聚合的声明与失败语义", AggregateRules));
         cases.Add(new("list", "data.list 分组 / 分块", GroupAndChunk));
         cases.Add(new("list", "data.list 分组 / 分块的声明与输出", GroupAndChunkRules));
+        cases.Add(new("list", "data.list / text.process 的拆分与拼接分隔符", SplitJoinSeparators));
     }
 
     private static void Aggregate()
@@ -135,6 +137,67 @@ internal static class ListSuite
         Check.Equal(2d, result.Variables["count"].AsNumber(), "输出组数");
         Check.Equal("a", result.Variables["keys"].Items[0].AsText(), "输出组名");
         Check.Equal(1, result.Variables["groups"].Items[0].Items.Count, "输出每组一项");
+    }
+
+    /// <summary>
+    /// 拆分 / 拼接的分隔符：空格、逗号、<c>\n</c>、<c>\t</c> 在文本处理与列表操作里都能原样生效
+    /// （空格只填一个空格；换行 / 制表符按 <see cref="TextEscapes"/> 还原）。
+    /// </summary>
+    private static void SplitJoinSeparators()
+    {
+        var engine = new ActionEngine(TestRegistry.Create(new ListUnit(), new ProcessTextUnit()));
+        var cases = new (string Label, string Separator, char Split, string Input)[]
+        {
+            ("空格", " ", ' ', "a b c"),
+            ("逗号", ",", ',', "a,b,c"),
+            ("换行", "\\n", '\n', "a\nb\nc"),
+            ("制表符", "\\t", '\t', "a\tb\tc"),
+        };
+
+        foreach (var item in cases)
+        {
+            int expected = item.Input.Split(item.Split).Length;
+
+            var textProgram = new ActionProgram { Name = "文本分隔符" };
+            textProgram.Variables.Add(new VariableDef { Key = "parts", Type = ValueKind.list });
+            textProgram.Variables.Add(new VariableDef { Key = "joined", Type = ValueKind.text });
+            textProgram.Steps.Add(Step.Of("text.process")
+                .WithText("operation", "split").WithText("text", item.Input)
+                .WithText("separator", item.Separator).Output("list", "parts"));
+            textProgram.Steps.Add(Step.Of("text.process")
+                .WithText("operation", "join").WithVar("list", "parts")
+                .WithText("separator", item.Separator).Output("text", "joined"));
+
+            ActionRunResult textResult = engine.Run(textProgram);
+            Check.True(textResult.Ok, $"text.process「{item.Label}」拆分 / 拼接应成功：{textResult.Error}");
+            if (textResult.Ok)
+            {
+                Check.Equal(expected, textResult.Variables["parts"].Items.Count,
+                    $"text.process「{item.Label}」拆出 {expected} 项");
+                Check.Equal(item.Input, textResult.Variables["joined"].AsText(),
+                    $"text.process「{item.Label}」拼接还原");
+            }
+
+            var listProgram = new ActionProgram { Name = "列表分隔符" };
+            listProgram.Variables.Add(new VariableDef { Key = "parts", Type = ValueKind.list });
+            listProgram.Variables.Add(new VariableDef { Key = "joined", Type = ValueKind.text });
+            listProgram.Steps.Add(Step.Of("data.list")
+                .WithText("operation", "split").WithText("value", item.Input)
+                .WithText("separator", item.Separator).Output("list", "parts"));
+            listProgram.Steps.Add(Step.Of("data.list")
+                .WithText("operation", "join").WithVar("list", "parts")
+                .WithText("separator", item.Separator).Output("text", "joined"));
+
+            ActionRunResult listResult = engine.Run(listProgram);
+            Check.True(listResult.Ok, $"data.list「{item.Label}」拆分 / 拼接应成功：{listResult.Error}");
+            if (listResult.Ok)
+            {
+                Check.Equal(expected, listResult.Variables["parts"].Items.Count,
+                    $"data.list「{item.Label}」拆出 {expected} 项");
+                Check.Equal(item.Input, listResult.Variables["joined"].AsText(),
+                    $"data.list「{item.Label}」拼接还原");
+            }
+        }
     }
 
     private static Value Person(string team, string name) =>

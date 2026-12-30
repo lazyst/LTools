@@ -192,7 +192,9 @@ public partial class ValueField : UserControl
     {
         get
         {
-            string text = StoredText.Trim();
+            // 字面量原样保存，不裁首尾空白：空格分隔符、查找 / 替换里的首尾空格是有意义的值。
+            string raw = StoredText;
+            string text = raw.Trim();
 
             if (VariableNameMode)
             {
@@ -214,10 +216,10 @@ public partial class ValueField : UserControl
 
             // 列表没改过就保留原值：嵌套项是 JSON，重新按行拆会散架。
             if (_listLiteral != null
-                && string.Equals(text, ListText.Display(_listLiteral), StringComparison.Ordinal))
+                && string.Equals(raw, ListText.Display(_listLiteral), StringComparison.Ordinal))
                 return StepArg.FromValue(_listLiteral);
 
-            return StepArg.FromText(text);
+            return StepArg.FromText(raw);
         }
         set => Load(value);
     }

@@ -38,6 +38,9 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 
 - 除 `boolean` / `flags` / `code` 与 `enumList`（纯下拉、不可编辑）外，所有参数都走它。
 - 输入框永远可见，可直接写字面量 / 变量 / 模板；图片缩略图在下方单独一行，区域不再画胶囊。
+- 字面量原样保存，不裁首尾空白：只填一个空格的分隔符、查找 / 替换里带首尾空格的文本都会原样写入步骤
+  （`ValueField.Value` 只在 `${变量}` 绑定识别、变量名输入框、数字 / 布尔解析时用 Trim）。
+  分隔符菜单「空格」填的就是一个空格，保存 / 重开 / 校验 / 运行都保留。
 - **图片参数可直接粘贴 / 拖入**（`InputEditor.image`，`ValueField.ImagePaste.cs`）：
   Ctrl+V、右键粘贴、Shift+Insert、Win+V 点历史条目都落到这里；同时有图片文件与位图时用文件
   （保留原格式与文件名），纯文本放行照常粘贴，非图片文件拦下提示。拖入图片文件走同一条导入。
