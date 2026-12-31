@@ -185,11 +185,18 @@ internal static partial class Program
               && ReferenceEquals(live.Steps[1], liveAfter),
             "拖出的步骤回到顶层组后位置");
 
-        // --- AdoptChildren：抽屉保存写回时不能丢分组体 ---
-        var adopted = Step.Of("flow.group").WithText("title", "改名后");
-        CallStatic(typeof(ActionEditorWindow), "AdoptChildren", liveGroup, adopted);
-        Check(adopted.Body.SequenceEqual(liveGroup.Body),
-            "AdoptChildren 会把实时分组体搬到保存结果上");
+        // --- UpdateFrom：抽屉保存原地更新参数，保留实时子步骤列表 ---
+        var updateTarget = Step.Of("flow.group").WithText("title", "改名前");
+        updateTarget.Body.Add(Step.Of("ui.toast"));
+        List<Step> updateChildren = updateTarget.Body.ToList();
+        var savedGroup = Step.Of("flow.group").WithText("title", "改名后");
+        savedGroup.Body.Add(Step.Of("flow.delay"));
+        updateTarget.UpdateFrom(savedGroup);
+        Check(updateTarget.Body.SequenceEqual(updateChildren),
+            "UpdateFrom 保留实时分组体");
+        Check(updateTarget.In.TryGetValue("title", out StepArg? updatedTitle)
+              && updatedTitle.Literal.AsText() == "改名后",
+            "UpdateFrom 写回分组参数");
 
         // --- 复制粘贴 / 撤销重做 ---
         StepRow copyRow = RowsOf(editor).First(r => ReferenceEquals(r.Step, liveGroup));

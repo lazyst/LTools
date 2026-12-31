@@ -116,7 +116,8 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   留空仍是「任何失败都重试」。
 - 表单构造时从 `Program.StepDefaults` 读默认；动作编辑器「运行」页改了默认会调 `UpdateActionDefaults` 实时刷新
   占位、默认提示与「只重试」行显隐，不改输入、不标脏。
-- 步骤选项标签旁有帮助问号图标（`Views/Controls/HelpIcon`，悬停鼠标旁说明、移开消失、不抢焦点）；
+- 步骤选项标签旁有帮助问号图标（`Views/Controls/HelpIcon`，悬停鼠标旁说明、移开消失、不抢焦点；
+  `ToolTip.StaysOpen` 固定为 `true`，由控件自己开关，隐藏 / 宿主失活 / 卸载时收起）；
   文案与「运行」页动作级默认说明一致，写清「留空跟随动作默认 / 填了即覆盖」。
 - Enter / Esc 由表单自己收（多行框里 Enter 是换行）；**别给按钮挂 `IsDefault` / `IsCancel`**。
 - 目标步骤在编辑期间被撤销 / 删除 / 拖动过：提示「步骤已经变了」，不按旧下标写。

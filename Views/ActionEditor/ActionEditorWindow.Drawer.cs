@@ -46,7 +46,7 @@ public partial class ActionEditorWindow
         /// <summary>
         /// 「编辑」打开时那一步的对象引用。保存前用它确认「这一格还是刚才那一步」——
         /// 编辑期间撤销 / 删除 / 拖动会把它挪走，按旧下标写回会改错步骤。
-        /// 保存成功后换成刚写进列表的那一步（抽屉不关，可以接着改）。
+        /// 保存是原地更新同一个对象，所以保存前后都指向树里的这一份（抽屉不关，可以接着改）。
         /// </summary>
         public Step? Original { get; set; }
 
@@ -350,17 +350,16 @@ public partial class ActionEditorWindow
 
             PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
 
-            // 表单只管参数 / 选项、不动分支：分支结构以列表里的实时内容为准。
-            // （抽屉开着时把步骤拖进了块体，表单里那份克隆还是空的，直接写回会把子步骤弄丢。）
-            Step previous = owner[index];
-            AdoptChildren(previous, result);
-            owner[index] = result;
+            // 表单只管参数 / 选项、不动分支：原地写回同一个步骤对象，Child 列表始终是树里那一份。
+            // 替换成新对象会留下旧的子步骤列表引用（菜单 / 抽屉 / 自动保存并发时插进孤儿列表）。
+            Step live = owner[index];
+            live.UpdateFrom(result);
 
-            // 抽屉不关：表单继续编辑的是同一格，下一次保存要按新对象再认一次。
+            // 抽屉不关：表单继续编辑同一个步骤对象，下一次保存仍写回这里。
             frame.Owner = owner;
             frame.Index = index;
-            frame.Original = result;
-            ReplaceStepRow(previous, result);
+            frame.Original = live;
+            RefreshStepRow(live);
 
             // 「保存并继续添加」：这一步已经落位，接着在它后面再放一个同单元的空步骤，
             // 参数继续在抽屉里填；关掉抽屉这些步骤都还在。
@@ -383,7 +382,7 @@ public partial class ActionEditorWindow
                 return true;
             }
 
-            StepRow? saved = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, result));
+            StepRow? saved = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, live));
             StepRow? nextRow = saved == null ? null : NeighborStepRow(saved, delta);
             if (nextRow?.Step == null || nextRow.Owner == null)
             {
@@ -454,26 +453,6 @@ public partial class ActionEditorWindow
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// 表单不动分支：保存时把列表里的实时分支搬到要写回的步骤上。
-    /// 抽屉打开后（表单里是那一刻的克隆）把步骤拖进块体 / 从块体拖走，都以列表里的结构为准。
-    /// </summary>
-    private static void AdoptChildren(Step live, Step result)
-    {
-        if (ReferenceEquals(live, result)) return;
-
-        result.Body.Clear();
-        result.Body.AddRange(live.Body);
-        result.Then.Clear();
-        result.Then.AddRange(live.Then);
-        result.Elif.Clear();
-        result.Elif.AddRange(live.Elif);
-        result.Else.Clear();
-        result.Else.AddRange(live.Else);
-        result.Branches.Clear();
-        result.Branches.AddRange(live.Branches);
     }
 
     /// <summary>取消正在编辑的那一步。</summary>

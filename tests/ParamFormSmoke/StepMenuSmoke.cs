@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views;
@@ -241,4 +246,780 @@ internal static partial class Program
         File.WriteAllText(file, text, Encoding.UTF8);
         Console.WriteLine("    editor-menu-lag evidence: " + file);
     }
+
+    /// <summary>
+    /// 块步骤（循环 / 如果 / 步骤组 / 并行）里的子步骤右键「插入动作单元」：
+    /// 保存块步骤会换掉步骤对象，子步骤行必须跟着新对象的分支列表重建；
+    /// 插入后模型、主步骤栏、右栏表单、撤销 / 重做、保存重开与工具箱添加都要一致。
+    /// </summary>
+    private static void NestedInsertMenuSection()
+    {
+        var kinds = new[] { "flow.repeat", "flow.forEach", "flow.while", "flow.if", "flow.if.elif", "flow.if.else", "flow.group", "flow.parallel" };
+        foreach (string kind in kinds)
+        {
+            var block = BuildBlock(kind);
+            var program = new ActionProgram { Name = "嵌套插入冒烟" };
+            program.Steps.Add(Step.Of("ui.toast").WithText("text", "前"));
+            program.Steps.Add(block);
+            program.Steps.Add(Step.Of("ui.toast").WithText("text", "后"));
+            var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "嵌套插入冒烟", Program = program });
+            editor.Width = 1180;
+            editor.Height = 760;
+            editor.Show();
+            editor.UpdateLayout();
+            PumpFor(editor, 80);
+            var live = (ActionProgram?)Field(editor, "_program");
+            Check(live != null, $"{kind}：编辑器步骤模型可用");
+            if (live == null)
+            {
+                editor.Close();
+                continue;
+            }
+
+            Step liveBlock = live.Steps[1];
+            // 通过右栏抽屉保存块步骤：原地更新同一个步骤对象，分支列表保持同一份。
+            StepRow blockRow = RowsOf(editor).First(r => ReferenceEquals(r.Step, liveBlock));
+            Call(editor, "EditInDrawer", blockRow);
+            editor.UpdateLayout();
+            PumpFor(editor, 120);
+            var blockForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            Check(blockForm != null, $"{kind}：打开块步骤参数表单");
+            if (blockForm != null)
+            {
+                Call(blockForm, "Ok_Click", blockForm, new RoutedEventArgs());
+                editor.UpdateLayout();
+                PumpFor(editor, 80);
+            }
+
+            Step liveBlockAfter = live.Steps[1];
+            Check(ReferenceEquals(liveBlock, liveBlockAfter), $"{kind}：保存块步骤原地更新同一个步骤对象");
+            Check(BlockLists(liveBlockAfter).Any(list => list.Count > 0), $"{kind}：保存块步骤后子步骤仍在");
+
+            var listBox = (ListBox?)Field(editor, "StepList");
+            StepRow? childRow = listBox == null ? null : RowsOf(editor).FirstOrDefault(r =>
+                r.Step != null && BlockLists(liveBlockAfter).Any(list => ReferenceEquals(list, r.Owner)));
+            Check(childRow != null && BlockLists(liveBlockAfter).Any(list => ReferenceEquals(list, childRow.Owner)),
+                $"{kind}：子步骤行指向保存后块步骤的分支列表");
+            if (childRow == null || listBox == null)
+            {
+                editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+                editor.Close();
+                continue;
+            }
+
+            List<Step> childOwner = childRow.Owner!;
+            int childIndex = childRow.Index;
+            int beforeTotal = CountAllSteps(live.Steps);
+            int beforeInBlock = CountAllSteps(BlockRoot(liveBlockAfter));
+
+            // 走真实右键处理（RowAt → BuildStepMenu），打开菜单后点「在下方插入动作单元 › 流程 › 等待」。
+            listBox.ScrollIntoView(childRow);
+            editor.UpdateLayout();
+            PumpFor(editor, 40);
+            var container = listBox.ItemContainerGenerator.ContainerFromItem(childRow) as ListBoxItem;
+            if (container == null)
+            {
+                listBox.UpdateLayout();
+                PumpFor(editor, 60);
+                container = listBox.ItemContainerGenerator.ContainerFromItem(childRow) as ListBoxItem;
+            }
+            Check(container != null, $"{kind}：子步骤行已实化可右键");
+            if (container == null)
+            {
+                editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+                editor.Close();
+                continue;
+            }
+
+            var rightArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+            {
+                RoutedEvent = UIElement.PreviewMouseRightButtonDownEvent,
+                Source = container,
+            };
+            Call(editor, "StepList_PreviewMouseRightButtonDown", listBox, rightArgs);
+            ContextMenu? menu = listBox.ContextMenu;
+            Check(menu != null, $"{kind}：右键子步骤生成了菜单");
+            if (menu == null)
+            {
+                editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+                editor.Close();
+                continue;
+            }
+
+            MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程", "等待");
+            menu.PlacementTarget = listBox;
+            menu.IsOpen = true;
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            SimulateMenuLeafClick(menu, leaf);
+            bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
+            editor.UpdateLayout();
+            PumpFor(editor, 120);
+            Check(inserted, $"{kind}：右键子步骤插入动作单元后模型多一步");
+
+            Step? newStep = childOwner.Count > childIndex + 1 ? childOwner[childIndex + 1] : null;
+            Check(newStep?.Unit == "flow.delay",
+                $"{kind}：新步骤插在子步骤下方（{newStep?.Unit ?? "无"}）");
+            Check(live.Steps.Count == 3 && CountAllSteps(BlockRoot(liveBlockAfter)) == beforeInBlock + 1,
+                $"{kind}：新步骤落在块内而不是顶层");
+            Check(newStep != null && RowsOf(editor).Any(r =>
+                    ReferenceEquals(r.Step, newStep) && ReferenceEquals(r.Owner, childOwner) && r.Depth == 1),
+                $"{kind}：主步骤栏出现新步骤行且归属同一块内列表");
+            var selectedRow = listBox.SelectedItem as StepRow;
+            Check(newStep != null && selectedRow != null && ReferenceEquals(selectedRow.Step, newStep),
+                $"{kind}：主步骤栏选中新步骤");
+            var drawerForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            var frame = Field(editor, "_frame");
+            Check(drawerForm != null && Field(drawerForm, "_step") is Step formStep && formStep.Unit == "flow.delay"
+                  && frame != null && newStep != null && ReferenceEquals(Prop(frame, "Original"), newStep),
+                $"{kind}：右栏参数表单绑定新插入的步骤");
+
+            // 撤销 / 重做：模型与主步骤栏同步。
+            Call(editor, "Undo");
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            Check(CountAllSteps(live.Steps) == beforeTotal
+                  && !RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1),
+                $"{kind}：撤销移除块内新步骤（模型与主步骤栏一致）");
+            Call(editor, "Redo");
+            editor.UpdateLayout();
+            PumpFor(editor, 60);
+            Check(CountAllSteps(live.Steps) == beforeTotal + 1
+                  && RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1),
+                $"{kind}：重做恢复块内新步骤（模型与主步骤栏一致）");
+
+            // 保存 / 重开（走实际 JSON 序列化）后块内新步骤仍在。
+            var dto = new ActionDto { Id = "act-nested-" + kind.Replace('.', '-'), Name = "嵌套插入冒烟", Icon = "app", Program = live };
+            string json = JsonSerializer.Serialize(dto, ConfigBundle.Options);
+            ActionDto? reloaded = JsonSerializer.Deserialize<ActionDto>(json, ConfigBundle.Options);
+            Check(reloaded?.Program != null && CountAllSteps(reloaded.Program.Steps) == beforeTotal + 1
+                  && CountAllSteps(BlockRoot(reloaded.Program.Steps[1])) == beforeInBlock + 1,
+                $"{kind}：保存重开后块内新步骤仍在模型中");
+            if (reloaded?.Program != null)
+            {
+                var reopened = new ActionEditorWindow("冒烟", reloaded);
+                reopened.Width = 1180;
+                reopened.Height = 760;
+                reopened.Show();
+                reopened.UpdateLayout();
+                PumpFor(reopened, 100);
+                Check(RowsOf(reopened).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1
+                                                && BlockLists(((ActionProgram)Field(reopened, "_program")!).Steps[1])
+                                                    .Any(list => ReferenceEquals(list, r.Owner))),
+                    $"{kind}：重开编辑器主步骤栏仍显示块内新步骤");
+                reopened.GetType().GetField("_saved", Any)?.SetValue(reopened, true);
+                reopened.Close();
+            }
+
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            PumpFor(editor, 20);
+        }
+
+        // 同类路径：选中子步骤后从工具箱点击添加（InsertionTarget 也用 row.Owner）。
+        var toolboxBlock = BuildBlock("flow.repeat");
+        var toolboxProgram = new ActionProgram { Name = "工具箱嵌套添加" };
+        toolboxProgram.Steps.Add(toolboxBlock);
+        var toolboxEditor = new ActionEditorWindow("冒烟", new ActionDto { Name = "工具箱嵌套添加", Program = toolboxProgram });
+        toolboxEditor.Width = 1180;
+        toolboxEditor.Height = 760;
+        toolboxEditor.Show();
+        toolboxEditor.UpdateLayout();
+        PumpFor(toolboxEditor, 80);
+        var toolboxLive = (ActionProgram?)Field(toolboxEditor, "_program");
+        if (toolboxLive != null)
+        {
+            Step toolboxLiveBlock = toolboxLive.Steps[0];
+            StepRow toolboxBlockRow = RowsOf(toolboxEditor).First(r => ReferenceEquals(r.Step, toolboxLiveBlock));
+            Call(toolboxEditor, "EditInDrawer", toolboxBlockRow);
+            toolboxEditor.UpdateLayout();
+            PumpFor(toolboxEditor, 120);
+            var form = (Field(toolboxEditor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            if (form != null)
+            {
+                Call(form, "Ok_Click", form, new RoutedEventArgs());
+                toolboxEditor.UpdateLayout();
+                PumpFor(toolboxEditor, 80);
+            }
+            Step toolboxBlockAfter = toolboxLive.Steps[0];
+            StepRow? child = RowsOf(toolboxEditor).FirstOrDefault(r =>
+                r.Step != null && BlockLists(toolboxBlockAfter).Any(list => ReferenceEquals(list, r.Owner)));
+            var toolboxList = (ListBox?)Field(toolboxEditor, "StepList");
+            if (child != null && toolboxList != null)
+            {
+                toolboxList.SelectedItems.Clear();
+                toolboxList.SelectedItems.Add(child);
+                int before = CountAllSteps(toolboxLive.Steps);
+                Call(toolboxEditor, "AddStep", "ui.toast");
+                toolboxEditor.UpdateLayout();
+                PumpFor(toolboxEditor, 150);
+                Check(CountAllSteps(toolboxLive.Steps) == before + 1
+                      && RowsOf(toolboxEditor).Any(r => r.Step?.Unit == "ui.toast" && r.Depth == 1
+                                                        && BlockLists(toolboxBlockAfter).Any(list => ReferenceEquals(list, r.Owner))),
+                    "工具箱在子步骤后添加也落在块内并显示在主步骤栏");
+            }
+        }
+        toolboxEditor.GetType().GetField("_saved", Any)?.SetValue(toolboxEditor, true);
+        toolboxEditor.Close();
+    }
+
+    /// <summary>
+    /// 精确复现：双击块步骤 → 修改参数（不先失焦 / 不等提交）→ 直接右键子步骤插入动作单元。
+    /// 覆盖切走自动保存开 / 关、右键插入与等待自动保存「同时发生 / 先完成后 / 完全不等」三种时序、
+    /// 工具箱插入同类路径，以及右键在上方 / 下方插入。
+    /// </summary>
+    private static void AutoSaveBlockEditInsertSection()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "nested-autosave-" + Guid.NewGuid().ToString("N")[..8]);
+        string previousConfigPath = ConfigStore.ConfigPath;
+        try
+        {
+            ConfigStore.UsePathOnly(Path.Combine(root, "LTools.json"));
+
+            // 自动保存开启：右键插入与自动保存交错（A）、等待自动保存完成后再插入（B）、
+            // 参数输入后不等失焦 / 不等提交直接插入（C）。
+            foreach (string kind in new[] { "flow.repeat", "flow.while", "flow.if", "flow.group" })
+            {
+                AutoSaveBlockInsertCase(kind, "race");
+                AutoSaveBlockInsertCase(kind, "settled");
+                AutoSaveBlockInsertCase(kind, "immediate");
+            }
+
+            // 修改块参数 → 直接工具箱插入子步骤（同类路径：自动保存已跑完 / 紧接着排队两种时序）。
+            AutoSaveToolboxInsertCase("flow.repeat", preAutoSave: false);
+            AutoSaveToolboxInsertCase("flow.if", preAutoSave: true);
+
+            // 自动保存关闭：模型 / 主步骤栏不能出现「右栏有表单但模型没步骤」的分裂状态。
+            AutoSaveOffBlockInsertCase("flow.repeat", cancelPrompt: true);
+            AutoSaveOffBlockInsertCase("flow.if", cancelPrompt: false);
+        }
+        finally
+        {
+            ConfigStore.UsePathOnly(previousConfigPath);
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch { /* 临时目录清理失败不影响断言 */ }
+        }
+    }
+
+    private static ActionEditorWindow CreateAutoSaveBlockEditor(string kind, bool autoSaveOn, List<ActionDto> saved)
+    {
+        var block = BuildBlock(kind);
+        var program = new ActionProgram { Name = "自动保存嵌套插入" };
+        program.Steps.Add(block);
+        var editor = new ActionEditorWindow("自动保存嵌套插入", new ActionDto { Name = "自动保存嵌套插入", Program = program });
+        editor.AutoSaveActionHandler = dto =>
+        {
+            saved.Add(dto.Clone());
+            return null;
+        };
+        editor.Width = 1180;
+        editor.Height = 760;
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 80);
+        var box = (CheckBox?)Field(editor, "AutoSaveOnLeaveBox");
+        if (box != null && box.IsChecked != autoSaveOn) box.IsChecked = autoSaveOn;
+        return editor;
+    }
+
+    private static void AutoSaveBlockInsertCase(string kind, string timing)
+    {
+        string label = $"{kind}/{timing}";
+        var saved = new List<ActionDto>();
+        var editor = CreateAutoSaveBlockEditor(kind, autoSaveOn: true, saved);
+        try
+        {
+            Check((bool?)Field(editor, "_autoSaveOnLeave") == true, $"{label}：切走自动保存已开启");
+            var live = (ActionProgram?)Field(editor, "_program");
+            var listBox = (ListBox?)Field(editor, "StepList");
+            Check(live != null && listBox != null, $"{label}：编辑器模型与步骤列表可用");
+            if (live == null || listBox == null) return;
+
+            Step liveBlock = live.Steps[0];
+            StepFormView? form = DoubleClickBlockStep(editor, liveBlock);
+            Check(form != null, $"{label}：双击块步骤打开右栏参数表单");
+            if (form == null) return;
+            Check(ReferenceEquals(Prop(Field(editor, "_frame")!, "Original"), liveBlock),
+                $"{label}：参数表单绑定当前块步骤");
+
+            string expected = EditBlockParameter(editor, form, kind);
+            Check(Prop(form, "HasEdits") is true, $"{label}：修改块参数后表单进入未保存编辑态");
+
+            if (timing == "settled")
+            {
+                TriggerDrawerFocusLoss(editor, form, listBox);
+                Check(Prop(form, "HasEdits") is false && saved.Count >= 1
+                      && BlockParamMatches(liveBlock, kind, expected),
+                    $"{label}：等待自动保存完成后块参数已写回模型并落盘");
+            }
+
+            ContextMenu? menu = OpenChildRowMenu(editor, liveBlock, out StepRow? childRow, out int childIndex,
+                settle: timing == "settled");
+            Check(menu != null && childRow != null, $"{label}：右键块内子步骤打开菜单");
+            if (menu == null || childRow == null) return;
+            List<Step> childList = childRow.Owner!;
+            Check(BlockLists(liveBlock).Any(list => ReferenceEquals(list, childList)),
+                $"{label}：子步骤行归属块内实时分支列表");
+
+            if (timing == "race")
+            {
+                // 菜单已建好（已捕获行 / 列表引用），随后失焦触发的自动保存先执行，
+                // 再点菜单项；保存块参数不能把菜单手里的子步骤列表变成孤儿列表。
+                TriggerDrawerFocusLoss(editor, form, listBox);
+                Check(Prop(form, "HasEdits") is false && saved.Count == 1
+                      && ReferenceEquals(live.Steps[0], liveBlock)
+                      && BlockParamMatches(liveBlock, kind, expected),
+                    $"{label}：菜单打开期间自动保存原地写回块参数");
+            }
+            else if (timing == "immediate")
+            {
+                Check(Prop(form, "HasEdits") is true && saved.Count == 0,
+                    $"{label}：不等待失焦 / 自动保存，表单仍是待提交状态");
+            }
+
+            string header = timing == "immediate" ? "在上方插入动作单元" : "在下方插入动作单元";
+            int beforeTotal = CountAllSteps(live.Steps);
+            MenuItem leaf = FindInsertUnitLeaf(editor, menu, header, "流程", "等待");
+            SimulateMenuLeafClick(menu, leaf);
+            bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
+            editor.UpdateLayout();
+            PumpFor(editor, 280);
+            Check(inserted, $"{label}：右键插入动作单元后模型多一步");
+
+            Step? newStep = childList.FirstOrDefault(s => s.Unit == "flow.delay");
+            int expectedIndex = timing == "immediate" ? childIndex : childIndex + 1;
+            Check(newStep != null && childList.IndexOf(newStep) == expectedIndex,
+                $"{label}：新步骤进入块内子步骤列表的正确位置");
+            Check(ReferenceEquals(live.Steps[0], liveBlock) && childList.Count == 2
+                  && BlockLists(liveBlock).Any(list => ReferenceEquals(list, childList))
+                  && BlockParamMatches(liveBlock, kind, expected),
+                $"{label}：块步骤对象与子步骤列表保持有效，块参数修改不丢失");
+            Check(newStep != null && RowsOf(editor).Any(r =>
+                    ReferenceEquals(r.Step, newStep) && ReferenceEquals(r.Owner, childList) && r.Depth == 1),
+                $"{label}：主步骤栏出现块内新步骤行");
+            var selectedRow = listBox.SelectedItem as StepRow;
+            Check(newStep != null && selectedRow != null && ReferenceEquals(selectedRow.Step, newStep),
+                $"{label}：主步骤栏选中新步骤");
+            var drawerForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            var drawerFrame = Field(editor, "_frame");
+            Check(drawerForm != null && Field(drawerForm, "_step") is Step formStep && formStep.Unit == "flow.delay"
+                  && drawerFrame != null && newStep != null
+                  && ReferenceEquals(Prop(drawerFrame, "Original"), newStep),
+                $"{label}：右栏参数表单绑定新步骤");
+
+            Check(saved.Count >= 1, $"{label}：自动保存回调已收到落盘快照");
+            if (saved.Count >= 1)
+            {
+                ActionDto? reloaded = JsonSerializer.Deserialize<ActionDto>(
+                    JsonSerializer.Serialize(saved[^1], ConfigBundle.Options), ConfigBundle.Options);
+                Step? savedBlock = reloaded?.Program?.Steps.Count == 1 ? reloaded.Program.Steps[0] : null;
+                Check(savedBlock != null && BlockParamMatches(savedBlock, kind, expected)
+                      && BlockLists(savedBlock).Any(l => l.Any(s => s.Unit == "flow.delay")),
+                    $"{label}：落盘 JSON 同时包含块参数修改与新插入的子步骤");
+            }
+
+            // 等自动保存 / 抽屉切换彻底收尾后仍无延迟提交覆盖新结构。
+            PumpFor(editor, 140);
+            Check(childList.Count == 2 && childList.Any(s => s.Unit == "flow.delay")
+                  && RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1
+                                             && ReferenceEquals(r.Owner, childList)),
+                $"{label}：等待自动保存收尾后主步骤栏与模型仍保留新步骤");
+
+            if (timing == "race" && kind == "flow.repeat")
+            {
+                Call(editor, "Undo");
+                editor.UpdateLayout();
+                PumpFor(editor, 80);
+                Check(live.Steps.Count == 1 && live.Steps[0].Body.Count == 1
+                      && !RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay"),
+                    $"{label}：撤销移除新步骤且保留块参数修改");
+                Check(BlockParamMatches(live.Steps[0], kind, expected),
+                    $"{label}：撤销后块参数修改仍在");
+                Call(editor, "Redo");
+                editor.UpdateLayout();
+                PumpFor(editor, 80);
+                Check(live.Steps[0].Body.Count == 2 && live.Steps[0].Body.Any(s => s.Unit == "flow.delay")
+                      && RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1),
+                    $"{label}：重做恢复新步骤");
+            }
+        }
+        finally
+        {
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            PumpFor(editor, 30);
+        }
+    }
+
+    private static void AutoSaveToolboxInsertCase(string kind, bool preAutoSave)
+    {
+        string label = $"工具箱/{kind}/preAutoSave={preAutoSave}";
+        var saved = new List<ActionDto>();
+        var editor = CreateAutoSaveBlockEditor(kind, autoSaveOn: true, saved);
+        try
+        {
+            var live = (ActionProgram?)Field(editor, "_program");
+            var listBox = (ListBox?)Field(editor, "StepList");
+            if (live == null || listBox == null) { Check(false, $"{label}：编辑器可用"); return; }
+
+            Step liveBlock = live.Steps[0];
+            StepFormView? form = DoubleClickBlockStep(editor, liveBlock);
+            Check(form != null, $"{label}：双击块步骤打开参数表单");
+            if (form == null) return;
+            string expected = EditBlockParameter(editor, form, kind);
+            Check(Prop(form, "HasEdits") is true, $"{label}：块参数处于未保存编辑态");
+
+            StepRow? childRow = RowsOf(editor).FirstOrDefault(r =>
+                r.Step != null && BlockLists(liveBlock).Any(list => ReferenceEquals(list, r.Owner)));
+            Check(childRow != null, $"{label}：找到块内子步骤行");
+            if (childRow == null) return;
+            List<Step> childList = childRow.Owner!;
+            listBox.SelectedItems.Clear();
+            listBox.SelectedItems.Add(childRow);
+
+            var frame = Field(editor, "_frame")!;
+            if (preAutoSave)
+            {
+                TriggerDrawerFocusLoss(editor, form, listBox);
+                Check(BlockParamMatches(liveBlock, kind, expected) && saved.Count >= 1,
+                    $"{label}：自动保存先完成后块参数已落盘");
+            }
+            else
+            {
+                // 失焦自动保存排队与工具箱点击紧挨着（还没有跑回调），直接插入。
+                Call(editor, "OnDrawerFormLostKeyboardFocus", frame, listBox);
+                Check(Prop(form, "HasEdits") is true, $"{label}：自动保存尚未执行");
+            }
+
+            int beforeTotal = CountAllSteps(live.Steps);
+            Call(editor, "AddStep", "ui.toast");
+            editor.UpdateLayout();
+            bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
+            PumpFor(editor, 300);
+            Check(inserted, $"{label}：工具箱插入后模型多一步");
+            Check(childList.Count == 2 && childList[1].Unit == "ui.toast"
+                  && BlockParamMatches(liveBlock, kind, expected),
+                $"{label}：工具箱插入落在块内且块参数修改保留");
+            Check(RowsOf(editor).Any(r => r.Step?.Unit == "ui.toast" && r.Depth == 1
+                                          && ReferenceEquals(r.Owner, childList)),
+                $"{label}：主步骤栏出现块内新步骤");
+            var drawerForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+            Check(drawerForm != null && Field(drawerForm, "_step") is Step formStep && formStep.Unit == "ui.toast",
+                $"{label}：右栏参数表单绑定新步骤");
+            Check(saved.Count >= 1 && saved[^1].Program?.Steps.Count == 1
+                  && BlockParamMatches(saved[^1].Program!.Steps[0], kind, expected)
+                  && BlockLists(saved[^1].Program!.Steps[0]).Any(l => l.Any(s => s.Unit == "ui.toast")),
+                $"{label}：自动保存快照包含块参数与新子步骤");
+        }
+        finally
+        {
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            PumpFor(editor, 30);
+        }
+    }
+
+    private static void AutoSaveOffBlockInsertCase(string kind, bool cancelPrompt)
+    {
+        string label = $"自动保存关闭/{kind}/{ (cancelPrompt ? "取消切换" : "放弃并切换") }";
+        var saved = new List<ActionDto>();
+        var editor = CreateAutoSaveBlockEditor(kind, autoSaveOn: false, saved);
+        try
+        {
+            Check((bool?)Field(editor, "_autoSaveOnLeave") == false, $"{label}：切走自动保存已关闭");
+            var live = (ActionProgram?)Field(editor, "_program");
+            var listBox = (ListBox?)Field(editor, "StepList");
+            if (live == null || listBox == null) { Check(false, $"{label}：编辑器可用"); return; }
+
+            Step liveBlock = live.Steps[0];
+            StepFormView? form = DoubleClickBlockStep(editor, liveBlock);
+            Check(form != null, $"{label}：双击块步骤打开参数表单");
+            if (form == null) return;
+            string expected = EditBlockParameter(editor, form, kind);
+            Check(Prop(form, "HasEdits") is true, $"{label}：块参数处于未保存编辑态");
+
+            ContextMenu? menu = OpenChildRowMenu(editor, liveBlock, out StepRow? childRow, out _);
+            Check(menu != null && childRow != null, $"{label}：右键块内子步骤打开菜单");
+            if (menu == null || childRow == null) return;
+            List<Step> childList = childRow.Owner!;
+
+            bool prompted = false;
+            var timer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(20),
+            };
+            timer.Tick += (_, _) =>
+            {
+                if (prompted) return;
+                ConfirmDialog? dialog = Application.Current.Windows.OfType<ConfirmDialog>()
+                    .FirstOrDefault(w => w.IsVisible);
+                if (dialog == null) return;
+                prompted = true;
+                Button? button = Field(dialog, cancelPrompt ? "CancelBtn" : "OkBtn") as Button;
+                button?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            };
+            timer.Start();
+            try
+            {
+                int beforeTotal = CountAllSteps(live.Steps);
+                MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程", "等待");
+                SimulateMenuLeafClick(menu, leaf);
+                bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
+                PumpFor(editor, 280);
+                Check(inserted && childList.Count == 2 && childList[1].Unit == "flow.delay",
+                    $"{label}：插入立即进入模型与块内子步骤列表");
+                Check(RowsOf(editor).Any(r => ReferenceEquals(r.Step, childList[1])
+                                              && ReferenceEquals(r.Owner, childList) && r.Depth == 1),
+                    $"{label}：主步骤栏出现块内新步骤");
+                Check(prompted, $"{label}：换到新步骤表单前弹出「放弃当前编辑？」确认框");
+                Check(saved.Count == 0, $"{label}：关闭自动保存时不调用自动保存回调");
+
+                var drawerForm = (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+                if (cancelPrompt)
+                {
+                    Check(ReferenceEquals(drawerForm, form) && Prop(form, "HasEdits") is true,
+                        $"{label}：取消切换保留块参数表单与未保存输入");
+                    Check(!BlockParamMatches(liveBlock, kind, expected),
+                        $"{label}：取消切换时块参数尚未写回模型");
+                    Call(form, "Ok_Click", form, new RoutedEventArgs());
+                    editor.UpdateLayout();
+                    PumpFor(editor, 100);
+                    Check(BlockParamMatches(liveBlock, kind, expected) && childList.Count == 2
+                          && childList[1].Unit == "flow.delay",
+                        $"{label}：手动保存块参数后新步骤仍在块内");
+                    Check(RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay" && r.Depth == 1),
+                        $"{label}：手动保存后主步骤栏仍显示新步骤");
+                }
+                else
+                {
+                    Check(drawerForm != null && Field(drawerForm, "_step") is Step formStep
+                          && formStep.Unit == "flow.delay",
+                        $"{label}：放弃并切换后右栏表单绑定新步骤");
+                    Check(childList.Count == 2 && childList[1].Unit == "flow.delay",
+                        $"{label}：放弃块参数编辑不影响已插入的新步骤");
+                }
+            }
+            finally
+            {
+                timer.Stop();
+            }
+        }
+        finally
+        {
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+            editor.Close();
+            PumpFor(editor, 30);
+        }
+    }
+
+    private static StepFormView? DoubleClickBlockStep(ActionEditorWindow editor, Step block)
+    {
+        var listBox = (ListBox?)Field(editor, "StepList");
+        if (listBox == null) return null;
+        StepRow? row = RowsOf(editor).FirstOrDefault(r => ReferenceEquals(r.Step, block));
+        if (row == null) return null;
+        listBox.ScrollIntoView(row);
+        editor.UpdateLayout();
+        PumpFor(editor, 30);
+        var container = listBox.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem;
+        if (container == null)
+        {
+            listBox.UpdateLayout();
+            PumpFor(editor, 50);
+            container = listBox.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem;
+        }
+        if (container == null) return null;
+        var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = Control.MouseDoubleClickEvent,
+            Source = container,
+        };
+        Call(editor, "StepList_MouseDoubleClick", listBox, args);
+        editor.UpdateLayout();
+        PumpFor(editor, 140);
+        return (Field(editor, "DrawerHost") as ContentControl)?.Content as StepFormView;
+    }
+
+    private static string EditBlockParameter(ActionEditorWindow editor, StepFormView form, string kind)
+    {
+        var skip = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "DelayBox", "RetryBox", "RetryDelayBox", "NoteBox",
+        };
+        var boxes = FindAll<TextBox>(form).Where(t => t.IsVisible && !skip.Contains(t.Name)).ToList();
+        string expected;
+        switch (kind)
+        {
+            case "flow.repeat":
+                expected = "5";
+                if (boxes.Count > 0) boxes[0].Text = expected;
+                break;
+            case "flow.group":
+                expected = "自动保存分组";
+                if (boxes.Count > 0) boxes[0].Text = expected;
+                break;
+            case "flow.while":
+                expected = "while-left";
+                if (boxes.Count > 0) boxes[0].Text = expected;
+                if (boxes.Count > 1) boxes[1].Text = "while-right";
+                break;
+            case "flow.if":
+                expected = "if-left";
+                if (boxes.Count > 0) boxes[0].Text = expected;
+                if (boxes.Count > 1) boxes[1].Text = "if-right";
+                break;
+            default:
+                expected = "";
+                break;
+        }
+        editor.UpdateLayout();
+        PumpFor(editor, 30);
+        return expected;
+    }
+
+    private static bool BlockParamMatches(Step block, string kind, string expected)
+    {
+        switch (kind)
+        {
+            case "flow.repeat":
+                return block.In.TryGetValue("count", out StepArg? count)
+                       && count.Literal.AsText() == expected;
+            case "flow.group":
+                return block.In.TryGetValue("title", out StepArg? title)
+                       && title.Literal.AsText() == expected;
+            case "flow.while":
+                return block.When.Rows.Count > 0
+                       && block.When.Rows[0].Left?.Literal.AsText() == expected
+                       && block.When.Rows[0].Right?.Literal.AsText() == "while-right";
+            case "flow.if":
+                return block.When.Rows.Count > 0
+                       && block.When.Rows[0].Left?.Literal.AsText() == expected
+                       && block.When.Rows[0].Right?.Literal.AsText() == "if-right";
+            default:
+                return true;
+        }
+    }
+
+    private static ContextMenu? OpenChildRowMenu(ActionEditorWindow editor, Step block,
+        out StepRow? childRow, out int childIndex, bool settle = true)
+    {
+        childRow = null;
+        childIndex = -1;
+        var listBox = (ListBox?)Field(editor, "StepList");
+        if (listBox == null) return null;
+        childRow = RowsOf(editor).FirstOrDefault(r =>
+            r.Step != null && BlockLists(block).Any(list => ReferenceEquals(list, r.Owner)));
+        if (childRow == null) return null;
+        childIndex = childRow.Index;
+        listBox.ScrollIntoView(childRow);
+        editor.UpdateLayout();
+        PumpFor(editor, 30);
+        var container = listBox.ItemContainerGenerator.ContainerFromItem(childRow) as ListBoxItem;
+        if (container == null)
+        {
+            listBox.UpdateLayout();
+            PumpFor(editor, 50);
+            container = listBox.ItemContainerGenerator.ContainerFromItem(childRow) as ListBoxItem;
+        }
+        if (container == null) return null;
+        var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+        {
+            RoutedEvent = UIElement.PreviewMouseRightButtonDownEvent,
+            Source = container,
+        };
+        Call(editor, "StepList_PreviewMouseRightButtonDown", listBox, args);
+        ContextMenu? menu = listBox.ContextMenu;
+        if (menu == null) return null;
+        menu.PlacementTarget = listBox;
+        menu.IsOpen = true;
+        editor.UpdateLayout();
+        if (settle) PumpFor(editor, 40);
+        return menu;
+    }
+
+    private static void TriggerDrawerFocusLoss(ActionEditorWindow editor, StepFormView form, FrameworkElement nextFocus)
+    {
+        var frame = Field(editor, "_frame");
+        Call(editor, "OnDrawerFormLostKeyboardFocus", frame, nextFocus);
+        PumpFor(editor, 80);
+    }
+
+    private static Step BuildBlock(string kind)
+    {
+        Step child = Step.Of("ui.toast").WithText("text", "块内子步骤");
+        switch (kind)
+        {
+            case "flow.repeat":
+            {
+                var step = Step.Of("flow.repeat").With("count", StepArg.FromNumber(2));
+                step.Body.Add(child);
+                return step;
+            }
+            case "flow.forEach":
+            {
+                var step = Step.Of("flow.forEach");
+                step.Body.Add(child);
+                return step;
+            }
+            case "flow.while":
+            {
+                var step = Step.Of("flow.while");
+                step.Body.Add(child);
+                return step;
+            }
+            case "flow.if":
+            {
+                var step = Step.Of("flow.if");
+                step.Then.Add(child);
+                return step;
+            }
+            case "flow.if.elif":
+            {
+                var step = Step.Of("flow.if");
+                step.Then.Add(Step.Of("ui.toast").WithText("text", "真"));
+                var branch = new Branch();
+                branch.Steps.Add(child);
+                step.Elif.Add(branch);
+                return step;
+            }
+            case "flow.if.else":
+            {
+                var step = Step.Of("flow.if");
+                step.Then.Add(Step.Of("ui.toast").WithText("text", "真"));
+                step.Else.Add(child);
+                return step;
+            }
+            case "flow.group":
+            {
+                var step = Step.Of("flow.group");
+                step.Body.Add(child);
+                return step;
+            }
+            case "flow.parallel":
+            {
+                var step = Step.Of("flow.parallel");
+                var branch = new ParallelBranch { Name = "分支 1" };
+                branch.Steps.Add(child);
+                step.Branches.Add(branch);
+                return step;
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+    }
+
+    private static List<List<Step>> BlockLists(Step block)
+    {
+        var lists = new List<List<Step>> { block.Then, block.Else, block.Body };
+        lists.AddRange(block.Elif.Select(b => b.Steps));
+        lists.AddRange(block.Branches.Select(b => b.Steps));
+        return lists;
+    }
+
+    private static Step BlockRoot(Step block) => block;
+
+    private static int CountAllSteps(Step step) => 1 + BlockLists(step).Sum(list => list.Sum(CountAllSteps));
+
+    private static int CountAllSteps(List<Step> steps) => steps.Sum(CountAllSteps);
 }

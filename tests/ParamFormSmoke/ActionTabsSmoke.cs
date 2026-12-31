@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -170,6 +171,8 @@ internal static partial class Program
         Check(runIcons.Any(i => i.Tip.Contains("重试间隔", StringComparison.Ordinal)
                                 && i.Tip.Contains("覆盖", StringComparison.Ordinal)), "重试间隔说明写清步骤可覆盖");
         Check(runIcons.All(i => !ToolTipService.GetIsEnabled(i)), "帮助图标自行开关提示，不由 ToolTipService 重复弹出");
+        Check(runIcons.All(i => (i.ToolTip as ToolTip)?.StaysOpen == true),
+            "帮助图标提示保持 StaysOpen=true，不由 Popup 抢鼠标捕获");
 
         HelpIcon delayHelp = runIcons.First(i => i.Tip.Contains("每步执行后等待的时长", StringComparison.Ordinal));
         Check(!delayHelp.IsTipOpen, "默认不显示帮助提示");
@@ -177,12 +180,19 @@ internal static partial class Program
         HoverIcon(editor, delayHelp);
         Check(delayHelp.IsTipOpen, "鼠标悬停帮助图标在鼠标旁显示说明");
         var delayTip = delayHelp.ToolTip as ToolTip;
-        Check(delayTip != null && delayTip.Placement == System.Windows.Controls.Primitives.PlacementMode.Mouse
+        Check(delayTip != null && delayTip.Placement == PlacementMode.Mouse
               && delayTip.Content is TextBlock delayTipText && delayTipText.Text == delayHelp.Tip,
             "悬停提示内容与 Tip 一致且跟随鼠标位置");
         Check(delayTip?.Content is TextBlock wrapText && wrapText.TextWrapping == TextWrapping.Wrap
               && wrapText.MaxWidth <= 260,
             "说明自动换行，宽度不超过右栏");
+        var delayPopup = delayTip == null ? null
+            : delayTip.GetType().GetField("_parentPopup", Any)?.GetValue(delayTip) as Popup;
+        Check(delayTip?.StaysOpen == true && delayPopup?.StaysOpen == true && Mouse.Captured == null,
+            "悬停提示打开后不抢鼠标捕获（不会触发 MouseLeave→隐藏→重开的闪退循环）");
+        // 超过原来「闪一下就消失」的时间窗仍保持可见。
+        PumpFor(editor, 1100);
+        Check(delayHelp.IsTipOpen, "鼠标停留超过 1 秒提示仍保持显示");
         if (delayTip != null)
         {
             FrameworkElement content = (FrameworkElement)editor.Content;
@@ -202,6 +212,21 @@ internal static partial class Program
         SaveEvidence(editor, "05-run-delay-help-hover.png", delayHelp);
         LeaveIcon(editor, delayHelp);
         Check(!delayHelp.IsTipOpen, "鼠标移开帮助提示立即消失");
+        PumpFor(editor, 260);
+        Check(!delayHelp.IsTipOpen && delayPopup?.IsOpen != true && Mouse.Captured == null,
+            "鼠标移开后提示不残留、不再补开一次");
+
+        // 切页把图标藏起来时提示也收起（不在切页 / 重建后残留）。
+        HoverIcon(editor, delayHelp);
+        Check(delayHelp.IsTipOpen, "再次悬停重新显示说明");
+        variablesTab.IsChecked = true;
+        UpdatePages();
+        PumpFor(editor, 60);
+        Check(!delayHelp.IsTipOpen, "图标随页面隐藏时帮助提示收起");
+        runTab.IsChecked = true;
+        UpdatePages();
+        editor.UpdateLayout();
+        Check(!delayHelp.IsTipOpen, "切回页面不会自动补开帮助提示");
 
         // 步骤参数页：打开步骤自动切到参数页；没有「跟随动作」复选框，留空 / 第一项 = 跟随动作默认。
         Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
@@ -300,9 +325,13 @@ internal static partial class Program
         Check(live.Steps[0].DelayMs == null, $"清空执行后等待再保存 = 跟随动作默认（实际 {live.Steps[0].DelayMs}）");
 
         // 步骤帮助图标悬停截图。
+        Check(formIcons.All(i => (i.ToolTip as ToolTip)?.StaysOpen == true),
+            "步骤表单帮助图标同样保持 StaysOpen=true");
         var stepDelayHelp = formIcons.First(i => i.Tip.Contains("步骤级「执行后等待」", StringComparison.Ordinal));
         HoverIcon(editor, stepDelayHelp);
         Check(stepDelayHelp.IsTipOpen, "步骤表单帮助图标悬停显示说明");
+        PumpFor(editor, 500);
+        Check(stepDelayHelp.IsTipOpen && Mouse.Captured == null, "步骤表单帮助提示停留时不闪退、不抢鼠标");
         SaveEvidence(editor, "08-params-help-hover.png", stepDelayHelp);
         LeaveIcon(editor, stepDelayHelp);
         Check(!stepDelayHelp.IsTipOpen, "步骤表单帮助图标移开关闭");

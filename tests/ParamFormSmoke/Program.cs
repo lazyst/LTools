@@ -137,6 +137,8 @@ internal static partial class Program
         StepGroupAsyncSwitchSection();
         ParallelOutSection();
         StepMenuSection();
+        NestedInsertMenuSection();
+        AutoSaveBlockEditInsertSection();
         SubActionJumpSection();
         SubActionParamsSection();
         MouseDragSection();

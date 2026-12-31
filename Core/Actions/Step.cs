@@ -284,6 +284,31 @@ public sealed class Step
 
         return clone;
     }
+
+    /// <summary>
+    /// 把另一份步骤的参数 / 输出 / 条件 / 选项写回当前对象，**保留当前对象的子步骤列表与内容**。
+    /// 编辑器保存步骤时原地更新这一份对象，行、右键菜单、抽屉与自动保存持有的步骤引用和分支列表
+    /// 始终指向树里的同一个对象，不会因为保存换对象而失效。
+    /// </summary>
+    public void UpdateFrom(Step source)
+    {
+        if (ReferenceEquals(this, source)) return;
+
+        Unit = source.Unit;
+        Note = source.Note;
+        Disabled = source.Disabled;
+        OnFail = source.OnFail;
+        DelayMs = source.DelayMs;
+        Retry = source.Retry;
+        RetryDelayMs = source.RetryDelayMs;
+        RetryOn = source.RetryOn;
+
+        In.Clear();
+        foreach (var pair in source.In) In[pair.Key] = pair.Value.Clone();
+        Out.Clear();
+        foreach (var pair in source.Out) Out[pair.Key] = pair.Value;
+        When.CopyFrom(source.When);
+    }
 }
 
 /// <summary>

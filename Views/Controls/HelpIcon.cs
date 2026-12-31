@@ -24,6 +24,7 @@ public sealed class HelpIcon : Border
     private readonly TextBlock _mark;
     private readonly TextBlock _tipText;
     private readonly ToolTip _toolTip;
+    private Window? _hostWindow;
 
     public HelpIcon()
     {
@@ -62,7 +63,11 @@ public sealed class HelpIcon : Border
             PlacementTarget = this,
             HorizontalOffset = 12,
             VerticalOffset = 12,
-            StaysOpen = false,
+            // 必须保持 true：ToolTip 的 StaysOpen=false 会让 WPF Popup 进入自动关闭模式并
+            // Mouse.Capture(PopupRoot)，抢走本图标的鼠标悬停而触发 MouseLeave → 隐藏 →
+            // 释放捕获 → MouseEnter → 再显示（提示闪一下就消失，移出时还会在左上角补闪一次）。
+            // 开关完全由本控件的 MouseEnter / MouseLeave / 隐藏清理负责。
+            StaysOpen = true,
             Focusable = false,
             IsHitTestVisible = false,
         };
@@ -74,7 +79,16 @@ public sealed class HelpIcon : Border
         ToolTipService.SetIsEnabled(this, false);
         MouseEnter += (_, _) => ShowTip();
         MouseLeave += (_, _) => HideTip();
-        Unloaded += (_, _) => HideTip();
+        Loaded += (_, _) => AttachHostWindow();
+        Unloaded += (_, _) =>
+        {
+            DetachHostWindow();
+            HideTip();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) HideTip();
+        };
     }
 
     /// <summary>悬停说明文本（同时作为 ToolTip 内容）。</summary>
@@ -96,8 +110,27 @@ public sealed class HelpIcon : Border
         _toolTip.IsOpen = true;
     }
 
-    /// <summary>关闭说明提示（移开 / 卸载时自动调用）。</summary>
+    /// <summary>关闭说明提示（移开 / 隐藏 / 卸载 / 宿主失活时自动调用）。</summary>
     public void HideTip() => _toolTip.IsOpen = false;
+
+    /// <summary>挂到所在窗口的失活事件：切去别的程序时收起提示，不在前景残留。</summary>
+    private void AttachHostWindow()
+    {
+        Window? window = Window.GetWindow(this);
+        if (ReferenceEquals(window, _hostWindow)) return;
+        DetachHostWindow();
+        _hostWindow = window;
+        if (_hostWindow != null) _hostWindow.Deactivated += OnHostWindowDeactivated;
+    }
+
+    private void DetachHostWindow()
+    {
+        if (_hostWindow == null) return;
+        _hostWindow.Deactivated -= OnHostWindowDeactivated;
+        _hostWindow = null;
+    }
+
+    private void OnHostWindowDeactivated(object? sender, EventArgs e) => HideTip();
 
     private static void OnTipChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
