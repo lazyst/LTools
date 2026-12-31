@@ -2161,8 +2161,9 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// 变量页写法说明：可见卡片（不是悬停 ToolTip）写清列表下标 / 对象成员 / 嵌套 / .count / .length /
-    /// 整串引用保留类型，以及列表 / 对象默认值格式（JSON 示例）。
+    /// 变量页写法说明：默认收起的可展开区（不是悬停 ToolTip，也不默认占右栏高度）。
+    /// 展开后写清列表下标 / 对象成员 / 嵌套 / .count / .length / 整串引用保留类型，
+    /// 以及列表 / 对象默认值格式（JSON 示例）；键盘 Enter / 空格也能展开与收起。
     /// </summary>
     private static void VariableHelpSection()
     {
@@ -2179,42 +2180,85 @@ internal static partial class Program
 
         var page = (ScrollViewer?)Field(editor, "VariablesPage");
         var card = (FrameworkElement?)Field(editor, "VariableHelpCard");
+        var expander = card as Expander;
+        var hint = (TextBlock?)Field(editor, "VariableHelpToggleHint");
         var syntax = (TextBlock?)Field(editor, "VariableSyntaxHint");
         var defaults = (TextBlock?)Field(editor, "VariableDefaultHint");
-        Check(page != null && card != null && syntax != null && defaults != null,
-            "变量页有写法说明卡片");
-        if (card != null)
-            Check(card.Visibility == Visibility.Visible && card.IsVisible,
-                "写法说明可见（不是只藏在悬停提示里）");
-        if (syntax != null)
-        {
-            Check(syntax.IsVisible && syntax.TextWrapping == TextWrapping.Wrap,
-                "引用写法可见且自动换行");
-            foreach (string key in new[]
-                     {
-                         "${list[0]}", "从 0 开始", "${obj.name}", "${list[0].name}", "${obj.items[1]}",
-                         ".count", ".length", "整串", "保留列表 / 对象类型", "拼成字符串",
-                     })
-                Check(syntax.Text.Contains(key, StringComparison.Ordinal), $"引用写法包含「{key}」");
-        }
-        if (defaults != null)
-        {
-            Check(defaults.IsVisible && defaults.TextWrapping == TextWrapping.Wrap,
-                "默认值格式说明可见且自动换行");
-            foreach (string key in new[]
-                     {
-                         "每行一项或逗号分隔", "JSON 数组", "[\"a,b\", 1]",
-                         "JSON 对象", "{\"name\": \"张三\", \"age\": 18}", "设置变量",
-                     })
-                Check(defaults.Text.Contains(key, StringComparison.Ordinal), $"默认值格式说明包含「{key}」");
-        }
-        if (page != null && card != null)
-        {
-            Check(card.ActualWidth <= page.ActualWidth + 1 && page.ScrollableWidth <= 1,
-                $"写法说明不撑破右栏 360 宽度（卡片 {card.ActualWidth:F0} / 变量页 {page.ActualWidth:F0}，" +
-                $"横向可滚 {page.ScrollableWidth:F0}）");
-        }
+        Check(page != null && expander != null && hint != null && syntax != null && defaults != null,
+            "变量页有可折叠的写法说明区");
+        if (expander == null || hint == null || syntax == null || defaults == null) return;
+
+        Check(expander.IsExpanded == false, "写法说明默认收起");
+        Check(card!.Visibility == Visibility.Visible && card.IsVisible, "写法说明标题可见（不是只藏在悬停提示里）");
+        Check(System.Windows.Automation.AutomationProperties.GetName(expander) == "变量用法与默认值格式",
+            "折叠标题写明是变量用法与默认值格式");
+        Check(hint.Text == "展开", $"默认收起时提示「展开」（实际「{hint.Text}」）");
+        Check(!syntax.IsVisible && !defaults.IsVisible, "默认收起时说明内容不可见");
+        Check(syntax.ActualHeight <= 0.5 && defaults.ActualHeight <= 0.5,
+            $"默认收起时说明内容不占高度（引用 {syntax.ActualHeight:F1} / 默认值 {defaults.ActualHeight:F1}）");
+        double collapsedHeight = card.ActualHeight;
+        Check(collapsedHeight > 0 && collapsedHeight < 56,
+            $"默认收起时只占一行标题高度（实际 {collapsedHeight:F1}）");
+        double collapsedScrollHeight = page!.ScrollableHeight;
+
+        // 展开：完整文案可见、自动换行、关键字齐全、不撑破 360 右栏。
+        expander.IsExpanded = true;
+        editor.UpdateLayout();
+        PumpFor(editor, 80);
+        Check(hint.Text == "收起", $"展开后提示「收起」（实际「{hint.Text}」）");
+        Check(syntax.IsVisible && syntax.TextWrapping == TextWrapping.Wrap,
+            "展开后引用写法可见且自动换行");
+        foreach (string key in new[]
+                 {
+                     "${list[0]}", "从 0 开始", "${obj.name}", "${list[0].name}", "${obj.items[1]}",
+                     ".count", ".length", "整串", "保留列表 / 对象类型", "拼成字符串",
+                 })
+            Check(syntax.Text.Contains(key, StringComparison.Ordinal), $"引用写法包含「{key}」");
+        Check(defaults.IsVisible && defaults.TextWrapping == TextWrapping.Wrap,
+            "展开后默认值格式说明可见且自动换行");
+        foreach (string key in new[]
+                 {
+                     "每行一项或逗号分隔", "JSON 数组", "[\"a,b\", 1]",
+                     "JSON 对象", "{\"name\": \"张三\", \"age\": 18}", "设置变量",
+                 })
+            Check(defaults.Text.Contains(key, StringComparison.Ordinal), $"默认值格式说明包含「{key}」");
+        Check(card.ActualWidth <= page.ActualWidth + 1 && page.ScrollableWidth <= 1,
+            $"写法说明不撑破右栏 360 宽度（卡片 {card.ActualWidth:F0} / 变量页 {page.ActualWidth:F0}，" +
+            $"横向可滚 {page.ScrollableWidth:F0}）");
+        Check(syntax.ActualHeight > 0 && defaults.ActualHeight > 0,
+            "展开后说明内容实际占据高度");
         SavePng(editor, "variables-help.png");
+
+        // 再收起：内容重新不占高度，提示回到「展开」。
+        expander.IsExpanded = false;
+        editor.UpdateLayout();
+        PumpFor(editor, 60);
+        Check(hint.Text == "展开", "再次收起后提示回到「展开」");
+        Check(!syntax.IsVisible && !defaults.IsVisible, "再次收起后说明内容不可见");
+        Check(Math.Abs(card.ActualHeight - collapsedHeight) <= 1.5,
+            $"再次收起后恢复标题行高度（{card.ActualHeight:F1} / {collapsedHeight:F1}）");
+        Check(page.ScrollableHeight <= collapsedScrollHeight + 1,
+            $"收起后不留下空白占位（可滚高度 {page.ScrollableHeight:F0} / {collapsedScrollHeight:F0}）");
+
+        // 键盘操作：聚焦折叠头后按空格 / Enter 也能切换。
+        var source = PresentationSource.FromVisual(expander);
+        Check(source != null, "折叠头已接入呈现源");
+        if (source != null)
+        {
+            expander.Focus();
+            expander.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Space)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent,
+            });
+            editor.UpdateLayout();
+            Check(expander.IsExpanded, "按空格展开写法说明");
+            expander.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent,
+            });
+            editor.UpdateLayout();
+            Check(!expander.IsExpanded, "按 Enter 收起写法说明");
+        }
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
@@ -2224,11 +2268,19 @@ internal static partial class Program
         subEditor.Height = 640;
         subEditor.Show();
         subEditor.UpdateLayout();
+        var subExpander = (Expander?)Field(subEditor, "VariableHelpCard");
         var subSyntax = (TextBlock?)Field(subEditor, "VariableSyntaxHint");
         var subDefaults = (TextBlock?)Field(subEditor, "VariableDefaultHint");
+        Check(subExpander?.IsExpanded == false, "子动作编辑器的写法说明同样默认收起");
+        if (subExpander != null)
+        {
+            subExpander.IsExpanded = true;
+            subEditor.UpdateLayout();
+            PumpFor(subEditor, 60);
+        }
         Check(subSyntax?.IsVisible == true && subSyntax.Text.Contains("${list[0]}", StringComparison.Ordinal)
               && subDefaults?.IsVisible == true && subDefaults.Text.Contains("JSON 对象", StringComparison.Ordinal),
-            "子动作编辑器的变量页同样显示写法说明");
+            "子动作编辑器展开后同样显示写法说明");
         subEditor.GetType().GetField("_saved", Any)?.SetValue(subEditor, true);
         subEditor.Close();
     }

@@ -69,7 +69,9 @@ UnitSpec
   `target` 选「跟随设置」= 用设置里的目标语言；多行按行对齐，单次最多 4000 字，超了报 precondition）、
   `text.hash` 文本哈希、`text.encode` 编解码、
   `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、
-  `data.time` 时间（`now` 现在 / `parse` 按 `format` 解析文本 / `diff` 两个时间的间隔）、
+  `data.time` 时间（`now` 现在 / `parse` 按 `format` 解析文本 / `diff` 两个时间的间隔；
+  现在与解析输出 `text` / `timestamp` / `date` / `clock` 及单独的 `year` / `month` / `day` /
+  `hour` / `minute` / `second`（24 小时制，月 1–12、日 1–31、时 0–23、分秒 0–59），求差只输出 `diffMs` / `diff`）、
   `data.json` 读取 JSON、
   `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、
   `data.list` 列表操作（`group` 按 `key` 分组、`chunk` 每 `size` 项一块，结果都在 `lists`）、

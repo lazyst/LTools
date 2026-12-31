@@ -48,6 +48,18 @@ public sealed class TimeUnit : IStepUnit
                 Description: "Unix 时间戳（毫秒；现在 / 解析）"),
             new OutputSpec("date", "日期", ValueKind.text, Description: "日期部分（yyyy-MM-dd；现在 / 解析）"),
             new OutputSpec("clock", "时分秒", ValueKind.text, Description: "时间部分（HH:mm:ss；现在 / 解析）"),
+            new OutputSpec("year", "年", ValueKind.number,
+                Description: "年份，如 2026（现在 / 解析）"),
+            new OutputSpec("month", "月", ValueKind.number,
+                Description: "月份 1–12（现在 / 解析）"),
+            new OutputSpec("day", "日", ValueKind.number,
+                Description: "日 1–31（现在 / 解析）"),
+            new OutputSpec("hour", "时", ValueKind.number,
+                Description: "小时 0–23（24 小时制；现在 / 解析）"),
+            new OutputSpec("minute", "分", ValueKind.number,
+                Description: "分钟 0–59（现在 / 解析）"),
+            new OutputSpec("second", "秒", ValueKind.number,
+                Description: "秒 0–59（现在 / 解析）"),
             new OutputSpec("diffMs", "间隔毫秒", ValueKind.number, "diffMs",
                 Description: "求差：结束 − 开始的毫秒数；负数表示结束早于开始"),
             new OutputSpec("diff", "间隔", ValueKind.text, "interval",
@@ -115,6 +127,12 @@ public sealed class TimeUnit : IStepUnit
         ctx.SetOutput("timestamp", Value.FromNumber(value.ToUnixTimeMilliseconds()));
         ctx.SetOutput("date", Value.FromText(value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         ctx.SetOutput("clock", Value.FromText(value.ToString("HH:mm:ss", CultureInfo.InvariantCulture)));
+        ctx.SetOutput("year", Value.FromNumber(value.Year));
+        ctx.SetOutput("month", Value.FromNumber(value.Month));
+        ctx.SetOutput("day", Value.FromNumber(value.Day));
+        ctx.SetOutput("hour", Value.FromNumber(value.Hour));
+        ctx.SetOutput("minute", Value.FromNumber(value.Minute));
+        ctx.SetOutput("second", Value.FromNumber(value.Second));
     }
 
     /// <summary>毫秒差 → 可读间隔：天 / 时 / 分 / 秒，零的段不写；不足一秒写毫秒。</summary>

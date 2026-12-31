@@ -145,6 +145,7 @@ internal static class StepTextSuite
                 .WithText("sort", "size").With("descending", StepArg.FromBool(true)),
         };
         steps[0].Out["result"] = "replaced";
+        steps[5].Out["year"] = "year";
         steps[6].Out["diffMs"] = "gap";
         steps[7].Out["keys"] = "keys";
         steps[8].Out["lists"] = "groups";
@@ -177,6 +178,7 @@ internal static class StepTextSuite
         Check.Equal("size", back[13].In["sort"].Literal.AsText(), "排序字段读回");
         Check.True(back[13].In["descending"].Literal.AsBool(), "降序读回 true");
         Check.Equal("replaced", back[0].Out["result"], "新输出映射原样");
+        Check.Equal("year", back[5].Out["year"], "data.time 的年输出映射原样");
     }
 
     /// <summary>

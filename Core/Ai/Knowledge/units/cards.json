@@ -443,6 +443,29 @@
         ]
       }
     },
+    "data.time": {
+      "aliases": ["时间", "取时间", "time", "当前时间"],
+      "summary": "取当前时间 / 按格式解析时间文本 / 求两个时间的间隔；现在与解析另输出年、月、日、时、分、秒。",
+      "pitfalls": [
+        "now / parse 写出 text、timestamp、date、clock 与 year / month / day / hour / minute / second；diff 只写 diffMs / diff。",
+        "month 1–12、day 1–31、hour 0–23（24 小时制）、minute / second 0–59。",
+        "parse 按 format 解析，默认 yyyy-MM-dd HH:mm:ss；带 zzz 可解析时区偏移，解析不了是 precondition。"
+      ],
+      "refs": ["skills/data"],
+      "example": {
+        "name": "解析时间并取年月日",
+        "variables": [
+          { "key": "year", "type": "number", "default": 0 },
+          { "key": "month", "type": "number", "default": 0 },
+          { "key": "day", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "data.time", "in": { "operation": "parse", "text": "2026-12-13 10:20:30" },
+            "out": { "year": "year", "month": "month", "day": "day" } },
+          { "unit": "ui.toast", "in": { "text": "${year}-${month}-${day}" } }
+        ]
+      }
+    },
     "system.playSound": {
       "aliases": ["播放声音", "提示音", "playSound"],
       "summary": "播放系统提示音或 .wav 文件，不阻塞。",

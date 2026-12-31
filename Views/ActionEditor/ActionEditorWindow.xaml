@@ -1202,22 +1202,37 @@
                         <TextBlock x:Name="VariablesHint" Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                    Text="步骤写出的变量（输出、设置变量）会自动登记在这里，参数框右侧 ▾ 里也能选到。&#x0a;方向选「输入」= 面板 / 快捷键 / 悬浮运行时先弹框问值（填过的会记住，留空用默认值）。"/>
 
-                        <!-- 可见的写法说明：变量引用（下标 / 成员 / 嵌套 / 长度）与列表 / 对象默认值格式。
-                             放可见卡片而不是只挂悬停 ToolTip：编辑器里直接看得到。 -->
-                        <Border x:Name="VariableHelpCard" Margin="0,8,0,0" Padding="8,7"
-                                Background="{StaticResource SurfaceAltBrush}"
-                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                CornerRadius="{StaticResource CornerSm}">
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource SectionLabel}" Text="变量写法"/>
-                                <TextBlock x:Name="VariableSyntaxHint" Style="{StaticResource HintLabel}"
-                                           TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                <TextBlock Style="{StaticResource SectionLabel}" Text="列表 / 对象默认值格式"
-                                           Margin="0,8,0,0"/>
-                                <TextBlock x:Name="VariableDefaultHint" Style="{StaticResource HintLabel}"
-                                           TextWrapping="Wrap" Margin="0,2,0,0"/>
-                            </StackPanel>
-                        </Border>
+                        <!-- 可折叠的变量用法说明：默认收起，不占右栏内容高度；点标题或按 Enter / 空格展开。
+                             展开后完整显示变量引用（下标 / 成员 / 嵌套 / 长度）与列表 / 对象默认值格式。 -->
+                        <Expander x:Name="VariableHelpCard" Margin="0,8,0,0" IsExpanded="False"
+                                  Focusable="True" Foreground="{StaticResource TextBrush}"
+                                  PreviewKeyDown="VariableHelpCard_PreviewKeyDown"
+                                  Expanded="VariableHelpCard_StateChanged"
+                                  Collapsed="VariableHelpCard_StateChanged"
+                                  AutomationProperties.Name="变量用法与默认值格式">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="变量用法与默认值格式"
+                                               VerticalAlignment="Center" Margin="0"/>
+                                    <TextBlock x:Name="VariableHelpToggleHint" Style="{StaticResource HintLabel}"
+                                               Text="展开" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
+                            <Border x:Name="VariableHelpBody" Margin="0,6,0,0" Padding="8,7"
+                                    Background="{StaticResource SurfaceAltBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                    CornerRadius="{StaticResource CornerSm}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="变量写法"/>
+                                    <TextBlock x:Name="VariableSyntaxHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="列表 / 对象默认值格式"
+                                               Margin="0,8,0,0"/>
+                                    <TextBlock x:Name="VariableDefaultHint" Style="{StaticResource HintLabel}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </Expander>
 
                         <!-- 变量行是卡片：名称独占第一行（长变量名不截断），
                              类型 / 方向 / 默认值在第二行，子动作输入多一行「必填 + 说明」，

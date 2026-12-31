@@ -78,6 +78,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识页：超过 1,200 字符必须有 ## 小节", LongPagesHaveSections));
         cases.Add(new("knowledge", "知识包：未知页回最近的名字", UnknownDocCandidates));
         cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
+        cases.Add(new("knowledge", "知识包：常驻动作路由与定义", ResidentActionGuidance));
     }
 
     /// <summary>索引必须覆盖注册表里的每一个单元（新单元不需要手写卡片也有摘要）；规格卡给出真实必填参数。</summary>
@@ -2348,6 +2349,40 @@ internal static class KnowledgeSuite
             catch (AiToolException ex) { return ex.Code; }
             return "";
         }
+    }
+
+    /// <summary>
+    /// 用户说「常驻动作」/「把动作设成常驻运行」：guide 必须命中配置路线（skills/config），
+    /// 技能目录带关键词，知识页写清「常驻动作」= 动作设置里的「常驻运行」（resident=true），不是另一类动作。
+    /// </summary>
+    private static void ResidentActionGuidance()
+    {
+        foreach (string task in new[] { "常驻动作", "把动作设成常驻运行" })
+        {
+            Dictionary<string, object?> guide = AiToolHandlers.Guide(task, true);
+            Check.True(guide["routes"] is List<Dictionary<string, object?>> { Count: > 0 },
+                $"guide(\"{task}\") 应命中路线");
+            if (guide["routes"] is not List<Dictionary<string, object?>> routes) continue;
+            Check.True(routes.Any(route =>
+                    ((Dictionary<string, object?>)route["read"]!)["page"] as string == "skills/config"),
+                $"guide(\"{task}\") 应指向 skills/config");
+            string receipt = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, true));
+            Check.True(receipt.Length <= 600, $"guide(\"{task}\") 回执超过 600 字符（{receipt.Length}）");
+            Check.Contains(receipt, "skills/config", $"guide(\"{task}\") 回执应带 skills/config");
+        }
+
+        var skill = KnowledgePack.SkillCatalog.Single(item => item.Name == "config");
+        Check.Contains(skill.When, "常驻动作", "技能目录 config 的关键词应含「常驻动作」");
+        Check.Contains(skill.When, "常驻运行", "技能目录 config 的关键词应含「常驻运行」");
+
+        string config = KnowledgePack.Read("skills/config");
+        foreach (string keyword in new[]
+                 {
+                     "常驻动作", "常驻运行", "运行", "resident=true", "不是另一类动作",
+                     "固定单实例", "值守", "再次运行", "试运行不受常驻",
+                 })
+            Check.Contains(config, keyword, $"skills/config 应写明「{keyword}」");
+        Check.True(CheckedOutChars(config) <= 3000, $"skills/config 超过 3,000 字符（{CheckedOutChars(config)}）");
     }
 
     /// <summary>

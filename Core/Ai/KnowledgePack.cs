@@ -62,7 +62,7 @@ internal static class KnowledgePack
         ("data", "文本与数据", "正则 / JSON / 列表 / 计算 / 类型转换"),
         ("forms", "声明式表单（ui.form）", "字段 / 结果 / 分组 / 校验"),
         ("server", "本机 HTTP 服务", "server.http / 路由 / 口令 / 子动作"),
-        ("config", "配置读写（自动触发 / 热键）", "改设置 / 自动触发 / 热键绑定 / 预设组"),
+        ("config", "配置读写（自动触发 / 热键）", "改设置 / 自动触发 / 热键绑定 / 预设组 / 常驻动作 / 常驻运行"),
     };
 
     /// <summary>复杂字段文档（运行时文件名 → 何时读）。</summary>

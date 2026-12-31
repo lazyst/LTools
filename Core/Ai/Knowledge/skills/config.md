@@ -38,7 +38,8 @@
 
 - /enabled 总开关；规则 /rules/- 新建、/rules/@规则 替换/删、move 排序；lastEditTimeUtc 服务端写。
 - kind：timer（intervalMs/dailyAt HH:mm/cron 互斥其一）、startup（delaySeconds）、event（eventType+params）。
-- 常驻运行动作只能 kind=startup；actionRef 须存在；eventType 只认 window.foreground/clipboard.change/file.change，参数键在事件表内，file.change 必填 path。
+- 用户说的「常驻动作」= 动作编辑器右栏「运行」页的「常驻运行」开关（`resident=true`），不是另一类动作；固定单实例，可配值守 / 再次运行，试运行不受常驻（写法见 `skills/author`）。
+- 常驻运行动作触发只能 kind=startup；actionRef 须存在；eventType 只认 window.foreground/clipboard.change/file.change，参数键在事件表内，file.change 必填 path。
 - delayMs/debounceMs/throttleMs 非负；scope 空对象归一省略；同条件重复只回 duplicate_rule warning。
 
 ## 采纳 {#adopt}

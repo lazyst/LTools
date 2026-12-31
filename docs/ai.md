@@ -216,7 +216,7 @@ fields/              9 篇字段页：conditions / binding / browser-locators / 
                      failures / http / json-path / screen-region
 api.md               lt API 索引：17 个域 → 成员名 + 一句用途
 api/<域>.md          17 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
-units/cards.json     102 张手写卡；只由 units 工具现取，不进上下文
+units/cards.json     103 张手写卡；只由 units 工具现取，不进上下文
 .version             程序集版本 + 单元数 + 全部生成内容的哈希
 .manifest.json       每个文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片 / 文件数
 ```
@@ -254,7 +254,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
 | `api.md` | 17 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
 | `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |
-| `units/cards.json` | 102 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
+| `units/cards.json` | 103 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
 
 ### 4.2 入口：`guide.read`
 
@@ -274,6 +274,8 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 - `brief` 与默认同形：回执不带工具目录，工具名单只在 `tools/list`。
 
 12 条路线各有一篇技能页（§4.1 的 12 行）；没有路线命中时靠 `units(query)` → `units(key)` 找单元。
+配置路线也接「常驻动作 / 常驻运行」关键词（技能目录同步）：`skills/config` 写明「常驻动作」= 动作编辑器右栏「运行」页的
+「常驻运行」开关（`resident=true`），不是另一类动作，固定单实例、可配值守 / 再次运行、试运行不受常驻。
 
 ### 4.3 取页、取节与未知页
 

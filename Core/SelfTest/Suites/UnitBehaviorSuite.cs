@@ -390,9 +390,44 @@ internal static class UnitBehaviorSuite
         Check.True(parse.Ok, "解析时间应成功：" + parse.Error);
         Check.Equal("2026-12-13 10:00:00", parse.Variables["text"].AsText(), "解析后按同一格式输出");
         Check.Equal("2026-12-13", parse.Variables["date"].AsText(), "解析出日期");
+        Check.Equal("10:00:00", parse.Variables["clock"].AsText(), "解析出时分秒");
         Check.Equal(DateTimeOffset.Parse("2026-12-13 10:00:00", CultureInfo.InvariantCulture)
                 .ToUnixTimeMilliseconds(),
             parse.Variables["timestamp"].AsNumber(), "解析出 Unix 毫秒");
+        Check.Equal(2026d, parse.Variables["year"].AsNumber(), "解析出年");
+        Check.Equal(12d, parse.Variables["month"].AsNumber(), "解析出月");
+        Check.Equal(13d, parse.Variables["day"].AsNumber(), "解析出日");
+        Check.Equal(10d, parse.Variables["hour"].AsNumber(), "解析出时");
+        Check.Equal(0d, parse.Variables["minute"].AsNumber(), "解析出分");
+        Check.Equal(0d, parse.Variables["second"].AsNumber(), "解析出秒");
+
+        // 固定时间 10:20:30：六个数字输出逐一核对（24 小时制、月 / 日 / 时 / 分 / 秒范围）。
+        ActionRunResult fixedTime = Run("data.time",
+            ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026-12-13 10:20:30")));
+        Check.True(fixedTime.Ok, "解析固定时间应成功：" + fixedTime.Error);
+        Check.Equal("2026-12-13 10:20:30", fixedTime.Variables["text"].AsText(), "固定时间文本不变");
+        Check.Equal("2026-12-13", fixedTime.Variables["date"].AsText(), "固定时间日期不变");
+        Check.Equal("10:20:30", fixedTime.Variables["clock"].AsText(), "固定时间时分秒不变");
+        Check.Equal(2026d, fixedTime.Variables["year"].AsNumber(), "固定时间 year = 2026");
+        Check.Equal(12d, fixedTime.Variables["month"].AsNumber(), "固定时间 month = 12");
+        Check.Equal(13d, fixedTime.Variables["day"].AsNumber(), "固定时间 day = 13");
+        Check.Equal(10d, fixedTime.Variables["hour"].AsNumber(), "固定时间 hour = 10");
+        Check.Equal(20d, fixedTime.Variables["minute"].AsNumber(), "固定时间 minute = 20");
+        Check.Equal(30d, fixedTime.Variables["second"].AsNumber(), "固定时间 second = 30");
+        foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
+            Check.Equal(ValueKind.number, fixedTime.Variables[key].Kind, $"{key} 是数字类型");
+
+        // 声明：新增六个数字输出，原有六个输出的键与顺序不变，默认变量名就是键名。
+        UnitSpec timeSpec = StepRegistry.Default.Get("data.time").Spec;
+        Check.Equal("text,timestamp,date,clock,year,month,day,hour,minute,second,diffMs,diff",
+            string.Join(",", timeSpec.Outputs.Select(output => output.Key)),
+            "data.time 输出声明顺序");
+        foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
+        {
+            OutputSpec output = timeSpec.Outputs.Single(item => item.Key == key);
+            Check.Equal(ValueKind.number, output.Type, $"{key} 声明为数字输出");
+            Check.Equal(key, OutputNaming.Suggest("data.time", output), $"{key} 默认变量名");
+        }
 
         ActionRunResult crossMonth = Run("data.time",
             ("operation", StepArg.FromText("diff")),
@@ -401,6 +436,8 @@ internal static class UnitBehaviorSuite
         Check.True(crossMonth.Ok, "求差应成功：" + crossMonth.Error);
         Check.Equal(3_600_000d, crossMonth.Variables["diffMs"].AsNumber(), "跨月求差 1 小时");
         Check.Equal("1 小时", crossMonth.Variables["diff"].AsText(), "可读间隔");
+        foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
+            Check.Equal(0d, crossMonth.Variables[key].AsNumber(), $"求差不写 {key}（保持默认零值）");
 
         ActionRunResult crossDay = Run("data.time",
             ("operation", StepArg.FromText("diff")),
@@ -408,6 +445,8 @@ internal static class UnitBehaviorSuite
             ("to", StepArg.FromText("2026-12-15 12:34:05")));
         Check.Equal(182_045_000d, crossDay.Variables["diffMs"].AsNumber(), "跨天求差的毫秒数");
         Check.Equal("2 天 2 小时 34 分 5 秒", crossDay.Variables["diff"].AsText(), "跨天可读间隔");
+        foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
+            Check.Equal(0d, crossDay.Variables[key].AsNumber(), $"跨天求差不写 {key}（保持默认零值）");
 
         // 带时区偏移：+08:00 的 10:00 与 +01:00 的 03:00 是同一时刻。
         ActionRunResult zoned = Run("data.time",
@@ -424,10 +463,26 @@ internal static class UnitBehaviorSuite
         Check.False(bad.Ok, "格式对不上应失败");
         Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "解析不了是 precondition");
 
-        // 省略 operation 仍是「现在」，与以前一致。
+        // 省略 operation 仍是「现在」，与以前一致；六个数字输出都写出且范围合法。
         ActionRunResult now = Run("data.time", ("format", StepArg.FromText("yyyy")));
         Check.True(now.Ok, "省略操作仍是取当前时间：" + now.Error);
         Check.Equal(4, now.Variables["text"].AsText().Length, "按格式输出当前时间");
+        foreach (string key in new[] { "timestamp", "year", "month", "day", "hour", "minute", "second" })
+            Check.True(now.Variables.ContainsKey(key), $"现在写出 {key}");
+        Check.True(now.Variables["year"].AsNumber() >= 2000 && now.Variables["year"].AsNumber() <= 9999,
+            "现在的 year 在合理范围");
+        Check.True(now.Variables["month"].AsNumber() >= 1 && now.Variables["month"].AsNumber() <= 12,
+            "现在的 month 在 1–12");
+        Check.True(now.Variables["day"].AsNumber() >= 1 && now.Variables["day"].AsNumber() <= 31,
+            "现在的 day 在 1–31");
+        Check.True(now.Variables["hour"].AsNumber() >= 0 && now.Variables["hour"].AsNumber() <= 23,
+            "现在的 hour 在 0–23");
+        Check.True(now.Variables["minute"].AsNumber() >= 0 && now.Variables["minute"].AsNumber() <= 59,
+            "现在的 minute 在 0–59");
+        Check.True(now.Variables["second"].AsNumber() >= 0 && now.Variables["second"].AsNumber() <= 59,
+            "现在的 second 在 0–59");
+        foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
+            Check.Equal(ValueKind.number, now.Variables[key].Kind, $"现在的 {key} 是数字类型");
     }
 
     /// <summary>假服务端：请求要带 Cookie，响应的 Set-Cookie 要收得出来。</summary>

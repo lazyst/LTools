@@ -57,6 +57,20 @@ public partial class ActionEditorWindow
     /// <summary>补输出变量 / 刷新行首标记的闲置计时器（上万步时把整表扫描挪开）。</summary>
     private System.Windows.Threading.DispatcherTimer? _variablesTimer;
 
+    /// <summary>变量用法说明默认收起：键盘 Enter / 空格也能展开 / 收起（标题是主题 Expander 头）。</summary>
+    private void VariableHelpCard_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Space)) return;
+        VariableHelpCard.IsExpanded = !VariableHelpCard.IsExpanded;
+        e.Handled = true;
+    }
+
+    private void VariableHelpCard_StateChanged(object sender, RoutedEventArgs e)
+    {
+        if (VariableHelpToggleHint != null)
+            VariableHelpToggleHint.Text = VariableHelpCard.IsExpanded ? "收起" : "展开";
+    }
+
     private void BuildVariableRows()
     {
         _variableRowsBuilding++;
