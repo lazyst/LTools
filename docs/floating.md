@@ -7,6 +7,9 @@
 - `Features/Floating/FloatingLibrary.cs`：`FloatAction` / `FloatGroup` / `Merge` / `Split` / `SplitMember`。
 - 一个动作只允许一个悬浮实例（`Normalize` 按动作 Id 去重）。
 - 按钮只在内存 `Items`，不写配置文件、启动不恢复；落盘的只有 `Floating.Preferences`。
+- 悬浮分组方向是**全局记忆**：`Floating.Preferences.GroupVertical` 单个布尔值（`false` = 横向一排默认，`true` = 竖向一列）。
+  右键「方向」切换时经 `FloatingLibrary.SetVertical` 写回并落盘；`FloatGroup` 新建多成员分组时按该全局值初始化 `Vertical`。
+  下次任何分组悬浮都用最后选择的方向；单按钮忽略方向且不写记忆；关闭 / 清空 / 删除分组都不影响全局记忆，无残留。
 - 删除动作时 `ConfigStore.RemoveAction → FloatingManager.RefreshAll → CollectGarbage` 即时摘掉失效成员。
 - 悬浮项全局常驻，不绑定进程 / 前台。
 
@@ -17,7 +20,8 @@
   目标类简单动作异步换成目标 shell 位图，缺失回退内置）；缺失 / 已删除成员用 `IconCatalog.Missing` + `DangerBrush`。
 - 名称不参与量宽：超宽 `TextTrimming` + ToolTip（按名称量宽会让短名扁、长名宽）。
 - 窗口尺寸只算一处：`FloatWindow.MemberSide` / `MeasureItem` / `Footprint`。
-  `Vertical` 只影响排列方向，单按钮忽略。
+  `Vertical` 只影响排列方向，单按钮忽略。单按钮与 `Split` / `SplitMember` 拆出的独立悬浮项固定 `Vertical=false`；
+  `Merge` 保留存活项自身方向，合并成的分组再切换方向时才更新全局记忆；全局记忆只在分组右键切换方向时更新。
 - `Chrome` 必须含卡片边框：`(Shadow 6 + Pad 3) * 2 + BorderWidth 1 * 2 = 20`。
   它同时是阴影留白、内边距与边框；漏算会把内容撑满窗口，右下角圆角被舍掉。
 

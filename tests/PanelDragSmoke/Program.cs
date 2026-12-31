@@ -252,6 +252,7 @@ internal static class Program
                 var flItems = (System.Collections.IList)floatingLibrary.GetProperty("Items", Any)!
                     .GetValue(null)!;
                 int floatBefore = flItems.Count;
+                Call(floatingLibrary, "Initialize", configPath);
 
                 ContextMenu? fMenu = EnsureMenuOf(panel, TileButtonOf(panel, ids[2]));
                 string FloatHeader()
@@ -298,6 +299,82 @@ internal static class Program
                 Check("②d 取消分组悬浮后磁贴菜单回到悬浮此动作",
                     afterClose == "悬浮此动作", afterClose);
                 if (flItems.Count > floatBefore) Call(floatingManager, "CloseAll");
+
+                // ---- ②e 悬浮分组右键「方向」全局记忆：切竖向 → 重载 → 另一分组也竖向；切回横向 → 重载仍横向 ----
+                Type floatingMenus = Lt.GetType("LTools.Features.Floating.FloatingMenus", true)!;
+                var otherGroup = new PanelGroupDto
+                {
+                    Id = "g-direction-other",
+                    Name = "方向记忆另一组",
+                    Actions = new List<string> { ids[1], ids[2] },
+                };
+                object? FindFloatItem()
+                {
+                    foreach (object? entry in flItems)
+                    {
+                        if (entry?.GetType().GetProperty("Members", Any)?.GetValue(entry)
+                            is not System.Collections.IEnumerable members) continue;
+                        foreach (object? member in members)
+                        {
+                            if (member?.GetType().GetProperty("ActionId", Any)?.GetValue(member) as string == ids[2])
+                                return entry;
+                        }
+                    }
+                    return null;
+                }
+                bool VerticalOf(object entry) =>
+                    (bool)entry.GetType().GetProperty("Vertical", Any)!.GetValue(entry)!;
+                string IdOf(object entry) =>
+                    (string)entry.GetType().GetProperty("Id", Any)!.GetValue(entry)!;
+                MenuItem? DirectionItem(object entry, string header)
+                {
+                    var menu = (ContextMenu)Call(floatingMenus, "Build", entry)!;
+                    return menu.Items.OfType<MenuItem>()
+                        .FirstOrDefault(m => (m.Header as string) == "方向")?
+                        .Items.OfType<MenuItem>()
+                        .FirstOrDefault(m => (m.Header as string) == header);
+                }
+                void Click(MenuItem item)
+                {
+                    item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Pump(panel, 80);
+                }
+                string FloatGroupAgain(PanelGroupDto target)
+                {
+                    Call(floatingManager, "FloatGroup", target);
+                    object entry = FindFloatItem()!;
+                    return IdOf(entry);
+                }
+
+                string dirItem1 = FloatGroupAgain(group);
+                object item1 = FindFloatItem()!;
+                Check("②e 新悬浮分组默认横向", !VerticalOf(item1), "Vertical=true");
+                MenuItem? horizontal1 = DirectionItem(item1, "横向一排");
+                MenuItem? vertical1 = DirectionItem(item1, "竖向一列");
+                Check("②e 方向菜单勾选与当前方向一致",
+                    horizontal1?.IsChecked == true && vertical1?.IsChecked == false,
+                    $"横={horizontal1?.IsChecked} 竖={vertical1?.IsChecked}");
+                if (vertical1 != null) Click(vertical1);
+                Check("②e 点竖向一列后分组变竖向", VerticalOf(item1), "仍是横向");
+                MenuItem? checkedAfter = DirectionItem(item1, "竖向一列");
+                Check("②e 切竖向后菜单重新勾选竖向", checkedAfter?.IsChecked == true,
+                    $"竖={checkedAfter?.IsChecked}");
+
+                Call(floatingManager, "Close", dirItem1);
+                Call(floatingLibrary, "Initialize", configPath);
+                string dirItem2 = FloatGroupAgain(otherGroup);
+                object item2 = FindFloatItem()!;
+                Check("②e 关闭并重载偏好后另一分组也按全局记忆竖向", VerticalOf(item2), "变成横向");
+                MenuItem? horizontal2 = DirectionItem(item2, "横向一排");
+                if (horizontal2 != null) Click(horizontal2);
+                Check("②e 切回横向", !VerticalOf(item2), "仍是竖向");
+
+                Call(floatingManager, "Close", dirItem2);
+                Call(floatingLibrary, "Initialize", configPath);
+                string dirItem3 = FloatGroupAgain(group);
+                object item3 = FindFloatItem()!;
+                Check("②e 横向记忆重载后任一悬浮分组为横向", !VerticalOf(item3), "变成竖向");
+                Call(floatingManager, "Close", dirItem3);
             }
 
             // ---- ③ 真鼠标：源窗口 → 网格中间，停住并来回抖，期间采样占位 ----

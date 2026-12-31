@@ -1107,15 +1107,18 @@ internal static class ConfigPatchSuite
                   {"op":"replace","path":"/floating/preferences/snapDistance","value":20},
                   {"op":"replace","path":"/floating/preferences/defaultOpacity","value":0.5},
                   {"op":"replace","path":"/floating/preferences/maxItems","value":40},
-                  {"op":"replace","path":"/floating/preferences/middleClickClose","value":false}
+                  {"op":"replace","path":"/floating/preferences/middleClickClose","value":false},
+                  {"op":"replace","path":"/floating/preferences/groupVertical","value":true}
                 ]
                 """), floatRev, null);
             floatRev = (string)floating["revision"]!;
             FloatingFile diskFloat = ConfigBundle.ReadFloatingStrict(anchor);
             Check.Equal(20d, diskFloat.Floating!.Preferences.SnapDistance, "悬浮吸附距离写入");
             Check.Equal(0.5, diskFloat.Floating.Preferences.DefaultOpacity, "悬浮默认不透明度写入");
+            Check.True(diskFloat.Floating.Preferences.GroupVertical, "悬浮分组方向全局记忆写入");
             Check.Equal(20d, FloatingLibrary.Prefs.SnapDistance, "写后刷新悬浮偏好运行期");
             Check.False(FloatingLibrary.Prefs.MiddleClickClose, "写后刷新悬浮开关运行期");
+            Check.True(FloatingLibrary.Prefs.GroupVertical, "写后刷新悬浮方向全局记忆运行期");
             Check.Equal(floatRev, (string)AiToolHandlers.ConfigGet("floating", null)["revision"]!, "悬浮回读 revision 一致");
 
             string floatPath = Path.Combine(ConfigBundle.ConfigDir(anchor), "floating.json");

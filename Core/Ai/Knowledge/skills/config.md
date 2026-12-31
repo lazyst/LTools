@@ -1,6 +1,6 @@
 # 配置读写（八个设置域）
 
-> 读法：整篇 ≤3,000；读完再动手，中途只查指向的小节。
+> 读法：整篇 ≤3,000；读完再动手，中途只查所指小节。
 > 适用：设置、面板、热键、触发、宏、AI 接入 ｜ 域：settings/ui/hotkeys/panel/floating/macros/triggers/ai。
 
 ## 读写基础 {#patch}
@@ -14,17 +14,17 @@
 
 - settings：除 schemaVersion 可写；范围/枚举按设置页；translation.apiKey、share.token 写真实值或省略。
 - ui：除 schemaVersion；工具/动作/托盘引用须存在；分隔线不在首尾或相邻；样式经 ToolStyleSet（StyleFamilies、#RRGGBB）；选区范围/枚举校验。
-- floating：偏好 snapDistance 4–48、defaultSize 28–96、defaultOpacity 0.3–1、maxItems 1–200。
-- macros：除 hotkeyDefaultsVersion；三热键 HotkeyChord 校验（非法 chord_invalid），留空回落默认 warning hotkey_defaulted，互重 warning duplicate_hotkey；与启用绑定同键 reserved_hotkey；录制/回放中 busy。
+- floating：snapDistance 4–48、defaultSize 28–96、defaultOpacity 0.3–1、maxItems 1–200；groupVertical 为全局方向记忆（true=竖向，缺省横向）。
+- macros：除 hotkeyDefaultsVersion；三热键 HotkeyChord 校验，非法 chord_invalid；留空回落默认 hotkey_defaulted、互重 duplicate_hotkey 报 warning；同启用绑定键 reserved_hotkey；录制/回放 busy。
 - ai：仅 enabled/port（1024–65535）；allowRealRun/token 只读，token 读出 ***；禁用 warning service_disabled（连接将断）。
 - 只读：各域 schemaVersion、hotkeys 播种字段/builtIn、triggers.lastEditTimeUtc、macros.hotkeyDefaultsVersion、ai.allowRealRun/token。
 
 ## 面板 {#panel}
 
-- 场景/分组/磁贴：/panel/global|context/scenes/-、/scenes/@场景/groups/-、/groups/@组/actions/- 新建（省 id）；move 排序/跨组；replace/remove 改删。
+- 场景/分组/磁贴：/panel/global|context/scenes/-、/scenes/@场景/groups/-、/groups/@组/actions/- 新建可省 id；move 排序/跨组；replace/remove 改删。
 - 新场景缺 groups 补默认组「开始」；每场景与 context.common 至少一组，删最后 not_allowed（last_group）。
-- 上下文子场景 parentId 只能指上下文根（自指/成环/悬空 parent_invalid）；删上下文场景级联子场景并回 cascaded:{scenes,groups}；失效 activeSceneId 修/清。
-- 磁贴引用须存在（action_missing），重复去重；match 串/null ≤1024（match_invalid）；blocked 非空去重；偏好夹取；superPanel.longPressThresholdMs 100–800。
+- 上下文子场景 parentId 仅指上下文根（自指/成环/悬空 parent_invalid）；删上下文场景级联子场景并回 cascaded:{scenes,groups}；失效 activeSceneId 修/清。
+- 磁贴引用须存在（action_missing），去重；match 串/null ≤1024（match_invalid）；blocked 非空去重；偏好夹取；superPanel.longPressThresholdMs 100–800。
 
 ## 热键 {#hotkeys}
 
@@ -38,9 +38,9 @@
 
 - /enabled 总开关；规则 /rules/- 新建、/rules/@规则 替换/删、move 排序；lastEditTimeUtc 服务端写。
 - kind：timer（intervalMs/dailyAt HH:mm/cron 互斥其一）、startup（delaySeconds）、event（eventType+params）。
-- 用户说的「常驻动作」= 动作编辑器右栏「运行」页的「常驻运行」开关（`resident=true`），不是另一类动作；固定单实例，可配值守 / 再次运行，试运行不受常驻（写法见 `skills/author`）。
-- 常驻运行动作触发只能 kind=startup；actionRef 须存在；eventType 只认 window.foreground/clipboard.change/file.change，参数键在事件表内，file.change 必填 path。
-- delayMs/debounceMs/throttleMs 非负；scope 空对象归一省略；同条件重复只回 duplicate_rule warning。
+- 用户说的「常驻动作」= 动作编辑器右栏「运行」页「常驻运行」开关（`resident=true`），不是另一类动作；固定单实例，可配值守/再次运行，试运行不受常驻（见`skills/author`）。
+- 常驻运行动作须 kind=startup；actionRef 须存在；eventType 只认 window.foreground/clipboard.change/file.change，参数见事件表，file.change 必填 path。
+- delayMs/debounceMs/throttleMs 非负；scope 空对象归一省略；同条件重复回 duplicate_rule warning。
 
 ## 采纳 {#adopt}
 
@@ -52,4 +52,4 @@
 
 ## 离开 {#leave}
 
-- 写完回 config_get 核 revision；写动作 / 草稿回 skills/edit 或 skills/author，单元规格用 units。
+- 写完回 config_get 核 revision；写动作/草稿回 skills/edit 或 skills/author，单元规格用 units。

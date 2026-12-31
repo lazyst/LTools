@@ -9,7 +9,7 @@ using LTools.Views;
 namespace LTools.Features.Floating;
 
 /// <summary>
-/// 悬浮动作 / 悬浮分组的结构操作与**偏好**读写（设计见 <c>docs/FLOATING.md</c>）。
+/// 悬浮动作 / 悬浮分组的结构操作与**偏好**读写（设计见 <c>docs/floating.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -110,6 +110,25 @@ internal static class FloatingLibrary
     /// <summary>是否为多成员分组（单成员悬浮项不算分组）。</summary>
     public static bool IsGroup(FloatingItemDto item) => item.Members.Count > 1;
 
+    // —— 方向记忆 ——
+
+    /// <summary>
+    /// 切换悬浮项方向：多成员分组把最后选择的方向写入全局偏好并落盘（同值不重复写）；
+    /// 单按钮忽略方向、不写记忆。返回方向是否真的变了。
+    /// </summary>
+    public static bool SetVertical(FloatingItemDto? item, bool vertical)
+    {
+        if (item == null) return false;
+        bool changed = item.Vertical != vertical;
+        item.Vertical = vertical;
+        if (IsGroup(item) && Prefs.GroupVertical != vertical)
+        {
+            Prefs.GroupVertical = vertical;
+            SavePreferences();
+        }
+        return changed;
+    }
+
     // —— 创建 / 删除 ——
 
     /// <summary>
@@ -174,6 +193,7 @@ internal static class FloatingLibrary
             Y = y,
             Size = Prefs.DefaultSize,
             Opacity = Prefs.DefaultOpacity,
+            Vertical = members.Count > 1 && Prefs.GroupVertical,
             Members = members,
         };
         Items.Add(item);

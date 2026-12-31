@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace LTools.Config;
 
 /// <summary>
-/// 悬浮动作 / 悬浮分组的**偏好**（设计见 <c>docs/FLOATING.md</c>）。
+/// 悬浮动作 / 悬浮分组的**偏好**（设计见 <c>docs/floating.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -45,6 +45,12 @@ public sealed class FloatingPreferencesDto
 
     /// <summary>悬浮项数量上限（防呆；Quicker 是 256，这里只防误操作）。</summary>
     public int MaxItems { get; set; } = 32;
+
+    /// <summary>
+    /// 悬浮分组的全局方向记忆：false = 横向一排（默认），true = 竖向一列。
+    /// 用户最后一次给悬浮分组切换的方向，下次任何分组悬浮都按它创建；关掉 / 删分组不残留。
+    /// </summary>
+    public bool GroupVertical { get; set; }
 }
 
 /// <summary>

@@ -246,8 +246,7 @@ internal static class FloatingMenus
 
     private static void SetVertical(FloatingItemDto item, bool vertical)
     {
-        if (item.Vertical == vertical) return;
-        item.Vertical = vertical;
+        if (!FloatingLibrary.SetVertical(item, vertical)) return;
         FloatingManager.RefreshItem(item.Id);
     }
 
