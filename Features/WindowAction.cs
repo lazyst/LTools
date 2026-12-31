@@ -139,7 +139,7 @@ internal static class WindowAction
         Settle(() => Win32.GetForegroundWindow() == hwnd, 800);
 
     /// <summary>
-    /// 非阻塞地把窗口切到前台（长按右键唤起面板时用：用户在哪个窗口上长按，就先激活哪个窗口，
+    /// 非阻塞地把窗口切到前台（鼠标弹出面板时用：用户在哪个窗口上触发，就先激活哪个窗口，
     /// 照 Quicker——面板关闭后焦点回到那个程序，之后的动作也作用在它身上）。
     /// 唤起路径不能像 <see cref="Activate"/> 那样 Thread.Sleep 等结果，只发起、不等待。
     /// </summary>

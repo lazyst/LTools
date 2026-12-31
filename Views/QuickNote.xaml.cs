@@ -114,7 +114,6 @@ public partial class QuickNoteWindow : Window
         PopulateCategoryBox(cat);
         NewNote();                                // 清空右侧：新分类尚无笔记，不显示旧分类的笔记
         ReloadList();                             // 左栏切到新分类（空列表）
-        TrayService.Notify("已新建分类「" + cat + "」");
     }
 
     private void RenameCategory_Click(object sender, RoutedEventArgs e)
@@ -133,7 +132,6 @@ public partial class QuickNoteWindow : Window
         // 当前编辑中的笔记若在被改名的分类，更新其分类归属
         if (_current != null && _current.Category == cat) _current = _repo.Load(_current.Path);
         ReloadList();
-        TrayService.Notify("已重命名「" + cat + "」→「" + name.Trim() + "」");
     }
 
     private void DeleteCategory_Click(object sender, RoutedEventArgs e)
@@ -149,11 +147,10 @@ public partial class QuickNoteWindow : Window
             ? "确认删除空分类「" + cat + "」？"
             : "确认删除分类「" + cat + "」及其下 " + count + " 条速记？此操作不可撤销。";
         if (!ConfirmDialog.Confirm(this, "删除分类", msg, danger: true)) return;
-        int removed = _repo.DeleteCategory(cat);
+            _repo.DeleteCategory(cat);
         if (_current != null && _current.Category == cat) { _current = null; NewNote(); }
         PopulateCategoryBox(NoteRepository.AllCategories);
         ReloadList();
-        TrayService.Notify("已删除分类「" + cat + "」（" + removed + " 条速记）");
     }
 
     private string? SelectedRealCategory()
@@ -240,8 +237,6 @@ public partial class QuickNoteWindow : Window
         if (failures.Count > 0)
             ConfirmDialog.Info(this, "删除速记",
                 "有 " + failures.Count + " 篇没能删除：" + string.Join("\n", failures));
-        else
-            TrayService.Notify("已删除 " + deleted + " 篇速记");
         StatusBar.Text = failures.Count > 0
             ? "已删除 " + deleted + " 篇，" + failures.Count + " 篇失败"
             : "已删除 " + deleted + " 篇速记";
@@ -319,10 +314,7 @@ public partial class QuickNoteWindow : Window
             ConfirmDialog.Info(this, "移动分类",
                 "有 " + failures.Count + " 篇没能移动：" + string.Join("\n", failures));
         if (moved > 0)
-        {
             StatusBar.Text = "已把 " + moved + " 篇速记移到「" + category + "」";
-            TrayService.Notify(StatusBar.Text);
-        }
         else if (failures.Count == 0)
         {
             StatusBar.Text = "所选速记已在「" + category + "」";
@@ -708,7 +700,6 @@ public partial class QuickNoteWindow : Window
             UpdateBodyPlaceholder();
         }
 
-        TrayService.Notify("已保存「" + (string.IsNullOrEmpty(title) ? Path.GetFileNameWithoutExtension(savedPath) : title) + "」");
         _current = _repo.Load(savedPath);
         _dirty = false;
         _externalPath = null;

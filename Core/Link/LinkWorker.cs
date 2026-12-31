@@ -202,7 +202,7 @@ internal static class LinkWorker
     }
 
     /// <summary>
-    /// 宿主发来的事件：面板 / 点选器 / 贴图菜单状态（钩子靠它们让开「长按右键 = 面板」这类手势）、
+    /// 宿主发来的事件：面板 / 点选器 / 贴图菜单状态（钩子靠它们让开面板鼠标弹出手势）、
     /// 遮罩关窗要吞掉的抬起、录屏跑完的通知。
     /// </summary>
     private static void HandleHostEvent(LinkMessage message)
@@ -232,6 +232,9 @@ internal static class LinkWorker
             else if (message.Method == LinkMethods.EventPinMenu
                      && message.Read<PinMenuEvent>() is { } pinMenu)
                 Features.CapturePro.PinMenuMirror.Apply(pinMenu.Open);
+            else if (message.Method == LinkMethods.EventPinOverlay
+                     && message.Read<PinOverlayEvent>() is { } pinOverlay)
+                Features.CapturePro.PinMenuMirror.ApplyOverlay(pinOverlay.Rects);
             else if (message.Method == LinkMethods.EventRecordKeys
                      && message.Read<RecordKeysEvent>() is { } recordKeys)
                 Features.CapturePro.RecordShortcutRoute.ApplyState(recordKeys);

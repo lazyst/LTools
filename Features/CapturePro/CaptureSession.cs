@@ -50,7 +50,7 @@ internal sealed record CaptureReopen(BitmapSource Image, Int32Rect Rect,
 /// <remarks>
 /// 三条必须在 <c>finally</c> 里成对还原的东西：
 /// ① <see cref="TransientMinimize"/>（不收起自己的窗口会把自己截进去，也会挡住框选）；
-/// ② <see cref="PickerHook.SetActive"/>（否则「裸右键长按 = 面板」会吞掉右键，用户要按两次 Esc）；
+/// ② <see cref="PickerHook.SetActive"/>（否则面板鼠标弹出手势会吞掉右键，用户要按两次 Esc）；
 /// ③ <see cref="HotkeyRegistry.Suspended"/>（单键绑定会吞掉框选里的按键，<c>Enter</c> / <c>Esc</c> 就没了）。
 /// 冻结范围是**所有显示器的并集**（<see cref="ScreenShot.Bounds"/>），所以框选可以跨屏拖；
 /// 图片走 <see cref="CaptureDocument.Render"/>：按选区**重绘**，不是截屏再裁。
@@ -301,7 +301,9 @@ internal static class CaptureSession
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.TryCapture", ex);
-            TrayService.Notify("截图失败：" + ex.Message);
+            ToastService.Show("截图失败：" + ex.Message, "截图",
+                ToastService.LongMs, ToastKind.error, key: "capture:shot",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return (CaptureExit.Cancelled, null, null);
         }
         finally
@@ -357,7 +359,9 @@ internal static class CaptureSession
             catch (Exception ex)
             {
                 CrashLog.Write("CapturePro.ScrollCopy", ex);
-                TrayService.Notify("长截图复制失败：" + ex.Message);
+                ToastService.Show("长截图复制失败：" + ex.Message, "长截图",
+                    ToastService.LongMs, ToastKind.error, key: "capture:scroll-copy",
+                    onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             }
         }
 
@@ -443,7 +447,7 @@ internal static class CaptureSession
             catch (Exception ex)
             {
                 CrashLog.Write("CapturePro.Record", ex);
-                ToastService.Show("录屏失败：" + ex.Message, "录屏", 0, ToastKind.error);
+                ToastService.Show("录屏失败：" + ex.Message, "录屏", ToastService.LongMs, ToastKind.error);
             }
             finally
             {
@@ -582,7 +586,9 @@ internal static class CaptureSession
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.TryEdit", ex);
-            TrayService.Notify("标注失败：" + ex.Message);
+            ToastService.Show("标注失败：" + ex.Message, "标注",
+                ToastService.LongMs, ToastKind.error, key: "capture:edit",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return null;
         }
         finally

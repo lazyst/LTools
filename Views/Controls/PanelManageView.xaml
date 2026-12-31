@@ -86,14 +86,17 @@
         <!-- ============ 常规 ============ -->
         <ScrollViewer x:Name="PageGeneral" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <TextBlock Style="{StaticResource SectionLabel}" Text="行为" Margin="0,0,0,8"/>
+                <TextBlock Style="{StaticResource SectionLabel}" Text="弹出方式" Margin="0,0,0,8"/>
                 <Border Style="{StaticResource PanelCard}" Margin="0,0,0,14">
                     <StackPanel>
-                        <CheckBox x:Name="EnabledBox" Content="启用超级面板（长按右键唤起）"
+                        <CheckBox x:Name="EnabledBox" Content="启用超级面板（鼠标弹出）"
                                   Checked="EnabledBox_Changed" Unchecked="EnabledBox_Changed"/>
                         <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,0" TextWrapping="Wrap"
-                                   Text="关掉后长按右键不再弹面板，右键保持系统原生行为；托盘菜单里也有这个开关。"/>
-                        <Grid x:Name="ThresholdRow" Margin="0,12,0,0">
+                                   Text="关闭后长按右键、按住右键移动与鼠标中键都不再弹出面板；CapsLock+T 与托盘菜单里的「打开超级面板」不受影响。"/>
+
+                        <CheckBox x:Name="LongPressEnabledBox" Content="长按右键" Margin="0,12,0,0"
+                                  Checked="LongPressEnabledBox_Changed" Unchecked="LongPressEnabledBox_Changed"/>
+                        <Grid x:Name="ThresholdRow" Margin="22,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
@@ -107,6 +110,31 @@
                             <TextBlock Grid.Column="2" x:Name="ThresholdText" Style="{StaticResource HintLabel}"
                                        VerticalAlignment="Center" Margin="12,0,0,0" Width="64" Text="150 ms"/>
                         </Grid>
+
+                        <CheckBox x:Name="RightDragEnabledBox" Content="按住右键移动" Margin="0,14,0,0"
+                                  Checked="RightDragEnabledBox_Changed" Unchecked="RightDragEnabledBox_Changed"/>
+                        <TextBlock x:Name="RightDragHint" Style="{StaticResource HintLabel}"
+                                   Margin="22,4,0,0" TextWrapping="Wrap"
+                                   Text="长按阈值前按住右键移动超过阈值即弹出面板；到达长按阈值后移动不再触发，由「长按右键」开关决定是否长按弹出。轻按右键仍是系统右键菜单。"/>
+                        <Grid x:Name="RightDragThresholdRow" Margin="22,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="移动阈值"
+                                       VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <Slider Grid.Column="1" x:Name="RightDragThresholdSlider" Minimum="4" Maximum="24"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    ValueChanged="RightDragThresholdSlider_ValueChanged"/>
+                            <TextBlock Grid.Column="2" x:Name="RightDragThresholdText" Style="{StaticResource HintLabel}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" Width="64" Text="10 px"/>
+                        </Grid>
+
+                        <CheckBox x:Name="MiddleClickEnabledBox" Content="鼠标中键" Margin="0,14,0,0"
+                                  Checked="MiddleClickEnabledBox_Changed" Unchecked="MiddleClickEnabledBox_Changed"/>
+                        <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,0" TextWrapping="Wrap"
+                                   Text="按下鼠标中键弹出面板；在悬浮项、贴图、菜单上中键仍按原功能处理（如中键关闭悬浮项）；面板已打开时不拦截中键。"/>
                     </StackPanel>
                 </Border>
 
@@ -149,7 +177,7 @@
                 </Border>
 
                 <TextBlock Style="{StaticResource HintLabel}" Margin="2,12,0,0" TextWrapping="Wrap"
-                           Text="禁止弹出的程序在左侧「面板管理 → 禁止弹出」里管理。"/>
+                           Text="禁止弹出的程序在左侧「面板管理 → 禁止弹出」里管理；名单内窗口上的右键与中键保持原生行为。"/>
             </StackPanel>
         </ScrollViewer>
 

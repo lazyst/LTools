@@ -201,13 +201,12 @@ public partial class QuickNoteWindow
         string text = BodyBox.Text;
         if (text.Length == 0)
         {
-            TrayService.Notify("这条速记还没有内容");
+            ToastService.Show("这条速记还没有内容", "速记", 3200, ToastKind.warning, key: "quicknote:copy");
             return;
         }
         try
         {
             Clipboard.SetText(text);
-            TrayService.Notify("已复制 Markdown 源码");
         }
         catch (Exception ex)
         {

@@ -284,6 +284,6 @@ public partial class CaptureOverlayWindow
 
         string text = PickerColor.Format(color, OverlayUiSettings.ColorPickerFormat);
         if (!NativeClipboard.SetText(text))
-            ToastService.Show("复制颜色失败（剪贴板被占用）", "取色", 0, ToastKind.error);
+            ToastService.Show("复制颜色失败（剪贴板被占用）", "取色", ToastService.LongMs, ToastKind.error);
     }
 }

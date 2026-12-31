@@ -567,6 +567,9 @@ internal static partial class ConfigPatch
         if (super.LongPressThresholdMs < 100 || super.LongPressThresholdMs > 800)
             issues.Add(new ConfigIssue("/superPanel/longPressThresholdMs", "invalid_value",
                 "longPressThresholdMs 必须在 100–800 之间。"));
+        if (super.RightDragThresholdPx < 4 || super.RightDragThresholdPx > 24)
+            issues.Add(new ConfigIssue("/superPanel/rightDragThresholdPx", "invalid_value",
+                "rightDragThresholdPx 必须在 4–24 之间。"));
 
         if (file.Panel == null)
         {

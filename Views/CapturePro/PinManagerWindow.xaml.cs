@@ -531,7 +531,7 @@ public partial class PinManagerWindow : Window
                 return;
             }
             if (!NativeClipboard.SetText(path))
-                ToastService.Show("复制失败（剪贴板被占用）", "贴图管理", 0, ToastKind.error);
+                ToastService.Show("复制失败（剪贴板被占用）", "贴图管理", ToastService.LongMs, ToastKind.error);
         };
         menu.Items.Add(copyPath);
 

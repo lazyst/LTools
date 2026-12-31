@@ -29,11 +29,7 @@ internal static class Magnifier
                 // 1s 后最小化放大镜控制窗口
                 Thread.Sleep(1000);
                 var mag = Win32.FindWindow("MagUIClass", null);
-                if (mag != IntPtr.Zero)
-                {
-                    Win32.ShowWindowAsync(mag, Win32.SwMinimize);
-                    TrayService.Notify("放大镜控制窗口已最小化");
-                }
+                if (mag != IntPtr.Zero) Win32.ShowWindowAsync(mag, Win32.SwMinimize);
             }
         }
         catch { /* 放大镜操作失败静默 */ }

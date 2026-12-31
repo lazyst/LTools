@@ -17,7 +17,7 @@ namespace LTools.Hooks;
 /// 安装并泵消息，回调也在那条线程上同步派发（不再与 WPF 首帧渲染 / 切页重活抢同一条消息泵）。
 /// 职责：
 /// - 屏幕边缘滚轮 → 系统音量调节（<see cref="Volume"/>；开关与边见设置「通用」）
-/// - 裸右键长按 → 唤起超级面板；短按还原原生右键菜单
+/// - 面板鼠标弹出：长按右键 / 按住右键移动 / 鼠标中键（总开关与分方式见设置「面板管理 → 常规 → 弹出方式」）
 /// - 面板 / 悬浮窗 / 贴图的菜单的点外关闭
 /// </summary>
 /// <remarks>
@@ -44,16 +44,16 @@ internal static class MouseHook
     private static Win32.LowLevelKeyboardProc? _proc; // 签名与 LowLevelMouseProc 兼容
     private static GCHandle _procHandle;
 
-    // —— 裸右键长按唤起超级面板 ——
+    // —— 面板鼠标弹出：右键候选（长按 / 移动）与中键配对吞 up ——
     // 钩子线程没有 WPF Dispatcher 泵，不能用 DispatcherTimer；改用 System.Threading.Timer，
     // Tick 只往钩子线程排一条命令（回调与命令在同一线程串行，状态无需加锁）。
     private static System.Threading.Timer? _superPanelTimer;
-    private static bool _gesturePending;           // 计时器已起、还没被短按 up 取消
-    private static bool _suppressRButtonUp;        // 计时器触发后置位：吞掉随后的右键 up 阻止原生菜单
-    private static bool _rightCloseUpPending;      // 「右键点外关闭」吞掉 down 后置位：配套 up 也必须吞
-    private static bool _rightPassUpPending;       // 「右键点外关面板」把 down 放行后置位：配套 up 也原样放行
-                                                    // （此时面板已关闭，不置位的话 up 会落到长按手势分支：
-                                                    // 被吞掉并再注入一次右键，等于这次右键被吞）
+    private static long _gestureToken;              // 手势代号：停表 / 新按下都换号，迟到计时命令按号丢弃
+    private static RightPopupState _rightGesture;   // 右键弹出候选 / 已触发（吞配对 up）
+    private static bool _rightCloseUpPending;       // 「右键点外关闭」吞掉 down 后置位：配套 up 也必须吞
+    private static bool _rightPassUpPending;        // 「右键点外关面板 / 禁止弹出放行」把 down 放行后置位：配套 up 也原样放行
+                                                    // （此时面板已关闭，不置位的话 up 会落到右键手势分支：被吞掉并再注入一次右键）
+    private static bool _middlePopupSuppressUp;     // 中键 down 被弹出逻辑吞掉后置位：配对 up 也必须吞
 
     // 「左键点面板外面」要看**一对** down + up：按在外面、松手也在外面才算点了一下外面。
     // 拖放（从资源管理器按下去、松在面板里）不能关面板，所以按下时只记，抬起时才关。
@@ -71,7 +71,7 @@ internal static class MouseHook
     /// <summary>上膛时刻（<see cref="Environment.TickCount64"/>）：抬起一直没来就别一直留着。</summary>
     private static long _swallowArmedTick;
 
-    /// <summary>「点击窗口选取」遮罩显示期间：裸右键长按手势让路，鼠标事件原样交给遮罩。</summary>
+    /// <summary>「点击窗口选取」遮罩显示期间：鼠标弹出手势（右键 / 中键）让路，鼠标事件原样交给遮罩。</summary>
     private static bool _windowPickerActive;
 
     /// <summary>低级鼠标事件来源（只看 <c>MSLLHOOKSTRUCT.flags</c> 与 <c>dwExtraInfo</c>）。</summary>
@@ -158,7 +158,7 @@ internal static class MouseHook
         if (nCode == Win32.HcAction)
         {
             // 钩子回调内任何异常都不得外泄（同 KeyboardHook）：外泄中断 CallNextHookEx 链，
-            // 致鼠标事件被吞/丢失、长按手势/点外关闭状态失衡。记录后放行。
+            // 致鼠标事件被吞/丢失、弹出候选/点外关闭状态失衡。记录后放行。
             try
             {
             var ms = Marshal.PtrToStructure<Win32.Msllhookstruct>(lParam);
@@ -203,12 +203,12 @@ internal static class MouseHook
             if ((int)wParam == Win32.WmMousewheel && RecordWheelFeed.Active)
                 RecordWheelFeed.Push((short)((ms.MouseData >> 16) & 0xFFFF));
 
-            // 「点击窗口选取」遮罩期间：所有鼠标事件原样放行（不吞、不注入、不启动长按手势）。
+            // 「点击窗口选取」遮罩期间：所有鼠标事件原样放行（不吞、不注入、不启动弹出候选）。
             if (_windowPickerActive)
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
 
             // 动作运行期间：只有回退档（独占）整段让路；其余档鼠标手势照常
-            // ——裸右键长按开面板 / 边缘滚轮音量都要能用（见 docs/runtime.md）。
+            // ——面板鼠标弹出（长按右键 / 移动 / 中键）/ 边缘滚轮音量都要能用（见 docs/runtime.md）。
             if (!RunHookPolicy.MouseGesturesEnabled(AppState.ActionRun, RunningActions.Count))
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
 
@@ -241,12 +241,26 @@ internal static class MouseHook
                         return (IntPtr)1; // 吞掉滚轮
                     break;
 
+                case Win32.WmMousemove:
+                    // 按住右键移动：只在候选、移动方式开着且长按阈值之前做一次距离比较；
+                    // 移动事件始终照常放行。
+                    if (_rightGesture.Candidate && _rightGesture.DragArmed
+                        && _rightGesture.Move(Environment.TickCount64, ms.Pt.X, ms.Pt.Y))
+                    {
+                        StopSuperPanelTimer();
+                        IntPtr moveContext = _superPanelContextHwnd;
+                        _superPanelContextHwnd = IntPtr.Zero;
+                        Ui.Post(() => PanelLauncher.Show(moveContext));
+                    }
+                    break;
+
                 case Win32.WmRbuttondown:
                 case Win32.WmRbuttonup:
-                    // 长按收尾：计时器已触发 → 吞掉随后的 up 阻止原生菜单。
-                    if (_suppressRButtonUp && (int)wParam == Win32.WmRbuttonup)
+                    // 右键弹出已触发（长按到点 / 移动过阈值）：吞掉随后的 up 阻止原生菜单。
+                    if (_rightGesture.Triggered && (int)wParam == Win32.WmRbuttonup)
                     {
-                        _suppressRButtonUp = false;
+                        _rightGesture.Up();
+                        StopSuperPanelTimer();
                         return (IntPtr)1; // 吞掉 up（不注入）
                     }
                     // ⚠️ down/up 必须同进同出：若放行 down 却吞 up，目标窗口收不到配对的 up，
@@ -268,6 +282,7 @@ internal static class MouseHook
                     {
                         _rightCloseUpPending = false;   // 兜底：上个 up 若丢失，清残留避免误吞
                         _rightPassUpPending = false;
+                        CancelSuperPanelGesture();      // 兜底：清掉上一次没等到 up 的候选 / 触发 / 计时
 
                         // 面板自己的右键菜单也算面板的一部分：点在菜单里交给菜单，
                         // 点在菜单外（面板外）就是「点外部」——关面板（菜单随之销毁），这一下右键放行。
@@ -292,52 +307,102 @@ internal static class MouseHook
                         {
                             Ui.Post(() => FloatingManager.CloseOpenMenu());
                             _rightCloseUpPending = true;
-                            return (IntPtr)1; // 吞 down，并提前退出（不进长按手势分支）
+                            return (IntPtr)1; // 吞 down，并提前退出（不进右键手势分支）
                         }
 
-                        // 右键点在悬浮菜单里面：交给菜单自己处理，别起长按手势
+                        // 右键点在悬浮菜单里面：交给菜单自己处理，别起弹出候选
                         if (floating.MenuOpen) break;
 
-                        // 贴图菜单（贴图在宿主里）：这一下交给菜单 / 点到的窗口自己，别起长按手势；
+                        // 贴图菜单（贴图在宿主里）：这一下交给菜单 / 点到的窗口自己，别起弹出候选；
                         // 关不关由宿主按「点下面那个窗口是不是菜单」判，见 CapturePinManager.CloseMenuOnClick。
                         if (pin.MenuOpen)
                         {
                             LinkWorker.ReportPinMenuClick(ms.Pt.X, ms.Pt.Y);
                             break;
                         }
-                    }
-                    // 裸右键长按手势：开关开 且 面板未打开时，整组吞掉 down/up。
-                    // 面板开在宿主进程里，钩子这边靠宿主推来的状态（`panel.state`）判断。
-                    // 禁止弹出名单内的窗口：整组原样放行（与关闭超级面板一致），不吞不注入；
-                    // 光标下句柄只查一次，名单外路径复用给 StartSuperPanelGesture。
-                    if (AppState.IsSuperPanelEnabled && !panel.Open)
-                    {
-                        if ((int)wParam == Win32.WmRbuttondown)
+
+                        // 面板鼠标弹出（长按右键 / 按住右键移动）：总开关开、至少开一种右键方式、面板未打开
+                        // 时整组吞掉 down/up（短按抬起还原一次原生右键）。
+                        // 两种右键方式都关：整组原样放行，不吞、不注入。
+                        // 面板开在宿主进程里，钩子这边靠宿主推来的状态（`panel.state`）判断。
+                        if (!panel.Open && PanelPopupGesture.RightGestureEnabled(AppState.IsSuperPanelEnabled,
+                                AppState.SuperPanelLongPressEnabled, AppState.SuperPanelRightDragEnabled))
                         {
                             var blocked = HookMirror.Blocked;
                             IntPtr cursorTop = IntPtr.Zero;
-                            bool cursorQueried = false;
                             if (!blocked.IsEmpty)
                             {
                                 cursorTop = Win32.TopLevelWindowAtCursor();
-                                cursorQueried = true;
-                                if (BlockedGesture.ShouldPassRightClick(blocked, cursorTop, Win32.GetForegroundWindow()))
+                                if (BlockedGesture.ShouldPassMouseGesture(blocked, cursorTop, Win32.GetForegroundWindow()))
                                 {
                                     _rightPassUpPending = true;
                                     break;   // down 放行；配对 up 由开头 _rightPassUpPending 分支原样放行（不注入）
                                 }
                             }
-                            if (!cursorQueried) cursorTop = Win32.TopLevelWindowAtCursor();
-                            StartSuperPanelGesture(cursorTop);   // 吞 down，启动计时
+                            if (cursorTop == IntPtr.Zero) cursorTop = Win32.TopLevelWindowAtCursor();
+                            if (RightPopupState.Begin(AppState.IsSuperPanelEnabled,
+                                    AppState.SuperPanelLongPressEnabled, AppState.SuperPanelRightDragEnabled,
+                                    AppState.SuperPanelRightDragThresholdPx, AppState.SuperPanelThresholdMs,
+                                    Environment.TickCount64, ms.Pt.X, ms.Pt.Y, out _rightGesture)
+                                == RightDownDecision.PassThrough)
+                                break;
+                            _superPanelContextHwnd = cursorTop;
+                            // 无论长按开关开不开都要起阈值计时：长按关着时它负责关闭右键移动时间窗，
+                            // 保证阈值后移动不再触发、up 仍走还原原生右键。
+                            StartSuperPanelTimer();
+                            return (IntPtr)1; // 吞 down（候选：等移动过阈值 / 长按到点 / 短按抬起还原）
                         }
-                        else
+                        break;
+                    }
+
+                    // 右键抬起：候选未触发就按短按还原原生右键；没进候选就原样放行。
+                    if ((int)wParam == Win32.WmRbuttonup)
+                    {
+                        RightUpDecision rightUp = _rightGesture.Up();
+                        if (rightUp == RightUpDecision.Swallow)
+                            return (IntPtr)1;
+                        if (rightUp == RightUpDecision.RestoreNative)
                         {
-                            CancelSuperPanelGesture();      // 短按：停表
+                            StopSuperPanelTimer();
+                            _superPanelContextHwnd = IntPtr.Zero;
                             InjectRightClick();             // 还原原生右键菜单
+                            return (IntPtr)1;
                         }
-                        return (IntPtr)1; // down 与 up 都吞
                     }
                     break;
+
+                case Win32.WmMbuttondown:
+                case Win32.WmMbuttonup:
+                    if ((int)wParam == Win32.WmMbuttonup)
+                    {
+                        if (_middlePopupSuppressUp)
+                        {
+                            _middlePopupSuppressUp = false;
+                            return (IntPtr)1; // 吞掉与 down 配对的 up
+                        }
+                        break;
+                    }
+
+                    _middlePopupSuppressUp = false;      // 兜底：上个 up 若丢失，清残留避免误吞
+                    bool overOwnOverlay = PanelPopupGesture.AnyRectContains(floating.WindowRects, ms.Pt.X, ms.Pt.Y)
+                                          || PanelPopupGesture.AnyRectContains(pin.WindowRects, ms.Pt.X, ms.Pt.Y);
+                    bool overOwnMenu = floating.MenuOpen || pin.MenuOpen
+                                       || HookMirror.FloatMenuContains(ms.Pt.X, ms.Pt.Y);
+                    if (!PanelPopupGesture.MiddleBaseAllowed(AppState.IsSuperPanelEnabled,
+                            AppState.SuperPanelMiddleClickEnabled, panel.Open, overOwnOverlay, overOwnMenu))
+                        break;
+                    {
+                        var blocked = HookMirror.Blocked;
+                        IntPtr cursorTop = Win32.TopLevelWindowAtCursor();
+                        bool blockedHit = !blocked.IsEmpty
+                            && BlockedGesture.ShouldPassMouseGesture(blocked, cursorTop, Win32.GetForegroundWindow());
+                        if (!PanelPopupGesture.ShouldPopupOnMiddle(AppState.IsSuperPanelEnabled,
+                                AppState.SuperPanelMiddleClickEnabled, panel.Open, overOwnOverlay, overOwnMenu, blockedHit))
+                            break;
+                        _middlePopupSuppressUp = true;
+                        Ui.Post(() => PanelLauncher.Show(cursorTop));
+                        return (IntPtr)1; // 吞 down 与配对 up
+                    }
 
                 case Win32.WmLbuttondown:
                     // 贴图菜单开着：把坐标交回宿主判「点在菜单里还是外面」（贴图的窗口在那边）。
@@ -377,34 +442,37 @@ internal static class MouseHook
         return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
     }
 
-    // —— 裸右键长按手势 ——
+    // —— 面板鼠标弹出：右键长按 / 移动 ——
     // 计时器是 System.Threading.Timer（线程池线程），Tick 只排一条命令回钩子线程；
     // 回调与命令在同一条线程串行执行，所以下面这些状态无需加锁 / volatile。
 
-    /// <summary>右键 down 启动长按计时（吞 down，不干预短按）。每次 down 重置计时与间隔。</summary>
-    /// <param name="contextHwnd">按下那一刻光标下的顶层窗口（调用方只查一次并复用名单判定结果）。</param>
-    private static void StartSuperPanelGesture(IntPtr contextHwnd)
+    /// <summary>右键 down 启动阈值计时（右键已吞、进入弹出候选）。</summary>
+    private static void StartSuperPanelTimer()
     {
-        // 按下那一刻光标下的顶层窗口 = 用户要操作的对象（右键不激活后台窗口）
-        _superPanelContextHwnd = contextHwnd;
-        _gesturePending = true;
-
-        int interval = ClampThreshold(AppState.SuperPanelThresholdMs);
-        var t = _superPanelTimer;
-        if (t == null)
-        {
-            t = new System.Threading.Timer(OnSuperPanelTimerTick, null,
-                System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
-            _superPanelTimer = t;
-        }
+        int interval = PanelPopupGesture.ClampLongPressThresholdMs(AppState.SuperPanelThresholdMs);
+        // 每次候选一个新计时器 + 新代号：上一轮已经排队的计时命令回来时按号丢弃。
+        long token = ++_gestureToken;
+        var old = _superPanelTimer;
+        var t = new System.Threading.Timer(OnSuperPanelTimerTick, token,
+            System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        _superPanelTimer = t;
+        old?.Dispose();
         t.Change(interval, System.Threading.Timeout.Infinite);
     }
 
-    /// <summary>短按收尾：停表放行，原生右键菜单照常弹出。</summary>
+    private static void StopSuperPanelTimer()
+    {
+        _gestureToken++;
+        var t = _superPanelTimer;
+        _superPanelTimer = null;
+        t?.Dispose();
+    }
+
+    /// <summary>停表并清掉右键候选 / 触发标记与上下文。</summary>
     private static void CancelSuperPanelGesture()
     {
-        _gesturePending = false;
-        _superPanelTimer?.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        _rightGesture.Clear();
+        StopSuperPanelTimer();
         _superPanelContextHwnd = IntPtr.Zero;
     }
 
@@ -480,7 +548,7 @@ internal static class MouseHook
             // 先看到 down = 上一次的 up 丢了（窗口被别的路径关掉等），清残留，别误吞下一次抬起
             case Win32.WmLbuttondown: _swallowLUp = false; return false;
             case Win32.WmRbuttondown: _swallowRUp = false; return false;
-            case Win32.WmMbuttondown: _swallowMUp = false; return false;
+            case Win32.WmMbuttondown: _swallowMUp = false; _middlePopupSuppressUp = false; return false;
 
             case Win32.WmLbuttonup:
                 if (!_swallowLUp) return false;
@@ -505,17 +573,17 @@ internal static class MouseHook
         }
     }
 
-    /// <summary>清除右键长按手势的待处理状态（进入宏录制透明模式前调用，避免残留标志误吞后续 up）。</summary>
+    /// <summary>清除面板鼠标弹出手势的待处理状态（进入让路 / 宏录制透明模式前调用，避免残留标志误吞后续 up）。</summary>
     /// <remarks>外部（UI 线程）调用：排到钩子线程执行，保证与回调串行。</remarks>
     public static void CancelPendingGesture() => HookDispatcher.Post(CancelPendingGestureCore);
 
     private static void CancelPendingGestureCore()
     {
-        _gesturePending = false;
-        _superPanelTimer?.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
-        _suppressRButtonUp = false;
+        _rightGesture.Clear();
+        StopSuperPanelTimer();
         _rightCloseUpPending = false;
         _rightPassUpPending = false;
+        _middlePopupSuppressUp = false;
         _superPanelContextHwnd = IntPtr.Zero;
     }
 
@@ -537,7 +605,7 @@ internal static class MouseHook
         else
         {
             // 让路期间整段右键状态机都没跑：退出时要把「让路之前」残留的半截手势一起清掉，
-            // 否则下一次真实点击会吃到上一轮的 `_suppressRButtonUp` / `_rightPassUpPending` 之类，
+            // 否则下一次真实点击会吃到上一轮的 `Triggered` / `_rightPassUpPending` / `_middlePopupSuppressUp` 之类，
             // 表现成「退出点选器后第一下右键不对」。
             _windowPickerActive = false;
             CancelPendingGestureCore();
@@ -545,25 +613,44 @@ internal static class MouseHook
         }
     }
 
-    /// <summary>长按成立：标记吞掉随后的右键 up 阻止原生菜单，并把建窗排回主 UI 线程。</summary>
+    /// <summary>
+    /// 阈值计时到点：排回钩子线程处理，和鼠标移动 / 抬起串行。
+    /// 代号对不上（短按已收尾 / 新按下 / 刚被清理）直接丢弃，迟到的计时不会再弹面板。
+    /// </summary>
     private static void OnSuperPanelTimerTick(object? state)
     {
+        if (state is not long token) return;
         HookDispatcher.Post(() =>
         {
-            // 短按已经把 up 交掉了：计时器命令迟到也不能再弹面板 / 吞下一次 up。
-            if (!_gesturePending) return;
-            _gesturePending = false;
-            _superPanelTimer?.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+            if (token != _gestureToken) return;
+            // 让路期间（点选遮罩 / 独占动作 / 操作指南录制 / 键鼠透明录制）到点的计时也不得弹面板。
+            if (_windowPickerActive
+                || !RunHookPolicy.MouseGesturesEnabled(AppState.ActionRun, RunningActions.Count)
+                || GuideRecorder.IsRecording
+                || MacroRecorder.IsRecording)
+            {
+                CancelSuperPanelGesture();
+                return;
+            }
 
-            _suppressRButtonUp = true;
+            long now = Environment.TickCount64;
+            if (_rightGesture.Candidate && !_rightGesture.Triggered && !_rightGesture.ThresholdReached
+                && now < _rightGesture.DeadlineTick)
+            {
+                // 计时器提前到点：补足剩余时间，不换代号。
+                _superPanelTimer?.Change(_rightGesture.DeadlineTick - now, System.Threading.Timeout.Infinite);
+                return;
+            }
+
+            // 长按开着 -> 到点提交一次弹出；长按关着 -> 只关闭右键移动时间窗（候选留给 up 还原原生右键）。
+            bool trigger = _rightGesture.ThresholdElapsed(now);
+            StopSuperPanelTimer();
+            if (!trigger) return;
             IntPtr context = _superPanelContextHwnd;
             _superPanelContextHwnd = IntPtr.Zero;
             Ui.Post(() => PanelLauncher.Show(context));
         });
     }
-
-    /// <summary>阈值夹到合法区间（100–800ms），防止异常配置导致计时异常。</summary>
-    private static int ClampThreshold(int ms) => ms < 100 ? 100 : (ms > 800 ? 800 : ms);
 
     /// <summary>注入一次右键 down+up（mouse_event），还原被吞掉的短按原生右键菜单。
     /// **必须在后台线程执行**——在 WH_MOUSE_LL 钩子回调内同步注入鼠标事件时，注入事件需经同一

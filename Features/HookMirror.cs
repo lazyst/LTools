@@ -45,21 +45,26 @@ internal static class HookMirror
         public bool MenuOpen;
         /// <summary>所有开着的悬浮菜单（含已展开子菜单）矩形。</summary>
         public Rect[] MenuRects = Array.Empty<Rect>();
+        /// <summary>可见悬浮项窗口的物理屏幕矩形（中键弹出让路用；隐藏 / 关闭的不在里面）。</summary>
+        public Rect[] WindowRects = Array.Empty<Rect>();
 
         public static readonly FloatSnapshot Empty = new();
     }
 
     /// <summary>
-    /// 贴图镜像：贴图窗口在宿主里，宿主推来「有没有右键菜单开着」。
+    /// 贴图镜像：贴图窗口在宿主里，宿主推来「有没有右键菜单开着」与贴图窗口 / 隐藏手柄矩形。
     /// </summary>
     /// <remarks>
-    /// 只记开 / 关，不记矩形：要不要关由宿主按**真实 WPF 状态**判（点下面最上层的窗口是不是菜单），
+    /// 菜单只记开 / 关，不记矩形：要不要关由宿主按**真实 WPF 状态**判（点下面最上层的窗口是不是菜单），
     /// 钩子这边只负责在菜单开着时把每一下按下的坐标送回去。矩形判定在「菜单被别的窗口盖住」
     /// 时会算错（用户报过：点 OpenChamber 关不掉贴图菜单）。
+    /// 窗口矩形只给中键弹出让路用（贴图窗口与收顶部后的隐藏手柄），与菜单开 / 关分开更新、互不覆盖。
     /// </remarks>
     public sealed class PinSnapshot
     {
         public bool MenuOpen;
+        /// <summary>贴图窗口与隐藏手柄的物理屏幕矩形（中键弹出让路用）。</summary>
+        public Rect[] WindowRects = Array.Empty<Rect>();
 
         public static readonly PinSnapshot Empty = new();
     }
@@ -112,6 +117,19 @@ internal static class HookMirror
         if (hwnd == IntPtr.Zero) return false;
         if (!Win32.GetWindowRect(hwnd, out var r)) return false;
         return x >= r.Left && x <= r.Right && y >= r.Top && y <= r.Bottom;
+    }
+
+    /// <summary>把链路推来的扁平矩形数组（每 4 个一组 L/T/R/B）还原成物理像素矩形；坏长度 / 空矩形跳过。</summary>
+    public static Rect[] RectsFromFlat(int[]? flat)
+    {
+        if (flat == null || flat.Length < 4) return Array.Empty<Rect>();
+        var list = new List<Rect>(flat.Length / 4);
+        for (int i = 0; i + 3 < flat.Length; i += 4)
+        {
+            var rect = new Rect(flat[i], flat[i + 1], flat[i + 2], flat[i + 3]);
+            if (rect.Right > rect.Left && rect.Bottom > rect.Top) list.Add(rect);
+        }
+        return list.Count == 0 ? Array.Empty<Rect>() : list.ToArray();
     }
 
     /// <summary>点是否落在面板当前打开的右键菜单（含已展开子菜单）里。</summary>

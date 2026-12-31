@@ -200,7 +200,11 @@
   ],
   "SuperPanel": {
     "Enabled": true,
-    "LongPressThresholdMs": 150
+    "LongPressEnabled": true,
+    "LongPressThresholdMs": 150,
+    "RightDragEnabled": false,
+    "RightDragThresholdPx": 10,
+    "MiddleClickEnabled": false
   },
   "Panel": {
     "Preferences": {

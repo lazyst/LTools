@@ -289,6 +289,7 @@ internal static class RecordSession
         }
 
         string extension = "mp4";
+        string? convertWarning = null;
 
         if (plan.IsAnimated)
         {
@@ -302,9 +303,7 @@ internal static class RecordSession
             else
             {
                 AppLog.Warn("CapturePro.Record", $"{RecordPlan.FormatName(plan.Format)} 转换失败：" + convertError);
-                ToastService.Show(
-                    $"{RecordPlan.FormatName(plan.Format)} 转换失败，已保存为 MP4：" + convertError,
-                    "录屏", 4200, ToastKind.warning);
+                convertWarning = $"{RecordPlan.FormatName(plan.Format)} 转换失败，已保存为 MP4：{convertError}";
             }
         }
 
@@ -333,18 +332,18 @@ internal static class RecordSession
         if (summary.Length > 0) extras.Add(summary);
         extras.Add(RecordEncoders.Label(engine.Encoder));
 
-        ToastService.Show(
-            $"{RecordPlan.FormatClock(durationMs)} · {width} × {height} · {string.Join(" · ", extras)}"
-            + " · 已存进采集历史",
-            "录屏", 3600, ToastKind.success,
-            onClick: OpenRecordsFolder, actionText: "打开文件夹");
-
-        // 不是用户点的停止（磁盘快满 / 自动停止）：结果提示之外再说一句为什么停了
+        // 同一次录屏完成只给一张卡：自动停止原因 / 格式转换回退都并进正文，不另弹。
+        string body = $"{RecordPlan.FormatClock(durationMs)} · {width} × {height} · {string.Join(" · ", extras)}"
+            + " · 已存进采集历史";
         if (controller.StopReason.Length > 0)
-        {
-            ToastService.Show(controller.StopReason + "，已自动停止并保存", "录屏", 4200, ToastKind.warning,
-                onClick: OpenRecordsFolder, actionText: "打开文件夹", key: "record-stop-reason");
-        }
+            body += $" · {controller.StopReason}，已自动停止并保存";
+        if (convertWarning != null)
+            body += $" · {convertWarning}";
+        bool warned = controller.StopReason.Length > 0 || convertWarning != null;
+
+        ToastService.Show(body, "录屏", warned ? 4200 : 3600,
+            warned ? ToastKind.warning : ToastKind.success,
+            onClick: OpenRecordsFolder, actionText: "打开文件夹");
 
         if (plan.Options.TrimAfterRecord && extension == "mp4") OpenTrim(entry);
 
@@ -583,7 +582,7 @@ internal static class RecordSession
 
         RecordCountdownWindow? window = null;
 
-        // 右键是倒计时的唯一逃生口：让鼠标钩子让路，否则「裸右键长按」手势会把右键吞掉。
+        // 右键是倒计时的唯一逃生口：让鼠标钩子让路，否则面板鼠标弹出手势会把右键吞掉。
         bool wasSuspended = HotkeyRegistry.Suspended;
         MouseHook.SetWindowPickerActive(true);
         HotkeyRegistry.Suspended = true;

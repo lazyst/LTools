@@ -92,6 +92,7 @@ internal static class SelfTestRunner
         PanelHintSuite.Register(cases);
         PanelBlockedSuite.Register(cases);
         HintSuite.Register(cases);
+        NoticeSuite.Register(cases);
         ScreenSuite.Register(cases);
         PanelRunSuite.Register(cases);
         FloatingSuite.Register(cases);
@@ -101,6 +102,7 @@ internal static class SelfTestRunner
         TileLayoutSuite.Register(cases);
         LinkSuite.Register(cases);
         MouseHookSuite.Register(cases);
+        PanelPopupSuite.Register(cases);
         RunSuite.Register(cases);
         ApiSuite.Register(cases);
         ServerHttpSuite.Register(cases);

@@ -54,7 +54,9 @@ internal static class ScreenPicker
         catch (Exception ex)
         {
             CrashLog.Write("ScreenPicker.Region", ex);
-            TrayService.Notify("框选截图失败：" + ex.Message);
+            ToastService.Show("框选截图失败：" + ex.Message, "截图",
+                ToastService.LongMs, ToastKind.error, key: "picker:region",
+                onClick: LTools.Features.AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
     }
@@ -131,7 +133,9 @@ internal static class ScreenPicker
         catch (Exception ex)
         {
             CrashLog.Write(dragMode ? "ScreenPicker.Drag" : "ScreenPicker.Point", ex);
-            TrayService.Notify((dragMode ? "屏幕拖动" : "屏幕取点") + "失败：" + ex.Message);
+            ToastService.Show((dragMode ? "屏幕拖动" : "屏幕取点") + "失败：" + ex.Message, "屏幕取点",
+                ToastService.LongMs, ToastKind.error, key: "picker:point",
+                onClick: LTools.Features.AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return null;
         }
         finally

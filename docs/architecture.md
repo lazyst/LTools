@@ -35,7 +35,7 @@
 
 - 钩子回调**不跑**在主 UI 线程：不碰 WPF、不 `Invoke`/等 UI、不阻塞 >300ms。
 - WPF 副作用一律 `Ui.Post`（只排队）；只读 UI 状态走 `HookMirror` 不可变快照；改钩子线程自己的状态走
-  `HookDispatcher.Post`。`MouseHook` 的长按计时用 `System.Threading.Timer`（钩子线程没有 Dispatcher 泵）。
+  `HookDispatcher.Post`。`MouseHook` 的面板弹出计时用 `System.Threading.Timer`（钩子线程没有 Dispatcher 泵）。
 - 动作在后台线程执行（MTA）。需要 STA 的 COM 走 `Native/StaRunner`（每次一条临时 STA 线程）。
 
 ## 3. 启动顺序（执行器）
@@ -95,7 +95,7 @@
 
 | 文件 | 内容 | 写入口 |
 | --- | --- | --- |
-| `settings.json` | 全局行为、运行提示、动作运行档、录屏/截图默认值、快速搜索/打开、共享、脚本解释器 | `SettingsStore` |
+| `settings.json` | 全局行为、运行提示（`RunNotice` 仅 `onFailure` / `always`；`ToastPosition` 是全部提示卡片默认落点）、动作运行档、录屏/截图默认值、快速搜索/打开、共享、脚本解释器 | `SettingsStore` |
 | `ui.json` | 导航页、展开分组、最近使用、编辑器折叠、托盘菜单、各类窗口偏好 | `UiStore` |
 | `hotkeys.json` | 预设组 + 绑定 + 全局默认白/黑名单 | `HotkeyStore` |
 | `panel.json` | 场景 / 分组 / 磁贴 / 面板尺寸 / 上次页 | `PanelStore` |

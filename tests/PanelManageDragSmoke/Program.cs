@@ -1192,6 +1192,203 @@ internal static class Program
             reopenRenameWin.Close();
             Pump(null, 120);
         }
+
+        // ============ ⑩ 面板管理 → 常规 → 弹出方式：默认值 / 置灰 / 落盘 / 回填 ============
+        {
+            Type appStateType = Lt.GetType("LTools.Core.AppState", true)!;
+            FieldInfo StateField(string name) => appStateType.GetField(name, Any)!;
+            void SetState(string name, object value) => StateField(name).SetValue(null, value);
+            object? GetState(string name) => StateField(name).GetValue(null);
+
+            Type panelStoreType = Lt.GetType("LTools.Config.PanelStore", true)!;
+            Call(panelStoreType, "Modify", configPath, (Action<PanelFile>)(p =>
+            {
+                p.SuperPanel.Enabled = true;
+                p.SuperPanel.LongPressEnabled = true;
+                p.SuperPanel.LongPressThresholdMs = 150;
+                p.SuperPanel.RightDragEnabled = false;
+                p.SuperPanel.RightDragThresholdPx = 10;
+                p.SuperPanel.MiddleClickEnabled = false;
+            }));
+            SetState("IsSuperPanelEnabled", true);
+            SetState("SuperPanelLongPressEnabled", true);
+            SetState("SuperPanelThresholdMs", 150);
+            SetState("SuperPanelRightDragEnabled", false);
+            SetState("SuperPanelRightDragThresholdPx", 10);
+            SetState("SuperPanelMiddleClickEnabled", false);
+
+            SuperPanelConfig DiskSuper()
+            {
+                string file = Path.Combine(Path.GetDirectoryName(configPath)!, "configs", "panel.json");
+                using var doc = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8));
+                var sp = doc.RootElement.GetProperty("SuperPanel");
+                return new SuperPanelConfig
+                {
+                    Enabled = sp.GetProperty("Enabled").GetBoolean(),
+                    LongPressEnabled = sp.GetProperty("LongPressEnabled").GetBoolean(),
+                    LongPressThresholdMs = sp.GetProperty("LongPressThresholdMs").GetInt32(),
+                    RightDragEnabled = sp.GetProperty("RightDragEnabled").GetBoolean(),
+                    RightDragThresholdPx = sp.GetProperty("RightDragThresholdPx").GetInt32(),
+                    MiddleClickEnabled = sp.GetProperty("MiddleClickEnabled").GetBoolean(),
+                };
+            }
+
+            var genView = new PanelManageView();
+            var genWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = genView,
+            };
+            genWin.Show();
+            Pump(genWin, 100);
+            genView.ShowPage("general");
+            genView.Reload();
+            genWin.UpdateLayout();
+            Pump(genWin, 220);
+
+            var enabledBox = (CheckBox)genView.FindName("EnabledBox")!;
+            var longPressBox = (CheckBox)genView.FindName("LongPressEnabledBox")!;
+            var rightDragBox = (CheckBox)genView.FindName("RightDragEnabledBox")!;
+            var middleBox = (CheckBox)genView.FindName("MiddleClickEnabledBox")!;
+            var thresholdRow = (Grid)genView.FindName("ThresholdRow")!;
+            var thresholdSlider = (Slider)genView.FindName("ThresholdSlider")!;
+            var thresholdText = (TextBlock)genView.FindName("ThresholdText")!;
+            var dragRow = (Grid)genView.FindName("RightDragThresholdRow")!;
+            var dragSlider = (Slider)genView.FindName("RightDragThresholdSlider")!;
+            var dragText = (TextBlock)genView.FindName("RightDragThresholdText")!;
+            var rightDragHint = (TextBlock?)genView.FindName("RightDragHint");
+            var genStatus = (TextBlock)genView.FindName("StatusText")!;
+
+            Check("⑩ 弹出方式分组控件齐全且文案为新口径",
+                enabledBox.Content as string == "启用超级面板（鼠标弹出）"
+                && longPressBox.Content as string == "长按右键"
+                && rightDragBox.Content as string == "按住右键移动"
+                && middleBox.Content as string == "鼠标中键",
+                $"{enabledBox.Content} / {longPressBox.Content} / {rightDragBox.Content} / {middleBox.Content}");
+            Check("⑩ 按住右键移动提示写明只在长按阈值前生效、到阈值后按长按开关",
+                rightDragHint != null
+                && rightDragHint.Text.Contains("长按阈值前")
+                && rightDragHint.Text.Contains("到达长按阈值后移动不再触发")
+                && rightDragHint.Text.Contains("长按右键"),
+                rightDragHint?.Text ?? "(找不到 RightDragHint)");
+            Check("⑩ 默认值：总开关开、长按开、移动与中键关、阈值 150ms / 10px",
+                enabledBox.IsChecked == true && longPressBox.IsChecked == true
+                && rightDragBox.IsChecked == false && middleBox.IsChecked == false
+                && thresholdSlider.Minimum == 100 && thresholdSlider.Maximum == 800 && thresholdSlider.Value == 150
+                && thresholdText.Text == "150 ms"
+                && dragSlider.Minimum == 4 && dragSlider.Maximum == 24 && dragSlider.Value == 10
+                && dragText.Text == "10 px",
+                $"checked={enabledBox.IsChecked}/{longPressBox.IsChecked}/{rightDragBox.IsChecked}/{middleBox.IsChecked} " +
+                $"values={thresholdSlider.Value}/{dragSlider.Value}");
+            Check("⑩ 置灰：默认长按阈值行可调、移动阈值行置灰，三方式均可勾选",
+                thresholdRow.IsEnabled && !dragRow.IsEnabled
+                && longPressBox.IsEnabled && rightDragBox.IsEnabled && middleBox.IsEnabled);
+
+            // 勾选即写盘 + 更新运行期 + 状态栏提示 + 对应阈值行解禁
+            rightDragBox.IsChecked = true;
+            Pump(genWin, 160);
+            SuperPanelConfig afterDrag = DiskSuper();
+            Check("⑩ 勾选按住右键移动：立即落盘 / 同步 AppState / 移动阈值行解禁 / 状态提示",
+                afterDrag.RightDragEnabled && GetState("SuperPanelRightDragEnabled") is true
+                && dragRow.IsEnabled && genStatus.Text == "已开启按住右键移动弹出",
+                $"disk={afterDrag.RightDragEnabled} state={GetState("SuperPanelRightDragEnabled")} status={genStatus.Text}");
+
+            longPressBox.IsChecked = false;
+            Pump(genWin, 160);
+            SuperPanelConfig afterLong = DiskSuper();
+            Check("⑩ 取消长按右键：写盘 / 同步 / 长按阈值行置灰 / 状态提示",
+                !afterLong.LongPressEnabled && GetState("SuperPanelLongPressEnabled") is false
+                && !thresholdRow.IsEnabled && genStatus.Text == "已关闭长按右键弹出",
+                $"disk={afterLong.LongPressEnabled} row={thresholdRow.IsEnabled} status={genStatus.Text}");
+
+            middleBox.IsChecked = true;
+            Pump(genWin, 160);
+            SuperPanelConfig afterMiddle = DiskSuper();
+            Check("⑩ 勾选鼠标中键：写盘 / 同步 / 状态提示",
+                afterMiddle.MiddleClickEnabled && GetState("SuperPanelMiddleClickEnabled") is true
+                && genStatus.Text == "已开启鼠标中键弹出",
+                $"disk={afterMiddle.MiddleClickEnabled} status={genStatus.Text}");
+
+            // 滑块 450ms 防抖保存，两个阈值互不覆盖
+            dragSlider.Value = 18;
+            Pump(genWin, 620);
+            Check("⑩ 移动阈值滑块 450ms 防抖保存：18 px 落盘 / AppState / 文案 / 状态提示",
+                DiskSuper().RightDragThresholdPx == 18 && GetState("SuperPanelRightDragThresholdPx") is 18
+                && dragText.Text == "18 px" && genStatus.Text == "移动阈值已保存：18 px",
+                $"disk={DiskSuper().RightDragThresholdPx} text={dragText.Text} status={genStatus.Text}");
+
+            thresholdSlider.Value = 320;
+            Pump(genWin, 620);
+            Check("⑩ 长按阈值滑块保存：320 ms 落盘且不清掉移动阈值",
+                DiskSuper().LongPressThresholdMs == 320 && DiskSuper().RightDragThresholdPx == 18
+                && thresholdText.Text == "320 ms" && genStatus.Text == "长按阈值已保存：320 ms",
+                $"long={DiskSuper().LongPressThresholdMs} drag={DiskSuper().RightDragThresholdPx} status={genStatus.Text}");
+
+            // 总开关关：三方式与两个阈值行全部置灰
+            enabledBox.IsChecked = false;
+            Pump(genWin, 260);
+            Check("⑩ 关闭总开关：三方式与两个阈值行全部置灰，AppState 关闭",
+                GetState("IsSuperPanelEnabled") is false
+                && !longPressBox.IsEnabled && !rightDragBox.IsEnabled && !middleBox.IsEnabled
+                && !thresholdRow.IsEnabled && !dragRow.IsEnabled,
+                $"checked={longPressBox.IsEnabled}/{rightDragBox.IsEnabled}/{middleBox.IsEnabled}");
+
+            // 重开设置页：从 AppState 回填一致（总开关仍关，先恢复开再重开）
+            enabledBox.IsChecked = true;
+            genWin.Close();
+            Pump(null, 120);
+            bool diskEnabledBack = false;
+            for (int i = 0; i < 30 && !diskEnabledBack; i++)
+            {
+                Pump(null, 80);
+                diskEnabledBack = DiskSuper().Enabled;
+            }
+            Check("⑩ 重新开启总开关：AppState 立即恢复且后台写盘 Enabled=true",
+                GetState("IsSuperPanelEnabled") is true && diskEnabledBack,
+                $"state={GetState("IsSuperPanelEnabled")} disk={DiskSuper().Enabled}");
+
+            var genReopenView = new PanelManageView();
+            var genReopenWin = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = genReopenView,
+            };
+            genReopenWin.Show();
+            Pump(genReopenWin, 100);
+            genReopenView.ShowPage("general");
+            genReopenView.Reload();
+            genReopenWin.UpdateLayout();
+            Pump(genReopenWin, 180);
+            var reLong = (CheckBox)genReopenView.FindName("LongPressEnabledBox")!;
+            var reDrag = (CheckBox)genReopenView.FindName("RightDragEnabledBox")!;
+            var reMiddle = (CheckBox)genReopenView.FindName("MiddleClickEnabledBox")!;
+            var reLongSlider = (Slider)genReopenView.FindName("ThresholdSlider")!;
+            var reDragSlider = (Slider)genReopenView.FindName("RightDragThresholdSlider")!;
+            var reDragText = (TextBlock)genReopenView.FindName("RightDragThresholdText")!;
+            Check("⑩ 重开设置页回填：开关状态与两个阈值一致",
+                reLong.IsChecked == false && reDrag.IsChecked == true && reMiddle.IsChecked == true
+                && reLongSlider.Value == 320 && reDragSlider.Value == 18 && reDragText.Text == "18 px",
+                $"checked={reLong.IsChecked}/{reDrag.IsChecked}/{reMiddle.IsChecked} " +
+                $"values={reLongSlider.Value}/{reDragSlider.Value}");
+            genReopenWin.Close();
+            Pump(null, 100);
+        }
         }
         catch (Exception ex)
         {

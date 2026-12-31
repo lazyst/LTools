@@ -173,6 +173,11 @@ internal static partial class BackupSuite
                     Check.False(cfg.ShowRunIndicator, "settings.ShowRunIndicator 来自备份");
                     Check.Equal(9, cfg.Screenshot.DelaySeconds, "settings.Screenshot.DelaySeconds 来自备份");
                     Check.Equal("导入分类", cfg.QuickNoteCategory, "ui.QuickNoteCategory 来自备份");
+                    Check.Equal(180, cfg.SuperPanel.LongPressThresholdMs, "panel.SuperPanel 长按阈值来自备份");
+                    Check.False(cfg.SuperPanel.LongPressEnabled, "panel.SuperPanel 长按右键开关来自备份");
+                    Check.True(cfg.SuperPanel.RightDragEnabled, "panel.SuperPanel 按住右键移动开关来自备份");
+                    Check.Equal(18, cfg.SuperPanel.RightDragThresholdPx, "panel.SuperPanel 移动阈值来自备份");
+                    Check.True(cfg.SuperPanel.MiddleClickEnabled, "panel.SuperPanel 鼠标中键开关来自备份");
                     Check.Equal(77, ConfigBundle.ReadHotkeysStrict(anchor).SeedVersion, "hotkeys.SeedVersion 来自备份");
                     Check.True(ConfigBundle.ReadHotkeysStrict(anchor).Groups.Any(g => g.Name == "导入预设组"),
                         "hotkeys 预设组来自备份");
@@ -857,6 +862,10 @@ internal static partial class BackupSuite
         PanelStore.Modify(anchor, p =>
         {
             p.SuperPanel.LongPressThresholdMs = 180;
+            p.SuperPanel.LongPressEnabled = false;
+            p.SuperPanel.RightDragEnabled = true;
+            p.SuperPanel.RightDragThresholdPx = 18;
+            p.SuperPanel.MiddleClickEnabled = true;
             p.Panel = panel;
         });
         TriggerStore.Modify(anchor, t => t.Rules[0].ActionRef = actionIds[0]);

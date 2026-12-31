@@ -19,7 +19,7 @@ namespace LTools.Views.Controls;
 /// <summary>
 /// 设置「面板管理」页。左侧主导航把这里拆成三个二级页（常规 / 场景 / 禁止弹出）：
 /// <list type="bullet">
-///   <item>常规：开关、长按阈值、视图选项；</item>
+///   <item>常规：弹出方式（总开关、长按右键、按住右键移动、鼠标中键与阈值）、视图选项、悬浮动作；</item>
 ///   <item>场景：左边场景列表，右边详情——匹配条件**默认折叠成一行**，动作管理（分组 + 磁贴）常驻；</item>
 ///   <item>禁止弹出：禁止列表。</item>
 /// </list>
@@ -31,6 +31,7 @@ public partial class PanelManageView : UserControl
     public const string CommonKey = "common";
 
     private readonly DispatcherTimer _thresholdTimer;
+    private readonly DispatcherTimer _rightDragThresholdTimer;
     private string _selectedKey = CommonKey;
     private bool _loading = true;      // 构造期间 XAML 设 Minimum/Maximum 也会触发 ValueChanged
     private bool _rulesExpanded;       // 匹配条件默认折叠（方案 3：规则折叠、动作管理常驻）
@@ -54,6 +55,12 @@ public partial class PanelManageView : UserControl
             _thresholdTimer.Stop();
             SaveThreshold();
         };
+        _rightDragThresholdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _rightDragThresholdTimer.Tick += (_, _) =>
+        {
+            _rightDragThresholdTimer.Stop();
+            SaveRightDragThreshold();
+        };
 
         // 构造时可能还没挂到窗口上（Window.GetWindow 为 null），那时拖动挂不上。
         // 首次 Loaded 只补建拖动实例，不重建详情区（切页 / 导入由 Reload 重建，避免首次建页刷两遍）。
@@ -65,6 +72,7 @@ public partial class PanelManageView : UserControl
         Unloaded += (_, _) =>
         {
             _thresholdTimer.Stop();
+            _rightDragThresholdTimer.Stop();
             _sceneHover?.Reset();
             if (_sceneRowDrag?.IsActive == true) _sceneRowDrag.Cancel();
             if (_tileDrag?.IsActive == true) _tileDrag.Cancel();

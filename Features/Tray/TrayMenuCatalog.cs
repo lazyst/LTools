@@ -43,7 +43,7 @@ internal static class TrayMenuCatalog
         new(Running, "运行中的动作", "打开运行中的动作列表；有运行时标题带数量", "record"),
         new(CloseFloating, "关闭所有悬浮项", "把桌面上的悬浮按钮全部收起来", "pin"),
         new(PauseTriggers, "暂停自动触发（紧急禁用）", "切换紧急禁用：暂停 / 恢复所有自动触发规则", "stop"),
-        new(ToggleSuperPanel, "启用超级面板", "开关长按右键 / CapsLock+T 唤出的超级面板", "window"),
+        new(ToggleSuperPanel, "启用鼠标弹出", "开关超级面板的鼠标弹出方式；CapsLock+T 与托盘「打开超级面板」不受影响", "window"),
     };
 
     private static readonly Dictionary<string, TrayCommand> CommandByKey =

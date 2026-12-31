@@ -722,7 +722,11 @@ internal static class ConfigPatchSuite
                   {"op":"replace","path":"/panel/preferences/height","value":9999},
                   {"op":"replace","path":"/panel/preferences/globalRatio","value":9},
                   {"op":"replace","path":"/panel/preferences/lastPage","value":"Stash"},
-                  {"op":"replace","path":"/superPanel/longPressThresholdMs","value":300}
+                  {"op":"replace","path":"/superPanel/longPressThresholdMs","value":300},
+                  {"op":"replace","path":"/superPanel/longPressEnabled","value":false},
+                  {"op":"replace","path":"/superPanel/rightDragEnabled","value":true},
+                  {"op":"replace","path":"/superPanel/rightDragThresholdPx","value":18},
+                  {"op":"replace","path":"/superPanel/middleClickEnabled","value":true}
                 ]
                 """), rev, null);
             rev = (string)third["revision"]!;
@@ -732,7 +736,12 @@ internal static class ConfigPatchSuite
             Check.Equal(2000d, normalized.Preferences.Height, "偏好高度按 Normalize 夹取");
             Check.Equal(0.85, normalized.Preferences.GlobalRatio, "偏好比例按 Normalize 夹取");
             Check.Equal("stash", normalized.Preferences.LastPage, "lastPage 归一");
-            Check.Equal(300, ConfigBundle.ReadPanelStrict(anchor).SuperPanel.LongPressThresholdMs, "superPanel 阈值写入");
+            SuperPanelConfig diskSuper = ConfigBundle.ReadPanelStrict(anchor).SuperPanel;
+            Check.Equal(300, diskSuper.LongPressThresholdMs, "superPanel 阈值写入");
+            Check.False(diskSuper.LongPressEnabled, "superPanel 长按右键开关写入");
+            Check.True(diskSuper.RightDragEnabled, "superPanel 按住右键移动开关写入");
+            Check.Equal(18, diskSuper.RightDragThresholdPx, "superPanel 移动阈值写入");
+            Check.True(diskSuper.MiddleClickEnabled, "superPanel 鼠标中键开关写入");
 
             Dictionary<string, object?> fourth = AiToolHandlers.ConfigPatch("panel", Ops("""
                 [{"op":"remove","path":"/panel/context/scenes/@root"}]
@@ -756,6 +765,7 @@ internal static class ConfigPatchSuite
             Check.Equal(rev, (string)AiToolHandlers.ConfigGet("panel", null)["revision"]!, "回读 revision 一致");
             PanelFile disk = ConfigBundle.ReadPanelStrict(anchor);
             Check.Equal(300, disk.SuperPanel.LongPressThresholdMs, "磁盘 panel.json 保存 SuperPanel");
+            Check.Equal(18, disk.SuperPanel.RightDragThresholdPx, "磁盘 panel.json 保存移动阈值");
             Check.Equal("新场景", disk.Panel!.Global.Scenes.Single(s => s.Id == newSceneId).Name, "磁盘 panel.json 保存场景");
         });
     }
@@ -824,6 +834,10 @@ internal static class ConfigPatchSuite
                 "invalid_config", "match_invalid");
             Fails("""[{"op":"replace","path":"/superPanel/longPressThresholdMs","value":50}]""",
                 "invalid_config", "invalid_value");
+            Fails("""[{"op":"replace","path":"/superPanel/rightDragThresholdPx","value":3}]""",
+                "invalid_config", "invalid_value");
+            Fails("""[{"op":"replace","path":"/superPanel/rightDragThresholdPx","value":25}]""",
+                "invalid_config", "invalid_value");
             Fails("""[{"op":"replace","path":"/schemaVersion","value":99}]""", "invalid_config", "readonly_field");
             Fails("""[{"op":"add","path":"/panel/global/scenes/-","value":{"id":"bad","name":"x"}}]""",
                 "invalid_config", "client_id");
@@ -831,6 +845,15 @@ internal static class ConfigPatchSuite
                 "invalid_config", "invalid_value");
             Fails("""[{"op":"add","path":"/panel/global/scenes/@g1/groups/-","value":null}]""",
                 "invalid_config", "invalid_value");
+
+            Check.True(AiToolHandlers.ConfigPatch("panel", Ops("""
+                [{"op":"replace","path":"/superPanel/rightDragThresholdPx","value":4}]
+                """), null, null).ContainsKey("revision"), "rightDragThresholdPx 下限 4 可写");
+            Check.Equal(4, ConfigBundle.ReadPanelStrict(anchor).SuperPanel.RightDragThresholdPx, "写入 4 落盘");
+            Check.True(AiToolHandlers.ConfigPatch("panel", Ops("""
+                [{"op":"replace","path":"/superPanel/rightDragThresholdPx","value":24}]
+                """), null, null).ContainsKey("revision"), "rightDragThresholdPx 上限 24 可写");
+            Check.Equal(24, ConfigBundle.ReadPanelStrict(anchor).SuperPanel.RightDragThresholdPx, "写入 24 落盘");
         });
     }
 

@@ -71,7 +71,7 @@ internal static class DataHost
     /// <list type="bullet">
     /// <item><c>settings.json</c> → <see cref="AppState.ApplySettings(Config.SettingsFile)"/>
     /// （延时 / 录屏默认 / 导出场景 / 终端路径）。只读这一个域，别整份 <c>AppConfig.Load</c> 去扫动作目录。</item>
-    /// <item><c>panel.json</c> → 超级面板那两个开关（托盘「启用超级面板」就是这条路径）。
+    /// <item><c>panel.json</c> → 超级面板的鼠标弹出开关与阈值（托盘「启用鼠标弹出」就是这条路径）。
     /// 结构上**只有执行器写的那一份要重读**（录完键鼠回放放磁贴 / 删动作清磁贴，它改的是自己那份镜像）；
     /// 宿主自己的写入不重读——那份结构就是它刚改完的，重读反而会把正在拖的磁贴打回去。</item>
     /// </list>

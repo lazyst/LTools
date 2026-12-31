@@ -220,14 +220,8 @@ public partial class ShareWindow : Window
         if (!ConfirmDialog.Confirm(this, "移除此项？", message, okText: "移除", danger: item.Copied)) return;
 
         bool removed = _store.Remove(id);
-        if (removed)
-        {
-            ToastService.Show($"已将「{item.Name}」移出发送列表", "发送", 2200, ToastKind.success);
-        }
-        else
-        {
+        if (!removed)
             ToastService.Show("移除失败：条目已不存在", "发送", 2800, ToastKind.warning);
-        }
         _listSignature = "";
         Refresh();
     }
@@ -238,14 +232,8 @@ public partial class ShareWindow : Window
                 danger: true, okText: "删除")) return;
 
         bool removed = _store.RemoveInbox(name);
-        if (removed)
-        {
-            ToastService.Show($"已删除接收的「{name}」", "接收", 2400, ToastKind.success);
-        }
-        else
-        {
+        if (!removed)
             ToastService.Show("删除失败：文件可能被占用或已不存在", "接收", 3200, ToastKind.error);
-        }
         _listSignature = "";
         Refresh();
     }
@@ -260,12 +248,7 @@ public partial class ShareWindow : Window
 
         if (dialog.ShowDialog(this) != true) return;
         if (!ShareSaveAs.TryStart(path, dialog.FileName, out string error))
-        {
             ToastService.Show($"无法开始另存为：{error}", "另存为", 3200, ToastKind.error);
-            return;
-        }
-
-        ToastService.Show($"已开始另存为：{Path.GetFileName(dialog.FileName)}", "另存为", 2200, ToastKind.info);
     }
 
     /// <summary>测试可注入的「打开文件位置」启动器（参数为 explorer.exe 的 /select,"path"）。</summary>
@@ -336,13 +319,12 @@ public partial class ShareWindow : Window
 
     private void Reveal(string path) => RevealPathFromUi(path);
 
-    /// <summary>复制到剪贴板：成功 / 失败均给出轻提示。</summary>
+    /// <summary>复制到剪贴板：成功自明不弹，失败给出原因。</summary>
     private void Copy(string text, string label)
     {
         try
         {
             Clipboard.SetText(text);
-            ToastService.Show($"已复制{label}", "共享", 1800, ToastKind.success);
         }
         catch (Exception ex)
         {

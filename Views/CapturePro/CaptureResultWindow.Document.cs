@@ -58,7 +58,7 @@ public partial class CaptureResultWindow
 
         if (!NativeClipboard.SetHtmlAndText(html, text))
         {
-            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -84,7 +84,7 @@ public partial class CaptureResultWindow
         string path = DocumentExport.NormalizePath(dialog.FileName, DocumentExport.KindOf(dialog.FileName));
         if (!ExportDocument(path, out string error))
         {
-            ToastService.Show("导出失败：" + error, "识别结果", 0, ToastKind.error);
+            ToastService.Show("导出失败：" + error, "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 
@@ -154,7 +154,7 @@ public partial class CaptureResultWindow
         if (path == null)
         {
             ToastService.Show("打开失败：" + (DocumentError.Length > 0 ? DocumentError : "文档内容为空"),
-                "识别结果", 0, ToastKind.error);
+                "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 

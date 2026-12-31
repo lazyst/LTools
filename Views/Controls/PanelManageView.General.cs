@@ -28,9 +28,70 @@ public partial class PanelManageView : UserControl
         Settings.SetSuperPanelEnabled(EnabledBox.IsChecked == true);
     }
 
-    /// <summary>面板关掉时长按阈值没有意义，整行置灰（点不动，但仍能看到当前值）。</summary>
+    /// <summary>
+    /// 总开关关：三种鼠标弹出方式与两个阈值全置灰（仍显示当前值）。
+    /// 分方式关：只置灰它自己的阈值行。
+    /// </summary>
     private void ApplyEnabledState()
-        => ThresholdRow.IsEnabled = EnabledBox.IsChecked == true;
+    {
+        bool global = EnabledBox.IsChecked == true;
+        LongPressEnabledBox.IsEnabled = global;
+        RightDragEnabledBox.IsEnabled = global;
+        MiddleClickEnabledBox.IsEnabled = global;
+        ThresholdRow.IsEnabled = global && LongPressEnabledBox.IsChecked == true;
+        RightDragThresholdRow.IsEnabled = global && RightDragEnabledBox.IsChecked == true;
+    }
+
+    private void LongPressEnabledBox_Changed(object sender, RoutedEventArgs e)
+    {
+        ApplyEnabledState();
+        if (_loading) return;
+        bool on = LongPressEnabledBox.IsChecked == true;
+        AppState.SuperPanelLongPressEnabled = on;
+        try
+        {
+            PanelStore.Modify(ConfigStore.ConfigPath, p => p.SuperPanel.LongPressEnabled = on);
+            SetStatus(on ? "已开启长按右键弹出" : "已关闭长按右键弹出", ok: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("保存弹出方式失败：" + ex.Message, ok: false);
+        }
+    }
+
+    private void RightDragEnabledBox_Changed(object sender, RoutedEventArgs e)
+    {
+        ApplyEnabledState();
+        if (_loading) return;
+        bool on = RightDragEnabledBox.IsChecked == true;
+        AppState.SuperPanelRightDragEnabled = on;
+        try
+        {
+            PanelStore.Modify(ConfigStore.ConfigPath, p => p.SuperPanel.RightDragEnabled = on);
+            SetStatus(on ? "已开启按住右键移动弹出" : "已关闭按住右键移动弹出", ok: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("保存弹出方式失败：" + ex.Message, ok: false);
+        }
+    }
+
+    private void MiddleClickEnabledBox_Changed(object sender, RoutedEventArgs e)
+    {
+        ApplyEnabledState();
+        if (_loading) return;
+        bool on = MiddleClickEnabledBox.IsChecked == true;
+        AppState.SuperPanelMiddleClickEnabled = on;
+        try
+        {
+            PanelStore.Modify(ConfigStore.ConfigPath, p => p.SuperPanel.MiddleClickEnabled = on);
+            SetStatus(on ? "已开启鼠标中键弹出" : "已关闭鼠标中键弹出", ok: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("保存弹出方式失败：" + ex.Message, ok: false);
+        }
+    }
 
     private void ThresholdSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -53,6 +114,30 @@ public partial class PanelManageView : UserControl
         catch (Exception ex)
         {
             SetStatus("保存长按阈值失败：" + ex.Message, ok: false);
+        }
+    }
+
+    private void RightDragThresholdSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (RightDragThresholdText == null) return;   // XAML 设置 Minimum/Maximum 时控件还没建好
+        RightDragThresholdText.Text = $"{(int)RightDragThresholdSlider.Value} px";
+        if (_loading) return;
+        AppState.SuperPanelRightDragThresholdPx = (int)RightDragThresholdSlider.Value;
+        _rightDragThresholdTimer.Stop();
+        _rightDragThresholdTimer.Start();
+    }
+
+    private void SaveRightDragThreshold()
+    {
+        try
+        {
+            int v = (int)RightDragThresholdSlider.Value;
+            PanelStore.Modify(ConfigStore.ConfigPath, p => p.SuperPanel.RightDragThresholdPx = v);
+            SetStatus($"移动阈值已保存：{v} px", ok: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("保存移动阈值失败：" + ex.Message, ok: false);
         }
     }
 

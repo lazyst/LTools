@@ -61,6 +61,9 @@ internal static partial class Program
         Console.WriteLine($"    [win] 设置窗第一次打开：{total:F0} ms（构造 {ctor:F0} / 显示 {show:F0}）");
         Check(total < 900, $"设置窗冷开 < 900ms（{total:F0}）");
         PumpFor(settings, 120);
+        var settingsSearchBox = settings.FindName("SettingsSearchBox") as TextBox;
+        Check(settingsSearchBox != null && Math.Abs(settingsSearchBox.Padding.Right - 8) < 0.01,
+            $"设置搜索框不再额外预留 26px 右内边距（实际 {settingsSearchBox?.Padding.Right}）");
 
         // ---- 设置页：切页这一帧（惰性建页 + 同步回填），以及切回来的再入 ----
         foreach (string tag in new[]

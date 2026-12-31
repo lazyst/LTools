@@ -222,7 +222,7 @@ public partial class SuperPanelWindow
         if (outcome.Outcome == EditDialogOutcome.Deleted)
         {
             ToastService.Show($"已删除「{BindingRef.Describe(actionId)}」的全部 {outcome.Removed} 条热键绑定",
-                "热键", ToastService.LongMs);
+                "热键", ToastService.DefaultDurationMs);
             return;
         }
         if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;   // 取消 / 冲突里选了「取消」：一个字都不写
@@ -258,7 +258,7 @@ public partial class SuperPanelWindow
         if (outcome.Outcome == EditDialogOutcome.Deleted)
         {
             ToastService.Show($"已删除「{BindingRef.Describe(actionId)}」的全部 {outcome.Removed} 条自动触发规则",
-                "自动触发", ToastService.LongMs);
+                "自动触发", ToastService.DefaultDurationMs);
             return;
         }
         if (outcome.Outcome != EditDialogOutcome.Saved || outcome.Value == null) return;
@@ -278,7 +278,7 @@ public partial class SuperPanelWindow
 
         string tail = added.MasterEnabled ? "已立即生效" : "总开关关闭，暂不生效";
         ToastService.Show($"已为「{BindingRef.Describe(actionId)}」新建触发规则 · {tail}",
-            "自动触发", ToastService.LongMs);
+            "自动触发", ToastService.DefaultDurationMs);
     }
 
     /// <summary>改功能参数：面板让开（钉住时只隐藏，改完回来），改完写回槽位引用。</summary>

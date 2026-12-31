@@ -126,7 +126,7 @@
                     Content="清空回收站" MinWidth="96" Margin="8,0,0,0" Click="Empty_Click"
                     ToolTip="把回收站里的所有项永久删除（会先确认）"/>
             <TextBox x:Name="SearchBox" Grid.Column="3" Width="230" MinHeight="30"
-                     HorizontalAlignment="Right" Padding="8,3,26,3"
+                     HorizontalAlignment="Right" Padding="8,3"
                      ToolTip="按名字 / Id / 批次 / 种类筛选；空白分隔的多个词要同时命中"
                      controls:TextBoxPlaceholder.Text="搜索名字、Id 或批次…"
                      TextChanged="Search_TextChanged"/>

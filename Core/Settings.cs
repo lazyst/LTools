@@ -37,13 +37,13 @@ internal static class Settings
         Save(() => SettingsStore.Modify(s => s.EdgeWheelVolumeEdge = edge));
     }
 
-    /// <summary>启用 / 禁用超级面板。立即生效并落盘。</summary>
+    /// <summary>启用 / 禁用面板鼠标弹出方式。立即生效并落盘；CapsLock+T 与托盘打开不受影响。</summary>
     public static void SetSuperPanelEnabled(bool enabled)
     {
         AppState.IsSuperPanelEnabled = enabled;
-        AppLog.Info("Settings", $"超级面板 = {(enabled ? "启用" : "禁用")}");
+        AppLog.Info("Settings", $"鼠标弹出 = {(enabled ? "启用" : "禁用")}");
         Save(() => PanelStore.Modify(p => p.SuperPanel.Enabled = enabled));
-        TrayService.Notify(enabled ? "超级面板已启用" : "超级面板已禁用");
+        TrayService.Notify(enabled ? "鼠标弹出已启用" : "鼠标弹出已关闭");
     }
 
     /// <summary>切换超级面板开关（托盘菜单用）。</summary>

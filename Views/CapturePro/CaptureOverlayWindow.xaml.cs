@@ -604,7 +604,9 @@ public partial class CaptureOverlayWindow : Window
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.Render", ex);
-            TrayService.Notify("截图导出失败：" + ex.Message);
+            ToastService.Show("截图导出失败：" + ex.Message, "截图",
+                ToastService.LongMs, ToastKind.error, key: "capture:render",
+                onClick: LTools.Features.AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return;
         }
 
@@ -662,7 +664,9 @@ public partial class CaptureOverlayWindow : Window
                     look.WindowRect(_doc.Area, image.PixelWidth, image.PixelHeight), look);
                 if (!CaptureSave.CopyImage(image, ExportSettings.ScenarioCopy, ExportNames, capture, _doc.Area))
                 {
-                    TrayService.Notify("复制截图失败：剪贴板被占用");
+                    ToastService.Show("复制截图失败：剪贴板被占用", "截图",
+                        ToastService.LongMs, ToastKind.error, key: "capture:copy",
+                        onClick: LTools.Features.AutomationRunner.OpenLogsFolder, actionText: "查看日志");
                     return;
                 }
                 break;

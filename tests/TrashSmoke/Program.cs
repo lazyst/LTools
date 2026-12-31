@@ -109,6 +109,9 @@ internal static class Program
             Check(host.Content is LTools.Views.Controls.TrashView, "Host_Trash 里挂的是 TrashView");
 
             var view = (FrameworkElement)host.Content!;
+            var trashSearchBox = (TextBox)view.FindName("SearchBox")!;
+            Check(Math.Abs(trashSearchBox.Padding.Right - 8) < 0.01,
+                $"回收站搜索框不再额外预留 26px 右内边距（实际 {trashSearchBox.Padding.Right}）");
             var list = (ListBox)view.FindName("TrashList")!;
             var countText = (TextBlock)view.FindName("CountText")!;
             var emptyHint = (TextBlock)view.FindName("EmptyHint")!;

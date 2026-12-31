@@ -239,7 +239,7 @@ public partial class CaptureHistoryWindow
         }
 
         if (!CaptureSave.CopyImage(image, ""))
-            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", ToastService.LongMs, ToastKind.error);
     }
 
     private void CopyText(CaptureEntry entry)
@@ -252,7 +252,7 @@ public partial class CaptureHistoryWindow
         }
 
         if (!NativeClipboard.SetText(text))
-            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", ToastService.LongMs, ToastKind.error);
     }
 
     private void CopyPath(CaptureEntry entry)
@@ -265,7 +265,7 @@ public partial class CaptureHistoryWindow
         }
 
         if (!NativeClipboard.SetText(path))
-            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", ToastService.LongMs, ToastKind.error);
     }
 
     private void Reveal(CaptureEntry entry)
@@ -286,7 +286,7 @@ public partial class CaptureHistoryWindow
         }
         catch (Exception ex)
         {
-            ToastService.Show("打开资源管理器失败：" + ex.Message, "采集历史", 0, ToastKind.error);
+            ToastService.Show("打开资源管理器失败：" + ex.Message, "采集历史", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -305,7 +305,7 @@ public partial class CaptureHistoryWindow
         }
         catch (Exception ex)
         {
-            ToastService.Show("打不开录制文件：" + ex.Message, "采集历史", 0, ToastKind.error);
+            ToastService.Show("打不开录制文件：" + ex.Message, "采集历史", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -426,7 +426,7 @@ public partial class CaptureHistoryWindow
         }
         catch (Exception ex)
         {
-            ToastService.Show("打开目录失败：" + ex.Message, "采集历史", 0, ToastKind.error);
+            ToastService.Show("打开目录失败：" + ex.Message, "采集历史", ToastService.LongMs, ToastKind.error);
         }
     }
 

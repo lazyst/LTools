@@ -803,7 +803,7 @@ public partial class RecordTrimWindow : Window
         {
             string final = RecordTrimSession.Remember(_entry, path, ExportRange()) ?? path;
             if (!RecordTrimSession.CopyToClipboard(final))
-                Toast("复制到剪贴板失败（可以改用「另存为…」）", "复制失败");
+                Toast("复制到剪贴板失败（可以改用「另存为…」）", "复制失败", ToastKind.error);
         });
     }
 
@@ -842,7 +842,7 @@ public partial class RecordTrimWindow : Window
             Toast(saved == null
                     ? "登记失败（写不进 captures/records）"
                     : "已存进采集历史（" + RecordPlan.FormatClock(_timeline.OutputMs(_speed)) + "）",
-                "裁剪完成");
+                "裁剪完成", saved == null ? ToastKind.error : ToastKind.success);
         });
     }
 
@@ -896,7 +896,6 @@ public partial class RecordTrimWindow : Window
                 {
                     ShowStatus("导出失败：" + error);
                     AppLog.Warn("CapturePro.Trim", "导出失败：" + error);
-                    Toast("导出失败：" + error, "裁剪失败");
                     try { if (File.Exists(output)) File.Delete(output); } catch { /* 删不掉就算了 */ }
                     return;
                 }
@@ -940,24 +939,9 @@ public partial class RecordTrimWindow : Window
         }
     }
 
-    private static void Toast(string message, string title, string? path = null)
-    {
-        ToastService.Show(message, title, 3200, ToastKind.success,
-            onClick: path == null ? null : () => OpenFolder(Path.GetDirectoryName(path)!),
-            actionText: path == null ? null : "打开文件夹");
-    }
+    private static void Toast(string message, string title, ToastKind kind) =>
+        ToastService.Show(message, title, 3200, kind);
 
-    private static void OpenFolder(string directory)
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe",
-                $"\"{directory}\"") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("CapturePro.Trim", "打开目录失败：" + ex.Message);
-        }
-    }
+
 
 }

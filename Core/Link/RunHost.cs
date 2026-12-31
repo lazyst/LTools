@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
 
@@ -81,7 +82,7 @@ internal static class RunHost
                 result => Finish(token, result),
                 req.ResourceRoot, ParseSource(req.Source),
                 slow => SendSlow(token, slow), allowReturn: req.AllowReturn,
-                stepPositions: req.StepPositions);
+                stepPositions: req.StepPositions, noticeOverride: RunNoticeMode.always);
         }
         catch (Exception ex)
         {

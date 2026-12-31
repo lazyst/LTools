@@ -58,16 +58,12 @@ public partial class ShareWindow : Window
 
         if (TryGetDroppedImage(e.Data, out BitmapSource? image) && image != null)
         {
-            if (TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png")))
-                ToastService.Show("已加入发送列表：拖放图片", "共享", 2200, ToastKind.success);
+            TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png"));
             return;
         }
 
         if (e.Data.GetData(DataFormats.UnicodeText) is string text && text.Trim().Length > 0)
-        {
             InsertIntoCompose(text);
-            ToastService.Show("已将拖放的文本填入输入框，按回车发送", "共享", 2200, ToastKind.info);
-        }
     }
 
     /// <summary>从拖放数据里取图片（PNG 流优先，其次位图）。</summary>
@@ -149,7 +145,6 @@ public partial class ShareWindow : Window
         if (Native.NativeClipboard.TryGetText(out string text) && text.Trim().Length > 0)
         {
             InsertIntoCompose(text);
-            ToastService.Show("已将剪贴板文本填入输入框，按回车发送", "共享", 2200, ToastKind.info);
             e.Handled = true;
         }
     }

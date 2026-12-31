@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
+using LTools.Features;
 using LTools.Native;
 using LTools.Views;
 
@@ -72,6 +73,37 @@ internal static class ToastService
     /// <summary>按 key 去重：同一个 key 只留一条，内容就地换成最新的。</summary>
     private static readonly Dictionary<string, ToastWindow> ByKey = new(StringComparer.Ordinal);
 
+    /// <summary>每张卡片最近一次的标题 / 正文 / 语气 / 时间（无 key 提示的短窗口同文去重用）。</summary>
+    private sealed class ToastMeta
+    {
+        public string? Key;
+        public string Title = "";
+        public string Text = "";
+        public ToastKind Kind;
+        public long LastShownTick;
+    }
+
+    private static readonly Dictionary<ToastWindow, ToastMeta> Meta = new();
+
+    /// <summary>「默认提示位置」的短缓存（和该卡片一样随时可读，不在每步循环里读盘）。</summary>
+    private static ToastPosition _defaultPosition = ToastPosition.bottomRight;
+    private static long _defaultPositionAt;
+
+    private const int DefaultPositionCacheMs = 10_000;
+
+    /// <summary>配置里的默认提示位置；读不到时回退右下角。</summary>
+    internal static ToastPosition ResolveDefaultPosition()
+    {
+        long now = Environment.TickCount64;
+        if (_defaultPositionAt != 0 && now - _defaultPositionAt < DefaultPositionCacheMs)
+            return _defaultPosition;
+
+        try { _defaultPosition = ConfigStore.LoadConfig().ToastPosition; }
+        catch { _defaultPosition = ToastPosition.bottomRight; }
+        _defaultPositionAt = now;
+        return _defaultPosition;
+    }
+
     /// <summary>
     /// 截图 / 抓帧期间提示被临时收起的层数。可嵌套（截图覆盖层、取图流程各自都会调一次），
     /// 只有最外层真正收起、最外层释放时恢复。
@@ -110,9 +142,26 @@ internal static class ToastService
     /// <param name="key">去重键：同一个键的提示就地更新并累计次数。</param>
     /// <param name="onClick">底部主操作按钮执行什么（例如打开运行记录）。<b>正文点击不会执行它</b>。</param>
     /// <param name="actionText">主操作按钮上的文字（「查看日志」「打开键鼠回放设置」…）；为空用「查看详情」。</param>
+    /// <param name="position">
+    /// 显式位置覆盖；默认值（右下）表示跟随设置里的「默认提示位置」（<see cref="ResolveDefaultPosition"/>）。
+    /// 动作里的「提示弹窗」要固定右下时走 <see cref="ShowExplicit"/>。
+    /// </param>
     public static void Show(string text, string? title, int durationMs, ToastKind kind,
         string? key = null, Action? onClick = null, string? actionText = null,
-        ToastPosition position = ToastPosition.bottomRight)
+        ToastPosition position = ToastPosition.bottomRight) =>
+        ShowInternal(text, title, durationMs, kind, key, onClick, actionText,
+            position == ToastPosition.bottomRight ? ResolveDefaultPosition() : position,
+            dedupeSameText: true);
+
+    /// <summary>
+    /// 强制使用给定位置，并跳过「无 key 同文去重」（动作单元的 <c>ui.toast</c> 用：用户显式发的提示原样透传）。
+    /// </summary>
+    internal static void ShowExplicit(string text, string? title, int durationMs, ToastKind kind,
+        ToastPosition position, string? key = null, Action? onClick = null, string? actionText = null) =>
+        ShowInternal(text, title, durationMs, kind, key, onClick, actionText, position, dedupeSameText: false);
+
+    private static void ShowInternal(string text, string? title, int durationMs, ToastKind kind,
+        string? key, Action? onClick, string? actionText, ToastPosition position, bool dedupeSameText)
     {
         if (string.IsNullOrEmpty(text)) return;
 
@@ -124,10 +173,11 @@ internal static class ToastService
             if (!app.Dispatcher.CheckAccess())
             {
                 app.Dispatcher.BeginInvoke(
-                    () => SafeShowCore(text, title, durationMs, kind, key, onClick, actionText, position));
+                    () => SafeShowCore(text, title, durationMs, kind, key, onClick, actionText, position,
+                        dedupeSameText));
                 return;
             }
-            SafeShowCore(text, title, durationMs, kind, key, onClick, actionText, position);
+            SafeShowCore(text, title, durationMs, kind, key, onClick, actionText, position, dedupeSameText);
         }
         catch (Exception ex)
         {
@@ -249,23 +299,51 @@ internal static class ToastService
     }
 
     private static void SafeShowCore(string text, string? title, int durationMs, ToastKind kind,
-        string? key, Action? onClick, string? actionText, ToastPosition position)
+        string? key, Action? onClick, string? actionText, ToastPosition position, bool dedupeSameText)
     {
-        try { ShowCore(text, title, durationMs, kind, key, onClick, actionText, position); }
+        try { ShowCore(text, title, durationMs, kind, key, onClick, actionText, position, dedupeSameText); }
         catch (Exception ex) { AppLog.Warn("Toast", $"提示弹窗显示失败：{ex.Message}"); }
     }
 
     private static void ShowCore(string text, string? title, int durationMs, ToastKind kind,
-        string? key, Action? onClick, string? actionText, ToastPosition position)
+        string? key, Action? onClick, string? actionText, ToastPosition position, bool dedupeSameText)
     {
+        long now = Environment.TickCount64;
+        string normalizedTitle = title ?? "";
+
         // 同一个 key：就地更新内容 + 次数，不新开一条（循环里的提示不会刷满屏幕）。
         if (!string.IsNullOrEmpty(key) && ByKey.TryGetValue(key, out var existing) && Visible.Contains(existing))
         {
             existing.SetContent(title, text, kind, onClick, actionText);
             existing.Bump();
             existing.StartCountdown(durationMs);
+            if (Meta.TryGetValue(existing, out var existingMeta))
+            {
+                existingMeta.Title = normalizedTitle;
+                existingMeta.Text = text;
+                existingMeta.Kind = kind;
+                existingMeta.LastShownTick = now;
+            }
             Reflow();
             return;
+        }
+
+        // 无 key 的系统提示：同一标题 + 正文 + 语气在 1 秒内重复，就地累加、重置倒计时，不叠新卡。
+        if (dedupeSameText && string.IsNullOrEmpty(key))
+        {
+            for (int i = Visible.Count - 1; i >= 0; i--)
+            {
+                ToastWindow candidate = Visible[i];
+                if (!Meta.TryGetValue(candidate, out ToastMeta? meta)) continue;
+                if (!ToastDedupe.ShouldMerge(meta.Key, meta.Title, meta.Text, meta.Kind, meta.LastShownTick,
+                        null, normalizedTitle, text, kind, now))
+                    continue;
+                candidate.Bump();
+                candidate.StartCountdown(durationMs);
+                meta.LastShownTick = now;
+                Reflow();
+                return;
+            }
         }
 
         // 先把最旧的移出列表再让它淡出：Dismiss 是异步的，等它关闭会导致这里空转。
@@ -284,6 +362,7 @@ internal static class ToastService
         toast.Closed += (_, _) =>
         {
             Visible.Remove(toast);
+            Meta.Remove(toast);
             if (!string.IsNullOrEmpty(key)
                 && ByKey.TryGetValue(key, out var mapped)
                 && ReferenceEquals(mapped, toast))
@@ -292,6 +371,14 @@ internal static class ToastService
         };
 
         Visible.Add(toast);
+        Meta[toast] = new ToastMeta
+        {
+            Key = key,
+            Title = normalizedTitle,
+            Text = text,
+            Kind = kind,
+            LastShownTick = now,
+        };
         if (!string.IsNullOrEmpty(key)) ByKey[key] = toast;
 
         toast.Show();
@@ -443,5 +530,26 @@ internal static class ToastService
                 }
             }
         }
+    }
+}
+
+/// <summary>
+/// 无 key 提示的短窗口同文去重判定（纯函数，<c>--selftest</c> 直接断言边界）。
+/// 带 key 的提示只按 key 就地替换，不参与同文合并；<c>ui.toast</c> 显式提示也不参与。
+/// </summary>
+internal static class ToastDedupe
+{
+    /// <summary>同一标题 + 正文 + 语气在该窗口内重复，视为同一次事件的重发。</summary>
+    public const int SameTextWindowMs = 1000;
+
+    public static bool ShouldMerge(string? keyA, string? titleA, string textA, ToastKind kindA, long atA,
+        string? keyB, string? titleB, string textB, ToastKind kindB, long atB)
+    {
+        if (!string.IsNullOrEmpty(keyA) || !string.IsNullOrEmpty(keyB)) return false;
+        long delta = atB - atA;
+        return delta >= 0 && delta <= SameTextWindowMs
+               && kindA == kindB
+               && string.Equals(titleA ?? "", titleB ?? "", StringComparison.Ordinal)
+               && string.Equals(textA, textB, StringComparison.Ordinal);
     }
 }

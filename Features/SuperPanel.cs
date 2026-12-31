@@ -16,7 +16,7 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 唤起时先记录光标坐标与**目标窗口**（键盘唤起 = 前台窗口；长按右键 = 光标下的顶层窗口），
+/// 唤起时先记录光标坐标与**目标窗口**（键盘唤起 = 前台窗口；鼠标弹出 = 光标下的顶层窗口），
 /// 再创建面板窗口——窗口一显示，前台就变成 LTools 自己，上下文场景必须在创建之前解析。
 /// 目标命中「禁止弹出」列表时直接放弃。
 /// </para>
@@ -66,7 +66,7 @@ internal static class SuperPanel
 
     /// <summary>
     /// 启动后在 UI 线程空闲时预热一份面板窗口并**留着待命**：BAML / 模板 / 字体 / 图标 / 磁贴布局 /
-    /// 首次 <c>Show()</c> 的渲染路径全部提前走一遍，第一次长按右键唤起时直接接上这扇窗，
+    /// 首次 <c>Show()</c> 的渲染路径全部提前走一遍，第一次鼠标弹出唤起时直接接上这扇窗，
     /// 不再把冷启动的几百毫秒算在 150ms 延时之外。
     /// </summary>
     /// <remarks>
@@ -100,7 +100,7 @@ internal static class SuperPanel
             long started = Environment.TickCount64;
             try
             {
-                // 按「此刻的前台」预解析上下文：用户通常就是在同一个程序上长按右键，
+                // 按「此刻的前台」预解析上下文：用户通常就是在同一个程序上鼠标弹出面板，
                 // 这样预热出来的磁贴/提示条跟真正唤起时一致，够用就直接复用（不必重建）。
                 ForegroundApp? front = null;
                 try { front = ForegroundApp.FromHandle(Win32.GetForegroundWindow()); } catch { /* 取不到按通用内容预热 */ }
@@ -327,7 +327,7 @@ internal static class SuperPanel
     /// 在光标处显示面板。
     /// </summary>
     /// <param name="contextHwnd">
-    /// 上下文窗口句柄。长按右键唤起时传**光标下的顶层窗口**：右键不会激活后台窗口，
+    /// 上下文窗口句柄。鼠标弹出唤起时传**光标下的顶层窗口**：鼠标弹出不会激活后台窗口，
     /// 此刻前台可能还停在别的程序上。照 Quicker：先把这个窗口激活（面板关掉后焦点回到它），
     /// 上下文也按它解析。传 <see cref="IntPtr.Zero"/> 时用当前前台窗口（键盘唤起 / CapsLock+T）。
     /// </param>

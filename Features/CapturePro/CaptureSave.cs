@@ -97,7 +97,9 @@ internal static class CaptureSave
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.SaveSystem", ex);
-            TrayService.Notify("保存失败：" + ex.Message);
+            ToastService.Show("保存失败：" + ex.Message, "截图保存",
+                ToastService.LongMs, ToastKind.error, key: "capture:save",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
 
@@ -231,7 +233,9 @@ internal static class CaptureSave
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.QuickSave", ex);
-            TrayService.Notify("快速保存失败：" + ex.Message);
+            ToastService.Show("快速保存失败：" + ex.Message, "快速保存",
+                ToastService.LongMs, ToastKind.error, key: "capture:quicksave",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
     }
@@ -378,7 +382,9 @@ internal static class CaptureSave
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.SaveMany", ex);
-            TrayService.Notify("批量另存失败：" + ex.Message);
+            ToastService.Show("批量另存失败：" + ex.Message, "批量另存",
+                ToastService.LongMs, ToastKind.error, key: "capture:save-many",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
     }
@@ -470,7 +476,9 @@ internal static class CaptureSave
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.Print", ex);
-            TrayService.Notify("打印失败：" + ex.Message);
+            ToastService.Show("打印失败：" + ex.Message, "打印",
+                ToastService.LongMs, ToastKind.error, key: "capture:print",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
     }
@@ -480,7 +488,8 @@ internal static class CaptureSave
     {
         if (!File.Exists(source))
         {
-            TrayService.Notify("录制文件不在了：" + source);
+            ToastService.Show("录制文件不在了：" + source, "录屏", 4000, ToastKind.warning,
+                key: "capture:record-missing");
             return false;
         }
 
@@ -507,7 +516,9 @@ internal static class CaptureSave
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.SaveFile", ex);
-            TrayService.Notify("保存录屏失败：" + ex.Message);
+            ToastService.Show("保存录屏失败：" + ex.Message, "录屏",
+                ToastService.LongMs, ToastKind.error, key: "capture:save-record",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return false;
         }
     }

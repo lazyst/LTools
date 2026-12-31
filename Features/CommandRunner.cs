@@ -127,7 +127,6 @@ internal static class CommandRunner
         if (!r.Ok)
         {
             if (r.Error == null) return new CommandOutcome { Captured = false }; // 空命令仅开 shell 无 exe
-            TrayService.Notify(r.Error);
             throw new InvalidOperationException(r.Error);
         }
 

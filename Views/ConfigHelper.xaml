@@ -238,7 +238,7 @@
                     <Grid Grid.Row="0" Margin="8,8,8,4">
                         <TextBox x:Name="SettingsSearchBox" MinHeight="28"
                                  FontSize="{StaticResource FontSizeSecondary}"
-                                 Padding="8,3,26,3"
+                                 Padding="8,3"
                                  controls:TextBoxPlaceholder.Text="搜索设置"
                                  TextChanged="SettingsSearchBox_TextChanged"
                                  PreviewKeyDown="SettingsSearchBox_PreviewKeyDown"
@@ -606,7 +606,6 @@
                                                    Text="动作结束后" VerticalAlignment="Center"/>
                                         <ComboBox Grid.Column="1" x:Name="RunNoticeCombo" MinHeight="32"
                                                   SelectionChanged="RunNotice_Changed">
-                                            <ComboBoxItem Content="不提示（只看日志）"/>
                                             <ComboBoxItem Content="只在失败时（推荐）"/>
                                             <ComboBoxItem Content="成功也提示"/>
                                         </ComboBox>
@@ -638,7 +637,7 @@
                                                Text="关掉后录制、回放倒计时、动作运行与宏回放都不显示屏幕顶部提示；录制仍可在托盘菜单「停止录制键鼠回放」或按停止热键结束，运行仍可在托盘 →「运行中的动作」里查看和停止。"/>
                                     <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
                                                TextWrapping="Wrap"
-                                               Text="失败提示常驻（点一下关，下一次运行自动替换），标题带「第 3 行 › 否则 › 第 1 行」这样的位置；按停止也会给一条。成功提示 2.5 秒后自动消失。「提示弹窗」步骤里位置选「跟随设置」时用这里的落点。"/>
+                                               Text="「动作结束后」只管成功收尾：失败与预算超限自动停止始终提示，停留 15 秒后自动消失（不会常驻），标题带「第 3 行 › 否则 › 第 1 行」这样的位置，可点「查看日志」打开失败报告；成功提示 2.5 秒后自动消失。按停止热键只给一条聚合提示，面板磁贴右键、运行列表与编辑器的停止不另弹。这里的默认位置对所有提示卡片生效；「提示弹窗」步骤选「跟随设置」时也用它。"/>
                                 </StackPanel>
                             </Border>
 

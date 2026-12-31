@@ -19,7 +19,7 @@ internal static class PanelBlockedSuite
     {
         cases.Add(new("panelBlocked", "点选窗口：解析 exe 文件名、去重、忽略本产品窗口、无进程信息不写", PickRules));
         cases.Add(new("panelBlocked", "名单匹配：trim / 空项 / exe 名或完整路径 / 大小写 / 不可变快照", MatchRules));
-        cases.Add(new("panelBlocked", "右键判定：名单内放行、名单外起手势、own overlay 与解析失败回退前台、空名单零解析", RightClickRules));
+        cases.Add(new("panelBlocked", "鼠标弹出判定：名单内放行、名单外起手势、own overlay 与解析失败回退前台、空名单零解析", RightClickRules));
     }
 
     private static void PickRules()
@@ -122,7 +122,7 @@ internal static class PanelBlockedSuite
         var byPath = new HookMirror.BlockedSnapshot(new[] { @"C:\Games\Game.exe" });
 
         int resolves = 0;
-        bool pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, h =>
+        bool pass = BlockedGesture.ShouldPassMouseGesture(byName, cursor, fg, _ => false, h =>
         {
             resolves++;
             return h == cursor ? game : other;
@@ -131,15 +131,15 @@ internal static class PanelBlockedSuite
         Check.Equal(1, resolves, "直接命中光标下窗口，只解析一次");
 
         BlockedTarget? ResolveOther(IntPtr h) => h == cursor ? other : other;
-        Check.False(BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, ResolveOther),
+        Check.False(BlockedGesture.ShouldPassMouseGesture(byName, cursor, fg, _ => false, ResolveOther),
             "名单外窗口：返回起手势");
-        Check.False(BlockedGesture.ShouldPassRightClick(byPath, cursor, fg, _ => false, ResolveOther),
+        Check.False(BlockedGesture.ShouldPassMouseGesture(byPath, cursor, fg, _ => false, ResolveOther),
             "完整路径条目对不上别的程序：返回起手势");
-        Check.True(BlockedGesture.ShouldPassRightClick(byPath, cursor, fg, _ => false, h => game),
+        Check.True(BlockedGesture.ShouldPassMouseGesture(byPath, cursor, fg, _ => false, h => game),
             "完整路径条目命中同一路径：返回放行");
 
         var seen = new List<IntPtr>();
-        pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, h => h == cursor, h =>
+        pass = BlockedGesture.ShouldPassMouseGesture(byName, cursor, fg, h => h == cursor, h =>
         {
             seen.Add(h);
             return h == fg ? game : other;
@@ -148,7 +148,7 @@ internal static class PanelBlockedSuite
         Check.True(seen.Count == 1 && seen[0] == fg, "own overlay 时只解析前台窗口");
 
         seen.Clear();
-        pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, h =>
+        pass = BlockedGesture.ShouldPassMouseGesture(byName, cursor, fg, _ => false, h =>
         {
             seen.Add(h);
             return h == cursor ? null : game;
@@ -157,7 +157,7 @@ internal static class PanelBlockedSuite
         Check.True(seen.Count == 2 && seen[0] == cursor && seen[1] == fg, "解析失败后按 光标目标 → 前台 顺序回退");
 
         seen.Clear();
-        pass = BlockedGesture.ShouldPassRightClick(byName, IntPtr.Zero, fg, _ => false, h =>
+        pass = BlockedGesture.ShouldPassMouseGesture(byName, IntPtr.Zero, fg, _ => false, h =>
         {
             seen.Add(h);
             return h == fg ? game : other;
@@ -166,7 +166,7 @@ internal static class PanelBlockedSuite
         Check.True(seen.Count == 1 && seen[0] == fg, "句柄为空时不解析空句柄");
 
         resolves = 0;
-        pass = BlockedGesture.ShouldPassRightClick(HookMirror.BlockedSnapshot.Empty, cursor, fg,
+        pass = BlockedGesture.ShouldPassMouseGesture(HookMirror.BlockedSnapshot.Empty, cursor, fg,
             _ => { resolves++; return true; }, _ => { resolves++; return game; });
         Check.False(pass, "名单为空：不拦（起手势）");
         Check.Equal(0, resolves, "名单为空：不调用任何 overlay / 目标解析（零开销）");
@@ -179,7 +179,7 @@ internal static class PanelBlockedSuite
         BlockedTarget? nameOnly = BlockedGesture.ResolveTarget(cursor, _ => 77, _ => "", _ => "game");
         Check.Equal("", nameOnly?.ExePath, "取不到路径时路径为空");
         Check.Equal("game.exe", nameOnly?.ExeName, "取不到路径时退回进程名 + .exe");
-        Check.True(BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false,
+        Check.True(BlockedGesture.ShouldPassMouseGesture(byName, cursor, fg, _ => false,
             h => h == cursor ? nameOnly : null), "进程名兜底解析结果也能命中名单");
 
         BlockedTarget? alreadyExe = BlockedGesture.ResolveTarget(cursor, _ => 77, _ => throw new InvalidOperationException("boom"), _ => "game.exe");

@@ -77,7 +77,9 @@ internal static class ResourceDir
         catch (Exception ex)
         {
             CrashLog.Write("ResourceDirOpen", ex);
-            TrayService.Notify("无法打开资源目录");
+            ToastService.Show("无法打开资源目录：" + ex.Message, "资源目录",
+                ToastService.LongMs, ToastKind.error, key: "resource:open",
+                onClick: LTools.Features.AutomationRunner.OpenLogsFolder, actionText: "查看日志");
         }
     }
 }

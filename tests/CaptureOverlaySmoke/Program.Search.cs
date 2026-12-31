@@ -93,6 +93,34 @@ internal static partial class Program
             Check(labels.Any(l => l.Contains("Python 解释器")), "通用页的「Python 解释器」进了设置搜索");
             Check(!labels.Any(l => l == "工具开关"),
                 "页内锚点条不进搜索索引（六段标题不该变成六条设置）");
+            Check(labels.Any(l => l.Contains("鼠标弹出")), "面板管理 → 常规的「启用超级面板（鼠标弹出）」进了索引");
+            Check(labels.Contains("长按右键") && labels.Contains("按住右键移动") && labels.Contains("鼠标中键"),
+                "面板管理 → 常规的新弹出方式复选框进了索引");
+            Check(labels.Contains("中键关闭悬浮项"), "悬浮动作的「中键关闭悬浮项」仍在索引里");
+
+            Query("右键移动");
+            var dragLabels = results.Items.Cast<object>().Select(LabelOf).ToList();
+            Check(dragLabels.Contains("按住右键移动"), "搜「右键移动」能命中「按住右键移动」：" +
+                string.Join(" / ", dragLabels.Take(4)));
+            Query("鼠标中键");
+            var middleLabels = results.Items.Cast<object>().Select(LabelOf).ToList();
+            Check(middleLabels.Contains("鼠标中键"), "搜「鼠标中键」能命中「鼠标中键」：" +
+                string.Join(" / ", middleLabels.Take(4)));
+            Query("按住右键移动");
+            Check(results.Items.Count > 0, "能搜到「按住右键移动」");
+            activate.Invoke(settings, new[] { results.Items[0]! });
+            Pump(settings);
+            Pump(settings);
+            Check((string)type.GetField("_currentNav", Inst)!.GetValue(settings)! == "superpanel-general",
+                "搜弹出方式并跳转：落到面板管理 → 常规");
+            Check(settings.FindName("Host_SuperPanel") is ContentControl hostSuper
+                  && hostSuper.Visibility == Visibility.Visible
+                  && hostSuper.Content is FrameworkElement panelView
+                  && panelView.FindName("PageGeneral") is ScrollViewer pageGeneral
+                  && pageGeneral.Visibility == Visibility.Visible,
+                "跳转后面板管理常规页可见");
+            Check(highlight.Children.Count > 0, $"跳转后目标控件被高亮（高亮元素 {highlight.Children.Count}）");
+            Query("   ");
 
             // ============ ② 输入 → 浮层结果 ============
             Query("停止");

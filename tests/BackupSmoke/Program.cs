@@ -609,7 +609,14 @@ internal static class Program
         panel.Context.Common.Add(new PanelGroupDto { Id = "01e9q2r4s6t8v0w2x4y6z8b3d5", Name = "通用", Actions = { actionIds[0] } });
         WriteConfig(root, "panel.json", new PanelFile
         {
-            SuperPanel = new SuperPanelConfig { LongPressThresholdMs = 180 },
+            SuperPanel = new SuperPanelConfig
+            {
+                LongPressThresholdMs = 180,
+                LongPressEnabled = false,
+                RightDragEnabled = true,
+                RightDragThresholdPx = 18,
+                MiddleClickEnabled = true,
+            },
             Panel = panel,
         });
         WriteConfig(root, "actiongroups.json", new ActionGroupFile

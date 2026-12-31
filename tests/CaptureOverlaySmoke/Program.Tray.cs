@@ -55,7 +55,7 @@ internal static partial class Program
             "打开速记", "打开超级面板", "打开设置", "辅助工具", "局域网共享",
             "截图", "—",
             "录制键鼠回放", "录制操作指南", "键鼠回放", "—",
-            "切换 CapsLock 修饰键", "启用超级面板", "暂停自动触发（紧急禁用）", "—",
+            "切换 CapsLock 修饰键", "启用鼠标弹出", "暂停自动触发（紧急禁用）", "—",
             "关闭所有悬浮项", "—", "退出 LTools",
         };
         Check(stable.SequenceEqual(expectedTop), "托盘顶层条目 / 顺序：" + string.Join(" | ", stable));

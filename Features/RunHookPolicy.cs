@@ -30,7 +30,7 @@ internal static class RunHookPolicy
     /// <summary>运行中轻按 CapsLock 要不要补 Esc（不补——那一下会打进目标程序）。</summary>
     public static bool CapsLockTapSendsEsc(int runningCount) => runningCount <= 0;
 
-    /// <summary>鼠标手势（裸右键长按开面板 / 边缘滚轮音量）要不要让路。</summary>
+    /// <summary>鼠标手势（面板鼠标弹出 / 边缘滚轮音量）要不要让路。</summary>
     public static bool MouseGesturesEnabled(ActionRunConfig run, int runningCount) =>
         runningCount <= 0 || run.Mode != ActionRunMode.exclusive;
 

@@ -245,21 +245,16 @@ public partial class ShareWindow : Window
         if (task == null) return;
         if (task.State == ShareTransferState.Interrupted)
         {
-            if (ShareTransfers.Default.CleanupInterruptedReceive(id))
-                ToastService.Show($"正在清理已传分片「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
+            ShareTransfers.Default.CleanupInterruptedReceive(id);
             return;
         }
         if (task.State == ShareTransferState.Residual)
         {
-            if (ShareTransfers.Default.RetryResidualCleanup(id))
-                ToastService.Show($"正在删除残留文件「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
+            ShareTransfers.Default.RetryResidualCleanup(id);
             return;
         }
         if (task.State != ShareTransferState.Active) return;
-        if (ShareTransfers.Default.Cancel(id))
-        {
-            ToastService.Show($"正在取消「{task.Name}」…", "传输", 1800, ToastKind.info, key: "share:tx:" + id);
-        }
+        ShareTransfers.Default.Cancel(id);
     }
 
     private void OnTransferFinished(ShareTransferSnapshot task)

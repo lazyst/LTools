@@ -43,33 +43,19 @@ public sealed class ToastUnit : IStepUnit
         int duration = (int)Math.Clamp(args.Number("durationMs"), 0, 600_000);
         string key = args.Text("key").Trim();
 
-        ToastService.Show(text, title.Length == 0 ? null : title, duration, ToastKind.info,
-            key.Length == 0 ? null : key, onClick: null, position: ResolvePosition(args.Text("position")));
+        ToastService.ShowExplicit(text, title.Length == 0 ? null : title, duration, ToastKind.info,
+            ResolvePosition(args.Text("position")), key.Length == 0 ? null : key);
     }
 
-    /// <summary>位置键 → 枚举；「跟随设置」读配置里的默认落点（带 10 秒缓存，循环里不会反复读盘）。</summary>
+    /// <summary>位置键 → 枚举；「跟随设置」交给 <c>ToastService</c> 的默认位置，不在这里二次读配置。</summary>
     private static ToastPosition ResolvePosition(string key)
     {
         key = (key ?? "").Trim();
         if (key.Length == 0 || key.Equals("default", StringComparison.OrdinalIgnoreCase))
-            key = DefaultPositionKey();
+            return ToastService.ResolveDefaultPosition();
 
         return Enum.TryParse<ToastPosition>(key, ignoreCase: true, out var position)
             ? position
             : ToastPosition.bottomRight;
-    }
-
-    private static (DateTime At, string Key) _defaultCache;
-
-    private static string DefaultPositionKey()
-    {
-        if (DateTime.UtcNow - _defaultCache.At < TimeSpan.FromSeconds(10)) return _defaultCache.Key;
-
-        string key = nameof(ToastPosition.bottomRight);
-        try { key = ConfigStore.LoadConfig().ToastPosition.ToString(); }
-        catch { /* 没有配置文件（例如冒烟测试）：用右下角 */ }
-
-        _defaultCache = (DateTime.UtcNow, key);
-        return key;
     }
 }

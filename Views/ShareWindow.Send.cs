@@ -79,7 +79,6 @@ public partial class ShareWindow : Window
 
         ComposeBox.Clear();
         ComposeBox.Focus();
-        ToastService.Show($"已加入发送列表：文本 {text.Length} 字", "共享", 2200, ToastKind.success);
     }
 
     private void PasteClipboard_Click(object sender, RoutedEventArgs e)
@@ -103,8 +102,7 @@ public partial class ShareWindow : Window
 
             if (Native.NativeClipboard.TryGetImage(out BitmapSource? image) && image != null)
             {
-                if (TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png")))
-                    ToastService.Show("已加入发送列表：剪贴板图片", "共享", 2200, ToastKind.success);
+                TryAdd(() => AddImage(image, $"图片 {ShareStore.Stamp()}.png"));
                 return true;
             }
 
@@ -112,8 +110,7 @@ public partial class ShareWindow : Window
 
             if (Native.NativeClipboard.TryGetText(out string text) && text.Trim().Length > 0)
             {
-                if (TryAdd(() => _store.AddText(text, $"文字 {ShareStore.Stamp()}.txt")))
-                    ToastService.Show($"已加入发送列表：剪贴板文本 {text.Trim().Length} 字", "共享", 2200, ToastKind.success);
+                TryAdd(() => _store.AddText(text, $"文字 {ShareStore.Stamp()}.txt"));
                 return true;
             }
         }

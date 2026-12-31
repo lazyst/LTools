@@ -15,7 +15,7 @@ namespace LTools.Features.CapturePro;
 /// <remarks>
 /// 与 <see cref="CaptureSession"/> 同一套三道闸（都在 <c>finally</c> 里成对还原）：
 /// ① <see cref="TransientMinimize"/>（不收起自己的窗口会被截进画面，也挡住框选）；
-/// ② <see cref="MouseHook.SetWindowPickerActive"/>（否则「裸右键长按 = 面板」会吞掉右键）；
+/// ② <see cref="MouseHook.SetWindowPickerActive"/>（否则面板鼠标弹出手势会吞掉右键）；
 /// ③ <see cref="HotkeyRegistry.Suspended"/>（单键绑定会吞掉框选里的按键，<c>Esc</c> 就没了）。
 /// 取景与覆盖层跟截图一样盖住**所有显示器的并集**，坐标仍是物理像素。
 /// </remarks>

@@ -28,6 +28,8 @@ public partial class PanelManageView : UserControl
         var fp = FloatingLibrary.Prefs;
         string signature = $"{PanelLibrary.Revision}|{_selectedKey}|{_rulesExpanded}|" +
                            $"{AppState.IsSuperPanelEnabled}|{AppState.SuperPanelThresholdMs}|" +
+                           $"{AppState.SuperPanelLongPressEnabled}|{AppState.SuperPanelRightDragEnabled}|" +
+                           $"{AppState.SuperPanelRightDragThresholdPx}|{AppState.SuperPanelMiddleClickEnabled}|" +
                            $"{prefs.ShowGroupTitles}|{prefs.CompactTiles}|" +
                            $"{fp.MiddleClickClose}|{fp.ShowTooltip}|{fp.SnapToEdges}";
         if (signature == _reloadSignature) return;
@@ -35,8 +37,14 @@ public partial class PanelManageView : UserControl
 
         _loading = true;
         EnabledBox.IsChecked = AppState.IsSuperPanelEnabled;
+        LongPressEnabledBox.IsChecked = AppState.SuperPanelLongPressEnabled;
         ThresholdSlider.Value = Math.Clamp(AppState.SuperPanelThresholdMs, 100, 800);
         ThresholdText.Text = $"{(int)ThresholdSlider.Value} ms";
+        RightDragEnabledBox.IsChecked = AppState.SuperPanelRightDragEnabled;
+        RightDragThresholdSlider.Value = Math.Clamp(AppState.SuperPanelRightDragThresholdPx,
+            PanelPopupGesture.MinDragThresholdPx, PanelPopupGesture.MaxDragThresholdPx);
+        RightDragThresholdText.Text = $"{(int)RightDragThresholdSlider.Value} px";
+        MiddleClickEnabledBox.IsChecked = AppState.SuperPanelMiddleClickEnabled;
         ApplyEnabledState();
         ShowGroupTitlesBox.IsChecked = prefs.ShowGroupTitles;
         CompactTilesBox.IsChecked = prefs.CompactTiles;

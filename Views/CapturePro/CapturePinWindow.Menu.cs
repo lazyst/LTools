@@ -663,6 +663,6 @@ public partial class CapturePinWindow
         var capture = new ClipboardCapture(PhysicalArea(), _appearance,
             _checkerboard || _appearance.HasShape);
         if (!CaptureSave.CopyImage(ComposeContent(), ExportSettings.ScenarioCopyPinned, default, capture))
-            ToastService.Show("复制贴图失败", "贴图", 0, ToastKind.error);
+            ToastService.Show("复制贴图失败", "贴图", ToastService.LongMs, ToastKind.error);
     }
 }

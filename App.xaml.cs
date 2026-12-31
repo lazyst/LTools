@@ -146,6 +146,8 @@ public partial class App : Application
         Views.Controls.SmoothScroll.Register();
         // 全局输入框编辑菜单：TextBox 默认右键菜单换成主题自绘（见 EditContextMenu）
         Views.Controls.EditContextMenu.Register();
+        // 全局输入框点击定位：点在 Padding / 模板内边距上仍按位置放光标（见 TextBoxCaret）
+        Views.Controls.TextBoxCaret.Register();
 
         // 窗口圆角：注册一次，之后所有非分层窗口由 DWM 画小圆角（Win10 上自动不生效）
         Views.WindowCorners.Attach();
@@ -221,7 +223,9 @@ public partial class App : Application
         {
             AppLog.Error("App",
                 $"配置文件读取失败，已备份为 .bad-* 并回退默认；本次不会覆盖原文件");
-            TrayService.Notify("配置文件读取失败：原文件已保留，本次使用默认配置（详见运行日志）");
+            ToastService.Show("原文件已保留，本次使用默认配置（详见运行日志）", "配置读取失败",
+                ToastService.LongMs, ToastKind.error, key: "config:load",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
         }
 
         AppState.ApplySettings(cfg);
@@ -303,13 +307,6 @@ public partial class App : Application
         // 升级后第一次启动要复制几十 MB，不能堵在钩子安装 / 启动关键路径之前；
         // 没装过浏览器桥只做一次检查，同版本不拷贝；失败只记日志，已有 manifest 不动。
         _ = Task.Run(BrowserInstaller.RefreshHostAtStartup);
-
-        // —— 启动提示：屏幕右下角的 toast（抽屉式从右侧滑入、点一下就关）。
-        //    Start() 返回时两个钩子已经装好，热键从这里起就能用；提示排在 UI 空闲时投递：
-        //    首个 WPF 窗口的首帧会初始化渲染栈（D3D 等，实测 400 ms 量级），放在装钩子之前
-        //    会把「热键可用」整整推后这一拍；而排在普通优先级又会挡住用户启动后立刻长按 CapsLock
-        //    唤出的面板 / 菜单。空闲优先级让这几件事互不遮挡：钩子先可用，提示最后出来。 ——
-        Ui.PostIdle(() => ToastService.Show("LTools 已启动", null, 2500, ToastKind.success));
 
         // 快捷键白 / 黑名单：跟踪前台窗口变化，进程解析放在后台线程（钩子回调里只做字符串比较）。
         ForegroundAppCache.Start();

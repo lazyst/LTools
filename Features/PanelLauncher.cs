@@ -19,7 +19,7 @@ namespace LTools.Features;
 /// </remarks>
 internal static class PanelLauncher
 {
-    /// <summary>在光标处显示面板（右键长按手势 / 其它显式入口）。</summary>
+    /// <summary>在光标处显示面板（鼠标弹出手势 / 其它显式入口）。</summary>
     public static void Show(IntPtr contextHwnd) => LinkWorker.RequestShow(contextHwnd);
 
     /// <summary>切换面板显示 / 关闭（CapsLock+T、托盘菜单）。</summary>

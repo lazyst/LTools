@@ -86,6 +86,9 @@ public partial class FloatWindow : Window
         // 模态窗口（动作编辑器 / 确认框）会把同进程其它窗口禁掉：悬浮按钮得自己救回来
         StayClickable.Attach(this);
         IsVisibleChanged += OnVisibilityChanged;
+        // 窗口移动 / 缩放 / 显隐：钩子镜像里的悬浮项矩形（中键弹出让路用）要跟着走。
+        LocationChanged += (_, _) => FloatingManager.PublishMirror();
+        SizeChanged += (_, _) => FloatingManager.PublishMirror();
     }
 
     /// <summary>这个窗口对应的悬浮项 Id。</summary>
@@ -437,6 +440,7 @@ public partial class FloatWindow : Window
     private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (!IsVisible) CloseMenu();
+        FloatingManager.PublishMirror();
     }
 
     /// <summary>不抢焦点、不进 Alt+Tab：点击悬浮按钮时焦点仍留在目标程序。</summary>

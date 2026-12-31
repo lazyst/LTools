@@ -133,16 +133,16 @@ internal static class AutomationRunner
     /// 编辑器「试运行」/ MCP / 子动作：跑一份内存里的动作（**不必先保存**），轨迹与结果回调给调用方。
     /// </summary>
     /// <returns>false = 已有动作在运行（试运行不排队，见 docs/runtime.md）。</returns>
-    /// <remarks>
-    /// 试运行是调试态，结束**一定**给提示（成功也弹，2.5 秒消失；失败常驻）——
-    /// 否则「改一步、跑一下」时只能盯着状态行，看不到真实运行时的样子。
-    /// </remarks>
+    /// <param name="noticeOverride">
+    /// 结果提示策略：用户主动试跑（编辑器 / 设置里的子动作试运行 / 面板试运行）传
+    /// <see cref="RunNoticeMode.always"/>；MCP / 子运行等不该弹桌面提示的传 <c>null</c>。
+    /// </param>
     public static bool TryRunProgram(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot = null,
         RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
         IReadOnlyDictionary<string, Value>? initialVariables = null, string? stopBeforePath = null,
         bool allowReturn = false, IReadOnlyDictionary<string, StepPosition>? stepPositions = null,
-        string? scriptEntry = null)
+        string? scriptEntry = null, RunNoticeMode? noticeOverride = null)
     {
         var job = new RunJob
         {
@@ -159,7 +159,7 @@ internal static class AutomationRunner
             AllowReturn = allowReturn,
             StepPositions = stepPositions,
             Notify = false,
-            NoticeOverride = RunNoticeMode.always,
+            NoticeOverride = noticeOverride,
             ScriptEntry = (scriptEntry ?? "").Trim(),
         };
 
@@ -195,6 +195,17 @@ internal static class AutomationRunner
             }
         }
 
+        var stoppingNames = new List<string>();
+        if (stopNormal || stopResident)
+        {
+            foreach (ActionRunSession running in RunCoordinator.SnapshotAll())
+            {
+                if (running.Resident && !stopResident) continue;
+                if (!running.Resident && !stopNormal) continue;
+                stoppingNames.Add(running.Label);
+            }
+        }
+
         int stopped = 0;
         int queued = 0;
         if (stopNormal) stopped += RunCoordinator.CancelNormal(out queued);
@@ -205,12 +216,12 @@ internal static class AutomationRunner
                          && (stopNormal || (stopResident && MacroPlayer.IsPlayingResident));
         if (stopMacro) MacroPlayer.Stop();
 
-        // 「按了要有反应」：实际停掉了东西才提示（重复按停止不刷屏）。
+        // 主动停止的唯一聚合提示（按运行的「已停止」已在 NotifyFinished 删除，避免一次停止叠两张卡）。
         if (stopped > 0 || queued > 0 || stopMacro)
         {
-            string text = stopped > 0 ? $"已停止 {stopped} 个" : "已停止";
-            if (queued > 0) text += $" · 清空队列 {queued} 项";
-            ToastService.Show(text, "已停止", 2000, ToastKind.info, key: "run:stopped");
+            string? singleName = stopped == 1 && stoppingNames.Count == 1 ? stoppingNames[0] : null;
+            ToastService.Show(RunNoticePolicy.StopSummary(stopped, singleName, queued, stopMacro),
+                "已停止", 2000, ToastKind.info, key: "run:stopped");
         }
     }
 
@@ -371,7 +382,9 @@ internal static class AutomationRunner
             result = new ActionEngine(StepRegistry.Default).Run(job.Program, options);
 
             // 先落报告再提示：失败 toast 点开的就是这份文件，别让人点了个还没写出来的路径。
-            if (!result.Completed && !result.Stopped && job.WriteFailureReport)
+            // 预算超限自动停止也写失败报告（它是失败性质，提示里的「查看日志」要能打开）。
+            if (!result.Completed && (!result.Stopped || result.StopReason == RunStopReason.budget)
+                && job.WriteFailureReport)
             {
                 reportPath = FailureLog.Write(session.RunId, session.Label, result, TraceSnapshot());
                 session.ReportPath = reportPath;
@@ -383,7 +396,7 @@ internal static class AutomationRunner
 
             SendDone(result);
 
-            if (result.Stopped)
+            if (result.Stopped && result.StopReason != RunStopReason.budget)
                 AppLog.Info("Flow", $"已停止「{session.Label}」· 执行 {result.Steps} 步（含循环）");
             else if (!result.Completed)
                 // 失败用 Error：级别选「仅错误」的用户也得能看到动作失败，别让它只出现在 Warn 里。
@@ -576,22 +589,20 @@ internal static class AutomationRunner
     private static readonly SemaphoreSlim ParamGate = new(1, 1);
 
     /// <summary>
-    /// 把运行结果变成提示：失败**常驻**（红色，点一下看这次运行的报告），成功按设置（默认静默）。
+    /// 把运行结果变成提示：失败 / 预算自动停止始终可见（红色 / 橙条，长停留，可点开这次运行的报告）；
+    /// 成功 / flow.stop 按设置（默认静默），用户主动停止与取消静默（聚合提示归 StopCore）。
     /// </summary>
     /// <param name="modeOverride">
-    /// 非 null 时忽略用户设置（编辑器试运行传 <see cref="RunNoticeMode.always"/>）：
-    /// 试跑就是要立刻看到结果，哪怕用户把真实运行的提示关了。
+    /// 非 null 时忽略用户设置（试运行传 <see cref="RunNoticeMode.always"/>）：试跑就是要立刻看到结果。
     /// </param>
     private static void NotifyFinished(ActionRunSession session, ActionRunResult result,
         RunNoticeMode? modeOverride, string? reportPath)
     {
         RunNoticeMode mode = RunNoticeMode.onFailure;
-        ToastPosition position = ToastPosition.bottomRight;
         try
         {
             var config = ConfigStore.LoadConfig();
             mode = config.RunNotice;
-            position = config.ToastPosition;
         }
         catch (Exception ex)
         {
@@ -599,20 +610,23 @@ internal static class AutomationRunner
         }
 
         if (modeOverride is RunNoticeMode forced) mode = forced;
-        if (mode == RunNoticeMode.off) return;
+
+        RunResultNotice notice = RunNoticePolicy.Classify(result);
+        if (!RunNoticePolicy.ShouldShow(notice, mode)) return;
 
         bool trial = modeOverride != null;
         string key = "run:" + session.RunId;
         string name = session.Label;
 
-        if (result.Stopped)
+        if (notice == RunResultNotice.autoStopped)
         {
-            ToastService.Show($"「{name}」· 执行 {result.Steps} 步（含循环）", "已停止", 2000, ToastKind.info,
-                key, position: position);
+            ToastService.Show(result.Error ?? "已自动停止", $"动作已自动停止（{name}）",
+                ToastService.LongMs, ToastKind.warning, key: key,
+                onClick: () => OpenFailureReport(reportPath), actionText: "查看日志");
             return;
         }
 
-        if (!result.Completed)
+        if (notice == RunResultNotice.failure)
         {
             // 标题已经带了步骤位置，正文里再重复一遍只会显得啰嗦。
             string body = result.Error ?? "执行失败";
@@ -635,15 +649,15 @@ internal static class AutomationRunner
 
             ToastService.Show(body, $"{title}（{name}）",
                 ToastService.LongMs, ToastKind.error, key: key,
-                onClick: () => OpenFailureReport(reportPath), actionText: "查看日志", position: position);
+                onClick: () => OpenFailureReport(reportPath), actionText: "查看日志");
             return;
         }
 
-        if (mode == RunNoticeMode.always)
+        if (notice == RunResultNotice.success)
         {
             ToastService.Show(
                 $"「{name}」· 执行 {result.Steps} 步（含循环）· {result.Elapsed.TotalMilliseconds:0} ms",
-                trial ? "试运行完成" : "运行成功", 2500, ToastKind.success, key, position: position);
+                trial ? "试运行完成" : "运行成功", 2500, ToastKind.success, key);
         }
     }
 

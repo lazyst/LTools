@@ -260,10 +260,23 @@ internal static class FloatingManager
         }
 
         var windows = Windows.Values.ToList();
+        var rects = new List<HookMirror.Rect>(windows.Count);
+        foreach (var w in windows)
+        {
+            if (!w.IsVisible) continue;
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(w).Handle;
+                if (hwnd != IntPtr.Zero && Win32.GetWindowRect(hwnd, out Win32.Rect r) && r.Right > r.Left && r.Bottom > r.Top)
+                    rects.Add(new HookMirror.Rect(r.Left, r.Top, r.Right, r.Bottom));
+            }
+            catch { /* 关闭中 / 还没建句柄 */ }
+        }
         HookMirror.PublishFloat(new HookMirror.FloatSnapshot
         {
             MenuOpen = windows.Any(w => w.IsMenuOpen),
             MenuRects = windows.SelectMany(w => w.OpenMenuRects()).ToArray(),
+            WindowRects = rects.Count == 0 ? Array.Empty<HookMirror.Rect>() : rects.ToArray(),
         });
     }
 
@@ -327,9 +340,11 @@ internal static class FloatingManager
                 SnapToEdges(target);
                 target.SyncPosition();
                 RefreshItem(target.ItemId);
+                PublishMirror();
                 return;
             }
         }
+        PublishMirror();   // 拖动 / 吸附改了落点：悬浮项矩形要同步给钩子镜像
     }
 
     // —— 窗口创建 / 恢复 ——

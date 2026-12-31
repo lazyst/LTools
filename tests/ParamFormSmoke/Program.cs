@@ -140,6 +140,7 @@ internal static partial class Program
         SubActionJumpSection();
         SubActionParamsSection();
         MouseDragSection();
+        TextBoxCaretSection();
         SpecialValuesSection();
         ScriptThreadSection();
         PaneCollapseSection();

@@ -62,7 +62,7 @@ internal static class ConfigFieldRules
         if (!Enum.IsDefined(file.EdgeWheelVolumeEdge))
             Add(issues, "/edgeWheelVolumeEdge", "edgeWheelVolumeEdge 只能是 bottom / top / both。");
         if (!Enum.IsDefined(file.RunNotice))
-            Add(issues, "/runNotice", "runNotice 只能是 off / onFailure / always。");
+            Add(issues, "/runNotice", "runNotice 只能是 onFailure / always。");
         if (!Enum.IsDefined(file.ToastPosition))
             Add(issues, "/toastPosition", "toastPosition 不是已知的提示落点。");
         if (!Enum.IsDefined(file.TrayDoubleClick))

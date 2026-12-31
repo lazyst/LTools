@@ -247,7 +247,6 @@ public partial class CaptureResultWindow
         if (!config.IsReady)
         {
             StatusText.Text = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型，或切换到「微软翻译（免费）」";
-            ToastService.Show(StatusText.Text, "识别结果", 2600, ToastKind.warning);
             return false;
         }
 
@@ -353,7 +352,7 @@ public partial class CaptureResultWindow
             DiscardTranslationSession();
             TranslationError = error;
             AppLog.Warn("CapturePro.Translate", "翻译失败：" + error);
-            ToastService.Show("翻译失败：" + error, "识别结果", 0, ToastKind.error);
+            ToastService.Show("翻译失败：" + error, "识别结果", ToastService.LongMs, ToastKind.error);
             UpdateTabs();
             RefreshStatus();
             return;

@@ -112,6 +112,13 @@ public partial class CapturePinWindow
     internal Int32Rect? HideToTopHandleRect =>
         HideToTopActive && !PinHideToTop.IsEmpty(_hideHandleRect) ? _hideHandleRect : null;
 
+    /// <summary>手柄命中区（物理像素）：中键弹出让路用（比可见手柄大一圈，隐藏 / 展开时都算）。</summary>
+    internal Int32Rect? HideToTopHitRect =>
+        HideToTopActive && !_hideSuppressed && _hideState is PinHideState.Hidden or PinHideState.Revealed
+        && !PinHideToTop.IsEmpty(_hideHitRect)
+            ? _hideHitRect
+            : null;
+
     /// <summary>手柄在哪块屏（同屏才互相避让）。</summary>
     internal ScreenGeometry? HideToTopScreen => _hideScreen;
 
@@ -215,6 +222,7 @@ public partial class CapturePinWindow
             Hide();
             _hideHandle?.Hide();
             StopHideTimers();
+            CapturePinManager.RequestOverlaySync();
             return;
         }
 
@@ -314,6 +322,7 @@ public partial class CapturePinWindow
         _hideHandle = null;
         handle.Hide();
         handle.Close();
+        CapturePinManager.RequestOverlaySync();
     }
 
     // ============ 进入动画 ============
@@ -357,6 +366,7 @@ public partial class CapturePinWindow
         _hideHandle!.Place(_hideHitRect, _hideHandleRect, _hideDpi, PinHideToTop.AccentColor(_hideAccent));
         _hideHandle.Show();
         _hideHandle.RaiseToTop();
+        CapturePinManager.RequestOverlaySync();
     }
 
     private void EnsureHideHandle()
@@ -400,6 +410,7 @@ public partial class CapturePinWindow
         Show();
         RaiseToTop();
         _hideHandle?.RaiseToTop();
+        CapturePinManager.RequestOverlaySync();
     }
 
     /// <summary>收起（照上游 <c>hideWindow</c>）：窗口藏起来，手柄留在顶上。</summary>
@@ -412,6 +423,7 @@ public partial class CapturePinWindow
         ApplyEffectiveOpacity();
         Hide();
         _hideHandle?.RaiseToTop();
+        CapturePinManager.RequestOverlaySync();
     }
 
     /// <summary>

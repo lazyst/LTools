@@ -37,7 +37,7 @@ internal static class LinkSuite
 
     /// <summary>
     /// 宿主写完配置就地刷「自己那份」（<c>DataHost.RefreshRuntime</c>）：<c>settings.json</c> 只管
-    /// settings 域，超级面板那两个开关在 <c>panel.json</c> 里、由 <see cref="AppState.ApplySuperPanel"/> 单独同步。
+    /// settings 域，超级面板鼠标弹出那组开关与阈值在 <c>panel.json</c> 里、由 <see cref="AppState.ApplySuperPanel"/> 单独同步。
     /// </summary>
     /// <remarks>
     /// 拆成两个重载是因为设置页改一个开关就写一次盘，整份 <c>AppConfig.Load</c> 会把 <c>actions/</c>
@@ -49,11 +49,27 @@ internal static class LinkSuite
         int delay = AppState.ScreenshotDelaySeconds;
         bool panel = AppState.IsSuperPanelEnabled;
         int threshold = AppState.SuperPanelThresholdMs;
+        bool longPress = AppState.SuperPanelLongPressEnabled;
+        bool rightDrag = AppState.SuperPanelRightDragEnabled;
+        int dragPx = AppState.SuperPanelRightDragThresholdPx;
+        bool middle = AppState.SuperPanelMiddleClickEnabled;
         try
         {
-            AppState.ApplySuperPanel(new SuperPanelConfig { Enabled = false, LongPressThresholdMs = 420 });
-            Check.False(AppState.IsSuperPanelEnabled, "超级面板开关同步到 AppState");
+            AppState.ApplySuperPanel(new SuperPanelConfig
+            {
+                Enabled = false,
+                LongPressEnabled = false,
+                LongPressThresholdMs = 420,
+                RightDragEnabled = true,
+                RightDragThresholdPx = 18,
+                MiddleClickEnabled = true,
+            });
+            Check.False(AppState.IsSuperPanelEnabled, "鼠标弹出总开关同步到 AppState");
+            Check.False(AppState.SuperPanelLongPressEnabled, "长按右键开关同步到 AppState");
             Check.Equal(420, AppState.SuperPanelThresholdMs, "长按阈值同步到 AppState");
+            Check.True(AppState.SuperPanelRightDragEnabled, "按住右键移动开关同步到 AppState");
+            Check.Equal(18, AppState.SuperPanelRightDragThresholdPx, "移动阈值同步到 AppState");
+            Check.True(AppState.SuperPanelMiddleClickEnabled, "鼠标中键开关同步到 AppState");
 
             AppState.ApplySettings(new SettingsFile
             {
@@ -64,13 +80,26 @@ internal static class LinkSuite
             Check.Equal(7, AppState.ScreenshotDelaySeconds, "延时秒数生效");
             Check.False(AppState.IsSuperPanelEnabled, "settings 域不动超级面板开关");
             Check.Equal(420, AppState.SuperPanelThresholdMs, "settings 域不动长按阈值");
+            Check.Equal(18, AppState.SuperPanelRightDragThresholdPx, "settings 域不动移动阈值");
 
             AppState.ApplySettings(new AppConfig
             {
-                SuperPanel = new SuperPanelConfig { Enabled = true, LongPressThresholdMs = 300 },
+                SuperPanel = new SuperPanelConfig
+                {
+                    Enabled = true,
+                    LongPressEnabled = true,
+                    LongPressThresholdMs = 300,
+                    RightDragEnabled = false,
+                    RightDragThresholdPx = 12,
+                    MiddleClickEnabled = false,
+                },
             });
             Check.True(AppState.IsSuperPanelEnabled, "整份配置连超级面板一起灌");
+            Check.True(AppState.SuperPanelLongPressEnabled, "整份配置的长按右键开关");
             Check.Equal(300, AppState.SuperPanelThresholdMs, "整份配置的长按阈值");
+            Check.False(AppState.SuperPanelRightDragEnabled, "整份配置的移动开关");
+            Check.Equal(12, AppState.SuperPanelRightDragThresholdPx, "整份配置的移动阈值");
+            Check.False(AppState.SuperPanelMiddleClickEnabled, "整份配置的中键开关");
         }
         finally
         {
@@ -78,6 +107,10 @@ internal static class LinkSuite
             AppState.ScreenshotDelaySeconds = delay;
             AppState.IsSuperPanelEnabled = panel;
             AppState.SuperPanelThresholdMs = threshold;
+            AppState.SuperPanelLongPressEnabled = longPress;
+            AppState.SuperPanelRightDragEnabled = rightDrag;
+            AppState.SuperPanelRightDragThresholdPx = dragPx;
+            AppState.SuperPanelMiddleClickEnabled = middle;
         }
     }
 
@@ -239,7 +272,7 @@ internal static class LinkSuite
             LinkMethods.EventCaptureRecordDone, LinkMethods.EventCaptureWindow, ActionMethods.SaveAll,
             LinkMethods.EventGuideOpen,
             LinkMethods.EventInputSuspend, LinkMethods.EventPinState, LinkMethods.EventRecordKeys,
-            LinkMethods.EventPinMenu, LinkMethods.EventPinMenuClick,
+            LinkMethods.EventPinMenu, LinkMethods.EventPinMenuClick, LinkMethods.EventPinOverlay,
             LinkMethods.EventHotkeyCapture, SettingsMethods.Show, AppMethods.AutoStart,
             SubActionMethods.Save, SubActionMethods.Delete, LinkMethods.EventConfigReload,
             RunMethods.Program, RunMethods.Stop, RunMethods.EventTrace, RunMethods.EventSlow,
@@ -275,7 +308,7 @@ internal static class LinkSuite
         Check.Equal(3, runState?.Runs.FirstOrDefault(r => r.ActionId == "a1")?.Count ?? -1, "运行表往返：a1 三份");
         Check.Equal(1, runState?.Runs.FirstOrDefault(r => r.ActionId == "a2")?.Count ?? -1, "运行表往返：a2 一份");
 
-        // 落到镜像上：钩子线程就按这份判点击外部、Esc、长按手势。
+        // 落到镜像上：钩子线程就按这份判点击外部、Esc、鼠标弹出手势。
         PanelHostBridge.ApplyPanelState(state!);
         HookMirror.PanelSnapshot mirror = HookMirror.Panel;
         Check.True(mirror.Open && mirror.Pinned && mirror.Active, "镜像：开 / 钉住 / 前台");
@@ -654,7 +687,7 @@ internal static class LinkSuite
             "试运行结果往返（失败位置 / 步数）");
         Check.Equal("y", doneBack?.Result.Variables["x"].AsText(), "试运行结果往返（变量）");
 
-        // —— 点选器占用输入（宿主 → 提权进程，让开「长按右键 = 面板」）——
+        // —— 点选器占用输入（宿主 → 提权进程，让开面板鼠标弹出手势）——
         Check.Equal("input.picker", LinkMethods.EventPickerActive, "点选器状态方法名");
         PickerActiveEvent? pickerEvent = RoundTrip(LinkMessage.Request(29, LinkMethods.EventPickerActive,
             new PickerActiveEvent(true))).Read<PickerActiveEvent>();
@@ -695,15 +728,28 @@ internal static class LinkSuite
         PinMenuClickEvent? pinClick = RoundTrip(LinkMessage.Request(42, LinkMethods.EventPinMenuClick,
             new PinMenuClickEvent(11, 22))).Read<PinMenuClickEvent>();
         Check.True(pinClick is { X: 11, Y: 22 }, "贴图菜单点击坐标往返");
+        Check.Equal("pin.overlay", LinkMethods.EventPinOverlay, "贴图窗口矩形方法名");
+        PinOverlayEvent? overlay = RoundTrip(LinkMessage.Request(43, LinkMethods.EventPinOverlay,
+            new PinOverlayEvent(new[] { 10, 20, 30, 40 }))).Read<PinOverlayEvent>();
+        Check.True(overlay is { Rects: [10, 20, 30, 40] }, "贴图窗口矩形往返");
 
-        // 落到镜像上：钩子线程就按这份决定要不要把点击送回去。
+        // 落到镜像上：钩子线程就按这份决定要不要把点击送回去 / 中键要不要让路；菜单与矩形互不覆盖。
         Features.CapturePro.PinMenuMirror.Apply(true);
         Check.True(Features.HookMirror.Pin.MenuOpen, "镜像：贴图菜单开着");
+        Features.CapturePro.PinMenuMirror.ApplyOverlay(new[] { 10, 20, 30, 40 });
+        Check.True(Features.HookMirror.Pin.MenuOpen, "镜像：更新窗口矩形不清菜单状态");
+        Check.True(Features.HookMirror.Pin.WindowRects is [{ Left: 10, Top: 20, Right: 30, Bottom: 40 }],
+            "镜像：贴图窗口矩形写入");
         Features.CapturePro.PinMenuMirror.Apply(false);
         Check.False(Features.HookMirror.Pin.MenuOpen, "镜像：菜单关掉");
+        Check.True(Features.HookMirror.Pin.WindowRects.Length == 1, "镜像：关菜单不清窗口矩形");
+        Features.CapturePro.PinMenuMirror.ApplyOverlay(new[] { 1, 2, 0, 0, 5, 6, 9, 8 });
+        Check.True(Features.HookMirror.Pin.WindowRects is [{ Left: 5, Top: 6, Right: 9, Bottom: 8 }],
+            "镜像：坏矩形跳过，只留有效项");
         Features.CapturePro.PinMenuMirror.Apply(true);
         Features.CapturePro.PinMenuMirror.Drop();
         Check.False(Features.HookMirror.Pin.MenuOpen, "宿主断开：菜单状态作废");
+        Check.True(Features.HookMirror.Pin.WindowRects.Length == 0, "宿主断开：窗口矩形也作废");
 
         // 录屏条快照（录屏条在宿主、钩子在执行器）：状态字段一个都不能丢。
         Check.Equal("record.keys", LinkMethods.EventRecordKeys, "录屏快捷键状态方法名");        var keys = new RecordKeysEvent(true, Recording: true, Paused: false, Busy: false,

@@ -10,7 +10,7 @@ namespace LTools.Native;
 /// </summary>
 /// <remarks>
 /// 必须在创建 / 激活面板窗口**之前**抓取：面板一显示，前台就变成 LTools 自己。
-/// 句柄有两种来源：键盘唤起用 <see cref="Win32.GetForegroundWindow"/>；长按右键唤起用
+/// 句柄有两种来源：键盘唤起用 <see cref="Win32.GetForegroundWindow"/>；鼠标弹出唤起用
 /// <see cref="Win32.TopLevelWindowAtCursor"/>（右键不激活后台窗口，前台可能还停在别的程序上）。
 /// 权限受限的进程（不同位数 / 受保护进程）取不到 <see cref="ExePath"/> 时退化为
 /// 进程名与窗口条件匹配，不抛异常。

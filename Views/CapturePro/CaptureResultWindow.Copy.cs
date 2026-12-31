@@ -64,7 +64,7 @@ public partial class CaptureResultWindow : Window
                         if (RenderTranslationImage() is { } image)
                         {
                             if (!NativeClipboard.SetImage(image))
-                                ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0,
+                                ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs,
                                     ToastKind.error);
                             break;
                         }
@@ -117,7 +117,7 @@ public partial class CaptureResultWindow : Window
 
         if (!NativeClipboard.SetText(text))
         {
-            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
             return false;
         }
 
@@ -159,7 +159,7 @@ public partial class CaptureResultWindow : Window
             ok = NativeClipboard.SetText(text);
         }
 
-        if (!ok) ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+        if (!ok) ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
     }
 
     private static string EscapeHtml(string text) => text

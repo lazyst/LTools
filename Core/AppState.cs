@@ -42,11 +42,23 @@ internal static class AppState
     /// </summary>
     public static volatile int EdgeWheelVolumeEdge = (int)WheelVolumeEdge.bottom;
 
-    /// <summary>超级面板是否启用（与上面的开关相互独立）。</summary>
+    /// <summary>鼠标弹出总开关（管长按右键 / 按住右键移动 / 鼠标中键；CapsLock+T 与托盘打开不受影响）。</summary>
     public static volatile bool IsSuperPanelEnabled = true;
+
+    /// <summary>长按右键弹出开关。</summary>
+    public static volatile bool SuperPanelLongPressEnabled = true;
 
     /// <summary>超级面板长按阈值（ms，可调 100–800）。裸右键按住超过此值弹面板。</summary>
     public static volatile int SuperPanelThresholdMs = 150;
+
+    /// <summary>按住右键移动弹出开关。</summary>
+    public static volatile bool SuperPanelRightDragEnabled;
+
+    /// <summary>按住右键移动阈值（物理像素，可调 4–24）。</summary>
+    public static volatile int SuperPanelRightDragThresholdPx = 10;
+
+    /// <summary>鼠标中键弹出开关。</summary>
+    public static volatile bool SuperPanelMiddleClickEnabled;
 
     /// <summary>左键双击托盘图标的行为。读配置落在这里，双击回调（UI 线程）零磁盘 IO；设置页改值经 <see cref="Settings.SetTrayDoubleClick"/> 同步。</summary>
     public static TrayDoubleClickAction TrayDoubleClick = TrayDoubleClickAction.settings;
@@ -101,7 +113,7 @@ internal static class AppState
     public static void ApplySettings(Config.AppConfig cfg)
     {
         ApplySettings(Config.ConfigBundle.ToSettings(cfg));
-        // 超级面板的两个开关在 panel.json 里（不在 settings 域），单独同步
+        // 超级面板的开关与阈值在 panel.json 里（不在 settings 域），单独同步
         ApplySuperPanel(cfg.SuperPanel);
     }
 
@@ -111,7 +123,7 @@ internal static class AppState
     /// <remarks>
     /// 设置页改一个开关就要刷一次，而整份 <see cref="Config.AppConfig"/> 会把 <c>actions/</c> 也解析一遍
     /// （几百个动作时是几十毫秒，压在 UI 线程上）。这一份管的是「全局行为 + 截图 / 录屏默认值」；
-    /// 超级面板那两个开关在 <c>panel.json</c> 里，走 <see cref="ApplySuperPanel"/>。
+    /// 超级面板那组开关与阈值在 <c>panel.json</c> 里，走 <see cref="ApplySuperPanel"/>。
     /// </remarks>
     public static void ApplySettings(Config.SettingsFile settings)
     {
@@ -135,16 +147,20 @@ internal static class AppState
     }
 
     /// <summary>
-    /// 只同步「超级面板」那两个开关（<c>panel.json</c> 里不是结构的那部分）。
+    /// 只同步「超级面板」的鼠标弹出开关与阈值（<c>panel.json</c> 里不是结构的那部分）。
     /// </summary>
     /// <remarks>
-    /// 提权进程从托盘改了它（<c>PanelStore.Modify</c> → <c>data.write</c>）之后，宿主只刷这两项：
+    /// 提权进程从托盘改了它（<c>PanelStore.Modify</c> → <c>data.write</c>）之后，宿主只刷这几项：
     /// **面板结构以宿主内存为准**，整份 <c>PanelLibrary</c> 重新读会把正在拖动 / 编辑的磁贴打回去。
     /// </remarks>
     public static void ApplySuperPanel(Config.SuperPanelConfig superPanel)
     {
         IsSuperPanelEnabled = superPanel.Enabled;
+        SuperPanelLongPressEnabled = superPanel.LongPressEnabled;
         SuperPanelThresholdMs = superPanel.LongPressThresholdMs;
+        SuperPanelRightDragEnabled = superPanel.RightDragEnabled;
+        SuperPanelRightDragThresholdPx = superPanel.RightDragThresholdPx;
+        SuperPanelMiddleClickEnabled = superPanel.MiddleClickEnabled;
     }
 
     /// <summary>CapsLock 是否当前按下（便捷查询，供功能模块判断）。</summary>

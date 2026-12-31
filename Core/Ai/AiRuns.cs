@@ -1,4 +1,5 @@
 using LTools.Core.Actions;
+using LTools.Core.Running;
 using LTools.Features;
 
 namespace LTools.Core.Ai;
@@ -102,14 +103,13 @@ internal static class AiRuns
                         }
                     }
                 }
-
-                if (notify) NotifyResult(run);
             },
             resourceRoot,
             source,
             initialVariables: initialVariables,
             stopBeforePath: stopBeforePath,
-            allowReturn: allowReturn);
+            allowReturn: allowReturn,
+            noticeOverride: RunNoticePolicy.TrialNotice(notify));
 
         if (!started) return null;
 
@@ -122,19 +122,6 @@ internal static class AiRuns
 
         AppLog.Info("Ai", $"AI 试运行 {run.Id}：{name}（草稿 {draftId}）");
         return run;
-    }
-
-    /// <summary>试运行结束的结果提示（面板里点「试运行」才有；与普通动作的运行提示分开）。</summary>
-    private static void NotifyResult(AiRun run)
-    {
-        if (run.State == "ok")
-            ToastService.Show($"试运行完成 · 执行 {run.Steps} 步（含循环）· {run.ElapsedMs:0} ms",
-                run.Name, 2500, ToastKind.success);
-        else if (run.State == "stopped")
-            ToastService.Show("试运行已停止", run.Name, 2500, ToastKind.info);
-        else
-            ToastService.Show(run.Error ?? "试运行失败", run.Name, ToastService.LongMs, ToastKind.error,
-                key: "ai-run:" + run.DraftId);
     }
 
     public static AiRun? Find(string id)

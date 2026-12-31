@@ -7,7 +7,7 @@ namespace LTools.Core.Link;
 /// 全屏点选器状态的**宿主侧**：宿主开着遮罩时告诉提权进程「鼠标钩子让路」。
 /// </summary>
 /// <remarks>
-/// 鼠标钩子（裸右键长按 = 面板）跑在提权进程里，而窗口 / 控件 / 框选遮罩都在宿主里——
+/// 鼠标钩子（面板鼠标弹出）跑在提权进程里，而窗口 / 控件 / 框选遮罩都在宿主里——
 /// 不让路的话遮罩收到的是被钩子吞掉又注入的右键，用户要连点两次才退得出去（踩过）。
 /// 只发不排队：点选器是瞬时的，宿主没连上时本来也不会有遮罩。
 /// </remarks>
@@ -45,11 +45,16 @@ internal static class InputBridge
             catch (Exception ex) { AppLog.Warn("Link", $"补发快捷键录入状态失败：{ex.Message}"); }
         }
 
-        // 贴图的右键菜单可能正开着：钩子那边断线时按「菜单没开」处理过，这里补回来。
+        // 贴图的右键菜单可能正开着、贴图窗口也可能开着：钩子那边断线时按「没开」处理过，这里补回来。
         if (_pinMenu)
         {
             try { _link?.NotifyAsync(LinkMethods.EventPinMenu, new PinMenuEvent(true)); }
             catch (Exception ex) { AppLog.Warn("Link", $"补发贴图菜单状态失败：{ex.Message}"); }
+        }
+        if (_pinOverlay.Length > 0)
+        {
+            try { _link?.NotifyAsync(LinkMethods.EventPinOverlay, new PinOverlayEvent(_pinOverlay)); }
+            catch (Exception ex) { AppLog.Warn("Link", $"补发贴图窗口矩形失败：{ex.Message}"); }
         }
 
         // 长截图可能正开着：断线期间钩子按「没在观察」处理过，这里补回来。
@@ -98,9 +103,25 @@ internal static class InputBridge
     }
 
     private static bool _pinMenu;
+    private static int[] _pinOverlay = Array.Empty<int>();
 
     /// <summary>贴图右键菜单开着（宿主侧记的状态；冒烟与断线补发都读它）。</summary>
     internal static bool PinMenuOpen => _pinMenu;
+
+    /// <summary>贴图窗口 / 隐藏手柄的物理屏幕矩形快照（扁平 L/T/R/B；冒烟与断线补发读它）。</summary>
+    internal static int[] PinOverlayRects => _pinOverlay;
+
+    /// <summary>
+    /// 贴图窗口 / 收顶部隐藏手柄的物理屏幕矩形变了（宿主 UI 线程调用；只在真的变了时发）。
+    /// </summary>
+    public static void PinOverlay(int[] rects)
+    {
+        int[] next = rects ?? Array.Empty<int>();
+        if (_pinOverlay.AsSpan().SequenceEqual(next)) return;
+        _pinOverlay = next;
+        try { _link?.NotifyAsync(LinkMethods.EventPinOverlay, new PinOverlayEvent(next)); }
+        catch (Exception ex) { AppLog.Warn("Link", $"通知贴图窗口矩形失败：{ex.Message}"); }
+    }
 
     /// <summary>
     /// 贴图的右键菜单开 / 关了（贴图窗口在宿主，钩子在提权进程）。

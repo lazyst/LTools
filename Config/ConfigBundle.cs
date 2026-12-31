@@ -243,7 +243,7 @@ internal static class ConfigBundle
 
     /// <summary>
     /// 只读 <c>configs/panel.json</c>（不读其它域、不扫 <c>actions/</c>）。
-    /// 提权进程改了面板设置（托盘「启用超级面板」）之后，宿主只同步那几个运行期开关用——
+    /// 提权进程改了面板设置（托盘「启用鼠标弹出」）之后，宿主只同步那几个运行期开关用——
     /// 面板结构以宿主内存为准，**不能整份替换**（拖动 / 编辑中途会被打回去）。
     /// </summary>
     internal static PanelFile ReadPanel(string anchorPath)

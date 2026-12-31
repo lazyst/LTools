@@ -23,7 +23,7 @@
 - 鼠标钩子按来源分类（`Hooks/MouseHook.cs` 的 `ClassifyMouseOrigin`，纯函数）：自身注入（`Win32.InjectionTag`）
   与带注入位且带非零未知 `dwExtraInfo` 的第三方自动化注入忽略；触控 / 笔（`0xFF5157xx`）、
   无标签注入（`dwExtraInfo == 0`，远程控制 / UU 的 `SendInput` 等）与已知真实输入值（`100` 等）
-  按真实用户输入，进入右键长按、点外关闭、边缘滚轮、长截图滚轮观察与鼠标录制。
+  按真实用户输入，进入右键长按 / 右键移动 / 短按还原 / 中键弹出、点外关闭、边缘滚轮、长截图滚轮观察与鼠标录制。
 - 吞掉 keydown 必须吞掉配对 keyup：统一由 `Hooks/HookKeyOwnership` 记账（自动重复继续吞，配对 keyup 必吞）。
   CapsLock 的抬起按 keydown 时的所有者回送（状态机 / 录制 / 钩子屏蔽），跨模式切换不丢配对。
   例外是命中热键的键：记「归热键」——配对 keyup 照吞，系统自动重复 keydown 回到热键分发，
@@ -31,12 +31,18 @@
 - 前台进程 / 标题只在 `ForegroundAppCache` 的后台线程取；钩子只做字符串比较，取不到就放行。
 - 热键录入期间 `HotkeyCapture.IsCapturing`：CapsLock 必须放行给录入框（否则录不出 `capslock+h`），
   录入结束由 `ResyncLight` 收拾一次灯。
-- `MouseHook` 只保留两件事：裸右键长按 = 面板；屏幕边缘滚轮 = 音量（`EdgeWheelVolume` / `EdgeWheelVolumeEdge`，
-  按光标所在显示器的 `rcMonitor` 判边）。别再加写死的手势分支。
-  「禁止弹出」名单内（`HookMirror.Blocked` 快照）的窗口右键整组**原样放行**：down/up 都 `CallNextHookEx`，不吞、不注入、
-  不启动长按计时、不激活窗口；效果与关闭超级面板一致。名单外窗口保持原长按 / 短按还原手势。
-  裸右键长按对物理鼠标、触控 / 笔与远程无标签注入一视同仁；短按还原用的自身注入带 `Win32.InjectionTag`，
-  按自身来源忽略，不会再次进入长按手势或递归。
+- `MouseHook` 的手势职责只有面板鼠标弹出与屏幕边缘滚轮音量（`EdgeWheelVolume` / `EdgeWheelVolumeEdge`，
+  按光标所在显示器的 `rcMonitor` 判边），外加面板 / 悬浮 / 贴图菜单的点外关闭。别再加写死的手势分支。
+  面板鼠标弹出由 `PanelPopupGesture` 纯逻辑驱动：裸右键长按（`longPressEnabled`，默认开）、按住右键移动
+  （`rightDragEnabled`，默认关，只在 `longPressThresholdMs` 长按阈值之前生效：移动 ≥ `rightDragThresholdPx`（4–24）物理像素触发；
+  到阈值后移动失效，按长按开关规则处理）、
+  鼠标中键（`middleClickEnabled`，默认关，面板未打开时按下立即弹出并成对吞 down/up）。总开关 `superPanel.enabled` 只管鼠标弹出方式，
+  `CapsLock+T` / 托盘「打开超级面板」不受影响；两种右键方式都关时右键整组放行。
+  「禁止弹出」名单内（`HookMirror.Blocked` 快照）的窗口右键 / 中键整组**原样放行**：down/up 都 `CallNextHookEx`，不吞、不注入、
+  不进候选、不激活窗口；效果与关闭鼠标弹出总开关一致。中键在面板已打开、悬浮项 / 贴图（含隐藏手柄）与自有菜单上让路
+  （`HookMirror.Float` / `HookMirror.Pin` 的窗口矩形快照）。
+  右键长按 / 移动 / 短按还原与中键弹出对物理鼠标、触控 / 笔与远程无标签注入一视同仁；短按还原用的自身注入带 `Win32.InjectionTag`，
+  按自身来源忽略，不会再次进入弹出候选或递归。
 
 ## 3. 热键
 
@@ -175,4 +181,4 @@
 - 别在钩子里查进程 / 读文件 / 等锁；需要状态就用 `HookMirror` 快照。
 - 别把 CapsLock 的手势加回来；新效果 = 新动作 + 绑定。
 - 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest --filter hotkeys` 与 `tests/HotkeyScopeSmoke`。
-- 改鼠标钩子来源分类 / 注入标记前跑 `--selftest --filter mouse` 与 `tests/MouseGestureSmoke`；同源测试仍在业务层，别写特判。
+- 改鼠标钩子来源分类 / 注入标记前跑 `--selftest --filter mouse`、`--filter panelPopup` 与 `tests/MouseGestureSmoke`；同源测试仍在业务层，别写特判。

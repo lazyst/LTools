@@ -8,7 +8,8 @@ namespace LTools.Features.Panel;
 internal readonly record struct BlockedTarget(string ExePath, string ExeName);
 
 /// <summary>
-/// 「禁止弹出」在鼠标钩子右键按下的判定：名单内窗口整组右键原样放行（与关闭超级面板一致）。
+/// 「禁止弹出」在鼠标钩子鼠标弹出手势（长按右键 / 按住右键移动 / 鼠标中键）按下的判定：
+/// 名单内窗口整组原样放行（与关闭超级面板一致）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,8 +25,8 @@ internal readonly record struct BlockedTarget(string ExePath, string ExeName);
 /// </remarks>
 internal static class BlockedGesture
 {
-    /// <summary>名单为空直接跳过所有解析；按目标 / 前台回退口径判断光标下窗口是否命中禁止列表。</summary>
-    public static bool ShouldPassRightClick(
+    /// <summary>名单为空直接跳过所有解析；按目标 / 前台回退口径判断光标下窗口是否命中禁止列表（右键与中键共用）。</summary>
+    public static bool ShouldPassMouseGesture(
         HookMirror.BlockedSnapshot blocked,
         IntPtr cursorTopLevel,
         IntPtr foreground,
@@ -46,10 +47,10 @@ internal static class BlockedGesture
     }
 
     /// <summary>钩子回调里的实机入口：Win32 查询 + 进程名兜底，不碰 WPF。</summary>
-    public static bool ShouldPassRightClick(HookMirror.BlockedSnapshot blocked, IntPtr cursorTopLevel, IntPtr foreground)
+    public static bool ShouldPassMouseGesture(HookMirror.BlockedSnapshot blocked, IntPtr cursorTopLevel, IntPtr foreground)
     {
         if (blocked.IsEmpty) return false;
-        return ShouldPassRightClick(blocked, cursorTopLevel, foreground,
+        return ShouldPassMouseGesture(blocked, cursorTopLevel, foreground,
             ForegroundApp.IsOwnOverlay, ResolveWindowTarget);
     }
 

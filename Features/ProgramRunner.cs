@@ -40,7 +40,8 @@ internal static class ProgramRunner
         }
 
         if (AutomationRunner.TryRunProgram(name, program, startPath, trace, completed, resourceRoot,
-                source, slowStep, allowReturn: allowReturn, stepPositions: stepPositions))
+                source, slowStep, allowReturn: allowReturn, stepPositions: stepPositions,
+                noticeOverride: RunNoticeMode.always))
         {
             return true;
         }

@@ -154,7 +154,6 @@ internal static class StashOps
             ToastService.Show("已有自动化在运行，等它结束再试", "试运行", 3000, ToastKind.warning);
             return;
         }
-        ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
     }
 
     private static void RunSubAction(DraftSnapshot snapshot, bool topmost)
@@ -171,9 +170,6 @@ internal static class StashOps
             DisplayName(snapshot.Meta, snapshot.Program) + " · 输入", def.Variables, topmost: topmost);
         if (inputs == null) return;
 
-        string name = string.IsNullOrWhiteSpace(snapshot.Program!.Name)
-            ? "子动作草稿"
-            : snapshot.Program.Name;
         try
         {
             AiRun? run = SubActionDraftRunner.Start(snapshot, inputs, null, null,
@@ -189,8 +185,6 @@ internal static class StashOps
             ConfirmDialog.Info(null, "试运行", ex.Message, topmost);
             return;
         }
-
-        ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
     }
 
     /// <summary>
@@ -352,11 +346,7 @@ internal static class StashOps
     public static void ClearAll(bool topmost = false)
     {
         var metas = DraftStore.List();
-        if (metas.Count == 0)
-        {
-            ToastService.Show("暂存区已经是空的", "清空暂存区", 2000, ToastKind.info);
-            return;
-        }
+        if (metas.Count == 0) return;
 
         if (!AiUi.Confirm("清空暂存区",
                 $"删除全部 {metas.Count} 份草稿？\n\n草稿目录会一起删掉，不可恢复；已经采纳出去的正式动作不受影响。",

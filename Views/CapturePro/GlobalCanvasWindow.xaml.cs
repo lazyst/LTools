@@ -149,7 +149,7 @@ public partial class GlobalCanvasWindow : Window
         // （只留「打开 / 切换全屏画布」这一条，再按一次 = 切点击穿透）。
         // 窗口在宿主里、钩子在提权进程，所以这条状态经 InputGuard 推过去。
         InputGuard.SetSuspended(true, GlobalCanvasSession.HotkeyRef);
-        // 鼠标钩子的裸右键长按（面板）与边缘滚轮让路：画布上的右键 / 滚轮归自己
+        // 鼠标钩子的面板鼠标弹出（右键 / 中键）与边缘滚轮让路：画布上的右键 / 滚轮归自己
         PickerHook.SetActive(true);
 
         StartTimers();

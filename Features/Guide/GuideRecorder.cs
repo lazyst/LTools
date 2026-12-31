@@ -72,17 +72,20 @@ internal static class GuideRecorder
 
         if (MacroRecorder.IsRecording)
         {
-            TrayService.Notify("正在录制键鼠回放，先停掉它再录操作指南");
+            ToastService.Show("正在录制键鼠回放，先停掉它再录操作指南", "操作指南", ToastService.LongMs,
+                ToastKind.warning, key: "guide:record");
             return;
         }
         if (MacroPlayer.IsPlaying)
         {
-            TrayService.Notify("键鼠回放正在进行，无法开始录制操作指南");
+            ToastService.Show("键鼠回放正在进行，无法开始录制操作指南", "操作指南", ToastService.LongMs,
+                ToastKind.warning, key: "guide:record");
             return;
         }
         if (AutomationRunner.IsRunning)
         {
-            TrayService.Notify("有动作正在运行，无法开始录制操作指南");
+            ToastService.Show("有动作正在运行，无法开始录制操作指南", "操作指南", ToastService.LongMs,
+                ToastKind.warning, key: "guide:record");
             return;
         }
 
@@ -104,6 +107,8 @@ internal static class GuideRecorder
             _recording = true;
         }
 
+        // 录制期间鼠标钩子整段让路：清掉可能残留的右键候选 / 待吞 up，避免录完误弹或误吞。
+        Hooks.MouseHook.CancelPendingGesture();
         Ui.Post(GuidePill.ShowPill);
         AppLog.Info("Guide", $"开始录制操作指南（{_id}）");
     }
@@ -162,7 +167,6 @@ internal static class GuideRecorder
                 try { GuideStore.Delete(id); } catch { /* 下次启动还能再清 */ }
             });
             AppLog.Info("Guide", "已放弃这次操作指南录制");
-            TrayService.Notify("已放弃这次录制");
             return;
         }
 
@@ -170,7 +174,8 @@ internal static class GuideRecorder
         {
             Task.Run(() => GuideStore.Delete(id));
             AppLog.Info("Guide", "结束录制：没有录到操作");
-            TrayService.Notify("没有录到操作，指南没有生成");
+            ToastService.Show("没有录到操作，指南没有生成", "操作指南", ToastService.LongMs,
+                ToastKind.warning, key: "guide:record");
             return;
         }
 
@@ -204,13 +209,15 @@ internal static class GuideRecorder
 
         if (StepCount >= MaxSteps)
         {
-            TrayService.Notify($"已到 {MaxSteps} 步上限，自动结束录制");
+            ToastService.Show($"已到 {MaxSteps} 步上限，自动结束录制", "操作指南", 4000, ToastKind.warning,
+                key: "guide:record");
             Stop();
             return;
         }
         if (ElapsedMs >= MaxDurationMs)
         {
-            TrayService.Notify("已到 30 分钟上限，自动结束录制");
+            ToastService.Show("已到 30 分钟上限，自动结束录制", "操作指南", 4000, ToastKind.warning,
+                key: "guide:record");
             Stop();
         }
     }

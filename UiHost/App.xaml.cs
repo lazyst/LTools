@@ -88,16 +88,17 @@ public partial class App : Application
         AppLog.Configure(log.Enabled, log.Level, log.RetentionDays, fileTag: "uihost");
 
         Ui.Initialize(Dispatcher);
-        // 与主程序一致的三件全局注册：少一样就是「宿主里某些交互悄悄失效」
+        // 与主程序一致的全局注册：少一样就是「宿主里某些交互悄悄失效」
         // （少 ComboBoxAssist = 下拉框的滚轮改值 / 页面滚动全没）。
         Views.Controls.ComboBoxAssist.Register();
         Views.Controls.SmoothScroll.Register();
         Views.Controls.EditContextMenu.Register();
+        Views.Controls.TextBoxCaret.Register();
         WindowCorners.Attach();
         DisplayWatcher.Start(Dispatcher);
         WindowSizing.Attach();
 
-        // 面板预热尽早排上（UI 空闲就做）：第一次长按右键不该替用户等 BAML / 模板 / 首帧。
+        // 面板预热尽早排上（UI 空闲就做）：第一次鼠标弹出不该替用户等 BAML / 模板 / 首帧。
         // 配置还没读完也先建好窗口；配置加载完之后再调一次，把待命窗口的内容补齐。
         Features.SuperPanel.Prewarm();
 
@@ -244,7 +245,7 @@ public partial class App : Application
             server.ClientChanged += OnLinkClientChanged;
             server.Start();
 
-            // 面板开 / 关要告诉提权进程：它的鼠标钩子靠这个让开「长按右键唤起面板」手势
+            // 面板开 / 关要告诉提权进程：它的鼠标钩子靠这个让开面板鼠标弹出手势
             // （面板是本进程的窗口，钩子进程看不到它）。
             Features.SuperPanel.StateChanged += PushPanelState;
 
@@ -295,7 +296,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 面板状态变了就整份推给提权进程：它的钩子要用这份镜像判「起不起长按右键手势」
+    /// 面板状态变了就整份推给提权进程：它的钩子要用这份镜像判「起不起鼠标弹出手势」
     /// 「这一下算不算点到面板外面」「Esc 吞不吞」——面板是本进程的窗口，钩子看不到。
     /// </summary>
     /// <remarks>

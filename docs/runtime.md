@@ -102,6 +102,8 @@
 - 固定 `NeedsAsk=false`、`Notify=false`；`inputs` 只接受声明的 `input` 变量；常驻动作拒绝（`resident_action`）。
 - 正式运行与试运行分开：`ltools_staging_run` 仍走整段独占输入的 `AiRuns`，不写运行历史；`ltools_actions_run`
   是真正的顶层运行，可被 `run_stop`（`ltools_run_stop`）、停止热键、运行列表一起停。
+- `ltools_staging_run` 传 `notify=false`（`noticeOverride = null`），不弹桌面提示；面板暂存区「试运行」传
+  `notify=true`，结果只由 `RunCore` 提示一条。
 
 ## 2.4 并行分支
 
@@ -148,9 +150,10 @@
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。
   **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
-- 「禁止弹出」名单内窗口不进入右键长按手势：`MouseHook` 在右下用 `BlockedGesture` 同步查 `HookMirror.Blocked`
-  不可变快照（名单为空零解析；口径同 `SuperPanel.ShowCore`），命中即放行 down/up（不注入、不激活、面板不弹）。
-  快照由 `PanelLibrary` 加载 / 保存后发布，执行器收到 `config.changed` 重载面板配置即更新。
+- 「禁止弹出」名单内窗口不进入面板鼠标弹出手势（长按右键 / 按住右键移动 / 鼠标中键）：`MouseHook` 在按下时用 `BlockedGesture`
+  同步查 `HookMirror.Blocked` 不可变快照（名单为空零解析；口径同 `SuperPanel.ShowCore`），命中即放行整组 down/up
+  （不注入、不激活、面板不弹）。快照由 `PanelLibrary` 加载 / 保存后发布，执行器收到 `config.changed` 重载面板配置即更新。
+- 面板三种鼠标弹出方式与边缘滚轮都排在 RunHookPolicy / 点选遮罩 / 指南与宏录制等让路之后，自动继承；来源分类同 `docs/hotkeys.md`。
 - `Features/StopKeyRouter`：普通停止键（默认 `CapsLock+F3`）停普通动作 + 宏回放，常驻停止键
   （默认 `CapsLock+F4`）只停常驻；只判 keydown，命中的键交给键盘钩子的统一按键所有权表吞掉自动重复与配对 keyup，
   别在路由里再存「已吞 keydown」标志。匹配是**精确**的（修饰键 + CapsLock 必须完全一致）：`F4` 不会顶替 `CapsLock+F4`。
@@ -278,13 +281,24 @@
 
 ## 10. 结果提示
 
-`AutomationRunner.NotifyFinished`：
+`AutomationRunner.NotifyFinished` 只按结果性质分流（纯判定在 `Features/Running/RunNoticePolicy`）：
 
-- 失败：`ToastKind.error` + `ToastService.LongMs`（15 秒，会自己消失），标题带失败位置，
-  点击打开 `logs/last-failure.log`，key = `run:<runId>`。
-- 成功：按 `AppConfig.RunNotice`（默认只在失败时提示）；停止给 2 秒 info。
-- 编辑器试运行强制提示（成功 2.5 秒 / 失败 LongMs），便于就地验证。
-- 不要再退回 `TrayService.Notify` / `MouseTip`；不要再给内部提示传 0 时长。
+- 失败 / 启动失败：`ToastKind.error` + `ToastService.LongMs`（15 秒，会自己消失），标题带失败位置，
+  点击打开 `logs/last-failure.log`，key = `run:<runId>`；失败始终可见，不受「动作结束后」设置影响。
+- 步数 / 时长 / 循环轮次预算耗尽自动停止：`ToastKind.warning` + `LongMs`，标题「动作已自动停止（动作名）」，
+  正文是真实原因，同样写失败报告并带「查看日志」；也始终可见。
+- 成功 / `flow.stop` 正常提前收尾：按 `AppConfig.RunNotice`（只有 `onFailure`（默认，只在失败时提示）/
+  `always`（成功也提示 2.5 秒 success）；没有「不提示」档）；`onFailure` 下 `flow.stop` 不弹。
+- 用户主动停止（`RunStopReason.user`）不按运行弹「已停止」：显式全局停止入口（停止热键 / 内置功能 / 托盘 /
+  提示卡按钮）只在 `StopCore` 给一条聚合提示（标题「已停止」，正文「已停止 N 个动作」/ 单条带动作名
+  「已停止「X」」+「· 清空队列 M 项」，只停宏回放为「键鼠回放已停止」，2000ms info，key = `run:stopped`）；
+  面板磁贴右键、运行列表、编辑器停止由界面自身反馈，不弹 Toast。父级联 / 值守 / 退出清队列静默。
+- 试运行（编辑器 / 设置里的子动作 / 面板暂存区）只由 RunCore 提示一次（成功 2.5 秒 / 失败或预算 LongMs，
+  标题「试运行完成」）；`AiRuns` 不再另弹结果，也不再有「试运行中」开始提示。MCP / 子动作试运行传
+  `noticeOverride = null`，不弹桌面提示（与 `Notify=false` 契约一致）。
+- `ToastService` 未传位置时跟随 `AppConfig.ToastPosition`（设置里的「默认提示位置」对全部提示卡片生效）；
+  无 key 提示约 1 秒内同标题 / 正文 / 语气就地合并，`ui.toast` 原样透传不参与同文去重。
+- 不要再退回 `TrayService.Notify` / `MouseTip`；不要再给内部提示传 0 时长（失败用 `LongMs`）。
 - 屏幕顶部的运行提示窗由 `AppConfig.ShowRunIndicator`（默认开）控制；关掉后整条
   `RecordingIndicatorWindow`（录制 / 回放倒计时 / 自动化运行 / 宏回放）都不显示，但运行列表 / 托盘 /
   停止热键 / 结果提示 / 录制功能都不变。

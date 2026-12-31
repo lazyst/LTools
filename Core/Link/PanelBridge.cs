@@ -171,8 +171,8 @@ internal static class PanelHostBridge
 
     /// <summary>
     /// 宿主推来的面板状态整份落到 <see cref="HookMirror.Panel"/>：钩子线程据此判
-    /// 「长按右键还起不起手势」「这下点击算不算点到面板外面」「Esc 吞不吞」。
-    /// 刚打开的那一次顺手把面板抬到前台——起手的长按右键是**本进程**吞下的，
+    /// 「鼠标弹出还起不起手势」「这下点击算不算点到面板外面」「Esc 吞不吞」。
+    /// 刚打开的那一次顺手把面板抬到前台——起手的鼠标弹出手势是**本进程**吞下的，
     /// 前台权限在我们这边，宿主自己 Activate 时灵时不灵（实测）。
     /// </summary>
     public static void ApplyPanelState(PanelStateEvent state)
@@ -199,6 +199,6 @@ internal static class PanelHostBridge
         Ui.Post(() => FloatingManager.RaiseAllAbove());
     }
 
-    /// <summary>断开就当面板没了（否则钩子会一直以为面板开着、再也不起长按手势）。</summary>
+    /// <summary>断开就当面板没了（否则钩子会一直以为面板开着、再也不起鼠标弹出手势）。</summary>
     public static void DropPanelState() => HookMirror.PublishPanel(HookMirror.PanelSnapshot.Empty);
 }

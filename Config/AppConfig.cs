@@ -11,14 +11,26 @@ using LTools.Features.CapturePro;
 
 namespace LTools.Config;
 
-/// <summary>超级面板配置。</summary>
+/// <summary>超级面板鼠标弹出方式与阈值。</summary>
 public sealed class SuperPanelConfig
 {
-    /// <summary>独立全局开关。</summary>
+    /// <summary>鼠标弹出总开关：管长按右键 / 按住右键移动 / 鼠标中键三种方式；CapsLock+T 与托盘打开不受它限制。</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>长按右键弹出（默认开）。</summary>
+    public bool LongPressEnabled { get; set; } = true;
 
     /// <summary>长按阈值（ms，可调 100–800）。</summary>
     public int LongPressThresholdMs { get; set; } = 150;
+
+    /// <summary>按住右键移动弹出（默认关）。</summary>
+    public bool RightDragEnabled { get; set; }
+
+    /// <summary>按住右键移动阈值（物理像素，可调 4–24）。</summary>
+    public int RightDragThresholdPx { get; set; } = 10;
+
+    /// <summary>鼠标中键按下弹出（默认关）。</summary>
+    public bool MiddleClickEnabled { get; set; }
 }
 
 /// <summary>键鼠回放录制配置（见 <c>Features/MacroRecorder.cs</c>）。</summary>
@@ -355,8 +367,8 @@ public sealed class AppConfig
     public ExportFile Export { get; set; } = new();
 
     /// <summary>
-    /// 动作运行结束后的提示策略：不提示 / 只在失败时（默认）/ 成功也提示。
-    /// 失败提示是常驻的（点一下关，下一次运行自动替换）。
+    /// 动作运行结束后的提示策略：只在失败时（默认）/ 成功也提示。
+    /// 失败提示停留 15 秒后自动消失，预算超限自动停止也走失败提示。
     /// </summary>
     public RunNoticeMode RunNotice { get; set; } = RunNoticeMode.onFailure;
 
@@ -376,7 +388,7 @@ public sealed class AppConfig
     /// </summary>
     public ActionRunConfig ActionRun { get; set; } = ActionRunConfig.Default;
 
-    /// <summary>「提示弹窗」没指定位置时的默认落点（右下角，与系统通知一致）。</summary>
+    /// <summary>提示卡片的默认落点（右下角，与系统通知一致）；所有未覆盖位置的提示都跟它走。</summary>
     public ToastPosition ToastPosition { get; set; } = ToastPosition.bottomRight;
 
     /// <summary>左键双击托盘图标的行为（打开设置窗口并停在某页）。见 <see cref="TrayDoubleClickAction"/>。</summary>

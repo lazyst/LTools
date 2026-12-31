@@ -1070,7 +1070,7 @@ internal static class UiSmoke
         int occupiedPort;
         try { occupiedPort = ((IPEndPoint)blocker.LocalEndpoint).Port; } finally { /* 下面失败路径后再停 */ }
         portBox.Text = occupiedPort.ToString();
-        Invoke(_window, "CommitPort", true);
+        Invoke(_window, "CommitPort");
         Flush();
         bool stillRunning = (bool)ServerType.GetProperty("IsRunning")!.GetValue(null)!;
         check(ServerOptions().Port == originalPort, "新端口绑定失败后配置恢复到原端口");
@@ -1087,12 +1087,12 @@ internal static class UiSmoke
         freePort = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
         portBox.Text = freePort.ToString();
-        Invoke(_window, "CommitPort", true);
+        Invoke(_window, "CommitPort");
         Flush();
         check(ServerOptions().Port == freePort && (bool)ServerType.GetProperty("IsRunning")!.GetValue(null)!,
             "改到可用端口成功并重启共享服务");
         portBox.Text = originalPort.ToString();
-        Invoke(_window, "CommitPort", true);
+        Invoke(_window, "CommitPort");
         Flush();
         check(ServerOptions().Port == originalPort, "改回原端口");
 

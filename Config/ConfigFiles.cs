@@ -39,7 +39,7 @@ public sealed class SettingsFile
     /// <summary>动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发），见 <c>docs/runtime.md</c>。</summary>
     public ActionRunFile ActionRun { get; set; } = new();
 
-    /// <summary>「提示弹窗」的默认落点。</summary>
+    /// <summary>「提示弹窗」的默认落点（也就是所有提示卡片的默认位置）。</summary>
     public ToastPosition ToastPosition { get; set; } = ToastPosition.bottomRight;
 
     /// <summary>左键双击托盘图标的行为（存 <see cref="TrayDoubleClickAction"/> 的英文键）。</summary>
@@ -248,7 +248,7 @@ public sealed class UiStateFile
     public TrayMenuFile? TrayMenu { get; set; }
 }
 
-/// <summary><c>configs/panel.json</c>：超级面板（开关 / 长按阈值 / 面板结构）。</summary>
+/// <summary><c>configs/panel.json</c>：超级面板（鼠标弹出方式与阈值 / 面板结构）。</summary>
 public sealed class PanelFile
 {
     public int SchemaVersion { get; set; } = ConfigBundle.SchemaVersion;

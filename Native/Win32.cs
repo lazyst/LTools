@@ -311,7 +311,7 @@ internal static class Win32
 
     /// <summary>
     /// 光标下的顶层窗口：<see cref="WindowFromPoint"/> 取最深窗口（含子窗口）再取根祖先。
-    /// 长按右键唤起面板时用它当上下文——右键不会激活后台窗口，此刻
+    /// 鼠标弹出唤起面板时用它当上下文——鼠标弹出不会激活后台窗口，此刻
     /// <see cref="GetForegroundWindow"/> 可能还停在别的程序上（照 Quicker 的取法）。
     /// 取不到返回 <see cref="IntPtr.Zero"/>。
     /// </summary>

@@ -107,7 +107,6 @@ internal static class ShareSaveAs
             if (!committed)
             {
                 TryDelete(temp);
-                ToastService.Show($"已取消另存为：{name}", "另存为", 3200, ToastKind.warning);
                 return;
             }
 
@@ -118,7 +117,6 @@ internal static class ShareSaveAs
         {
             if (!moved) TryDelete(temp);
             handle.Cancelled("已取消");
-            ToastService.Show($"已取消另存为：{name}", "另存为", 3200, ToastKind.warning);
         }
         catch (Exception ex)
         {

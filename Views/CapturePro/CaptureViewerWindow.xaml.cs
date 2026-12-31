@@ -365,7 +365,7 @@ public partial class CaptureViewerWindow : Window
         if (_image == null) return;
 
         if (!CaptureSave.CopyImage(_image, ""))
-            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", ToastService.LongMs, ToastKind.error);
     }
 
     private void CopyText_Click(object sender, RoutedEventArgs e)
@@ -378,7 +378,7 @@ public partial class CaptureViewerWindow : Window
         }
 
         if (!NativeClipboard.SetText(text))
-            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", ToastService.LongMs, ToastKind.error);
     }
 
     private void Reveal_Click(object sender, RoutedEventArgs e)
@@ -399,7 +399,7 @@ public partial class CaptureViewerWindow : Window
         }
         catch (Exception ex)
         {
-            ToastService.Show("打开资源管理器失败：" + ex.Message, "查看大图", 0, ToastKind.error);
+            ToastService.Show("打开资源管理器失败：" + ex.Message, "查看大图", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -446,7 +446,7 @@ public partial class CaptureViewerWindow : Window
         }
         catch (Exception ex)
         {
-            ToastService.Show("打不开录制文件：" + ex.Message, "查看大图", 0, ToastKind.error);
+            ToastService.Show("打不开录制文件：" + ex.Message, "查看大图", ToastService.LongMs, ToastKind.error);
         }
     }
 

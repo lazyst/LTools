@@ -69,7 +69,7 @@ internal static class LinkMethods
     public const string EventInfoHelper = "info.toggle";
 
     /// <summary>
-    /// 全屏点选器开 / 关（宿主 → 提权进程）：鼠标钩子靠它让开「裸右键长按 = 面板」手势。
+    /// 全屏点选器开 / 关（宿主 → 提权进程）：鼠标钩子靠它让开面板鼠标弹出手势。
     /// 钩子在提权进程里，点选器在宿主里，所以这条状态要过链路。负载 <see cref="PickerActiveEvent"/>。
     /// </summary>
     public const string EventPickerActive = "input.picker";
@@ -129,6 +129,12 @@ internal static class LinkMethods
     /// 负载 <see cref="PinMenuEvent"/>。
     /// </summary>
     public const string EventPinMenu = "pin.menu";
+
+    /// <summary>
+    /// 贴图窗口 / 收顶部隐藏手柄的物理屏幕矩形（宿主 → 提权进程）：中键弹出时让路用。
+    /// 负载 <see cref="PinOverlayEvent"/>；与 <see cref="EventPinMenu"/> 分开更新，互不覆盖。
+    /// </summary>
+    public const string EventPinOverlay = "pin.overlay";
 
     /// <summary>
     /// 贴图菜单开着时的一下鼠标按下（提权进程 → 宿主）：负载 <see cref="PinMenuClickEvent"/>，
@@ -242,7 +248,7 @@ internal sealed record ActionEditReply(bool Ok, ActionDto? Action, string? Error
 internal sealed record PanelShowRequest(long Hwnd, int X, int Y, string? Page = null);
 
 /// <summary>
-/// 面板状态（宿主 → 提权进程）：钩子据此决定要不要起「长按右键唤起面板」手势、要不要按
+/// 面板状态（宿主 → 提权进程）：钩子据此决定要不要起面板鼠标弹出手势、要不要按
 /// 「点了面板外面」关掉它，并据此放行 / 吞掉 Esc。
 /// </summary>
 /// <remarks>
@@ -273,7 +279,7 @@ internal sealed record PanelMenuRect(int Left, int Top, int Right, int Bottom);
 /// </summary>
 internal sealed record ConfigChangedEvent(string Reason);
 
-/// <summary>全屏点选器状态（宿主 → 提权进程）：true = 遮罩开着，鼠标钩子让开「长按右键 = 面板」。</summary>
+/// <summary>全屏点选器状态（宿主 → 提权进程）：true = 遮罩开着，鼠标钩子让开面板鼠标弹出手势。</summary>
 internal sealed record PickerActiveEvent(bool Active);
 
 /// <summary>
@@ -344,6 +350,12 @@ internal sealed record PinStateEvent(long Hwnd, string State);
 /// 关不关由宿主按真实 WPF 状态判。钩子这边算矩形会在「菜单被别的窗口盖住」时判错。
 /// </remarks>
 internal sealed record PinMenuEvent(bool Open);
+
+/// <summary>
+/// 贴图窗口与隐藏手柄的物理屏幕矩形（宿主 → 提权进程）：每 4 个一组 L/T/R/B。
+/// 中键按下时钩子按这份快照让路，不碰 WPF、不查进程。
+/// </summary>
+internal sealed record PinOverlayEvent(int[] Rects);
 
 /// <summary>
 /// 贴图菜单开着时的一下鼠标按下（提权进程 → 宿主）：屏幕物理像素坐标。

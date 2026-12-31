@@ -99,22 +99,26 @@ internal static class MacroRecorder
         // TrayService / ToastService 都是「任意线程可调、内部自派发」，钩子线程也能直接调。
         if (!MacroSettings.Enabled)
         {
-            TrayService.Notify("键鼠回放已停用，无法录制（在设置 → 键鼠回放里打开）");
+            ToastService.Show("键鼠回放已停用，无法录制（在设置 → 键鼠回放里打开）", "键鼠回放",
+                ToastService.LongMs, ToastKind.warning, key: "macro:record");
             return;
         }
         if (MacroPlayer.IsPlaying)
         {
-            TrayService.Notify("键鼠回放正在运行，无法开始录制");
+            ToastService.Show("键鼠回放正在运行，无法开始录制", "键鼠回放", ToastService.LongMs,
+                ToastKind.warning, key: "macro:record");
             return;
         }
         if (AutomationRunner.IsRunning)
         {
-            TrayService.Notify("有动作正在运行，无法开始录制");
+            ToastService.Show("有动作正在运行，无法开始录制", "键鼠回放", ToastService.LongMs,
+                ToastKind.warning, key: "macro:record");
             return;
         }
         if (GuideRecorder.IsRecording)
         {
-            TrayService.Notify("正在录制操作指南，无法开始录制键鼠回放");
+            ToastService.Show("正在录制操作指南，无法开始录制键鼠回放", "键鼠回放", ToastService.LongMs,
+                ToastKind.warning, key: "macro:record");
             return;
         }
 
@@ -150,8 +154,8 @@ internal static class MacroRecorder
             : "开始录制（新建键鼠回放动作）");
 
         // 创建窗口可能触发 WPF 首帧初始化，放到消息泵之后，避免占用钩子回调。
-        // 同时清掉可能残留的右键长按手势状态：录制期间钩子透明，这些待处理状态
-        // 若不清掉会在录制结束后误作用（例如吞掉下一次右键 up）。
+        // 同时清掉可能残留的鼠标弹出候选 / 待吞 up 状态：录制期间钩子透明，这些待处理状态
+        // 若不清掉会在录制结束后误作用（例如吞掉下一次右键 / 中键 up）。
         // 屏幕上的窗口（面板 / 设置 / 编辑器）由各自的 MacroRecording 订阅自己让开——
         // 它们在宿主进程里，这里够不着。
         Ui.Post(() =>
@@ -242,7 +246,8 @@ internal static class MacroRecorder
 
         if (snapshot == null)
         {
-            TrayService.Notify("录制已停止：没有录制到内容");
+            ToastService.Show("录制已停止：没有录制到内容", "键鼠回放", ToastService.LongMs,
+                ToastKind.warning, key: "macro:record");
             return;
         }
 

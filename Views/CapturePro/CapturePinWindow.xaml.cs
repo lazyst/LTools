@@ -166,6 +166,7 @@ public partial class CapturePinWindow : Window
             SyncClickThroughGeometry();
             SyncShadow();
             SyncTransitionCoverGeometry();
+            CapturePinManager.RequestOverlaySync();
         };
         SizeChanged += (_, _) =>
         {
@@ -175,6 +176,7 @@ public partial class CapturePinWindow : Window
             SyncShadow();
             SyncTransitionCoverGeometry();
             if (_ocrMode) RefreshSelectionBar();
+            CapturePinManager.RequestOverlaySync();
         };
         DpiChanged += (_, _) =>
         {
@@ -193,6 +195,7 @@ public partial class CapturePinWindow : Window
             SyncShadow();
             SyncAnnotationOverlay();     // 藏起来（切分组）就别留着标注覆盖层
             if (!IsVisible) HideTransitionCover();
+            CapturePinManager.RequestOverlaySync();
         };
     }
 

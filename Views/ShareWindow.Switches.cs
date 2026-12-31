@@ -125,7 +125,6 @@ public partial class ShareWindow : Window
         LocalNameHint.Text = cleaned.Length == 0
             ? $"已恢复默认机器名：{resolved}"
             : $"已保存主机昵称：{resolved}";
-        ToastService.Show($"主机昵称已设为「{resolved}」", "共享设置", 2600, ToastKind.success);
         _listSignature = "";
         Refresh();
     }

@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LTools.Core;
 using LTools.Core.Link;
 using LTools.Native;
 using LTools.Views;
@@ -284,6 +287,67 @@ internal static class CapturePinManager
         PinStore.UpdateClickThrough(pin.PinId, pin.ClickThrough, pin.ClickThroughOpacity);
         PinStore.UpdateHideToTop(pin.PinId, pin.HideToTopActive, pin.HideToTopLeftPhysical, pin.HideToTopAccent);
         PinStore.UpdateDecoration(pin.PinId, pin.ShowBorder, pin.ShowShadow);
+        RequestOverlaySync();
+    }
+
+    // ============ 贴图窗口矩形镜像（中键弹出让路） ============
+    // 贴图在宿主里、钩子在执行器：窗口与隐藏手柄的物理矩形由这里算出、经 InputBridge 推过去。
+    // 拖动 / 缩放 / 收顶部动画期间变化很密，用 60ms 合并一次，不逐帧刷链路。
+
+    private static DispatcherTimer? _overlaySyncTimer;
+
+    /// <summary>安排一次贴图窗口矩形重新发布（UI 线程；非 UI 线程自动排回 UI 线程）。</summary>
+    internal static void RequestOverlaySync()
+    {
+        if (!Ui.IsUiThread)
+        {
+            Ui.Post(RequestOverlaySync);
+            return;
+        }
+
+        if (_overlaySyncTimer == null)
+        {
+            _overlaySyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+            _overlaySyncTimer.Tick += (_, _) =>
+            {
+                _overlaySyncTimer!.Stop();
+                PublishOverlayRectsNow();
+            };
+        }
+        if (!_overlaySyncTimer.IsEnabled) _overlaySyncTimer.Start();
+    }
+
+    /// <summary>立刻收集当前可见贴图窗口与隐藏手柄的物理矩形并推给链路（仅 UI 线程，测试可直接调用）。</summary>
+    internal static void PublishOverlayRectsNow()
+    {
+        var flat = new List<int>();
+        foreach (var pin in Pins.ToArray())
+        {
+            if (pin.IsVisible)
+            {
+                try
+                {
+                    IntPtr hwnd = new WindowInteropHelper(pin).Handle;
+                    if (hwnd != IntPtr.Zero && Win32.GetWindowRect(hwnd, out Win32.Rect r)
+                        && r.Right > r.Left && r.Bottom > r.Top)
+                    {
+                        flat.Add(r.Left);
+                        flat.Add(r.Top);
+                        flat.Add(r.Right);
+                        flat.Add(r.Bottom);
+                    }
+                }
+                catch { /* 关闭中 / 还没建句柄 */ }
+            }
+            if (pin.HideToTopHitRect is Int32Rect hit && hit.Width > 0 && hit.Height > 0)
+            {
+                flat.Add(hit.X);
+                flat.Add(hit.Y);
+                flat.Add(hit.X + hit.Width);
+                flat.Add(hit.Y + hit.Height);
+            }
+        }
+        InputBridge.PinOverlay(flat.ToArray());
     }
 
     /// <summary>
@@ -592,6 +656,7 @@ internal static class CapturePinManager
         PinStacking.Reset();
         GroupList.RemoveAll(group => !PinGroups.Same(group, PinGroups.Default));
         ActiveGroup = null;
+        RequestOverlaySync();
     }
 
     // ============ 分组 ============
@@ -887,5 +952,6 @@ internal static class CapturePinManager
 
         // 关掉的这张正开着菜单：没有菜单了就把「点外关闭」的轮询停掉
         MenuClosed();
+        RequestOverlaySync();
     }
 }

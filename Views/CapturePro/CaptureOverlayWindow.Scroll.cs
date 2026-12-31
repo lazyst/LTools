@@ -848,7 +848,9 @@ public partial class CaptureOverlayWindow
         catch (Exception ex)
         {
             CrashLog.Write("CapturePro.ScrollRender", ex);
-            TrayService.Notify("长截图导出失败：" + ex.Message);
+            ToastService.Show("长截图导出失败：" + ex.Message, "长截图",
+                ToastService.LongMs, ToastKind.error, key: "capture:scroll-render",
+                onClick: AutomationRunner.OpenLogsFolder, actionText: "查看日志");
             return;
         }
 

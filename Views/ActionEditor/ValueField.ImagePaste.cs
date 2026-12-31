@@ -122,9 +122,6 @@ public partial class ValueField
                 return true;   // 拦下：路径当文本粘进图片参数没有意义
             }
 
-            if (images.Count > 1)
-                ToastService.Show($"已粘贴第 1 张（共 {images.Count} 张）", "粘贴图片", 2500, ToastKind.info);
-
             return PasteFile(images[0]);
         }
 
@@ -157,9 +154,6 @@ public partial class ValueField
             ToastService.Show("拖进来的不是图片文件", "拖入图片", 2500, ToastKind.warning);
             return;
         }
-
-        if (images.Count > 1)
-            ToastService.Show($"已拖入第 1 张（共 {images.Count} 张）", "拖入图片", 2500, ToastKind.info);
 
         if (PasteFile(images[0]))
             FocusEditor();

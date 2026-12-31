@@ -210,9 +210,19 @@
   （见 [ui-kit.md](ui-kit.md)），不要把它们挪进 `Modern.xaml`。
   组件库 `ui:Icon` / `EmptyState.Glyph` 独立工程不能引用 `IconCatalog`，同样用字体族回退
   `Segoe Fluent Icons, Segoe MDL2 Assets`（`LTools.Ui/Icon.cs` 的 `Icon.GlyphFont`），别写死单一 Fluent。
-- **提示卡片只报「看不见的结果」**：启动、失败 / 警告、长任务完成（录屏保存、合并、导出、试运行）、
-  排队 / 停止、被拦下的无效操作。截图成功与取消、复制、对话框另存、贴图、删除、调大小 / 透明度这些
-  一眼看得见的常规操作不要再 `ToastService.Show`。
+- **提示卡片只报「看不见的结果」**：失败 / 警告、长任务完成（录屏保存、合并、导出、试运行）、
+  排队 / 停止、后台事件（收到 / 发送 / 自动停止）、被拦下的无效操作。截图成功与取消、复制、对话框另存、
+  贴图、删除、调大小 / 透明度这些一眼看得见的常规操作不要再 `ToastService.Show`。
+  统一口径（细节见 `docs/runtime.md` §10）：
+  - 窗口内能看到的成功 / 校验 / 状态（设置页、共享页、速记状态栏、裁剪窗、识别结果、备份页）走页内状态或
+    就地红字，不叠 Toast；
+  - 失败无法在窗口里显示用 Toast error + `ToastService.LongMs`（15 秒自动消失，**不允许 0 时长**），
+    可带「查看日志 / 打开文件夹」；警告 / 被拦下 3.2~4 秒；成功 / 普通信息 2~3.6 秒（成功不用 `LongMs`）；
+  - 即时开关 / 置顶 / CapsLock 灯 / 放大镜开关保留跟随鼠标轻提示；重要失败不再用 1.8 秒轻提示承载；
+  - `ToastService.Show` 不传位置时跟随设置 → 通用 →「默认提示位置」（`AppConfig.ToastPosition`）；
+    `ui.toast` 的显式位置原样生效；
+  - 无 key 提示在约 1 秒内同标题 + 正文 + 语气就地合并（`ToastDedupe`），带 key 只按 key 就地替换，
+    `ui.toast` 不参与同文去重；一个事件只留一条（停止聚合归 `StopCore`，试运行结果归 `RunCore`）。
 - `ComboBox` 模板必须保留 `PART_EditableTextBox`，且选中项 `ContentSite` 带 `ContentTemplateSelector`
   （否则 `DisplayMemberPath` 显示成 `ToString()`）。
 - 下拉全局行为统一在 `ComboBoxAssist`：打开时按真实视口校正选中项；**悬停条目不许 `BringIntoView`
@@ -266,7 +276,10 @@
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
-  `ComboBox` 的编辑框两个都关。
+  `ComboBox` 的编辑框两个都关。清除按钮自己占一列，业务 XAML 别在 `Padding` 右侧再给 × 预留一遍。
+- 输入框点击定位：`Views/Controls/TextBoxCaret` 在两个 `App.OnStartup` 注册类处理器，点在 `TextBoxView`
+  之外（Padding / 模板内边距）时用 `GetCharacterIndexFromPoint` 把光标放到点击位置；文本区内与清除 × / 插入变量 /
+  滚动条保留原生行为。别在各窗口单独补鼠标处理。
 - `InputDialog` 支持可选 `validate`：点确定前返回非空错误文案时留在对话框、显示错误提示并重新聚焦全选；
   所有模态对话框统一经 `WindowDialogs.ShowDialog`（宿主是面板时走面板的 `BeginModal` 模态镜像，供面板 Owner 的
   `InputDialog` / 确认框 / 录入框复用）。
@@ -434,7 +447,7 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
   行绑定 `ShareTransferRow`（`Percent` 单向绑定，取消按钮走 `CommandParameter`）；
   「发送 / 接收」切换用 `CaptureTab`，默认选「接收」；侧栏卡片主按钮用 `ShareSoftPrimaryBtn`
   （浅主色底 + 主色字，308px 侧栏不抢眼），次要操作仍 `BtnGhost`。图标字体走 `IconCatalog.GlyphFont`（禁止再写死 `Segoe MDL2 Assets` / `Segoe UI Symbol`）；
-  状态与操作结果统一 ToastService，非法输入就地红字（≥12px）。
+  失败 / 警告 / 后台传输结果走 ToastService，页内可见的成功与非法输入就地红字（≥12px）不叠 Toast。
 - **光标约定**：页签、按钮、磁贴、标签、导航、列表行等可交互控件统一 `Cursor=Arrow`，不再用 `Hand`（页签项与页签头模板根 `Root` 都是 `Arrow`，内容区不会继承手型光标）；输入框走全局 TextBox 样式 `Cursor=IBeam`。只有真正打开外部链接的元素（设置「关于」页的项目主页 / 更新日志 / 下载新版本链接）与超级面板左缘分组轨道锚点 / 加号保留 `Hand`。
 - 局域网共享右栏卡片紧凑化（1040×700 含 3 条地址 + 1 个进行中任务无纵向滚动）：连接卡（108px 二维码 + 下方「放大」按钮 + 主地址单行 +「打开」「复制」按钮 + 折叠备用地址）、
   接收目录卡（单行路径 + 打开 / 更改 / 非默认时默认）、接收方式三档分段、传输卡紧凑行（图标 + 名称 / 状态与速度 / 细进度条 / 字节比与取消）；

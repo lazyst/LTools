@@ -288,7 +288,7 @@ public partial class CaptureResultWindow
 
         if (!NativeClipboard.SetHtmlAndText(html, text))
         {
-            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
         }
     }
 
@@ -376,7 +376,7 @@ public partial class CaptureResultWindow
         byte[]? bytes = BuildTableWorkbook();
         if (bytes == null)
         {
-            ToastService.Show("表格内容为空或超出 Excel 上限", "识别结果", 0, ToastKind.error);
+            ToastService.Show("表格内容为空或超出 Excel 上限", "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 
@@ -386,7 +386,7 @@ public partial class CaptureResultWindow
         }
         catch (Exception ex)
         {
-            ToastService.Show("导出失败：" + ex.Message, "识别结果", 0, ToastKind.error);
+            ToastService.Show("导出失败：" + ex.Message, "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 
@@ -403,7 +403,7 @@ public partial class CaptureResultWindow
         byte[]? bytes = BuildTableWorkbook();
         if (bytes == null)
         {
-            ToastService.Show("表格内容为空或超出 Excel 上限", "识别结果", 0, ToastKind.error);
+            ToastService.Show("表格内容为空或超出 Excel 上限", "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 
@@ -418,7 +418,7 @@ public partial class CaptureResultWindow
         }
         catch (Exception ex)
         {
-            ToastService.Show("打开失败：" + ex.Message, "识别结果", 0, ToastKind.error);
+            ToastService.Show("打开失败：" + ex.Message, "识别结果", ToastService.LongMs, ToastKind.error);
             return;
         }
 
@@ -550,14 +550,14 @@ public partial class CaptureResultWindow
     {
         if (_tableDocument.IsEmpty) return;
         if (!NativeClipboard.SetText(_tableDocument.ToHtml()))
-            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
     }
 
     private void TableCopyTsv_Click(object sender, RoutedEventArgs e)
     {
         if (_tableDocument.IsEmpty) return;
         if (!NativeClipboard.SetText(_tableDocument.ToTsv()))
-            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", ToastService.LongMs, ToastKind.error);
     }
 
     private void TableExport_Click(object sender, RoutedEventArgs e) => TableExport();

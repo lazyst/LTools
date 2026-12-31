@@ -93,6 +93,8 @@
   拿不到「窗口之外」的鼠标捕获，WPF 那套点外部关闭永远不触发（用户报过「只能点图片关」）。
   现在菜单开 / 关推给执行器（`pin.menu` → `HookMirror.Pin`），钩子在菜单开着时把每一下按下的**坐标**
   送回来（`pin.menuClick`），宿主 `CapturePinManager.CloseMenuOnClick` 判「这一下是不是给了菜单」再关。
+  贴图窗口与收顶部隐藏手柄的物理矩形另走 `pin.overlay`（`PinMenuMirror.ApplyOverlay` → `HookMirror.Pin.WindowRects`），
+  供鼠标中键弹出让路；与菜单开 / 关分开更新、互不覆盖。
   判定用真实窗口（`MenuGeometry.HoldsPoint`：矩形命中 + `WindowFromPoint` 点下面是菜单自己）——
   只按矩形算，菜单被别的窗口压住时会永远认为「点在菜单里」，菜单再也关不掉（用户报过：点 OpenChamber
   关不掉）。**别再改回 UI 线程轮询 `GetAsyncKeyState`**：快一点的单击会被漏掉，也看不出点给了哪扇窗。

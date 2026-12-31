@@ -27,7 +27,7 @@ public partial class ShareWindow : Window
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            CommitPort(notify: true);
+            CommitPort();
             ComposeBox.Focus();
         }
         else if (e.Key == Key.Escape)
@@ -39,7 +39,7 @@ public partial class ShareWindow : Window
         }
     }
 
-    private void ApplyPort_Click(object sender, RoutedEventArgs e) => CommitPort(notify: true);
+    private void ApplyPort_Click(object sender, RoutedEventArgs e) => CommitPort();
 
     private void UploadBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -52,7 +52,7 @@ public partial class ShareWindow : Window
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            if (CommitUploadLimit(notify: true)) ComposeBox.Focus();
+            if (CommitUploadLimit()) ComposeBox.Focus();
             else UploadBox.Focus();
         }
         else if (e.Key == Key.Escape)
@@ -72,9 +72,9 @@ public partial class ShareWindow : Window
         _uploadDirty = true;
     }
 
-    private void ApplyUpload_Click(object sender, RoutedEventArgs e) => CommitUploadLimit(notify: true);
+    private void ApplyUpload_Click(object sender, RoutedEventArgs e) => CommitUploadLimit();
 
-    private void CommitPort(bool notify)
+    private void CommitPort()
     {
         ShareOptions current = ShareServer.Options;
         string text = PortBox.Text.Trim();
@@ -84,7 +84,6 @@ public partial class ShareWindow : Window
         {
             PortBox.Text = current.Port.ToString();
             ShowSettingsHint("端口需为 1024–65535 之间的整数");
-            if (notify) ToastService.Show("端口需为 1024–65535 之间的整数", "共享设置", 3000, ToastKind.error);
             return;
         }
 
@@ -93,7 +92,7 @@ public partial class ShareWindow : Window
         ApplyOptions(next);
     }
 
-    private bool CommitUploadLimit(bool notify)
+    private bool CommitUploadLimit()
     {
         ShareOptions current = ShareServer.Options;
         int unitIndex = UploadUnitCombo.SelectedIndex;
@@ -102,10 +101,8 @@ public partial class ShareWindow : Window
             : "MB";
         if (!ShareOptions.TryParseUploadLimit(UploadBox.Text, unit, out long bytes, out string? error))
         {
-            string reason = error ?? "上限不合法";
-            UploadErrorText.Text = reason;
+            UploadErrorText.Text = error ?? "上限不合法";
             UploadErrorText.Visibility = Visibility.Visible;
-            if (notify) ToastService.Show(reason, "单文件上限", 3200, ToastKind.error);
             return false;
         }
 
@@ -114,8 +111,6 @@ public partial class ShareWindow : Window
         {
             _uploadDirty = false;
             SyncUploadInputs(bytes, force: true);
-            if (notify)
-                ToastService.Show($"单文件上限当前已为 {ShareOptions.DescribeUploadLimit(bytes)}", "共享设置", 2200, ToastKind.info);
             return true;
         }
 
@@ -141,7 +136,6 @@ public partial class ShareWindow : Window
         {
             _uploadDirty = false;
             SyncUploadInputs(bytes, force: true);
-            ToastService.Show($"单文件上限当前已为 {ShareOptions.DescribeUploadLimit(bytes)}", "共享设置", 2200, ToastKind.info);
             return;
         }
 
@@ -287,11 +281,7 @@ public partial class ShareWindow : Window
     /// <summary>恢复默认：回共享区的 <c>inbox/</c>。</summary>
     private void ResetInboxDir_Click(object sender, RoutedEventArgs e)
     {
-        if (ShareServer.Options.InboxDir.Length == 0)
-        {
-            ToastService.Show("接收目录已为共享区默认 inbox", "接收目录", 2200, ToastKind.info);
-            return;
-        }
+        if (ShareServer.Options.InboxDir.Length == 0) return;
 
         ApplyOptions(Clone(ShareServer.Options, inboxDir: ""));
     }
