@@ -402,8 +402,8 @@ internal static class OperationsSuite
         Check.Contains(imageHint, "图片信息", "模块提示带默认操作名");
         Check.Contains(imageHint, "并打开参数抽屉", "模块提示说明打开抽屉");
         Check.Contains(imageHint, "12 个操作", "模块提示带操作数");
-        Check.Equal("全部操作", UnitCatalog.ModuleMenuTitle(imageSpec, "图片"),
-            "分类名与模块名相同时菜单模块标题显示「全部操作」");
+        Check.Equal("图片操作", UnitCatalog.ModuleMenuTitle(imageSpec, "图片"),
+            "分类名与模块名相同时菜单模块标题显示「{模块名}操作」");
         Check.Equal("数据", UnitCatalog.ModuleMenuTitle(StepRegistry.Default.Get("data").Spec, "文本与数据"),
             "分类名与模块名不同时菜单模块标题保持模块名");
         UnitCatalogEntry defaultException = UnitCatalog.DefaultEntry(StepRegistry.Default.Get("ui.toast").Spec);

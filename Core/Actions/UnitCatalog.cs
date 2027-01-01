@@ -66,11 +66,11 @@ internal static class UnitCatalog
 
     /// <summary>
     /// 插入菜单里模块父项的标题：分类名与模块名相同（如图片 / 屏幕 / 浏览器 / 剪贴板 / 网络）时
-    /// 显示「全部操作」，避免「分类 › 模块」两级同名；其它模块保持单元名。
+    /// 显示「{模块名}操作」（如图片 → 「图片操作」），避免「分类 › 模块」两级同名；其它模块保持单元名。
     /// </summary>
     public static string ModuleMenuTitle(UnitSpec spec, string category) =>
         spec.DeclaresOperations && string.Equals(spec.Name, category, StringComparison.Ordinal)
-            ? "全部操作"
+            ? spec.Name + "操作"
             : spec.Name;
 
     /// <summary>可作为取值内联的项：模块单元只看 operation 的 Kind，旧式单元看单元 Kind。</summary>

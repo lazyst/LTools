@@ -211,7 +211,7 @@ internal static partial class Program
         MenuItem imageCategory = FindInsertCategory(root, "图片");
         Check(imageCategory.Items.OfType<MenuItem>().Count() == 1, "图片分类下只有一个模块项");
         MenuItem imageModule = imageCategory.Items.OfType<MenuItem>().Single();
-        Check((string?)imageModule.Header == "全部操作", "图片分类与模块同名时标题显示「全部操作」");
+        Check((string?)imageModule.Header == "图片操作", "图片分类与模块同名时标题显示「图片操作」");
         string imageTip = imageModule.ToolTip?.ToString() ?? "";
         Check(imageTip.Contains("image", StringComparison.Ordinal) && imageTip.Contains("图片信息", StringComparison.Ordinal),
             "模块 tooltip 保留模块 key 与默认操作名");
@@ -225,7 +225,7 @@ internal static partial class Program
         MenuItem browserCategory = FindInsertCategory(root, "浏览器");
         Check(browserCategory.Items.OfType<MenuItem>().Count() == 1, "浏览器分类仅 1 个模块项");
         MenuItem browserModule = browserCategory.Items.OfType<MenuItem>().Single();
-        Check((string?)browserModule.Header == "全部操作", "浏览器同名模块标题显示「全部操作」");
+        Check((string?)browserModule.Header == "浏览器操作", "浏览器同名模块标题显示「浏览器操作」");
         List<MenuItem> browserOps = browserModule.Items.OfType<MenuItem>().ToList();
         Check(browserOps.Count == 35 && browserOps.All(i => !i.HasItems),
             $"browser 模块子菜单 35 个操作叶子（实际 {browserOps.Count}）");
@@ -247,11 +247,11 @@ internal static partial class Program
         {
             MenuItem cat = FindInsertCategory(root, categoryName);
             MenuItem mod = cat.Items.OfType<MenuItem>().Single();
-            Check((string?)mod.Header == "全部操作", $"{categoryName} 同名模块标题显示「全部操作」");
+            Check((string?)mod.Header == $"{categoryName}操作", $"{categoryName} 同名模块标题显示「{categoryName}操作」");
         }
         MenuItem webCategory = FindInsertCategory(root, "网络");
         MenuItem webModule = webCategory.Items.OfType<MenuItem>().First(i => i.HasItems);
-        Check((string?)webModule.Header == "全部操作", "网络同名模块标题显示「全部操作」");
+        Check((string?)webModule.Header == "网络操作", "网络同名模块标题显示「网络操作」");
         Check(webCategory.Items.OfType<MenuItem>().Any(i => !i.HasItems && (string?)i.Header == "本机 HTTP 服务"),
             "网络分类里独立例外服务器仍是叶子");
         MenuItem flowCategory = FindInsertCategory(root, "流程");
