@@ -41,6 +41,12 @@ public partial class SuperPanelWindow : Window
     private int _invokeY;
     private bool _placementPending;
     private bool _confirmQueued;
+    private bool _userSizing;
+    private bool _applyingGeometry;
+    // 用户偏好的逻辑尺寸（DIP）。DPI / 显示变化时按它现算物理尺寸，不让系统夹取后的临时
+    // Width/Height 覆盖；关窗落盘也写这组值。
+    private double _preferredWidthDip;
+    private double _preferredHeightDip;
     private ForegroundApp? _foreground;
     private PanelResolveResult _resolved;
 
@@ -343,7 +349,43 @@ public partial class SuperPanelWindow : Window
         PreviewMouseLeftButtonUp += (_, _) => _blankDragArmed = false;
         PreviewMouseDown += OnWindowPreviewMouseDown;
         ContextMenuOpening += OnWindowContextMenuOpening;
-        SourceInitialized += (_, _) => { if (_noActivate) ApplyNoActivate(true); };
+        SourceInitialized += (_, _) =>
+        {
+            if (_noActivate) ApplyNoActivate(true);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero) HwndSource.FromHwnd(hwnd)?.AddHook(PanelWndProc);
+        };
+    }
+
+    // 用户手动拖边框调整大小时只记下这次尺寸（按实时显示器缩放折回 DIP）；
+    // DPI 变化时系统夹取写回 Width/Height 不是用户意图，不能覆盖偏好尺寸。
+    private const int WmSizing = 0x0214;
+    private const int WmExitSizeMove = 0x0232;
+
+    private IntPtr PanelWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmSizing)
+        {
+            _userSizing = true;
+        }
+        else if (msg == WmExitSizeMove && _userSizing)
+        {
+            _userSizing = false;
+            CaptureUserSize();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void CaptureUserSize()
+    {
+        if (!IsVisible || PrewarmOnly) return;
+        if (WindowPlacement.PhysicalRect(this) is not Int32Rect box) return;
+        ScreenGeometry? screen = Screens.At(box.X + box.Width / 2, box.Y + box.Height / 2);
+        if (screen == null) return;
+
+        // 按实时显示器比例把物理宽高折回 DIP；不一致的 WPF DpiScale 不参与。
+        _preferredWidthDip = Math.Max(MinWidth, box.Width / screen.Scale);
+        _preferredHeightDip = Math.Max(MinHeight, box.Height / screen.Scale);
     }
 
     /// <summary>鼠标唤起的面板被点到输入框：先激活，否则键盘输入还留在目标程序里。</summary>
@@ -641,8 +683,10 @@ public partial class SuperPanelWindow : Window
     private void ApplyPreferences()
     {
         var prefs = PanelLibrary.Current.Preferences;
-        Width = prefs.Width;
-        Height = prefs.Height;
+        _preferredWidthDip = prefs.Width;
+        _preferredHeightDip = prefs.Height;
+        Width = _preferredWidthDip;
+        Height = _preferredHeightDip;
 
         _globalRatio = Math.Clamp(prefs.GlobalRatio, 0.15, 0.85);
         ApplySplitRatio();
@@ -686,8 +730,8 @@ public partial class SuperPanelWindow : Window
     private void SavePreferences()
     {
         var prefs = PanelLibrary.Current.Preferences;
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : Height;
+        double w = _preferredWidthDip > 0 ? _preferredWidthDip : Width;
+        double h = _preferredHeightDip > 0 ? _preferredHeightDip : Height;
 
         bool dirty = false;
         if (w >= 340 && h >= 320 && (Math.Abs(prefs.Width - w) > 0.5 || Math.Abs(prefs.Height - h) > 0.5))
@@ -780,14 +824,12 @@ public partial class SuperPanelWindow : Window
         ScreenGeometry? target = Screens.At(px, py);
         if (target == null) return false;
 
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : Height;
+        double w = _preferredWidthDip > 0 ? _preferredWidthDip : Width;
+        double h = _preferredHeightDip > 0 ? _preferredHeightDip : Height;
         if (double.IsNaN(w) || w <= 0) w = 560;
         if (double.IsNaN(h) || h <= 0) h = 620;
 
-        int wPx = Math.Max(1, (int)Math.Round(w * target.Scale));
-        int hPx = Math.Max(1, (int)Math.Round(h * target.Scale));
-        rect = ScreenPlacement.PlacePanelCentered(target.WorkBounds, px, py, wPx, hPx);
+        rect = ScreenPlacement.PlacePanelAtCursor(target.WorkBounds, target.Scale, px, py, w, h);
         screen = target;
         return true;
     }
@@ -800,8 +842,12 @@ public partial class SuperPanelWindow : Window
     {
         if (PrewarmOnly) return;
         ApplyPendingPlacement();
-        if (_confirmQueued) return;
+        QueueGeometryCheck();
+    }
 
+    private void QueueGeometryCheck()
+    {
+        if (_confirmQueued) return;
         _confirmQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
@@ -814,32 +860,54 @@ public partial class SuperPanelWindow : Window
 
     private void ApplyPendingPlacement()
     {
-        if (!TryPanelPhysicalRect(_invokeX, _invokeY, out Int32Rect rect, out _)) return;
-        WindowPlacement.ApplyPhysical(this, rect);
+        if (!TryPanelPhysicalRect(_invokeX, _invokeY, out Int32Rect rect, out ScreenGeometry target)) return;
+        ApplyPhysicalWithDpi(rect, target.Scale);
         _placementPending = false;
     }
 
-    /// <summary>显示期间 DPI / 显示设置变化：保留用户位置，只把整块夹回当前显示器工作区。</summary>
+    private void ApplyPhysicalWithDpi(Int32Rect rect, double scale)
+    {
+        _applyingGeometry = true;
+        try
+        {
+            WindowPlacement.SyncDpi(this, scale, rect);
+            WindowPlacement.ApplyPhysical(this, rect);
+        }
+        finally
+        {
+            _applyingGeometry = false;
+        }
+    }
+
+    /// <summary>
+    /// 显示期间 DPI / 显示设置变化：按偏好 DIP × 当前显示器实时缩放重算尺寸（过大时压进工作区），
+    /// 保留用户位置并整块夹回当前显示器工作区；不被系统在 DPI 切换时夹取出的临时宽高带偏。
+    /// </summary>
     internal void ClampToWorkArea()
     {
-        if (!IsVisible || PrewarmOnly) return;
+        if (!IsVisible || PrewarmOnly || _placementPending || _applyingGeometry) return;
         Int32Rect? current = WindowPlacement.PhysicalRect(this);
         if (current is not { } box) return;
 
         ScreenGeometry? screen = Screens.At(box.X + box.Width / 2, box.Y + box.Height / 2);
         if (screen == null) return;
 
-        Int32Rect work = screen.WorkBounds;
-        int x = Math.Clamp(box.X, work.X, Math.Max(work.X, work.X + work.Width - box.Width));
-        int y = Math.Clamp(box.Y, work.Y, Math.Max(work.Y, work.Y + work.Height - box.Height));
-        if (x != box.X || y != box.Y) WindowPlacement.MovePhysical(this, x, y);
+        double w = _preferredWidthDip > 0 ? _preferredWidthDip : Width;
+        double h = _preferredHeightDip > 0 ? _preferredHeightDip : Height;
+        if (double.IsNaN(w) || w <= 0) w = 560;
+        if (double.IsNaN(h) || h <= 0) h = 620;
+
+        Int32Rect rect = ScreenPlacement.SizePanelKeepingPosition(
+            screen.WorkBounds, screen.Scale, box.X, box.Y, w, h);
+        ApplyPhysicalWithDpi(rect, screen.Scale);
     }
 
     private void OnDisplayChanged()
     {
-        // 唤起待确认期间由 ConfirmPlacement 统一钉位；其余（拖动后 DPI 变化 / 广播）只做可见性夹取。
-        if (_placementPending) return;
+        // 唤起待确认期间由 ConfirmPlacement 统一钉位；其余（拖动后 DPI 变化 / 广播）按实时缩放恢复尺寸并夹取。
+        if (_placementPending || _applyingGeometry) return;
         ClampToWorkArea();
+        QueueGeometryCheck();
     }
 
 }

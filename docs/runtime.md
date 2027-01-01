@@ -203,6 +203,9 @@
   录制 / 倒计时与自动化态都默认带 `WS_EX_TRANSPARENT | WS_EX_LAYERED`（对鼠标命中透明，宏回放里的点击才不会被屏幕顶部这条吃掉）。
   自动化态的 ✕ / 全部… 仍能用：指针真正停在可点按钮上时临时摘掉 `WS_EX_TRANSPARENT`（照全屏画布的工具条），
   宏回放期间（`MacroPlayer.IsPlaying`）整窗强制穿透，指针移出后回到穿透。
+  自动化栈按 `RunId` 原地更新已有行（`ObservableCollection` + `INotifyPropertyChanged`），不重设 `ItemsSource`
+  重建行模板；重复调用 `ShowAutomation`（步骤进度 / 状态刷新）也不重置指针在按钮上的穿透状态，悬停 ✕ 时按钮不重建、
+  不位移、穿透位不来回闪，点击可靠停止对应运行。
   **常驻运行不进这条栈**（否则会一直挂一条），它只出现在运行列表与托盘计数里。
 - `Views/RunningActionsWindow` 读 `RunCoordinator.SnapshotAll()`（普通 + 常驻），托盘提示
   （`TrayMenu.TooltipText`）把两边都算上；**不要加 `runs.list` / `runs.stop` 链路命令**。

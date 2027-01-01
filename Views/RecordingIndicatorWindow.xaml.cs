@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls.Primitives;
@@ -48,11 +50,13 @@ public partial class RecordingIndicatorWindow : Window
     private static bool _automation;
     private static string? _automationNote;   // 底部灰字的额外说明（停止中 / 慢步骤），随重绘保留
     private static string? _countdownText;    // 倒计时进行中（关掉设置后重开时按它恢复）
+    private readonly ObservableCollection<RunRow> _rows = new();
     private bool _pointerOnButton;
 
     public RecordingIndicatorWindow()
     {
         InitializeComponent();
+        AutomationRows.ItemsSource = _rows;
         SourceInitialized += (_, _) =>
         {
             SyncClickThrough();
@@ -150,6 +154,8 @@ public partial class RecordingIndicatorWindow : Window
             return;
         }
 
+        bool wasAutomationVisible = _automation && _window is { IsVisible: true } &&
+            _window.AutomationPanel.Visibility == Visibility.Visible;
         _automation = true;
         _automationNote = note;
         _timer?.Stop();
@@ -157,8 +163,13 @@ public partial class RecordingIndicatorWindow : Window
         var w = EnsureWindow();
         w.RecordingPanel.Visibility = Visibility.Collapsed;
         w.AutomationPanel.Visibility = Visibility.Visible;
-        w._pointerOnButton = false;
-        w.SyncClickThrough();
+        // 已经显示自动化栈时反复调用（步骤进度 / 节点更新）不改穿透状态，
+        // 否则指针压在 ✕ 上会被瞬间翻回穿透位，悬停与点击都会闪断。
+        if (!wasAutomationVisible)
+        {
+            w._pointerOnButton = false;
+            w.SyncClickThrough();
+        }
 
         if (!w.IsVisible) w.ShowPill();
         w.RenderAutomation();
@@ -276,10 +287,23 @@ public partial class RecordingIndicatorWindow : Window
     // ============ 自动化栈 ============
 
     /// <summary>一行：runId + 显示文本（绑定用，属性必须是 public）。</summary>
-    public sealed class RunRow
+    public sealed class RunRow : INotifyPropertyChanged
     {
         public required string RunId { get; init; }
-        public required string Text { get; init; }
+
+        private string _text = "";
+        public string Text
+        {
+            get => _text;
+            set
+            {
+                if (_text == value) return;
+                _text = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     private void RenderAutomation()
@@ -300,7 +324,11 @@ public partial class RecordingIndicatorWindow : Window
             return;
         }
 
-        var rows = new List<RunRow>(Math.Min(runs.Count, MaxRows));
+        // 按 RunId 原地更新已有行（与「运行中的动作」窗口同口径）：每 500ms 重设 ItemsSource
+        // 会销毁并重建数据模板，指针下的 ✕ 按钮被换掉 → 悬停闪烁、按下与抬起落在两个按钮上点不动。
+        var existing = _rows.ToDictionary(row => row.RunId, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int index = 0;
         foreach (ActionRunSession session in runs.Take(MaxRows))
         {
             bool stopping = session.StopRequested || session.Cts.IsCancellationRequested;
@@ -309,23 +337,37 @@ public partial class RecordingIndicatorWindow : Window
                 : session.WaitingForUser
                     ? " · 等待操作"
                     : session.Step > 0 ? $" · 已执行 {session.Step} 步" : "";
+            string text = session.Label + state;
+            seen.Add(session.RunId);
 
-            rows.Add(new RunRow
+            if (existing.TryGetValue(session.RunId, out RunRow? row))
             {
-                RunId = session.RunId,
-                Text = session.Label + state,
-            });
+                row.Text = text;
+                int old = _rows.IndexOf(row);
+                if (old != index && old >= 0) _rows.Move(old, index);
+            }
+            else
+            {
+                _rows.Insert(index, new RunRow { RunId = session.RunId, Text = text });
+            }
+            index++;
         }
 
-        AutomationRows.ItemsSource = rows;
+        for (int i = _rows.Count - 1; i >= 0; i--)
+        {
+            if (!seen.Contains(_rows[i].RunId)) _rows.RemoveAt(i);
+        }
 
-        int more = runs.Count - rows.Count;
-        MorePanel.Visibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
-        MoreText.Text = more > 0 ? $"还有 {more} 个" : "";
+        int more = runs.Count - Math.Min(runs.Count, MaxRows);
+        Visibility moreVisibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (MorePanel.Visibility != moreVisibility) MorePanel.Visibility = moreVisibility;
+        string moreText = more > 0 ? $"还有 {more} 个" : "";
+        if (MoreText.Text != moreText) MoreText.Text = moreText;
 
-        AutomationFoot.Text = string.IsNullOrWhiteSpace(_automationNote)
+        string foot = string.IsNullOrWhiteSpace(_automationNote)
             ? $"按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止"
             : _automationNote!;
+        if (AutomationFoot.Text != foot) AutomationFoot.Text = foot;
 
         PollClickThrough();
     }

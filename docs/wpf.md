@@ -54,7 +54,9 @@
 - 变化重算：`Core/DisplayWatcher.cs` 订阅 `SystemEvents.DisplaySettingsChanged / UserPreferenceChanged` 在 UI 线程防抖广播
   （系统线程回调必须投回 UI 线程；退出时 `Stop` 反订阅）；`WindowSizing` 另接 `Window.DpiChanged / IsVisibleChanged`，
   面板 / Toast / MouseTip 接各自 `DpiChanged`。隐藏待命窗口（面板预热窗、提示）不假设收到 `WM_DPICHANGED`：
-  **每次 `Adopt / Show` 都按当前显示器强制重算**，显示后一帧物理钉位 / 重排（`WindowPlacement.ApplyPhysical`）幂等收敛。
+  **每次 `Adopt / Show` 都按当前显示器强制重算**，显示后一帧物理钉位 / 重排（`WindowPlacement.ApplyPhysical`）幂等收敛；
+  面板若发现 WPF 窗口 DPI 与所在显示器实时缩放不一致，先经 `WindowPlacement.SyncDpi` 补同步（必要时补发一次
+  `WM_DPICHANGED`）再钉位。
 - 手动定位的覆盖层 / 提示 / 面板：用实时 `ScreenGeometry` 算**物理矩形**，`Show` 后经 `Views/WindowPlacement.cs`
   （`SetWindowPos`，不改 Z 序、不抢焦点）钉位；不要再用隐藏窗口的 `TransformFromDevice` 换算光标 / 物理工作区。
 - **Toast 物理钉位**：`ToastService.Reflow` 实时取 `Screens.Primary()` 的物理 `WorkBounds` 与 `Scale`

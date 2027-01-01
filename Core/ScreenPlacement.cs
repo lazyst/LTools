@@ -50,6 +50,40 @@ internal static class ScreenPlacement
     }
 
     /// <summary>
+    /// 面板按当前显示器缩放换算出的物理宽高；超过工作区时压到工作区内，保证不溢出。
+    /// 输入是用户偏好的 DIP 尺寸（不随 DPI 改写的逻辑值），每次现算，不缓存物理尺寸。
+    /// </summary>
+    public static (int Width, int Height) FitPanelPixels(
+        Int32Rect work, double scale, double dipWidth, double dipHeight)
+    {
+        if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0) scale = 1;
+        if (double.IsNaN(dipWidth) || double.IsInfinity(dipWidth) || dipWidth <= 0) dipWidth = 1;
+        if (double.IsNaN(dipHeight) || double.IsInfinity(dipHeight) || dipHeight <= 0) dipHeight = 1;
+
+        int w = Math.Max(1, (int)Math.Round(dipWidth * scale));
+        int h = Math.Max(1, (int)Math.Round(dipHeight * scale));
+        w = Math.Min(w, Math.Max(1, work.Width));
+        h = Math.Min(h, Math.Max(1, work.Height));
+        return (w, h);
+    }
+
+    /// <summary>面板在目标显示器上以光标为中心展开的物理矩形（先按当前缩放定尺寸并夹进工作区）。</summary>
+    public static Int32Rect PlacePanelAtCursor(
+        Int32Rect work, double scale, int cursorX, int cursorY, double dipWidth, double dipHeight)
+    {
+        var (w, h) = FitPanelPixels(work, scale, dipWidth, dipHeight);
+        return PlacePanelCentered(work, cursorX, cursorY, w, h);
+    }
+
+    /// <summary>面板尺寸按当前缩放重算后保持原位置（只把整块夹回工作区）。</summary>
+    public static Int32Rect SizePanelKeepingPosition(
+        Int32Rect work, double scale, int left, int top, double dipWidth, double dipHeight)
+    {
+        var (w, h) = FitPanelPixels(work, scale, dipWidth, dipHeight);
+        return ClampPhysical(left, top, w, h, work);
+    }
+
+    /// <summary>
     /// 把物理矩形夹回目标显示器工作区（整块可见；比工作区还大时贴左上，不产生负坐标）。
     /// 托盘菜单与提示卡片共用这一份物理夹取算法。
     /// </summary>

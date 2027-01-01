@@ -504,6 +504,9 @@ internal static class Win32
     /// </summary>
     public static readonly IntPtr HwndNoTopmost = new(-2);
 
+    /// <summary>DPI 改变（窗口迁移到异 DPI 显示器 / 系统缩放变化）；wParam = DPI，lParam = 建议物理矩形指针。</summary>
+    public const uint WmDpichanged = 0x02E0;
+
     [DllImport("user32.dll")]
     public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 

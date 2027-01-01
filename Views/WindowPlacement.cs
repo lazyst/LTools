@@ -1,6 +1,8 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using LTools.Native;
 
 namespace LTools.Views;
@@ -44,6 +46,50 @@ internal static class WindowPlacement
         if (hwnd == IntPtr.Zero) return false;
         return Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0,
             Win32.SwpNozorder | Win32.SwpNoactivate | Win32.SwpNosize);
+    }
+
+    /// <summary>
+    /// 把 WPF 窗口的 DPI 同步到所在显示器的实时缩放；明显失配（隐藏待命期间系统改了缩放、
+    /// 收不到 <c>WM_DPICHANGED</c>）时补发一次并带建议物理矩形，避免仍按旧比例排版 / 记错 DIP。
+    /// 已一致时什么都不做。
+    /// </summary>
+    internal static void SyncDpi(Window window, double scale, Int32Rect suggested)
+    {
+        if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0) return;
+        double rootScale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        double fromDevice = PresentationSource.FromVisual(window)?.CompositionTarget?.TransformFromDevice.M11 ?? 0;
+        double targetScale = fromDevice > 0 ? 1 / fromDevice : 0;
+        bool rootOk = Math.Abs(rootScale - scale) <= 0.002;
+        bool surfaceOk = targetScale <= 0 || Math.Abs(targetScale - scale) <= 0.002;
+        if (rootOk && surfaceOk) return;
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero && !surfaceOk)
+        {
+            uint dpi = (uint)Math.Max(1, Math.Round(96 * scale));
+            var rect = new Win32.Rect
+            {
+                Left = suggested.X,
+                Top = suggested.Y,
+                Right = suggested.X + suggested.Width,
+                Bottom = suggested.Y + suggested.Height,
+            };
+            IntPtr ptr = Marshal.AllocHGlobal(Marshal.SizeOf<Win32.Rect>());
+            try
+            {
+                Marshal.StructureToPtr(rect, ptr, false);
+                IntPtr wParam = new((int)(dpi | (dpi << 16)));
+                Win32.SendMessage(hwnd, Win32.WmDpichanged, wParam, ptr);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+
+        // 补发消息后仍与目标比例不一致（例如仅根视觉被模拟 DPI 改过）：直接复位根视觉 DPI。
+        if (Math.Abs(VisualTreeHelper.GetDpi(window).DpiScaleX - scale) > 0.002)
+            VisualTreeHelper.SetRootDpi(window, new DpiScale(scale, scale));
     }
 
     /// <summary>

@@ -309,7 +309,7 @@ dotnet run --no-build window              # 脚本动作窗口：打开 / 检查
 
 ```powershell
 cd tests\IndicatorSmoke
-dotnet run                                # 58 条，约 3 秒
+dotnet run                                # 65 条，约 5 秒
 ```
 
 真开 `RecordingIndicatorWindow`：没有运行时 `HideAutomationForCapture()` 返回 false、`RestoreAutomation`
@@ -317,6 +317,8 @@ dotnet run                                # 58 条，约 3 秒
 一个假运行）显示在屏幕顶部、截图作用域收起 / 恢复成对、运行移除后自己收起、计时器不会把空窗口画回来。
 自动化态断言窗口真的带 `WS_EX_TRANSPARENT | WS_EX_LAYERED`（点击穿透），指针移到 ✕ 上临时摘掉穿透让按钮可点，
 标记宏回放期间即使指针压在按钮上也强制穿透，移出后恢复默认穿透。
+**悬停 ✕ 回归**：真光标停在停止按钮上 1.5 秒（跨多次 500ms 自动刷新与重复 `ShowAutomation`），断言按钮实例不重建、
+窗口与按钮位置不移动、保持可见且不再带 `WS_EX_TRANSPARENT`，再用真鼠标左键点击断言对应运行收到停止。
 「显示顶部运行提示」开关在临时数据根写盘，经 `ConfigStore.ReloadRuntime("settings.json")` 热更新验证：
 关闭后自动化 / 录制 / 倒计时都隐藏并停掉定时器，打开后按当前状态恢复；关闭态新调用不显示也不开空窗。
 
@@ -385,13 +387,17 @@ Ctrl+P 预览段（`Program.Preview.cs` `PreviewCtrlPSection`）用真键盘注�
 
 ```powershell
 cd tests\DpiSmoke
-dotnet run                                # 30 条，约 5 秒
+dotnet run                                # 49 条，约 8 秒
 ```
 
 断言 Release 的 `UiHost.exe` / `LTools.ScriptHost.exe` 清单为 `asInvoker` + `PerMonitorV2`、测试进程 DPI 感知为
 PerMonitor；在临时数据根真开 `SuperPanelWindow`，按实时主屏（含 96/120/144/192 任意缩放）断言首次显示物理尺寸 =
 偏好 DIP × 目标屏缩放、整块在工作区内；隐藏后模拟 `VisualTreeHelper.SetRootDpi` 1.5 / 1.25 / 1.0 / 2.0 再显示，
-断言物理尺寸不漂移、不随 DPI 历史放大。再触发 `ToastService` 提示，断言卡片物理右边距 / 下边距 ≈ `12 × 主屏缩放`；
+断言物理尺寸不漂移、不随 DPI 历史放大，且再次显示后 WPF 根 DPI 与逻辑尺寸同步回当前显示器口径；
+**面板 DPI 回归**：发系统 `WM_DPICHANGED` 把建议矩形夹小（模拟放大到 200% 时系统 max-track 压高度），断言按偏好 DIP
+恢复尺寸而不是停留在夹小值；再发异 DPI 消息（模拟 200% / 当前缩放不同）断言收敛回实时显示器缩放与物理尺寸；
+模拟用户拖边框（`WM_SIZING` → 改物理尺寸 → `WM_EXITSIZEMOVE`）断言偏好尺寸按实时缩放折回 DIP 落盘、之后 DPI 夹取按新偏好恢复。
+再触发 `ToastService` 提示，断言卡片物理右边距 / 下边距 ≈ `12 × 主屏缩放`；
 **Toast DPI 失配回归**：`VisualTreeHelper.SetRootDpi` 把窗口模拟成 1.5 / 2.0（主屏 1.25），反射 `RequestReflow` 后
 `GetWindowRect` 仍完整在主屏工作区内、右下边距 ≈ `12 × 实时主屏缩放`（旧实现写 DIP `Left/Top` 会出屏）；
 再把窗口 `SetWindowPos` 移到屏外后 `RequestReflow` 断言被拉回；**多条 Toast 堆叠**断言两条互不重叠、都在工作区内、
@@ -399,7 +405,8 @@ PerMonitor；在临时数据根真开 `SuperPanelWindow`，按实时主屏（含
 故意调用库的 `ShowContextMenu(new System.Drawing.Point(-99999, -99999))`，断言菜单仍被接管打开、popup HWND 物理矩形
 在光标所在显示器工作区内且贴近物理光标、能正常关闭（真实托盘图标的右键悬停交互由 `CaptureOverlaySmoke tray` 覆盖）。
 纯逻辑（96/120/144/192 换算、负坐标副屏、面板居中、Toast 六方向堆叠与物理边距/间距、物理 Toast 堆叠六方向、
-`PlaceContextMenuPhysical` 右下翻转/负坐标副屏/菜单大于工作区/任务栏换边、窗口夹取、DPI 历史不累积）在
+`PlaceContextMenuPhysical` 右下翻转/负坐标副屏/菜单大于工作区/任务栏换边、窗口夹取、DPI 历史不累积、
+面板偏好 DIP 经 100→150→200→125→100 现算物理尺寸且超高只临时压进工作区/缩回恢复）在
 `LTools.exe --selftest --filter screen`。
 
 ### `DialogChromeSmoke`（弹窗统一呈现 + 录入框底部删除按钮）

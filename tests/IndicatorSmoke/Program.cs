@@ -196,6 +196,87 @@ internal static class Program
             Pump(120);
         }
 
+        // ---- 2.2 悬停 ✕：跨 500ms 刷新与重复 ShowAutomation 按钮不重建、位置稳定、穿透保持关闭，点击能停 ----
+        ActionRunSession hoverRun = FakeRun("悬停关闭按钮冒烟");
+        RunningActions.TryAdd(hoverRun);
+        Win32.GetCursorPos(out Win32.Point savedHoverCursor);
+        bool hoverCursorMoved = false;
+        try
+        {
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(220);
+            RecordingIndicatorWindow? indicator = Application.Current.Windows
+                .OfType<RecordingIndicatorWindow>().FirstOrDefault(w => w.IsVisible);
+            IntPtr hwnd = indicator == null ? IntPtr.Zero : new WindowInteropHelper(indicator).Handle;
+            long ExStyle() => hwnd == IntPtr.Zero ? 0 : Win32.GetWindowLongPtr(hwnd, Win32.GwlExstyle).ToInt64();
+            Win32.Rect WindowRect()
+            {
+                Win32.GetWindowRect(hwnd, out Win32.Rect r);
+                return r;
+            }
+
+            Button? stopButton = indicator == null ? null : Descendants<Button>(indicator)
+                .FirstOrDefault(b => b.IsVisible && Equals(b.Content, "✕"));
+            Check("2.2 自动化指示器有可点的停止按钮", stopButton != null && hwnd != IntPtr.Zero);
+            if (stopButton != null && indicator != null)
+            {
+                Point center = stopButton.PointToScreen(
+                    new Point(stopButton.ActualWidth / 2, stopButton.ActualHeight / 2));
+                Win32.SetCursorPos((int)center.X, (int)center.Y);
+                hoverCursorMoved = true;
+                Pump(160);
+                Check("2.2 悬停停止按钮：摘掉穿透", (ExStyle() & Win32.WsExTransparent) == 0);
+
+                Win32.Rect baseRect = WindowRect();
+                Point baseCenter = stopButton.PointToScreen(
+                    new Point(stopButton.ActualWidth / 2, stopButton.ActualHeight / 2));
+                bool sameButton = true;
+                bool sameGeometry = true;
+                bool stayedClickable = true;
+                bool stayedVisible = true;
+                for (int i = 0; i < 30; i++)
+                {
+                    Pump(50);
+                    if (i == 5 || i == 15)
+                        RecordingIndicatorWindow.ShowAutomation(); // 步骤进度 / 运行态刷新会反复调它
+                    RecordingIndicatorWindow? live = Application.Current.Windows
+                        .OfType<RecordingIndicatorWindow>().FirstOrDefault(w => w.IsVisible);
+                    Button? liveButton = live == null ? null : Descendants<Button>(live)
+                        .FirstOrDefault(b => b.IsVisible && Equals(b.Content, "✕"));
+                    sameButton &= ReferenceEquals(live, indicator) && ReferenceEquals(liveButton, stopButton);
+                    stayedVisible &= live != null && live.IsVisible && liveButton != null && liveButton.IsVisible;
+                    stayedClickable &= (ExStyle() & Win32.WsExTransparent) == 0;
+                    if (liveButton != null)
+                    {
+                        Point now = liveButton.PointToScreen(
+                            new Point(liveButton.ActualWidth / 2, liveButton.ActualHeight / 2));
+                        sameGeometry &= Math.Abs(now.X - baseCenter.X) <= 1 && Math.Abs(now.Y - baseCenter.Y) <= 1;
+                    }
+                    Win32.Rect nowRect = WindowRect();
+                    sameGeometry &= nowRect.Left == baseRect.Left && nowRect.Top == baseRect.Top &&
+                                    nowRect.Right == baseRect.Right && nowRect.Bottom == baseRect.Bottom;
+                }
+                Check("2.2 悬停 1.5 秒（跨多次 500ms 刷新与 ShowAutomation）：按钮实例不重建", sameButton);
+                Check("2.2 悬停期间窗口与按钮位置不移动", sameGeometry);
+                Check("2.2 悬停期间窗口保持可见", stayedVisible);
+                Check("2.2 悬停期间持续可点（穿透位没有来回闪）", stayedClickable);
+
+                // 真鼠标左键点击 ✕：应停掉对应运行。
+                Win32.mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); // MOUSEEVENTF_LEFTDOWN
+                Pump(40);
+                Win32.mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); // MOUSEEVENTF_LEFTUP
+                Pump(220);
+                Check("2.2 悬停后真鼠标点击 ✕：对应运行收到停止", hoverRun.Cts.IsCancellationRequested);
+            }
+        }
+        finally
+        {
+            if (hoverCursorMoved) Win32.SetCursorPos(savedHoverCursor.X, savedHoverCursor.Y);
+            RunningActions.Remove(hoverRun);
+            RecordingIndicatorWindow.HideAutomation();
+            Pump(120);
+        }
+
         // ---- 3. 最后再确认一次：计时器不会把空窗口又画回来 ----
         Pump(700);
         Check("空跑 0.7 秒后仍然没有指示器", !RecordingIndicatorWindow.IsAutomationShowing);

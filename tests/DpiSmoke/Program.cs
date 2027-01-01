@@ -98,13 +98,19 @@ internal static class Program
         Check("面板首次显示：物理尺寸 = DIP×目标屏缩放", Near(rect.W, pxW, 2) && Near(rect.H, pxH, 2),
             $"期望 {pxW}×{pxH}，实际 {rect.W}×{rect.H}（scale={screen.Scale:0.###}）");
         Check("面板首次显示：整块在工作区内", Inside(rect, screen.Work));
+        Check("面板首次显示：WPF 根 DPI 与所在显示器一致",
+            Near(VisualTreeHelper.GetDpi(window).DpiScaleX, screen.Scale, 0.002),
+            $"实际 {VisualTreeHelper.GetDpi(window).DpiScaleX:0.###} / 目标 {screen.Scale:0.###}");
+        Check("面板首次显示：逻辑尺寸保持偏好 DIP", Near(window.ActualWidth, 760, 1.5) && Near(window.ActualHeight, 560, 1.5),
+            $"实际 {window.ActualWidth:0.##}×{window.ActualHeight:0.##}");
 
-        // 隐藏待命 + 模拟 DPI 变化历史：再次显示仍按实时目标显示器物理工作区钉位，不累积放大。
-        foreach (double fakeDpi in new[] { 1.5, 1.25, 1.0, 2.0 })
+        // 隐藏待命 + 模拟 DPI 变化历史：再次显示仍按实时目标显示器物理工作区钉位，不累积放大；
+        // 且显示后 WPF DPI / 逻辑尺寸回到当前显示器口径（隐藏期间错过的 DPI 变化被补同步）。
+        foreach (double fakeScale in new[] { 1.5, 1.25, 1.0, 2.0 })
         {
             window.Hide();
             Pump(20);
-            VisualTreeHelper.SetRootDpi(window, new DpiScale(fakeDpi, fakeDpi));
+            VisualTreeHelper.SetRootDpi(window, new DpiScale(fakeScale, fakeScale));
             window.UpdateLayout();
             Pump(20);
 
@@ -114,13 +120,106 @@ internal static class Program
             Pump(80);
 
             RectI again = RectOf(window);
-            Check($"隐藏后模拟 DPI {fakeDpi:0.00} 再显示：物理尺寸不漂移",
+            Check($"隐藏后模拟 DPI {fakeScale:0.00} 再显示：物理尺寸不漂移",
                 Near(again.W, pxW, 2) && Near(again.H, pxH, 2),
                 $"期望 {pxW}×{pxH}，实际 {again.W}×{again.H}");
-            Check($"隐藏后模拟 DPI {fakeDpi:0.00} 再显示：位置在工作区内", Inside(again, screen.Work));
+            Check($"隐藏后模拟 DPI {fakeScale:0.00} 再显示：位置在工作区内", Inside(again, screen.Work));
+            Check($"隐藏后模拟 DPI {fakeScale:0.00} 再显示：根 DPI 同步到实时显示器",
+                Near(VisualTreeHelper.GetDpi(window).DpiScaleX, screen.Scale, 0.002),
+                $"实际 {VisualTreeHelper.GetDpi(window).DpiScaleX:0.###} / 目标 {screen.Scale:0.###}");
+            Check($"隐藏后模拟 DPI {fakeScale:0.00} 再显示：逻辑尺寸仍是偏好 DIP",
+                Near(window.ActualWidth * screen.Scale, pxW, 2) && Near(window.ActualHeight * screen.Scale, pxH, 2),
+                $"实际 {window.ActualWidth:0.##}×{window.ActualHeight:0.##} DIP");
         }
 
+        // 显示期间收到系统 DPI 消息且建议矩形被夹小（放大到 200% 时系统 max-track 把高度压小）：
+        // 面板按偏好 DIP 现算恢复，不把临时夹取值当新尺寸；DPI 仍以所在显示器实时缩放为准。
+        uint realDpi = (uint)Math.Round(96 * screen.Scale);
+        int clampedH = Math.Max(1, pxH - 18);
+        RectI beforeClamp = RectOf(window);
+        SendDpiChanged(window, realDpi, new RECT
+        {
+            Left = beforeClamp.L, Top = beforeClamp.T, Right = beforeClamp.L + pxW, Bottom = beforeClamp.T + clampedH,
+        });
+        Pump(160);
+        RectI restored = RectOf(window);
+        Check("系统夹小建议矩形（DPI 变化）后：高度恢复偏好 DIP，不停留在夹小值",
+            Near(restored.W, pxW, 2) && Near(restored.H, pxH, 2),
+            $"期望 {pxW}×{pxH}，实际 {restored.W}×{restored.H}");
+        Check("系统夹小后：逻辑尺寸仍是偏好 DIP",
+            Near(window.ActualWidth, 760, 1.5) && Near(window.ActualHeight, 560, 1.5),
+            $"实际 {window.ActualWidth:0.##}×{window.ActualHeight:0.##}");
+        Check("系统夹小后：整块仍在工作区内", Inside(restored, screen.Work));
+
+        // 显示期间收到异 DPI 消息（模拟 200% 但本机仍是当前缩放）：按实时显示器重新收敛，
+        // 不留下放大后的像素尺寸 / 比例。
+        uint wrongDpi = screen.Scale >= 1.75 ? 96u : 192u;
+        SendDpiChanged(window, wrongDpi, new RECT
+        {
+            Left = restored.L, Top = restored.T,
+            Right = restored.L + Math.Max(pxW, (int)Math.Round(760 * 2.0)),
+            Bottom = restored.T + (int)Math.Round(560 * 2.0),
+        });
+        Pump(180);
+        RectI synced = RectOf(window);
+        Check("异 DPI 消息后：物理尺寸收敛回当前显示器缩放", Near(synced.W, pxW, 2) && Near(synced.H, pxH, 2),
+            $"期望 {pxW}×{pxH}，实际 {synced.W}×{synced.H}");
+        Check("异 DPI 消息后：根 DPI 回到当前显示器缩放",
+            Near(VisualTreeHelper.GetDpi(window).DpiScaleX, screen.Scale, 0.002),
+            $"实际 {VisualTreeHelper.GetDpi(window).DpiScaleX:0.###} / 目标 {screen.Scale:0.###}");
+        Check("异 DPI 消息后：整块仍在工作区内", Inside(synced, screen.Work));
+
+        // 用户手动拖边框改大小（WM_SIZING → 物理尺寸 → WM_EXITSIZEMOVE）：偏好 DIP 按实时缩放更新，
+        // 随后 DPI 变化仍用新的偏好尺寸。
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        int userW = 640, userH = 500;
+        int userPxW = (int)Math.Round(userW * screen.Scale);
+        int userPxH = (int)Math.Round(userH * screen.Scale);
+        SendRectMessage(hwnd, 0x0214, new RECT
+        {
+            Left = synced.L, Top = synced.T, Right = synced.L + userPxW, Bottom = synced.T + userPxH,
+        }); // WM_SIZING
+        SetWindowPos(hwnd, IntPtr.Zero, synced.L, synced.T, userPxW, userPxH, 0x0004 | 0x0010);
+        Pump(60);
+        SendMessage(hwnd, 0x0232, IntPtr.Zero, IntPtr.Zero); // WM_EXITSIZEMOVE
+        Pump(60);
+        Invoke(window, "SavePreferences");
+        Type panels = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+        var cfg = (PanelConfig)Get(panels, "Current")!;
+        Check("手动改大小后：偏好尺寸按实时缩放折回 DIP 保存",
+            Near((int)Math.Round(cfg.Preferences.Width), userW, 1) &&
+            Near((int)Math.Round(cfg.Preferences.Height), userH, 1),
+            $"实际 {cfg.Preferences.Width:0.##}×{cfg.Preferences.Height:0.##}");
+        SendDpiChanged(window, realDpi, new RECT
+        {
+            Left = synced.L, Top = synced.T, Right = synced.L + userPxW, Bottom = synced.T + userPxH - 12,
+        });
+        Pump(160);
+        RectI afterUser = RectOf(window);
+        Check("手动改大小后再遇 DPI 夹取：按新的偏好 DIP 恢复",
+            Near(afterUser.W, userPxW, 2) && Near(afterUser.H, userPxH, 2),
+            $"期望 {userPxW}×{userPxH}，实际 {afterUser.W}×{afterUser.H}");
+        Check("手动改大小后再遇 DPI 夹取：整块仍在工作区内", Inside(afterUser, screen.Work));
+
         return window;
+    }
+
+    private static void SendDpiChanged(Window window, uint dpi, RECT suggested) =>
+        SendRectMessage(new WindowInteropHelper(window).Handle, 0x02E0,
+            suggested, new IntPtr((int)(dpi | (dpi << 16))));
+
+    private static void SendRectMessage(IntPtr hwnd, uint msg, RECT rect, IntPtr wParam = default)
+    {
+        IntPtr ptr = Marshal.AllocHGlobal(Marshal.SizeOf<RECT>());
+        try
+        {
+            Marshal.StructureToPtr(rect, ptr, false);
+            SendMessage(hwnd, msg, wParam, ptr);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
     }
 
     private static void ToastSmoke()
@@ -380,6 +479,8 @@ internal static class Program
 
     private static bool Near(int a, int b, int eps) => Math.Abs(a - b) <= eps;
 
+    private static bool Near(double a, double b, double eps) => Math.Abs(a - b) <= eps;
+
     private static void Invoke(object target, string method, params object?[] args)
     {
         MethodInfo? mi = target.GetType().GetMethods(Any)
@@ -468,6 +569,7 @@ internal static class Program
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
     [DllImport("shcore.dll")] private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);

@@ -406,11 +406,20 @@
 未配置提示的 `HintDismissed` 也在关窗写回；设置里可「重新显示未配置提示」。
 
 - 宽高是 **DIP**（`Config/PanelConfig.cs` 注释为准），读回只做上下限钳制；不落物理像素、不新增字段、不做旧值迁移。
-  DPI / 缩放变化后同一 DIP 随所在显示器缩放渲染，不会因 DPI 历史累积变大。
+  窗口用独立的「偏好 DIP」（`_preferredWidthDip` / `_preferredHeightDip`）做唯一尺寸依据：每次按所在显示器
+  **实时缩放**现算物理宽高（`ScreenPlacement.FitPanelPixels`），超出工作区只把这一次显示临时压进工作区，
+  不覆盖偏好 DIP；DPI / 缩放放大再缩小（如 100%→150%→200%→100%）后始终按当前档位得到与冷启动一致的尺寸，
+  不会停留在放大后的物理尺寸或被系统夹小后越缩越小。
 - 唤起定位按**唤起光标所在显示器**实时查询（`Screens.At` 的物理工作区 + 有效 DPI）：面板以光标为中心，
-  越界整体平移进工作区（`ScreenPlacement.PlacePanelCentered`）；`Show` 后用物理矩形钉位（`WindowPlacement`），
+  越界整体平移进工作区（`ScreenPlacement.PlacePanelAtCursor`）；`Show` 后用物理矩形钉位（`WindowPlacement`），
   隐藏待命窗口（`Prewarm` 后 `Hide`）每次 `Adopt` 必重算，不读旧 `TransformFromDevice` / `SystemParameters.WorkArea`。
-- 显示期间 DPI / 显示设置变化（`DpiChanged` + `DisplayWatcher`）：保留用户位置，把整块夹回当前显示器工作区；钉住时同样只夹不重置。
+  WPF 窗口 DPI 与所在显示器实时缩放不一致（隐藏待命期间系统改了缩放、漏收 `WM_DPICHANGED`）时由
+  `WindowPlacement.SyncDpi` 补同步后再钉位。
+- 显示期间 DPI / 显示设置变化（`DpiChanged` + `DisplayWatcher`）：按当前缩放重算偏好 DIP 对应尺寸（过大压进工作区），
+  保留用户位置并把整块夹回当前显示器工作区；系统在 DPI 切换时夹取写回的临时 `Width/Height` 不当作新尺寸；
+  钉住时同样只重算尺寸 / 夹位不重置。
+- 只有用户手动拖边框调整大小（`WM_SIZING` → `WM_EXITSIZEMOVE`）才更新偏好 DIP（物理矩形按实时缩放折回 DIP）；
+  关窗落盘写偏好 DIP，不写系统临时夹取值。
 
 ## 12. 硬约束
 

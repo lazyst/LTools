@@ -41,7 +41,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
 | `PanelDragSmoke` / `PanelCopySmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 分组空白处右键归属该分组新建（非默认组不落默认组）/ 复制粘贴与复制到 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路）；`PanelDragSmoke` 另含超级面板动作组菜单入口 |
 | `BackupSmoke` | 完整备份 v2（`.ltbak`）：9 项自包含勾选（默认 6 项 / 全选 / 全不选 / 恢复默认 / 切页恢复默认）、逐项大小与合计展示、默认包保留旧 guides/captures/pins、settings 单项导入不动其它配置并刷新设置窗、全部域原子导入与失败回滚、v1 与缺声明文件坏包拒绝、导入旧数据统一归组到 `backups/import/` 与设置页管理（列表 / 打开 / 删除确认 / 刷新）、真设置窗与超级面板刷新、真进程 `config.changed(reload)` 重读并重启 MCP / 本地接口服务、AI 与本地接口偏好合并（保留本机令牌与本地知识包 / 审计）、`worker.token` 保留本机当前值 |
-| `DpiSmoke` | UiHost / ScriptHost 清单（asInvoker + PerMonitorV2）/ 进程 DPI 感知 / 隐藏待命面板重算不放大 / Toast 物理边距 |
+| `DpiSmoke` | UiHost / ScriptHost 清单（asInvoker + PerMonitorV2）/ 进程 DPI 感知 / 隐藏待命面板重算不放大 / 面板 DPI 同步·夹小恢复·手动改大小偏好 / Toast 物理边距 |
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 / 分组菜单「从动作组添加」 |
 | `ActionGroupSmoke` | 动作组管理页：新建 / 重名与空名校验 / 取消 / 改名提交 / 清空 / Esc / 右上角 ×、改名、说明、多选添加与移除、拖动排序、复制、搜索、解散、删除影响清单、添加到场景、合并到场景分组、导出 / 导入入口、空组导出提示、预览取消零写入与确认真实导入、同名副本、坏包中文提示、`.ltag` 拖放识别、窄窗、设置导航 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
@@ -51,7 +51,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseGestureSmoke` | 鼠标手势来源分类（真 `WH_MOUSE_LL` + 远程无标签 / 触控 / 自身注入）与面板鼠标弹出方式（阈值前右键移动 / 阈值后移动失效·长按开关两路 / 短按还原 / 中键与让路） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
-| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器（含穿透与「显示顶部运行提示」总开关即时切换）/ 脚本↔组合互调与成环 |
+| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 异步步骤组 / 值守 / 运行指示器（含穿透、悬停 ✕ 稳定不重建可点击与「显示顶部运行提示」总开关即时切换）/ 脚本↔组合互调与成环 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / SSE / 只读档） |
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分 / 用户窗口隐式样式 Tab·Radio·ProgressBar（出 PNG，不进 CI） |
 | `UserUiSmoke` | 用户 XAML 真窗口：绑定 / 事件 / Debounce / 隐式样式 / 10 套模板加载出图与事件 / 样张裁剪拖放（模板 PNG 在 `%TEMP%\opencode\ui-templates`） |

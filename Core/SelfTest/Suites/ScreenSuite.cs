@@ -20,6 +20,7 @@ internal static class ScreenSuite
         cases.Add(new("screen", "提示堆叠：六个方向锚点、间距、最新贴边、任务栏换边与缩放后仍正确", ToastStacking));
         cases.Add(new("screen", "窗口夹取：整块/宽松夹取在不同缩放与工作区下保持既有语义", WindowClamping));
         cases.Add(new("screen", "DPI 历史不累积：同一 DIP 尺寸经过 96→144→192→96 物理尺寸只跟当前 DPI 走", DpiHistoryNoAccumulation));
+        cases.Add(new("screen", "面板 DPI 尺寸：偏好 DIP 经 100→150→200→125→100 始终按当前缩放现算，超高只临时压进工作区、缩回恢复", PanelSizeAcrossDpi));
         cases.Add(new("screen", "进程 DPI 感知：当前进程 PerMonitorAware，UiHost 清单 asInvoker + PerMonitorV2（若随包构建）", ProcessAwareness));
         cases.Add(new("screen", "物理像素拖动：虚拟桌面并集、KeepVisible 物理换算、跨屏位移不累积、混合 DPI 整组夹取", PhysicalPinning));
         cases.Add(new("screen", "物理提示堆叠：96/120/144/192、六方向、物理边距 12×scale / 间距 8×scale、负坐标副屏", PhysicalToastStacking));
@@ -188,6 +189,49 @@ internal static class ScreenSuite
             Check.True(Near(trackedDipW, panelDipW, 0.01) && Near(trackedDipH, panelDipH, 0.01),
                 $"DPI {dpi}：物理→DIP 回到偏好 DIP 不膨胀");
         }
+    }
+
+    private static void PanelSizeAcrossDpi()
+    {
+        const double dipW = 760, dipH = 620;
+        var roomy = new Int32Rect(0, 0, 3840, 2160);
+
+        // 100% → 150% → 200% → 125% → 100%：每次只由当前缩放与偏好 DIP 现算，不读上一档物理尺寸。
+        foreach (uint dpi in new uint[] { 96, 144, 192, 120, 96 })
+        {
+            double scale = dpi / 96.0;
+            var (w, h) = ScreenPlacement.FitPanelPixels(roomy, scale, dipW, dipH);
+            Check.True(w == (int)Math.Round(dipW * scale) && h == (int)Math.Round(dipH * scale),
+                $"面板 {dpi} DPI：物理尺寸 = 偏好 DIP × 当前缩放（{w}×{h}）");
+            Int32Rect placed = ScreenPlacement.PlacePanelAtCursor(roomy, scale, 1920, 1080, dipW, dipH);
+            Check.True(Near(placed.Width, dipW * scale, 1) && Near(placed.Height, dipH * scale, 1),
+                $"面板 {dpi} DPI：唤起落点尺寸随当前缩放");
+        }
+
+        // 1080p 工作区：200% 下 620 DIP 高超出工作区 → 临时压进工作区不溢出；缩回 100% 仍是完整 760×620。
+        var small = new Int32Rect(0, 0, 1920, 1020);
+        var (w200, h200) = ScreenPlacement.FitPanelPixels(small, 2.0, dipW, dipH);
+        Check.Equal((1520, 1020), (w200, h200), "200% 超出工作区：高度临时压到工作区，不溢出");
+        Int32Rect r200 = ScreenPlacement.PlacePanelAtCursor(small, 2.0, 960, 510, dipW, dipH);
+        Check.True(r200.X >= 0 && r200.Y >= 0 && r200.X + r200.Width <= small.Width && r200.Y + r200.Height <= small.Height,
+            "200% 唤起：整块留在工作区内");
+        var (w100, h100) = ScreenPlacement.FitPanelPixels(small, 1.0, dipW, dipH);
+        Check.Equal((760, 620), (w100, h100), "缩回 100%：按偏好 DIP 恢复原尺寸（不保留 200% 的临时夹取值）");
+        var (w125, h125) = ScreenPlacement.FitPanelPixels(small, 1.25, dipW, dipH);
+        Check.Equal((950, 775), (w125, h125), "缩回 125%：按当前档位现算 950×775");
+
+        // 显示期间 DPI 变化：保留位置并把整块夹回工作区（右下越界向上 / 向左收）。
+        Int32Rect moved = ScreenPlacement.SizePanelKeepingPosition(small, 1.5, 100, 400, dipW, dipH);
+        Check.True(moved.X == 100 && moved.Width == 1140 && moved.Height == 930 &&
+                   moved.Y + moved.Height <= small.Height,
+            "150% 显示中改尺寸：保留左 / 上并把整块夹回工作区");
+        Int32Rect low = ScreenPlacement.SizePanelKeepingPosition(small, 1.0, 100, 400, dipW, dipH);
+        Check.True(low.X == 100 && low.Y == 400 && low.Width == 760 && low.Height == 620,
+            "缩回 100% 后位置保留、尺寸恢复");
+
+        // 面板偏好比工作区还大：压到工作区尺寸贴左上，不产生负坐标 / 越界。
+        var huge = ScreenPlacement.PlacePanelAtCursor(small, 1.0, 960, 510, 2000, 1500);
+        Check.Equal(new Int32Rect(0, 0, 1920, 1020), huge, "偏好大于工作区：整块压进工作区");
     }
 
     private static void PhysicalPinning()
