@@ -365,11 +365,11 @@ public partial class ActionEditorWindow
             // 参数继续在抽屉里填；关掉抽屉这些步骤都还在。
             if (allowContinue && frame.Form.ContinueAdding)
             {
-                Step next = StepDefaults.Build(frame.UnitKey);
+                Step next = StepDefaults.Build(frame.UnitKey, UnitCatalog.StepOperationKey(live));
                 int at = Math.Clamp(frame.Index + 1, 0, owner.Count);
                 PushUndo($"添加「{StepSummary.Title(frame.UnitKey)}」");
                 owner.Insert(at, next);
-                NoteUnitUsed(frame.UnitKey);
+                NoteUnitUsed(UnitCatalog.StepToken(next));
                 ReloadRows(next);
                 OpenRootEdit(next, owner, at, continueAdding: true);
                 return true;

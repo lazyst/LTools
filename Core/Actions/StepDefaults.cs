@@ -17,14 +17,20 @@ namespace LTools.Core.Actions;
 /// </remarks>
 internal static class StepDefaults
 {
-    /// <summary>建一步：套上声明的默认参数；未知单元也建出来，交给校验报错。</summary>
-    public static Step Build(string unitKey)
+    /// <summary>
+    /// 建一步：套上声明的默认参数；未知单元也建出来，交给校验报错。
+    /// <paramref name="operation"/> 非空时先写入选中的操作，再按该操作的可见参数套默认值。
+    /// </summary>
+    public static Step Build(string unitKey, string? operation = null)
     {
         Step step = Step.Of(unitKey);
         if (!StepRegistry.Default.TryGet(unitKey, out var unit)) return step;
+        if (!string.IsNullOrWhiteSpace(operation))
+            step.In["operation"] = StepArg.FromText(operation.Trim());
 
         foreach (InputSpec input in unit.Spec.Inputs)
         {
+            if (step.In.ContainsKey(input.Key)) continue;
             if (input.Default == null) continue;
             if (!VisibleWhen.IsVisible(input, step.In, unit.Spec)) continue;
             step.In[input.Key] = StepArg.FromValue(input.Default);

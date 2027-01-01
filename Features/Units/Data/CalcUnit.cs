@@ -7,23 +7,17 @@ namespace LTools.Features.Units.Data;
 /// <summary>数值计算。</summary>
 public sealed class CalcUnit : IStepUnit
 {
-    private static readonly string[] Operations =
-        { "add", "subtract", "multiply", "divide", "modulo", "power", "min", "max", "abs", "round" };
-
-    /// <summary>运算的中文名。<c>add</c> 在这里是「加法」，不能沿用列表的「追加一项」。</summary>
-    private static readonly Dictionary<string, string> OperationLabels = new(StringComparer.OrdinalIgnoreCase)
+    private static OperationSpec Op(string key, string label, string description,
+        string[]? inputs = null, bool round = false)
     {
-        ["add"] = "加法",
-        ["subtract"] = "减法",
-        ["multiply"] = "乘法",
-        ["divide"] = "除法",
-        ["modulo"] = "取余",
-        ["power"] = "乘方",
-        ["min"] = "最小值",
-        ["max"] = "最大值",
-        ["abs"] = "绝对值",
-        ["round"] = "四舍五入",
-    };
+        var opInputs = inputs ?? (round ? new[] { "digits" } : Array.Empty<string>());
+        return new OperationSpec(
+            key, label, opInputs, new[] { "number", "text" },
+            UnitKind.pure, RequiresHuman: false,
+            new[] { ActionErrorKind.precondition, ActionErrorKind.unknown },
+            Probeable: true,
+            new[] { label }, description);
+    }
 
     public UnitSpec Spec { get; } = new()
     {
@@ -33,12 +27,22 @@ public sealed class CalcUnit : IStepUnit
         Icon = "calc",
         Description = "加减乘除、取余、幂、最值、绝对值、四舍五入",
         Kind = UnitKind.pure,
+        DefaultOperation = "add",
+        Operations = new[]
+        {
+            Op("add", "加法", "A + B"),
+            Op("subtract", "减法", "A − B"),
+            Op("multiply", "乘法", "A × B"),
+            Op("divide", "除法", "A ÷ B；除数为 0 报前置条件错误"),
+            Op("modulo", "取余", "A 除以 B 的余数；除数为 0 报前置条件错误"),
+            Op("power", "乘方", "A 的 B 次方"),
+            Op("min", "最小值", "取 A / B 的较小值"),
+            Op("max", "最大值", "取 A / B 的较大值"),
+            Op("abs", "绝对值", "A 的绝对值"),
+            Op("round", "四舍五入", "按小数位对 A 做银行家舍入", round: true),
+        },
         Inputs = new[]
         {
-            new InputSpec("operation", "运算", ValueKind.text, InputEditor.enumList,
-                Required: true, Default: Value.FromText("add"), Options: Operations,
-                Labels: OperationLabels,
-                OptionParams: OptionMap.Of(("round", ["digits"]))),
             new InputSpec("a", "A", ValueKind.number, InputEditor.number, Required: true,
                 Description: "数字；纯数字文本也能直接给（如正则提取出的 2.7），运行时按数字解析，不做千分位 / 货币符号清洗"),
             new InputSpec("b", "B", ValueKind.number, InputEditor.number,

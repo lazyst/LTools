@@ -64,16 +64,18 @@ public sealed class AiTools
             () => AiToolHandlers.ConfigPatch(domain, ops, expectedRevision, requestId));
 
     [McpServerTool(Name = "ltools_units"), Description(
-        "查动作单元：query / produces / consumes 给索引（key / 摘要 / 类型）；key / keys 取规格卡。")]
+        "查动作单元：query / produces / consumes 给索引（key / 摘要 / 类型；模块单元带 operations 键）；" +
+        "key / keys 取规格卡；key + operation 取某操作的规格卡（只列该操作的参数与输出）。")]
     public static string Units(
         string? query = null,
         string? key = null,
         string[]? keys = null,
         string? produces = null,
         string? consumes = null,
-        int limit = 30) =>
+        int limit = 30,
+        [Description("可选：配合 key 取某个操作的规格卡（如 data.calc + add）")] string? operation = null) =>
         AiToolHandlers.Call("ltools_units", null,
-            () => AiToolHandlers.Units(query, key, keys, produces, consumes, limit));
+            () => AiToolHandlers.Units(query, key, keys, produces, consumes, limit, operation));
 
     [McpServerTool(Name = "ltools_screenshot"), Description(
         "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「图片点击」" +

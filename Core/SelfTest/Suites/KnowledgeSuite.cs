@@ -1957,7 +1957,7 @@ internal static class KnowledgeSuite
     private static void RequiresHumanFlag()
     {
         var expected = StepRegistry.Default.Units
-            .ToDictionary(u => u.Spec.Key, u => u.Spec.RequiresHuman, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(u => u.Spec.Key, u => u.Spec.AnyRequiresHuman, StringComparer.OrdinalIgnoreCase);
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {

@@ -86,7 +86,7 @@ public partial class ActionEditorWindow
         foreach (Step step in steps)
         {
             _program.Steps.Add(step);
-            NoteUnitUsed(step.Unit);
+            NoteUnitUsed(UnitCatalog.StepToken(step));
         }
 
         ReloadRows(steps[0]);

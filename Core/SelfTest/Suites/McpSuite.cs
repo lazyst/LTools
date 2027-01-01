@@ -44,10 +44,23 @@ internal static class McpSuite
             Check.True(StepRegistry.Default.TryGet(key, out IStepUnit unit), $"白名单里的 {key} 必须存在");
             if (!StepRegistry.Default.TryGet(key, out unit)) continue;
 
+            Check.False(unit.Spec.DeclaresOperations, $"{key} 若已声明 Operations，应改用操作级 Probeable");
             Check.Equal(UnitKind.pure, unit.Spec.Kind, $"{key} 必须是 pure");
             Check.Equal(BodyKind.none, unit.Spec.Body, $"{key} 不能带子步骤");
             Check.False(unit.Spec.RequiresHuman, $"{key} 不能需要人操作");
         }
+
+        // 模块单元：只信任操作级 Probeable，且每个声明都必须安全。
+        int declaredProbes = 0;
+        foreach (var (spec, operation) in AiProbe.DeclaredProbeables())
+        {
+            declaredProbes++;
+            Check.Equal(UnitKind.pure, operation.Kind, $"{spec.Key}#{operation.Key} 必须 pure");
+            Check.False(operation.RequiresHuman, $"{spec.Key}#{operation.Key} 不能需要人操作");
+            Check.Equal(BodyKind.none, spec.Body, $"{spec.Key}#{operation.Key} 不能带子步骤");
+            Check.True(AiProbe.IsProbeable(spec.Key, operation.Key), $"{spec.Key}#{operation.Key} 精确查询应为可 probe");
+        }
+        Check.True(declaredProbes > 0, "至少应有一个声明了操作级 Probeable 的操作");
 
         foreach (string key in new[]
                  {
@@ -56,6 +69,9 @@ internal static class McpSuite
                      "text.clipboard", "clipboard.files", "image.transform", "file.zip", "web.download",
                  })
             Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
+
+        Check.False(AiProbe.IsProbeable("data.calc", "nosuch"), "模块单元未知操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("input.mouse", "click"), "非只读模块操作不能进只读白名单");
     }
 
     private static void ProbeCalculates()

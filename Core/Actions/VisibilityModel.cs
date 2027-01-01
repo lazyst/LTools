@@ -56,6 +56,9 @@ internal sealed class VisibilityModel
     /// <summary>被某个选项列出的参数键（只有它们才受门槛管）。</summary>
     private readonly HashSet<string> _governed;
 
+    /// <summary>模块单元（Operations 派生 operation）：未知操作收起受管参数，避免连带报一堆必填缺失。</summary>
+    private readonly bool _moduleOperation;
+
     /// <summary>参数键 → 声明（取默认值用；重名时第一个赢，与旧的 FirstOrDefault 一致）。</summary>
     private readonly Dictionary<string, InputSpec> _byKey;
 
@@ -69,6 +72,9 @@ internal sealed class VisibilityModel
             if (!_byKey.ContainsKey(input.Key)) _byKey[input.Key] = input;
 
         _driver = spec.Inputs.FirstOrDefault(i => i.OptionParams is { Count: > 0 });
+        _moduleOperation = spec.DeclaresOperations &&
+                           _driver != null &&
+                           string.Equals(_driver.Key, "operation", StringComparison.OrdinalIgnoreCase);
         _enabled = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         _optionRows = new List<(string, string[])>();
         _governed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -123,6 +129,8 @@ internal sealed class VisibilityModel
         // 未知旧值 / 空值才按可见处理，别把参数全藏掉。
         bool valid = _driver.Options is { Count: > 0 } options
             && options.Any(o => string.Equals(o, actual, StringComparison.OrdinalIgnoreCase));
+        // 模块单元的未知操作：校验器会单独报 operation error，这里收起受管参数避免连锁缺参。
+        if (!valid && _moduleOperation) return false;
         return !valid;
     }
 

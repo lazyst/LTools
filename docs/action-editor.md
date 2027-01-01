@@ -72,12 +72,18 @@
   新加单元名字里出现表外字时，冒烟 `[拼音]` 会报出来。
 - 三段顺序：收藏 → 最近使用 → 分类。搜索时只留分类。
 - 行悬停是内缩圆角浅块（`NavHoverBgBrush`），复用 `ToolboxRowButton`；指针保持箭头（点一下是插入步骤，不是链接）。
-- 收藏 / 最近存 `ui.json`（`FavoriteUnits` / `RecentUnits`），进程内静态缓存，只写自己那几个字段。
-  「最近」在真正插入步骤时记一次，去重顶前，最多 8 条、显示 6 条。
+- 模块单元（声明 `Operations`）按操作展开成独立条目：列表 / 搜索按 `UnitCatalogEntry` 逐操作匹配（单元名、
+  单元键、分类、说明 + 操作键、中文标签、说明、关键词，均支持拼音首字母）；显示名是 `模块名 · 操作标签`；
+  当前 `StepUnits` 不直接列单个 `UnitSpec`，统一经 `UnitCatalog.StepEntries()`（默认操作排最前）。
+- 收藏 / 最近存 `ui.json`（`FavoriteUnits` / `RecentUnits`），值是 **token**：模块操作 `unit#operation`，
+  旧式单元仍 plain `unit`，由 `UnitCatalog.ResolveToken` / `StepToken` 统一解析（只写单元键的旧记录回落默认操作）。
+  进程内静态缓存，只写自己那几个字段。「最近」在真正插入步骤时按实际步骤的 token 记一次，去重顶前，
+  最多 8 条、显示 6 条。
 - 左缘 34px 分类导航条：**只把分类标题滚到顶部**，不筛选、不切页、不落盘；放不下时自己滚；
   「全部分类」回顶部；量坐标在 `GeneralStack` 同级的滚动内容里量。
-- 点一下单元 = **先落位、再填参数**：`StepDefaults.Build` 只套声明里的默认值（缺必填、条件为空也照建），
-  步骤立刻进列表并打开右栏抽屉；关掉抽屉步骤也留着。拖入 / `Ctrl+点击` / 右键「只插入」只落位、不开抽屉。
+- 点一下单元 / 操作 = **先落位、再填参数**：`StepDefaults.Build(unit, operation)` 先写选中操作、再套该操作可见参数
+  的默认值（缺必填、条件为空也照建），步骤立刻进列表并打开右栏抽屉；关掉抽屉步骤也留着。拖入 / `Ctrl+点击` /
+  右键「只插入（默认参数）」只落位、不开抽屉。步骤右键「插入步骤」菜单里模块单元展开成操作子菜单。
   拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。落点只有 `TryResolveDrop` / `InsertionTarget`。
 
 ## 3. 步骤树

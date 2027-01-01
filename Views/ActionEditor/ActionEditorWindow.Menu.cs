@@ -167,22 +167,25 @@ public partial class ActionEditorWindow
         return menu;
     }
 
-    /// <summary>工具箱里某个动作单元的小菜单：插入并填参数 / 只插入默认参数。</summary>
-    private ContextMenu BuildUnitMenu(UnitSpec spec)
+    /// <summary>工具箱里某个动作单元 / 操作的小菜单：插入并填参数 / 只插入默认参数。</summary>
+    private ContextMenu BuildUnitMenu(UnitCatalogEntry entry)
     {
+        UnitSpec spec = entry.Spec;
+        string? operation = entry.Operation?.Key;
         var menu = NewEditorMenu();
-        Item(menu, "插入并填参数", () => AddStep(spec.Key), icon: "add");
+        Item(menu, "插入并填参数", () => InsertStep(spec.Key, operation), icon: "add");
         Item(menu, "只插入（默认参数）", () =>
         {
             var (list, index, _) = InsertionTarget();
-            AddStepAt(spec.Key, list, index, openDrawer: false);
+            AddStepAtOperation(spec.Key, list, index, openDrawer: false, operation: operation);
         }, icon: "add");
         menu.Items.Add(new Separator());
         Item(menu, "添加到末尾并填参数",
-            () => AddStepAt(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true), icon: "add");
+            () => AddStepAtOperation(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true, operation: operation),
+            icon: "add");
         menu.Items.Add(new Separator());
-        Item(menu, IsFavorite(spec.Key) ? "取消收藏" : "收藏（置顶）",
-            () => ToggleFavorite(spec.Key), icon: "star");
+        Item(menu, IsFavorite(entry.Token) ? "取消收藏" : "收藏（置顶）",
+            () => ToggleFavorite(entry.Token), icon: "star");
         return menu;
     }
 
@@ -198,7 +201,26 @@ public partial class ActionEditorWindow
         {
             var category = MenuBuild.CreateSubmenu(group.Key.Length == 0 ? "其它" : group.Key, "folder");
             foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
-                category.Items.Add(UnitItem(menu, unit.Spec, list, index));
+            {
+                UnitSpec spec = unit.Spec;
+                if (spec.DeclaresOperations)
+                {
+                    MenuItem sub = MenuBuild.CreateSubmenu(spec.Name, spec.Icon);
+                    foreach (UnitCatalogEntry entry in UnitCatalog.EntriesFor(spec))
+                    {
+                        OperationSpec? op = entry.Operation;
+                        string text = op == null ? spec.Name : op.Label;
+                        string? operationKey = op?.Key;
+                        sub.Items.Add(MenuBuild.Item(text, () => InvokeAfterMenuClosed(menu,
+                            () => AddStepAtOperation(spec.Key, list, index, openDrawer: true, operation: operationKey)),
+                            icon: spec.Icon, tooltip: $"{spec.Key}#{operationKey}"));
+                    }
+                    category.Items.Add(sub);
+                    continue;
+                }
+
+                category.Items.Add(UnitItem(menu, spec, list, index));
+            }
 
             root.Items.Add(category);
         }

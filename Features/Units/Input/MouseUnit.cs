@@ -22,11 +22,10 @@ namespace LTools.Features.Units.Input;
 /// </remarks>
 public sealed class MouseUnit : IStepUnit
 {
-    private static readonly string[] Operations =
-    {
-        "move", "relativeMove", "click", "doubleClick", "rightClick", "middleClick",
-        "wheelUp", "wheelDown", "down", "up", "drag", "dragTo",
-    };
+    private static OperationSpec Op(string key, string label, string[] inputs, string description) => new(
+        key, label, inputs, new[] { "x", "y", "value" }, UnitKind.action, RequiresHuman: false,
+        new[] { ActionErrorKind.precondition, ActionErrorKind.unknown },
+        Probeable: false, new[] { label }, description);
 
     private static readonly string[] Buttons = { "left", "right", "middle", "x1", "x2" };
 
@@ -47,23 +46,24 @@ public sealed class MouseUnit : IStepUnit
         Category = "键鼠与输入",
         Icon = "mouse",
         Description = "移动 / 相对移动 / 点击 / 滚轮 / 按下 / 抬起 / 拖动（按位移，或拖到指定坐标）",
+        DefaultOperation = "click",
+        Operations = new[]
+        {
+            Op("move", "移动到", new[] { "x", "y", "gradual" }, "把光标移到绝对坐标 X / Y"),
+            Op("relativeMove", "相对移动", new[] { "x", "y", "dx", "dy", "gradual" }, "按当前光标 + 位移移动"),
+            Op("click", "单击", new[] { "x", "y" }, "左键单击一次"),
+            Op("doubleClick", "双击", new[] { "x", "y" }, "左键双击"),
+            Op("rightClick", "右键", new[] { "x", "y" }, "右键单击"),
+            Op("middleClick", "中键单击", new[] { "x", "y" }, "中键单击"),
+            Op("wheelUp", "向上滚", new[] { "x", "y", "wheel", "wheelInterval" }, "向上滚动若干格"),
+            Op("wheelDown", "向下滚", new[] { "x", "y", "wheel", "wheelInterval" }, "向下滚动若干格"),
+            Op("down", "按下", new[] { "button" }, "按下鼠标按键并保持"),
+            Op("up", "抬起", new[] { "button" }, "抬起鼠标按键"),
+            Op("drag", "拖动", new[] { "x", "y", "dx", "dy", "button" }, "按下、按位移移动、再抬起"),
+            Op("dragTo", "拖动到", new[] { "x", "y", "toX", "toY", "button" }, "按下、拖到指定目标坐标、再抬起"),
+        },
         Inputs = new[]
         {
-            new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
-                Required: true, Default: Value.FromText("click"), Options: Operations,
-                OptionParams: OptionMap.Of(
-                    ("move", ["x", "y", "gradual"]),
-                    ("relativeMove", ["x", "y", "dx", "dy", "gradual"]),
-                    ("click", ["x", "y"]),
-                    ("doubleClick", ["x", "y"]),
-                    ("rightClick", ["x", "y"]),
-                    ("middleClick", ["x", "y"]),
-                    ("wheelUp", ["x", "y", "wheel", "wheelInterval"]),
-                    ("wheelDown", ["x", "y", "wheel", "wheelInterval"]),
-                    ("down", ["button"]),
-                    ("up", ["button"]),
-                    ("drag", ["x", "y", "dx", "dy", "button"]),
-                    ("dragTo", ["x", "y", "toX", "toY", "button"]))),
             // x/y 刻意不给 Default：默认 0 会把「留空 = 当前位置」变成「移到 (0,0)」。
             // 读取有 hasX 保护 + Num 兜底，不会被空文本触发「「」不是数字」。
             new InputSpec("x", "X", ValueKind.number, InputEditor.number,

@@ -627,8 +627,10 @@ internal static class ActionValidator
                 continue;
             }
 
+            bool operationEnum = spec.DeclaresOperations &&
+                                 string.Equals(input.Key, "operation", StringComparison.OrdinalIgnoreCase);
             ValidateArg(program, step, path, label, input, arg, produced, resourceRoot, draftCheck, allowReturn,
-                resolveSubAction, issues);
+                resolveSubAction, issues, operationEnum);
         }
 
         // —— 输出映射 ——
@@ -737,19 +739,32 @@ internal static class ActionValidator
         if (step.Out.Count == 0) return;
         if (spec.DynamicInputs && step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase)) return;
 
+        // 模块单元：只允许当前操作声明的输出；未知 / 变量操作仍按全集校验（operation 本身已有 error）。
+        IReadOnlyList<OutputSpec> allowed = spec.Outputs;
+        OperationSpec? operation = null;
+        if (spec.DeclaresOperations)
+        {
+            spec.ResolveOperation(step.In, out _, out operation, out bool known);
+            if (operation != null && known)
+                allowed = spec.Outputs
+                    .Where(o => operation.Outputs.Contains(o.Key, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+        }
+
+        string where = operation != null ? $"「{spec.Name}」的「{operation.Label}」" : $"「{spec.Name}」";
         foreach (string key in step.Out.Keys)
         {
-            if (spec.Outputs.Any(o => string.Equals(o.Key, key, StringComparison.OrdinalIgnoreCase))) continue;
+            if (allowed.Any(o => string.Equals(o.Key, key, StringComparison.OrdinalIgnoreCase))) continue;
 
             issues.Add(new ActionIssue($"{path}/out/{key}", label, step.Unit, key,
-                $"「{spec.Name}」没有输出「{key}」（检查拼写；拼错时这个变量会一直停在默认值）",
+                $"{where}没有输出「{key}」（检查拼写；拼错时这个变量会一直停在默认值）",
                 IssueSeverity.error));
         }
 
         // 列表 / 对象写进数字 / 布尔变量：运行时不会帮你转，${变量} 取用时基本都会失败。
         // 反过来（对象写进文本变量）是常见且可用的写法，不报。
         var declared = DeclaredTypes(program);
-        foreach (var output in spec.Outputs)
+        foreach (var output in allowed)
         {
             if (output.Type is not (ValueKind.list or ValueKind.@object)) continue;
             if (!step.Out.TryGetValue(output.Key, out string? target)) continue;
@@ -941,7 +956,8 @@ internal static class ActionValidator
 
     private static void ValidateArg(ActionProgram program, Step step, string path, string label, InputSpec input,
         StepArg arg, HashSet<string> produced, string? resourceRoot, bool draftCheck, bool allowReturn,
-        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
+        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues,
+        bool operationEnum = false)
     {
         string issuePath = $"{path}/in/{input.Key}";
 
@@ -973,9 +989,11 @@ internal static class ActionValidator
         {
             if (!input.Options.Any(o => string.Equals(o, text.Trim(), StringComparison.OrdinalIgnoreCase)))
             {
+                // 模块单元的 operation 是主驱动键：写错会让整步按错误操作执行，按 error 拦。
                 issues.Add(new ActionIssue(issuePath, label, step.Unit, input.Key,
-                    $"值「{text.Trim()}」不在可选范围里（{string.Join(" / ", input.Options.Select(o => OptionLabels.For(input, o)))}）",
-                    IssueSeverity.warning));
+                    (operationEnum ? $"未知操作「{text.Trim()}」" : $"值「{text.Trim()}」不在可选范围里") +
+                    $"（{string.Join(" / ", input.Options.Select(o => OptionLabels.For(input, o)))}）",
+                    operationEnum ? IssueSeverity.error : IssueSeverity.warning));
             }
         }
 

@@ -16,6 +16,14 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 字段：`Key` / `Label` / `Type` / `Editor` / `Required` / `Default` / `VisibleWhen` / `Options` / `Labels` /
 `Raw` / `Description` / `Advanced` / `Pickers` / `OptionParams` / `Language` / `SpecialValues`。
 
+- **模块单元的参数表只有一个来源**：`UnitSpec.Operations`（`OperationSpec` 声明表）派生唯一的 `operation`
+  输入（`enumList`、必填、`Default = DefaultOperation`、`Options = 操作键顺序`、`Labels` = 中文标签、
+  `OptionParams` = 每个操作 `Inputs` 里的专属参数）。手写 `Inputs` 里不得再写 `operation`，各操作共享的
+  参数（如 `data.calc` 的 `a` / `b` / `digits`）定义在 `UnitSpec.Inputs`，可见性由操作 `Inputs` 自动收窄；
+  操作专属输出是 `UnitSpec.Outputs` 的子集。旧式单元（`Operations` 为空）沿用手写 `Inputs` / `OptionParams`。
+- 校验按当前 `operation`：未知操作字面量报 **error**，并收起受管参数避免连锁报必填缺失；输出键按该操作声明的
+  `Outputs` 集合校验；`operation` 是变量时按单元级全集回落。运行时 `operation` 缺省取 `DefaultOperation`。
+
 - `Editor` 决定控件：text / multiline / code / number / boolean / enumList / file / folder / image / key / flags /
   macroData / region / variable …
 - `Language` 只是多行文本的语法（高亮 / 格式化 / 文本编辑器），默认 `text`。代码类参数不用填，
@@ -85,7 +93,10 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 ## 6. 枚举
 
 - `Options`、`VisibleWhen`、单元实现一律用英文键；界面中文由 `OptionLabels`（全局）+ `InputSpec.Labels`（私有覆盖）。
+- 模块单元的 `operation` 枚举不写 `Options` / `Labels` / `OptionParams`：全部由 `OperationSpec` 表派生
+  （`OptionParams` 只放该操作**专属**参数，共享参数不重复列）。
 - 同一个键在不同单元含义不同时用 `Labels` 覆盖（`add` = 加法 / 追加一项）。
+- 摘要在模块单元上始终显示当前操作的 `Label`（值为默认 `operation` 也显示，未显式写也按默认显示）。
 - 下拉遇到不在 `Options` 里的旧值要原样保留并标「未知选项」，不能静默落到第一项。
 - **选项值的大小写就是配置里的真实值**：先 `ToLowerInvariant()` 再 `switch` 时，`case` 也必须小写。
 

@@ -20,14 +20,14 @@ namespace LTools.Views;
 public partial class ActionEditorWindow
 {
     /// <summary>按下工具箱里的动作单元：先记着，移动超过 4px 才算拖动（点击仍然走「填参数」）。</summary>
-    private void BeginUnitPress(FrameworkElement source, UnitSpec spec, MouseButtonEventArgs e)
+    private void BeginUnitPress(FrameworkElement source, UnitCatalogEntry entry, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
 
         // 刚切完目标时步骤行可能还没换过来：拖放落点要按新目标算。
         EnsureTargetUiLoaded();
 
-        _unitSpec = spec;
+        _unitEntry = entry;
         _unitSource = source;
         _unitOrigin = e.GetPosition(this);
         _unitPoint = _unitOrigin;
@@ -50,7 +50,7 @@ public partial class ActionEditorWindow
         if (!_unitDragging)
         {
             if (Math.Abs(p.X - _unitOrigin.X) < 4 && Math.Abs(p.Y - _unitOrigin.Y) < 4) return;
-            if (_unitSpec == null || _unitSource == null) { _unitPending = false; return; }
+            if (_unitEntry == null || _unitSource == null) { _unitPending = false; return; }
 
             _dragGhost.ShowGhost(_unitSource, p);
             _unitPending = false;
@@ -77,12 +77,12 @@ public partial class ActionEditorWindow
         if (!_unitDragging)
         {
             _unitPending = false;
-            _unitSpec = null;
+            _unitEntry = null;
             _unitSource = null;
             return;
         }
 
-        UnitSpec? spec = _unitSpec;
+        UnitCatalogEntry? entry = _unitEntry;
         DropSpot? spot = _unitDrop;
 
         // 这次 mouseup 之后 Button 还会补一个 Click：拖完就别再加一步了。
@@ -91,10 +91,11 @@ public partial class ActionEditorWindow
             DispatcherPriority.Background);
         EndUnitDragVisuals();
 
-        if (spec != null && spot is { } target)
-            AddStepAt(spec.Key, target.List, target.Index, openDrawer: false);
+        if (entry != null && spot is { } target)
+            AddStepAtOperation(entry.Spec.Key, target.List, target.Index, openDrawer: false,
+                operation: entry.Operation?.Key);
 
-        _unitSpec = null;
+        _unitEntry = null;
         _unitSource = null;
         e.Handled = true;
     }
@@ -103,7 +104,7 @@ public partial class ActionEditorWindow
     {
         EndUnitDragVisuals();
         _suppressUnitClick = false;   // Esc 取消：别让下一次正常点击被吞掉
-        _unitSpec = null;
+        _unitEntry = null;
         _unitSource = null;
     }
 

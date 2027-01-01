@@ -237,12 +237,40 @@ public sealed class UnitSpec
     /// </summary>
     public bool ShapeCarrier { get; init; }
 
-    public IReadOnlyList<InputSpec> Inputs { get; init; } = Array.Empty<InputSpec>();
+    /// <summary>
+    /// 模块单元的操作表。非空时：<see cref="Inputs"/> 会自动在最前面派生唯一的
+    /// <c>operation</c> 枚举参数（Options / Labels / OptionParams / Default 都来自这里），
+    /// 声明的 <see cref="DefaultOperation"/> 必填。空 = 旧式单元，按单元级 <see cref="Kind"/> 等回落。
+    /// </summary>
+    public IReadOnlyList<OperationSpec> Operations { get; init; } = Array.Empty<OperationSpec>();
+
+    /// <summary>模块单元的默认操作（显式声明；优先只读 / 安全 / 最常用，不按数组第一项猜）。</summary>
+    public string? DefaultOperation { get; init; }
+
+    public bool DeclaresOperations => Operations.Count > 0;
+
+    private IReadOnlyList<InputSpec> _inputs = Array.Empty<InputSpec>();
+
+    /// <summary>
+    /// 参数列表。声明了 <see cref="Operations"/> 的模块单元：派生 <c>operation</c> 排第一，
+    /// 后接手写参数；未声明的旧单元原样返回（过渡期回落）。
+    /// </summary>
+    public IReadOnlyList<InputSpec> Inputs
+    {
+        get => _effectiveInputs.Value;
+        init => _inputs = value;
+    }
 
     public IReadOnlyList<OutputSpec> Outputs { get; init; } = Array.Empty<OutputSpec>();
 
-    /// <summary>这个单元可能抛出的失败性质（契约表 <see cref="FailureMatrix"/>；只用于 retryOn / 文档）。</summary>
+    /// <summary>
+    /// 这个单元可能抛出的失败性质（契约表 <see cref="FailureMatrix"/>；只用于 retryOn / 文档）。
+    /// 模块单元返回全部操作失败性质的并集；按操作取请用 <see cref="FailuresFor"/>。
+    /// </summary>
     public IReadOnlyList<ActionErrorKind> Failures => FailureMatrix.Of(this);
+
+    /// <summary>模块单元里是否有任一操作会等人（索引 / 卡片摘要用；精确判定看 <see cref="RequiresHumanFor"/>）。</summary>
+    public bool AnyRequiresHuman => RequiresHuman || Operations.Any(operation => operation.RequiresHuman);
 
     /// <summary>
     /// 参数可见性模型（选项门槛 + 附加条件）：第一次求值时建一次并缓存。
@@ -250,9 +278,113 @@ public sealed class UnitSpec
     /// </summary>
     private readonly Lazy<VisibilityModel> _visibility;
 
+    private readonly Lazy<IReadOnlyList<InputSpec>> _effectiveInputs;
+
     internal VisibilityModel Visibility => _visibility.Value;
 
-    public UnitSpec() => _visibility = new Lazy<VisibilityModel>(() => new VisibilityModel(this));
+    public UnitSpec()
+    {
+        _visibility = new Lazy<VisibilityModel>(() => new VisibilityModel(this));
+        _effectiveInputs = new Lazy<IReadOnlyList<InputSpec>>(BuildEffectiveInputs);
+    }
+
+    /// <summary>按操作键取操作声明（大小写不敏感）；没有或找不到返回 null。</summary>
+    public OperationSpec? Operation(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        string trimmed = key.Trim();
+        return Operations.FirstOrDefault(operation =>
+            string.Equals(operation.Key, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>默认操作声明；旧式单元或默认值无效时为 null。</summary>
+    public OperationSpec? DefaultOperationSpec => Operation(DefaultOperation);
+
+    /// <summary>
+    /// 解析步骤当前的操作：优先读 <c>step.In["operation"]</c> 的字面量，没写用默认值。
+    /// <paramref name="known"/> = false 表示字面量不在操作表里（变量 / 动态写法则 key 为 null）。
+    /// 旧式（未声明 Operations）单元返回 op = null、known = true。
+    /// </summary>
+    public void ResolveOperation(IReadOnlyDictionary<string, StepArg> args,
+        out string? key, out OperationSpec? operation, out bool known)
+    {
+        key = null;
+        operation = null;
+        known = true;
+        if (!DeclaresOperations) return;
+
+        if (args.TryGetValue("operation", out StepArg? arg))
+        {
+            if (arg.Kind != StepArgKind.literal)
+            {
+                known = true;   // 变量操作无法静态定操作；按未知 op 处理（可见性保守，调用方另行判断）
+                return;
+            }
+            key = arg.Literal.AsText().Trim();
+        }
+        else
+        {
+            key = DefaultOperation?.Trim() ?? "";
+        }
+
+        if (key.Length == 0)
+        {
+            known = false;
+            return;
+        }
+
+        operation = Operation(key);
+        known = operation != null;
+        if (!known) operation = null;
+    }
+
+    /// <summary>某个操作的有效 Kind（操作级覆盖；旧单元回落单元级）。</summary>
+    public UnitKind KindFor(OperationSpec? operation) => operation?.Kind ?? Kind;
+
+    /// <summary>某个操作是否整步等人（操作级覆盖；旧单元回落单元级）。</summary>
+    public bool RequiresHumanFor(OperationSpec? operation) =>
+        DeclaresOperations ? operation?.RequiresHuman ?? false : RequiresHuman;
+
+    /// <summary>某个操作可能抛出的失败性质（操作级列表；未知 / 旧单元回落单元级）。</summary>
+    public IReadOnlyList<ActionErrorKind> FailuresFor(OperationSpec? operation) =>
+        operation is { Failures.Count: > 0 } ? operation.Failures : Failures;
+
+    /// <summary>某个操作是否允许只读 probe（只从操作级声明来；旧单元由 AiProbe 的兼容白名单兜底）。</summary>
+    public bool ProbeableFor(OperationSpec? operation) => operation?.Probeable == true;
+
+    /// <summary>某个操作可见的参数（含始终可见的公共参数与派生 operation 参数；按 VisibleWhen 计算）。</summary>
+    public IReadOnlyList<InputSpec> VisibleInputsFor(OperationSpec operation)
+    {
+        var args = new Dictionary<string, StepArg>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["operation"] = StepArg.FromText(operation.Key),
+        };
+        return Inputs.Where(input => VisibleWhen.IsVisible(input, args, this)).ToList();
+    }
+
+    /// <summary>把 Operations 派生成唯一的 <c>operation</c> 输入参数：Options / Labels / OptionParams / Default 都从这里来。</summary>
+    private IReadOnlyList<InputSpec> BuildEffectiveInputs()
+    {
+        if (Operations.Count == 0) return _inputs;
+
+        string[] options = Operations.Select(operation => operation.Key).ToArray();
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var optionParams = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (OperationSpec operation in Operations)
+        {
+            labels[operation.Key] = operation.Label;
+            optionParams[operation.Key] = operation.Inputs.ToArray();
+        }
+
+        var driver = new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
+            Required: true, Default: Value.FromText(DefaultOperation ?? ""),
+            Options: options, Labels: labels, OptionParams: optionParams,
+            Description: "选择要执行的操作；切换操作只显示它需要的参数");
+
+        var all = new List<InputSpec>(_inputs.Count + 1) { driver };
+        all.AddRange(_inputs);
+        return all;
+    }
 
     /// <summary>校验声明自身是否完整；注册时调用，避免坏动作单元漏到运行时。</summary>
     public void Validate()
@@ -301,8 +433,131 @@ public sealed class UnitSpec
                     $"动作单元「{Key}」是编辑器专用，不能有子步骤 / 条件 / 动态参数 / 人工操作");
         }
 
+        ValidateOperations();
         ValidateOptionParams();
         ValidateVisibility();
+    }
+
+    /// <summary>
+    /// 校验操作级声明表：模块单元的 operation 必须由 Operations 派生（不能手写第二份）；
+    /// 每个操作键唯一、中文名 / 说明 / 关键词 / 失败性质完整，输出是单元输出子集，
+    /// 可见参数真实存在，probeable 只给 pure / 不等人 / 无子步骤的操作。
+    /// </summary>
+    private void ValidateOperations()
+    {
+        if (Operations.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(DefaultOperation))
+                throw new ActionException($"动作单元「{Key}」声明了 DefaultOperation，却没有声明 Operations");
+            return;
+        }
+
+        if (RequiresHuman)
+            throw new ActionException(
+                $"动作单元「{Key}」声明了 Operations，请把 RequiresHuman 写到具体操作上，不要留在单元级");
+
+        if (_inputs.Any(input => string.Equals(input.Key, "operation", StringComparison.OrdinalIgnoreCase)))
+            throw new ActionException(
+                $"动作单元「{Key}」声明了 Operations 后不要再手写 operation 输入；它由 Operations 自动派生");
+
+        if (string.IsNullOrWhiteSpace(DefaultOperation))
+            throw new ActionException($"动作单元「{Key}」声明了 Operations，必须显式声明 DefaultOperation");
+        if (Operation(DefaultOperation) == null)
+            throw new ActionException(
+                $"动作单元「{Key}」的 DefaultOperation「{DefaultOperation}」不在 Operations 里");
+
+        var knownInputs = new HashSet<string>(_inputs.Select(input => input.Key), StringComparer.OrdinalIgnoreCase);
+        var outputKeys = new HashSet<string>(Outputs.Select(output => output.Key), StringComparer.OrdinalIgnoreCase);
+        var opKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 被任一操作列出的参数 = 受操作门槛管；没列出的 = 公共参数，始终可见。
+        var governed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (OperationSpec operation in Operations)
+            foreach (string input in operation.Inputs)
+                governed.Add(input);
+
+        bool allPure = true;
+        foreach (OperationSpec operation in Operations)
+        {
+            string where = $"动作单元「{Key}」的操作「{operation.Key}」";
+            if (string.IsNullOrWhiteSpace(operation.Key) || !IsOperationKey(operation.Key))
+                throw new ActionException($"{where}：操作键应是首字母小写的字母数字（实际「{operation.Key}」）");
+            if (!opKeys.Add(operation.Key))
+                throw new ActionException($"动作单元「{Key}」的操作键「{operation.Key}」重复");
+            if (string.IsNullOrWhiteSpace(operation.Label))
+                throw new ActionException($"{where}：缺少中文标签（Label）");
+            if (string.IsNullOrWhiteSpace(operation.Description))
+                throw new ActionException($"{where}：缺少说明（Description）");
+            if (operation.Keywords.Count == 0 || operation.Keywords.Any(string.IsNullOrWhiteSpace))
+                throw new ActionException($"{where}：Keywords 至少要有一项非空关键词");
+            if (operation.Failures.Count == 0)
+                throw new ActionException($"{where}：失败性质不能为空");
+            if (!operation.Failures.Contains(ActionErrorKind.unknown))
+                throw new ActionException($"{where}：失败性质应保留 unknown");
+            if (operation.Failures.Contains(ActionErrorKind.aborted))
+                throw new ActionException($"{where}：停止不该声明成操作的失败性质");
+            bool conditionalHuman = operation.HumanWhen is { Count: > 0 };
+            if (!operation.RequiresHuman && !conditionalHuman &&
+                !operation.Failures.Contains(ActionErrorKind.precondition))
+                throw new ActionException($"{where}：失败性质应覆盖 precondition（或声明 RequiresHuman / HumanWhen）");
+
+            foreach (string output in operation.Outputs)
+                if (!outputKeys.Contains(output))
+                    throw new ActionException($"{where}：输出「{output}」不是单元输出");
+
+            var seenInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string input in operation.Inputs)
+            {
+                if (!seenInputs.Add(input))
+                    throw new ActionException($"{where}：Inputs 里重复列出「{input}」");
+                if (string.Equals(input, "operation", StringComparison.OrdinalIgnoreCase))
+                    throw new ActionException($"{where}：Inputs 不要列 operation 自己");
+                if (!knownInputs.Contains(input))
+                    throw new ActionException($"{where}：Inputs 引用了不存在的参数「{input}」");
+            }
+
+            // 只有该操作可见的参数里包含 timeoutMs 才要求声明 timeout。
+            bool timeoutVisible = _inputs.Any(input =>
+                input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase) &&
+                (!governed.Contains(input.Key) || operation.Inputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase)));
+            if (timeoutVisible && !operation.Failures.Contains(ActionErrorKind.timeout))
+                throw new ActionException($"{where}：可见参数含 timeoutMs，失败性质要含 timeout");
+
+            if (operation.HumanWhen is { Count: > 0 })
+            {
+                foreach (var rule in operation.HumanWhen)
+                {
+                    if (!knownInputs.Contains(rule.Key))
+                        throw new ActionException($"{where}：HumanWhen 引用了不存在的参数「{rule.Key}」");
+                    if (rule.Value.Count == 0)
+                        throw new ActionException($"{where}：HumanWhen 的参数「{rule.Key}」至少要有一个取值");
+                }
+            }
+
+            if (operation.Probeable)
+            {
+                if (operation.Kind != UnitKind.pure)
+                    throw new ActionException($"{where}：Probeable 只允许 pure 操作");
+                if (operation.RequiresHuman || conditionalHuman)
+                    throw new ActionException($"{where}：会等人的操作不能 Probeable");
+                if (Body != BodyKind.none || Conditioned || DynamicInputs)
+                    throw new ActionException($"{where}：带子步骤 / 条件 / 动态参数的单元不能 Probeable");
+            }
+
+            if (operation.Kind != UnitKind.pure) allPure = false;
+        }
+
+        UnitKind expectedKind = allPure ? UnitKind.pure : UnitKind.action;
+        if (Kind != expectedKind)
+            throw new ActionException(
+                $"动作单元「{Key}」的 Kind 应与 Operations 一致（全部 pure = pure，否则 action；应为 {expectedKind}）");
+    }
+
+    private static bool IsOperationKey(string key)
+    {
+        if (key.Length == 0 || key[0] < 'a' || key[0] > 'z') return false;
+        foreach (char ch in key)
+            if (!char.IsAsciiLetterOrDigit(ch)) return false;
+        return true;
     }
 
     /// <summary>

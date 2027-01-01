@@ -7,11 +7,14 @@ namespace LTools.Features.Units.Data;
 /// <summary>列表处理：取项 / 拼接 / 拆分 / 查找 / 排序 / 增删。</summary>
 public sealed class ListUnit : IStepUnit
 {
-    private static readonly string[] Operations =
-    {
-        "count", "sum", "avg", "get", "join", "split", "indexOf", "contains",
-        "sort", "unique", "reverse", "add", "removeAt", "group", "chunk",
-    };
+    private static OperationSpec Op(string key, string label, string[] inputs, string[] outputs,
+        string description) => new(
+        key, label, inputs, outputs, UnitKind.pure, RequiresHuman: false,
+        new[] { ActionErrorKind.precondition, ActionErrorKind.unknown },
+        Probeable: true, new[] { label }, description);
+
+    private static readonly string[] Found = { "found" };
+    private static readonly string[] ListAndCount = { "list", "number", "found" };
 
     public UnitSpec Spec { get; } = new()
     {
@@ -21,26 +24,27 @@ public sealed class ListUnit : IStepUnit
         Icon = "list",
         Description = "取项、拼接、拆分、查找、排序、去重、反转、追加、删除、求和 / 平均、分组、分块",
         Kind = UnitKind.pure,
+        DefaultOperation = "count",
+        Operations = new[]
+        {
+            Op("count", "计数", new[] { "list" }, ListAndCount, "返回列表项数"),
+            Op("sum", "求和", new[] { "list" }, new[] { "number", "text", "list", "found" }, "对数字项求和"),
+            Op("avg", "平均值", new[] { "list" }, new[] { "number", "text", "list", "found" }, "求数字项平均值"),
+            Op("get", "取项", new[] { "list", "index" }, new[] { "text", "list", "found" }, "按下标取一项"),
+            Op("join", "拼接", new[] { "list", "separator" }, new[] { "text", "found" }, "按分隔符拼接为文本"),
+            Op("split", "拆分", new[] { "value", "separator", "list" }, ListAndCount, "按分隔符拆成列表"),
+            Op("indexOf", "查找下标", new[] { "list", "value" }, new[] { "number", "found" }, "找某项下标，-1 = 没找到"),
+            Op("contains", "包含", new[] { "list", "value" }, Found, "判断列表是否含某项"),
+            Op("sort", "排序", new[] { "list" }, ListAndCount, "按文本排序"),
+            Op("unique", "去重", new[] { "list" }, ListAndCount, "去重并保留首次出现顺序"),
+            Op("reverse", "反转", new[] { "list" }, ListAndCount, "反转列表顺序"),
+            Op("add", "追加一项", new[] { "list", "value" }, ListAndCount, "在末尾追加一项"),
+            Op("removeAt", "删除项", new[] { "list", "index" }, ListAndCount, "按下标删除一项"),
+            Op("group", "分组", new[] { "list", "key" }, new[] { "lists", "keys", "number", "found" }, "按成员字段分组"),
+            Op("chunk", "分块", new[] { "list", "size" }, new[] { "lists", "number", "found" }, "每 N 项分一组"),
+        },
         Inputs = new[]
         {
-            new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
-                Required: true, Default: Value.FromText("count"), Options: Operations,
-                OptionParams: OptionMap.Of(
-                    ("count", ["list"]),
-                    ("sum", ["list"]),
-                    ("avg", ["list"]),
-                    ("get", ["list", "index"]),
-                    ("join", ["list", "separator"]),
-                    ("split", ["value", "separator", "list"]),
-                    ("indexOf", ["list", "value"]),
-                    ("contains", ["list", "value"]),
-                    ("sort", ["list"]),
-                    ("unique", ["list"]),
-                    ("reverse", ["list"]),
-                    ("add", ["list", "value"]),
-                    ("removeAt", ["list", "index"]),
-                    ("group", ["list", "key"]),
-                    ("chunk", ["list", "size"]))),
             new InputSpec("list", "列表", ValueKind.list,
                 Description: "要处理的列表；拆分时可留空、改用下面的「值」"),
             new InputSpec("index", "下标", ValueKind.number, InputEditor.number, Default: Value.FromNumber(0),

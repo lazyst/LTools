@@ -9,8 +9,8 @@ namespace LTools.Features.Units.Screen;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 与「识别二维码」拆开：生成是「给后续步骤一张图」，识别是「从一张图里读文本」，
-/// 输入输出完全不同，别做一个带 <c>operation</c> 的二合一单元。
+/// P0 过渡期与「识别二维码」仍为两个旧式单元（生成是「给后续步骤一张图」，识别是「从一张图里读文本」）；
+/// P1/P2 按新硬规则并入 <c>image</c> 模块的不同 operation（见 docs/action-units.md §0）。
 /// </para>
 /// <para>
 /// <c>target</c> 留空时走 <see cref="ImageLibrary.SaveCapture"/>（<c>cache/screenshots/</c>，

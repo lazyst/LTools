@@ -46,9 +46,19 @@ internal static partial class StepSummary
         {
             if (asyncGroup && input.Key == "async") continue;
             if (!IsVisible(input, step, unit.Spec)) continue;
-            if (!step.In.TryGetValue(input.Key, out var arg)) continue;
+
+            // operation 是模块步骤的主语义：即使等于默认值也显示其中文标签（「计算 · 加法」）。
+            bool operationInput = string.Equals(input.Key, "operation", StringComparison.OrdinalIgnoreCase)
+                                  && input.Editor == InputEditor.enumList
+                                  && input.Options is { Count: > 0 };
+            StepArg? arg;
+            if (!step.In.TryGetValue(input.Key, out arg))
+            {
+                if (!operationInput || input.Default == null) continue;
+                arg = StepArg.FromValue(input.Default);
+            }
             if (IsEmpty(arg)) continue;
-            if (input.Default != null && arg.Kind == StepArgKind.literal
+            if (!operationInput && input.Default != null && arg.Kind == StepArgKind.literal
                 && string.Equals(arg.Literal.AsText(), input.Default.AsText(), StringComparison.Ordinal))
                 continue;
 

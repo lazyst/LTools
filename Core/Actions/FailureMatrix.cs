@@ -23,6 +23,16 @@ internal static class FailureMatrix
 
     public static IReadOnlyList<ActionErrorKind> Of(UnitSpec spec)
     {
+        // 模块单元：单元级列表 = 全部操作失败性质的并集（供旧调用点 / 文档总览）。
+        if (spec.Operations.Count > 0)
+        {
+            var merged = new List<ActionErrorKind>(Base);
+            foreach (OperationSpec operation in spec.Operations)
+            foreach (ActionErrorKind kind in operation.Failures)
+                if (!merged.Contains(kind)) merged.Add(kind);
+            return merged;
+        }
+
         IReadOnlyList<ActionErrorKind> family = Family(spec);
         if (!spec.Inputs.Any(input => input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase)))
             return family;
@@ -31,6 +41,19 @@ internal static class FailureMatrix
         if (!withTimeout.Contains(ActionErrorKind.timeout)) withTimeout.Add(ActionErrorKind.timeout);
         return withTimeout;
     }
+
+    /// <summary>
+    /// 某个具体操作的失败性质：模块单元直接取操作表；旧式单元回落 <see cref="Of(UnitSpec)"/>。
+    /// </summary>
+    public static IReadOnlyList<ActionErrorKind> Of(UnitSpec spec, OperationSpec? operation)
+    {
+        if (operation != null) return operation.Failures;
+        return Of(spec);
+    }
+
+    /// <summary>按操作键取失败性质；操作未知 / 非模块单元回落单元级列表。</summary>
+    public static IReadOnlyList<ActionErrorKind> Of(UnitSpec spec, string? operationKey) =>
+        Of(spec, spec.Operation(operationKey));
 
     private static IReadOnlyList<ActionErrorKind> Family(UnitSpec spec)
     {

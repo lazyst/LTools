@@ -1,6 +1,25 @@
 # 动作单元
 
-一句话：**一个单元一个文件、一个 `IStepUnit`、一份 `UnitSpec`；声明是唯一来源，UI 不另写一份。**
+一句话：**一个模块一个动作单元、一个 `IStepUnit`、一份 `UnitSpec`；模块内操作放在唯一 `operation` 枚举参数里；声明是唯一来源，UI 不另写一份。**
+
+## 0. 模块单元与 `operation`（新硬规则）
+
+- 一个功能模块 = 一个动作单元（例如文件 / 文本 / 浏览器 / `ltools.note`）。模块内全部操作放在唯一
+  `operation` 枚举参数中，由 `UnitSpec.Operations`（`OperationSpec` 声明表）作为唯一来源派生
+  `operation` 的 `Options` / `Labels` / `OptionParams` / `Default`；不要再手写第二份 `operation` 输入。
+- 每个操作声明：`Key`、中文 `Label`、`Inputs`（该操作专属可见参数）、`Outputs`（单元输出的子集）、
+  `Kind`（pure / action）、`RequiresHuman`、`Failures`（含 `unknown`；非人工操作至少含 `precondition`）、
+  `Probeable`（只允许 pure / 不等人 / 无子步骤）、`Keywords`、`Description`；可选 `Example` 与条件型人工
+  `HumanWhen`（参数值命中即等人）。`UnitSpec.DefaultOperation` 必须显式声明，优先只读 / 安全 / 最常用。
+- `UnitSpec.Validate` 注册时强制校验以上完整性；校验器对模块单元的未知 `operation` 按 **error** 拦截，
+  输出按当前操作声明的子集校验；可见性、必填、摘要、知识包、probe、人工判定、失败性质都按当前 operation 工作。
+- **显式例外保持独立**（不合并成模块单元）：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时
+  （`script.*`）、通用 UI 交互原语（`ui.input` / `ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` /
+  `ui.xaml` / `ui.textWindow` / `ui.toast` / `ui.progress`，其中 `ui.select` 与 `ui.selectMany` 不合并）、
+  `input.macro`、`server.http`。
+- P0 过渡期：旧式单元（`Operations` 为空）继续按单元级 `Kind` / `RequiresHuman` / `Failures` 回落；
+  P1/P2 按映射表合并为 21 个模块单元（连同 37 个例外共 58 个）。旧动作迁移走离线一次性转换工具
+  （[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
 ## 1. 契约
 
@@ -8,19 +27,22 @@
 interface IStepUnit { UnitSpec Spec { get; } void Execute(StepContext ctx, StepArgs args); }
 
 UnitSpec
-  Key           稳定身份，`domain.name`，永不改（配置 / 快捷键 / 面板 / 悬浮 / AI 草稿都按它认）
+  Key           稳定身份；模块单元用单段模块名（LTools 保留 `ltools.<模块>`），旧式例外保留 `域.名`；
+                支持收藏 / 最近使用的 token 为 `unit` 或 `unit#operation`
   Name          这一步做什么（短，够工具箱一行放下）
   Category      编辑器分类（见第 3 节）
   Icon          动作单元图标键（工具箱与插入单元右键菜单按 `MenuIcons.GetGlyph` 的 12–14px 字形渲染）
   Description   一句话说明
-  Kind          action（有副作用）| pure（取值 / 计算）
+  Kind          action（有副作用）| pure（取值 / 计算）；声明 Operations 时须与全部操作的 Kind 一致
   Body          none | body（循环体）| thenElse（分支）| branches（并行分支）| group（步骤组）
   Conditioned   是否带条件组（flow.if / flow.while）
   DynamicInputs 参数随数据变化（如「调用子动作」）
-  RequiresHuman 整步都要人操作（拾取 / 选文件 / 输入框 / 确认框 / 取点）
-  Failures      可能抛出的失败性质（契约表 Core/Actions/FailureMatrix.cs：unknown / timeout / notFound / precondition）
-  Inputs[]      InputSpec
-  Outputs[]     OutputSpec
+  RequiresHuman 整步都要人操作（仅旧式单元；模块单元写到操作的 RequiresHuman / HumanWhen）
+  Failures      可能抛出的失败性质（模块单元为全部操作失败性质的并集）
+  Operations[]  OperationSpec（模块单元的操作表；单一来源派生 operation 输入）
+  DefaultOperation 模块单元的默认操作（显式声明）
+  Inputs[]      InputSpec（模块单元自动在首位派生 operation；手写 Inputs 不要再写 operation）
+  Outputs[]     OutputSpec（操作级 Outputs 必须是它的子集）
 ```
 
 `InputSpec`：键、标签、类型、编辑器、必填、默认值、选项、选项可见参数、可见条件、高级参数、取值来源、说明。
@@ -173,8 +195,9 @@ UnitSpec
 不引入 ClearScript / V8（几十 MB 原生依赖）、Jint（生态与性能有限）或外部 Node（依赖用户安装），
 除非出现具体的高频需求再单独立项。
 
-「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、
-`web.open`（浏览器打开网址）。别再往里加 `operation` 三选一。
+「打开」类在 P0 过渡期仍保留 `file.openFile`、`file.explorer`、`web.open` 三个旧式单元；
+P1/P2 会按映射表分别并入 `file` / `web` 模块的 `open` / `explorerShow` / `explorerOpen` 操作
+（不再为单个操作新建单元）。
 
 ## 5. 取值器
 
@@ -187,30 +210,46 @@ UnitSpec
 
 ## 6. 需要人操作
 
-`UnitSpec.RequiresHuman = true` 表示**整步**都会停下来等人：`browser.pick` / `file.select` / `ui.input` /
-`ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` / `screen.pickPoint`。`input.waitKey` 没写声明（它也有超时语义），
+模块单元按操作声明：`OperationSpec.RequiresHuman = true` 表示该操作**整步**停下来等人；条件型人工操作写在
+`OperationSpec.HumanWhen`（参数键 → 触发等人的值，缺省取参数 Default；变量判不了按会等）。旧式单元继续用
+`UnitSpec.RequiresHuman`：`browser.pick` / `file.select` / `ui.input` / `ui.confirm` / `ui.select` /
+`ui.selectMany` / `ui.form` / `screen.pickPoint` 仍按原声明；`input.waitKey` 没写声明（它也有超时语义），
 但默认一直等用户按键，判定层同样算。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
 
-模式相关的步骤不在声明里标，统一由 `Core/Ai/HumanSteps` 按字面量判定：
+旧式单元的条件型步骤继续由 `Core/Ai/HumanSteps` 按字面量判定：
 
 - `ui.textWindow`：`read` 会等用户点确定；`show` 只有勾了 `wait` 才等；`close` 不等；
 - `ui.xaml`：`wait`（默认）等关窗，`show` / `close` 不等；
 - `screen.capture`：`interactive`（默认，空也算）等用户框选，其它模式不等。
 
-`mode` / `wait` 是变量拼出来的判不了，按「会等」保守处理。脚本里的调用也扫（`Core/Ai/ScriptHumanSteps`）：
-`lt.Ui.Ask` / `lt.Ui.Form` 这类门面调用按映射到的单元判，`lt.Actions.RunStep("单元键", …)` 认字面量键与字面量参数；
-包了一层辅助方法、`CallSub` / `Call` 跨动作、非字面量键扫不到，按漏报处理。声明里写了 `RequiresHuman`
-的单元，索引行会带 `需要人操作`，`ltools_units(key)` 也返回 `requiresHuman`。
+`mode` / `wait` / `operation` 是变量拼出来的判不了，按「会等」保守处理（模块单元只要有任一操作会等人就按会等）。
+脚本里的调用也扫（`Core/Ai/ScriptHumanSteps`）：`lt.Ui.Ask` / `lt.Ui.Form` 这类门面调用按映射到的单元判，
+`lt.Actions.RunStep("单元键", …)` 认字面量键与字面量参数；包了一层辅助方法、`CallSub` / `Call` 跨动作、
+非字面量键扫不到，按漏报处理。索引行带 `需要人操作` 的判定用单元级 `AnyRequiresHuman`；`ltools_units(key)`
+的单元卡返回 `requiresHuman`，`ltools_units(key, operation=…)` 的操作卡返回该操作的 `requiresHuman` /
+`conditionalHuman`。
 
-## 7. 新增单元的清单
+## 7. 新增 / 扩展单元清单
 
-1. 在 `Features/Units/<领域>/` 新建一个文件，一个单元一个文件。
-2. 写 `UnitSpec`：`Key`、`Name`、`Category`、`Icon`、`Description`、`Inputs`、`Outputs`、`Kind`。
-3. 在 `BuiltInUnits.RegisterAll` 注册一行。
-4. 输出写在 `Outputs`，并在 `Execute` 里每个分支都写掉（引擎只清零值，不替你补）。
+1. **先判断是不是新模块**：属于已有模块（文件 / 文本 / 浏览器 / 速记 / 共享…）就只加一个 `operation`，
+   不新建 `IStepUnit`；只有新能力模块才在 `Features/Units/<领域>/` 新建一个文件并在
+   `BuiltInUnits.RegisterAll` 注册一行。流程 / 脚本 / UI 交互原语 / `input.macro` / `server.http` 属于例外，可独立成单元。
+2. 写 `UnitSpec`：`Key`（模块用单段名，LTools 用 `ltools.<模块>`）、`Name`、`Category`、`Icon`、`Description`、
+   `Kind`（与 Operations 一致）；模块单元写 `Operations` 与 `DefaultOperation`，**不要**再手写 `operation` 输入，
+   它的 `Options` / `Labels` / `OptionParams` / `Default` 由 `OperationSpec` 表自动派生。旧式例外单元才写单元级
+   `Inputs` / `Outputs` / `Kind` / `RequiresHuman`。
+3. 模块单元的每个 `OperationSpec` 写全：`Key`（英文小写开头）、中文 `Label`、`Description`、`Inputs`（专属可见参数）、
+   `Outputs`（单元输出的子集）、`Kind`、`RequiresHuman`、`Failures`（至少 `unknown` + `precondition`，带 `timeoutMs` 加 `timeout`）、
+   `Probeable`（仅 pure / 不等人 / 无子步骤）、`Keywords`；可选 `Example` / `HumanWhen`。`DefaultOperation` 显式声明，
+   **优先只读 / 安全 / 最常用**，不按数组第一项猜。
+4. 输出写在 `Outputs`，并在 `Execute` 里每个操作分支都写掉（引擎只清零值，不替你补）；操作级 `Outputs` 用于校验 /
+   知识包 / 编辑器提示，别让声明和实现漂移。
 5. 可选参数给 `Default`，读取时用安全取数（空文本不能直接 `args.Number`）。
-6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`。
+6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`；循环 / 轮询走 `ctx.Wait` / `ctx.EnterIteration`。
 7. 需要新图标：动作单元 `UnitSpec.Icon` 经 `MenuIcons.GetGlyph` 取字形（先查命令词表与 `IconCatalog` 的 60 个动作图标键，再查 `IconCatalog` 的单元专用键；未收录键回退 app），字形字体为 `IconCatalog.GlyphFont`（Win11 优先 Segoe Fluent Icons，缺失回退 Segoe MDL2 Assets）；动作自身的图标取值为 `IconCatalog` 的 60 个内置语义键（`Themes/ActionIcons.xaml` 的 Bold / `Themes/ActionIconsRegular.xaml` 的 Regular Phosphor 矢量，`ActionIconView` 按 `Weight` 渲染）、`custom:<sha16>` 自定义图标（`IconStore` 规范化 PNG）或目标类简单动作专用的 `"target"`。新增 / 改名内置键须同步 `IconCatalog`、`tools/generate-action-icons.ps1` 与 `ActionIconSuite`；自定义图标由选择器上传，不走 `IconCatalog`。
-8. 跑 `--selftest --filter declaration` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
-9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数与规格卡由 `ltools_units` 现算。
+8. 跑 `--selftest --filter declaration`、`--filter operations` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
+9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数、规格卡与操作卡由 `ltools_units`
+   现算（`ltools_units(key, operation=…)` 取某操作）；`unit#operation` 收藏 / 最近使用 token 由 `UnitCatalog` 统一。
+10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具设计（[unit-conversion.md](unit-conversion.md)），
+    完整 183 映射在 P1/P2 分批落地。

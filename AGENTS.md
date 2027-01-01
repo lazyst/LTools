@@ -12,6 +12,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 | 两个进程 / 线程 / 链路 / 配置域 / 数据根 | `docs/architecture.md` |
 | 动作模型、引擎、步骤 DSL、校验 | `docs/actions.md` |
 | 新增或修改动作单元 | `docs/action-units.md` |
+| 旧动作离线转换工具（设计） | `docs/unit-conversion.md` |
 | 动作编辑器、抽屉、撤销、自动存盘 | `docs/action-editor.md` |
 | 参数模型与参数表单 | `docs/params.md` |
 | 并发运行、子运行、并行分支、值守、准入、停止热键、输入闸 | `docs/runtime.md` |
@@ -61,7 +62,9 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 
 - 提交前先给改动清单 + 提交信息，等批准。
 - `git push`、打 tag、发版各自还要单独批准。
-- **不做向后兼容**：格式变了就改读写代码与 `LTools.example.json`，不写迁移器、不认旧字段、不留别名。
+- **不做向后兼容**：格式变了就改读写代码与 `LTools.example.json`，不写运行期迁移器、不认旧字段、不留别名。
+  唯一例外是**离线一次性转换工具**（设计见 `docs/unit-conversion.md`）：用户显式运行、先备份、可 dry-run、
+  转换后运行期只认新格式；它不是运行期兼容，代码里不得据此保留旧 key 别名或双轨解析。
 - **优化不是叠补丁**：动手前先判断这一处是否该被替换。能删的删、能合并的合并、该重构的重构；
   不新增与被改对象并行的参数、开关、模式或分支，不留「新旧两套并存」。同一语义只允许一种写法，
   旧写法随本次改动消失，而不是被留着「以防万一」。
@@ -71,8 +74,13 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 - **进程边界**：窗口都在宿主、钩子与注入都在执行器。别把窗口搬回提权进程，也别把钩子搬回 UI 线程。
 - **钩子回调**跑在 `HookDispatcher` 专用线程：不碰 WPF、不 `Invoke`、不阻塞 >300ms；副作用用 `Ui.Post`，
   只读状态走 `HookMirror`，忽略注入事件，吞 keydown 必须吞配对 keyup。
-- **一个动作单元一种语义**：新功能 = 新增一个 `IStepUnit` + `BuiltInUnits.RegisterAll` 一行，
-  别做 `operation` 三合一，也别把命中类和注入类合成一个。
+- **一个模块一个动作单元**：一个功能模块 = 一个 `IStepUnit`，模块内所有操作放在唯一的 `operation`
+  枚举参数里（`OperationSpec` 声明表是唯一来源，派生 Options / Labels / OptionParams / Default）；
+  新增能力 = 给所属模块加一个 operation，只有新模块才新增单元 + `BuiltInUnits.RegisterAll` 一行。
+  显式例外保持独立：流程 / 运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
+  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`server.http`。
+  模块内命中类与注入类用不同 operation 与操作级元数据区分，不合成一个含糊操作。
+  规则全文见 `docs/action-units.md`；P0 过渡期旧式单元（未声明 `Operations`）按单元级字段回落。
 - **失败性质只在语义明确处标**（`ActionErrors.NotFound / Timeout / Precondition`），别按错误文本猜。
   等待类超时是 `done = false`；命中类（点击图片 / 文字）找不到就是这一步失败。
 - **注入必须进 `InputGate`**；带循环 / 轮询的单元走 `ctx.Wait` / `ctx.EnterIteration`，否则停止热键停不下来。

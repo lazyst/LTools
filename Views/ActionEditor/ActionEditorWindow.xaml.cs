@@ -120,8 +120,8 @@ public partial class ActionEditorWindow : Window
 
     private bool _closed;
 
-    // 从工具箱拖动作单元进步骤列表（松手按默认参数直接插入）
-    private UnitSpec? _unitSpec;
+    // 从工具箱拖动作单元 / 操作进步骤列表（松手按默认参数直接插入）
+    private UnitCatalogEntry? _unitEntry;
     private FrameworkElement? _unitSource;
     private Point _unitOrigin;
     private Point _unitPoint;

@@ -66,6 +66,7 @@ internal static class SelfTestRunner
         HelperSuite.Register(cases);
         TemplateSuite.Register(cases);
         DeclarationSuite.Register(cases);
+        OperationsSuite.Register(cases);
         PuritySuite.Register(cases);
         StructureSuite.Register(cases);
         CSharpSuite.Register(cases);

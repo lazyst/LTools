@@ -414,16 +414,17 @@ internal static partial class AiToolHandlers
     /// 反查是 <b>OR</b>：<c>produces: "number,list"</c> = 产数字**或**产列表。与 <paramref name="query"/> 是 AND。
     /// </remarks>
     public static Dictionary<string, object?> Units(string? query, string? key, string[]? keys,
-        string? produces, string? consumes, int limit)
+        string? produces, string? consumes, int limit, string? operation = null)
     {
-        bool card = !string.IsNullOrWhiteSpace(key) || keys is { Length: > 0 };
+        bool card = !string.IsNullOrWhiteSpace(key) || keys is { Length: > 0 } ||
+                    !string.IsNullOrWhiteSpace(operation);
         bool index = !string.IsNullOrWhiteSpace(query) ||
                      !string.IsNullOrWhiteSpace(produces) || !string.IsNullOrWhiteSpace(consumes);
         if (card && index)
             throw new AiToolException("invalid_inputs",
-                "查索引用 query / produces / consumes；取规格卡用 key / keys；两组二选一。");
+                "查索引用 query / produces / consumes；取规格卡用 key / keys（可配 operation）；两组二选一。");
 
-        return card ? UnitCards(key, keys) : UnitIndex(query, produces, consumes, limit);
+        return card ? UnitCards(key, keys, operation) : UnitIndex(query, produces, consumes, limit);
     }
 
     private static Dictionary<string, object?> UnitIndex(string? query, string? produces, string? consumes,
@@ -469,8 +470,13 @@ internal static partial class AiToolHandlers
                 };
                 if (u.In.Count > 0) row["in"] = u.In;
                 if (u.Out.Count > 0) row["out"] = u.Out;
-                if (u.Spec.RequiresHuman) row["requiresHuman"] = true;
+                if (u.Spec.AnyRequiresHuman) row["requiresHuman"] = true;
                 if (AiProbe.IsProbeable(u.Spec.Key)) row["probeable"] = true;
+                if (u.Spec.DeclaresOperations)
+                {
+                    row["defaultOperation"] = u.Spec.DefaultOperation;
+                    row["operations"] = u.Spec.Operations.Select(operation => operation.Key).ToList();
+                }
                 return row;
             })
             .ToList();
@@ -493,33 +499,66 @@ internal static partial class AiToolHandlers
             .ThenBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => $"{group.Key} {group.Count()}"));
 
-    /// <summary>一个检索词是否命中单元：键 / 名称 / 分类 / 说明 / 别名（大小写不敏感）。</summary>
+    /// <summary>一个检索词是否命中单元：键 / 名称 / 分类 / 说明 / 别名 / 操作（键 / 中文名 / 说明 / 关键词）。</summary>
     private static bool UnitMatches(UnitSpec spec, string token) =>
         spec.Key.Contains(token, StringComparison.OrdinalIgnoreCase)
         || spec.Name.Contains(token, StringComparison.OrdinalIgnoreCase)
         || spec.Category.Contains(token, StringComparison.OrdinalIgnoreCase)
         || spec.Description.Contains(token, StringComparison.OrdinalIgnoreCase)
         || KnowledgePack.AliasesOf(spec.Key).Any(alias =>
-            alias.Contains(token, StringComparison.OrdinalIgnoreCase));
+            alias.Contains(token, StringComparison.OrdinalIgnoreCase))
+        || spec.Operations.Any(operation =>
+            operation.Key.Contains(token, StringComparison.OrdinalIgnoreCase)
+            || operation.Label.Contains(token, StringComparison.OrdinalIgnoreCase)
+            || operation.Description.Contains(token, StringComparison.OrdinalIgnoreCase)
+            || operation.Keywords.Any(keyword => keyword.Contains(token, StringComparison.OrdinalIgnoreCase)));
 
-    private static Dictionary<string, object?> UnitCards(string? key, string[]? keys)
+    private static Dictionary<string, object?> UnitCards(string? key, string[]? keys, string? operation)
     {
         var requested = new List<string>();
         if (!string.IsNullOrWhiteSpace(key)) requested.Add(key.Trim());
         if (keys != null)
             requested.AddRange(keys.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()));
         if (requested.Count == 0)
-            throw new AiToolException("invalid_inputs", "给 key（单个）或 keys[]（≤20 个）。");
+            throw new AiToolException("invalid_inputs", "给 key（单个）、keys[]（≤20 个）或 key + operation。");
         if (requested.Count > 20)
             throw new AiToolException("invalid_inputs", "keys 一次最多 20 个；更多请分次取。");
+        if (!string.IsNullOrWhiteSpace(operation) && requested.Count != 1)
+            throw new AiToolException("invalid_inputs", "operation 只能配合单个 key（或 key 写 unit#operation）。");
 
         var units = new List<Dictionary<string, object?>>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool single = requested.Count == 1 && !string.IsNullOrWhiteSpace(operation);
         foreach (string item in requested)
         {
-            if (!seen.Add(item)) continue;
-            (UnitSpec spec, _) = ResolveUnit(item);
-            units.Add(KnowledgePack.CompactCard(spec));
+            string unitKey = item;
+            string? operationKey = single ? operation!.Trim() : null;
+            int hash = item.IndexOf('#');
+            if (hash >= 0)
+            {
+                unitKey = item[..hash].Trim();
+                string inline = item[(hash + 1)..].Trim();
+                if (inline.Length > 0) operationKey = inline;
+            }
+
+            string seenKey = UnitCatalogTokenKey(unitKey, operationKey);
+            if (!seen.Add(seenKey)) continue;
+
+            (UnitSpec spec, _) = ResolveUnit(unitKey);
+            if (operationKey != null)
+            {
+                if (!spec.DeclaresOperations)
+                    throw new AiToolException("invalid_inputs",
+                        $"「{spec.Key}」没有声明 Operations（操作表），不能按 operation 取卡");
+                OperationSpec op = spec.Operation(operationKey)
+                    ?? throw new AiToolException("unknown_operation",
+                        $"未知操作：{spec.Key} {operationKey}（可选：{string.Join(" / ", spec.Operations.Select(o => o.Key))}）");
+                units.Add(KnowledgePack.CompactOperationCard(spec, op));
+            }
+            else
+            {
+                units.Add(KnowledgePack.CompactCard(spec));
+            }
         }
 
         return new Dictionary<string, object?>
@@ -528,6 +567,9 @@ internal static partial class AiToolHandlers
             ["units"] = units,
         };
     }
+
+    private static string UnitCatalogTokenKey(string unitKey, string? operationKey) =>
+        string.IsNullOrWhiteSpace(operationKey) ? unitKey : $"{unitKey}#{operationKey}";
 
     private static (UnitSpec Spec, KnowledgePack.UnitCard? Card) ResolveUnit(string key)
     {

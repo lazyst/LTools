@@ -33,10 +33,14 @@ internal static class AiProbe
     private const int DefaultListLimit = 200;
     private const int MaxListLimit = 2_000;
 
-    /// <summary>可以安全直接执行的单元：只读、不写文件、不注入键鼠、不发网络、不等人。</summary>
+    /// <summary>
+    /// 旧式（未声明 <see cref="UnitSpec.Operations"/>）单元的只读白名单：只读、不写文件、不注入键鼠、
+    /// 不发网络、不等人。声明了 Operations 的模块单元改用操作级 <see cref="OperationSpec.Probeable"/>，
+    /// 不再从这里放行。
+    /// </summary>
     internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "data.calc", "data.json", "data.jsonEncode", "data.list", "ltools.noteRead",
+        "data.json", "data.jsonEncode", "ltools.noteRead",
         "data.number", "data.random", "data.time",
         "crypto.encrypt", "crypto.decrypt",
         "text.hash", "text.process", "text.regex",
@@ -50,8 +54,40 @@ internal static class AiProbe
         "input.cursor",
     };
 
-    public static bool IsProbeable(string? key) =>
-        !string.IsNullOrWhiteSpace(key) && Keys.Contains(key!.Trim());
+    /// <summary>单元级查询：模块单元 = 是否有任一操作可 probe；旧式单元 = 在兼容白名单里。</summary>
+    public static bool IsProbeable(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        string trimmed = key.Trim();
+        if (StepRegistry.Default.TryGet(trimmed, out IStepUnit unit) && unit.Spec.DeclaresOperations)
+            return unit.Spec.Operations.Any(operation => operation.Probeable);
+        return Keys.Contains(trimmed);
+    }
+
+    /// <summary>按操作精确查询：模块单元只看该操作的 Probeable；旧式单元回落兼容白名单。</summary>
+    public static bool IsProbeable(string? key, string? operation)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        string trimmed = key.Trim();
+        if (StepRegistry.Default.TryGet(trimmed, out IStepUnit unit) && unit.Spec.DeclaresOperations)
+        {
+            if (string.IsNullOrWhiteSpace(operation)) return false;
+            return unit.Spec.Operation(operation)?.Probeable == true;
+        }
+
+        return Keys.Contains(trimmed);
+    }
+
+    /// <summary>全部声明了操作级 Probeable 的 (单元, 操作)（自测安全断言用）。</summary>
+    internal static IEnumerable<(UnitSpec Spec, OperationSpec Operation)> DeclaredProbeables()
+    {
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            if (!unit.Spec.DeclaresOperations) continue;
+            foreach (OperationSpec operation in unit.Spec.Operations)
+                if (operation.Probeable) yield return (unit.Spec, operation);
+        }
+    }
 
     /// <summary>
     /// 执行一个白名单单元，返回它声明的全部输出（已按回执上限截断）。
@@ -67,19 +103,48 @@ internal static class AiProbe
         if (!StepRegistry.Default.TryGet(key, out IStepUnit unit))
             throw new AiToolException("unknown_unit", $"未知的动作单元：{key}（先用 ltools_units 查）");
 
-        if (!IsProbeable(key))
-            throw new AiToolException("not_probeable",
-                $"「{unit.Spec.Name}」不是只读单元，不能直接执行；把它写进草稿再分步真跑。");
-
         if (unit.Spec.Body != BodyKind.none)
             throw new AiToolException("not_probeable",
                 $"「{unit.Spec.Name}」带子步骤，不能按单个单元执行。");
 
-        if (unit.Spec.RequiresHuman)
-            throw new AiToolException("needs_human",
-                $"「{unit.Spec.Name}」需要人操作，MCP 不会替你等；把它写进草稿，由用户在真跑时完成。");
+        // 模块单元：按 operation 精确判定 probe 资格与人工操作；没写 operation 时用默认操作。
+        string? operationKey = null;
+        OperationSpec? operationSpec = null;
+        if (unit.Spec.DeclaresOperations)
+        {
+            string requested = inputs.TryGetValue("operation", out Value? opValue)
+                ? opValue.AsText().Trim()
+                : "";
+            if (requested.Length == 0) requested = unit.Spec.DefaultOperation?.Trim() ?? "";
+            operationKey = requested;
+            operationSpec = unit.Spec.Operation(requested)
+                ?? throw new AiToolException("unknown_operation",
+                    $"未知操作：{unit.Spec.Key} {requested}（先用 ltools_units 查）");
+            if (!IsProbeable(key, operationKey))
+                throw new AiToolException("not_probeable",
+                    $"「{unit.Spec.Name} · {operationSpec.Label}」不是只读操作，不能直接执行；把它写进草稿再分步真跑。");
+        }
+        else if (!IsProbeable(key))
+        {
+            throw new AiToolException("not_probeable",
+                $"「{unit.Spec.Name}」不是只读单元，不能直接执行；把它写进草稿再分步真跑。");
+        }
 
-        Dictionary<string, Value> args = Guard(key, inputs);
+        var probeStep = new Step { Unit = key };
+        foreach (KeyValuePair<string, Value> pair in inputs)
+            probeStep.In[pair.Key] = StepArg.FromValue(pair.Value);
+        if (!HumanSteps.IsHuman(probeStep) && !unit.Spec.RequiresHuman)
+        {
+            // 非人工：继续
+        }
+        else
+        {
+            string label = operationSpec != null ? $"{unit.Spec.Name} · {operationSpec.Label}" : unit.Spec.Name;
+            throw new AiToolException("needs_human",
+                $"「{label}」需要人操作，MCP 不会替你等；把它写进草稿，由用户在真跑时完成。");
+        }
+
+        Dictionary<string, Value> args = Guard(key, operationKey, inputs);
         int timeout = Math.Clamp(timeoutMs <= 0 ? DefaultTimeoutMs : timeoutMs, 1_000, MaxTimeoutMs);
 
         var engine = new ActionEngine();
@@ -104,7 +169,7 @@ internal static class AiProbe
                 pair => Plain(pair.Value, ref truncated),
                 StringComparer.OrdinalIgnoreCase);
 
-            return new Dictionary<string, object?>
+            var result = new Dictionary<string, object?>
             {
                 ["unit"] = unit.Spec.Key,
                 ["name"] = unit.Spec.Name,
@@ -112,6 +177,8 @@ internal static class AiProbe
                 ["outputs"] = payload,
                 ["truncated"] = truncated,
             };
+            if (operationKey != null) result["operation"] = operationKey;
+            return result;
         }
         catch (Exception ex) when (ex is StepFailureException or ActionException
                                        or ActionAbortedException or OperationCanceledException)
@@ -121,12 +188,19 @@ internal static class AiProbe
     }
 
     /// <summary>执行前的硬护栏：读大文件 / 列整个目录会把进程和回执一起打爆。</summary>
-    private static Dictionary<string, Value> Guard(string key, IReadOnlyDictionary<string, Value> inputs)
+    private static Dictionary<string, Value> Guard(string key, string? operation,
+        IReadOnlyDictionary<string, Value> inputs)
     {
         var args = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, Value> pair in inputs) args[pair.Key] = pair.Value;
 
-        if (string.Equals(key, "file.read", StringComparison.OrdinalIgnoreCase))
+        bool Is(string unitKey, string operationKey) =>
+            (string.Equals(key, unitKey, StringComparison.OrdinalIgnoreCase) && operation == null) ||
+            (string.Equals(key, "file", StringComparison.OrdinalIgnoreCase) &&
+             string.Equals(operation, operationKey, StringComparison.OrdinalIgnoreCase));
+
+        if (string.Equals(key, "file.read", StringComparison.OrdinalIgnoreCase) ||
+            Is("file", "read"))
         {
             string path = FileText.Resolve(Text(args, "path"), Text(args, "workdir"));
             if (File.Exists(path))
@@ -138,7 +212,8 @@ internal static class AiProbe
             }
         }
 
-        if (string.Equals(key, "file.list", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(key, "file.list", StringComparison.OrdinalIgnoreCase) ||
+            Is("file", "list"))
         {
             double limit = Number(args, "limit");
             int clamped = limit <= 0 ? DefaultListLimit : (int)Math.Clamp(limit, 1, MaxListLimit);

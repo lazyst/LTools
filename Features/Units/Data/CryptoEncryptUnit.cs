@@ -6,7 +6,8 @@ namespace LTools.Features.Units.Data;
 /// 加密文本（<c>crypto.encrypt</c>）：AES / DES 对称加密，或 RSA（PEM 公钥）。
 /// </summary>
 /// <remarks>
-/// 与 <c>text.hash</c> / <c>crypto.decrypt</c> 拆开，别做一个 <c>operation</c> 三合一单元。
+/// P0 过渡期与 <c>crypto.decrypt</c> 仍为独立旧式单元；P1/P2 按新硬规则并入 <c>crypto</c> 模块的
+/// <c>encrypt</c> / <c>decrypt</c> operation（见 docs/action-units.md §0）。
 /// 「初始向量」由 <c>OptionParams</c> 收起：只在 AES / DES 下显示，RSA 不需要。
 /// </remarks>
 public sealed class CryptoEncryptUnit : IStepUnit

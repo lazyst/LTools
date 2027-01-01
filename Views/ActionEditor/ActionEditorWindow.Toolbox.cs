@@ -152,7 +152,7 @@ public partial class ActionEditorWindow
 
     // ============ 收藏 / 最近使用 ============
 
-    /// <summary>收藏的动作单元键，最近收藏的在前（进程内缓存，落盘 ui.json）。</summary>
+    /// <summary>收藏的动作单元 / 操作 token（旧单元 = 单元键，模块操作 = 单元键#操作键），最近收藏的在前。</summary>
     private static List<string>? _favoriteUnits;
 
     private static List<string> FavoriteUnits
@@ -170,7 +170,7 @@ public partial class ActionEditorWindow
         }
     }
 
-    /// <summary>最近用过的动作单元键，最近的在前（最多 <see cref="RecentLimit"/> 条）。</summary>
+    /// <summary>最近用过的动作单元 / 操作 token，最近的在前（最多 <see cref="RecentLimit"/> 条）。</summary>
     private static List<string>? _recentUnits;
 
     private const int RecentLimit = 8;
@@ -193,31 +193,31 @@ public partial class ActionEditorWindow
         }
     }
 
-    /// <summary>这个动作单元是不是收藏了（行内 ★ 用它）。</summary>
-    private static bool IsFavorite(string key) =>
-        FavoriteUnits.Contains(key, StringComparer.OrdinalIgnoreCase);
+    /// <summary>这个动作单元 / 操作是不是收藏了（行内 ★ 用它）。</summary>
+    private static bool IsFavorite(string token) =>
+        FavoriteUnits.Contains(token, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>收藏 / 取消收藏并立刻重建左栏（只写 ui.json）。</summary>
-    private void ToggleFavorite(string key)
+    private void ToggleFavorite(string token)
     {
         List<string> list = FavoriteUnits;
-        int at = list.FindIndex(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        int at = list.FindIndex(k => string.Equals(k, token, StringComparison.OrdinalIgnoreCase));
         if (at >= 0) list.RemoveAt(at);
-        else list.Insert(0, key);
+        else list.Insert(0, token);
 
         List<string> snapshot = list.ToList();
         SaveUiField(ui => ui.FavoriteUnits = snapshot);
         RebuildToolboxKeepingScroll();
     }
 
-    /// <summary>真正插进动作时记一次「最近使用」（同一个单元只留一条，顶到最前面）。</summary>
-    private void NoteUnitUsed(string key)
+    /// <summary>真正插进动作时记一次「最近使用」（同一个单元 / 操作 token 只留一条，顶到最前面）。</summary>
+    private void NoteUnitUsed(string token)
     {
-        if (string.IsNullOrWhiteSpace(key)) return;
+        if (string.IsNullOrWhiteSpace(token)) return;
 
         List<string> list = RecentUnits;
-        list.RemoveAll(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
-        list.Insert(0, key);
+        list.RemoveAll(k => string.Equals(k, token, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, token);
         if (list.Count > RecentLimit) list.RemoveRange(RecentLimit, list.Count - RecentLimit);
 
         List<string> snapshot = list.ToList();
@@ -258,19 +258,21 @@ public partial class ActionEditorWindow
         if (ExpandAllButton != null) ExpandAllButton.IsEnabled = !searching && anyCollapsed;
         if (CollapseAllButton != null) CollapseAllButton.IsEnabled = !searching && !allCollapsed;
 
-        // StepUnits 已排除形态载体（script.action 只能从面板「新建脚本动作」进）。
-        List<IStepUnit> units = StepRegistry.Default.StepUnits.Where(u => Match(u.Spec, query)).ToList();
+        // StepUnits 已排除形态载体；模块单元按 operation 展开成可搜索 / 可插入项。
+        List<UnitCatalogEntry> entries = UnitCatalog.StepEntries()
+            .Where(entry => Match(entry, query))
+            .ToList();
 
         // 收藏 → 最近使用 → 分类。搜索时只留分类段：搜什么就出什么，别让固定两段混进来。
         if (!searching)
         {
-            BuildShortcutSection("收藏", FavoriteUnits, units);
+            BuildShortcutSection("收藏", FavoriteUnits);
             BuildShortcutSection("最近使用",
-                RecentUnits.Where(k => !IsFavorite(k)).Take(RecentShown), units);
+                RecentUnits.Where(k => !IsFavorite(k)).Take(RecentShown));
         }
 
-        var groups = units
-            .GroupBy(u => u.Spec.Category ?? "")
+        var groups = entries
+            .GroupBy(entry => entry.Spec.Category ?? "")
             .OrderBy(g => CategoryOrder(g.Key))
             .ThenBy(g => g.Key, StringComparer.CurrentCulture)
             .ToList();
@@ -295,8 +297,10 @@ public partial class ActionEditorWindow
                 _categoryAnchors.Add((group.Key, header));   // 分类导航按分类键找这个标题定位
                 if (collapsed) continue;
 
-                foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
-                    Toolbox.Children.Add(BuildToolboxButton(unit.Spec));
+                foreach (var entry in group
+                             .OrderBy(e => e.Spec.Name, StringComparer.CurrentCulture)
+                             .ThenBy(e => e.Operation == null ? 0 : 1))
+                    Toolbox.Children.Add(BuildToolboxButton(entry));
             }
         }
 
@@ -318,19 +322,20 @@ public partial class ActionEditorWindow
     /// 按一串动作单元键出两段快捷区（收藏 / 最近使用）。键可能已经失效（动作单元改名 / 退役），
     /// 找不到就跳过——**别在这里顺手清理磁盘上的记录**，那样「临时少了一个单元」会把用户收藏吃掉。
     /// </summary>
-    private void BuildShortcutSection(string title, IEnumerable<string> keys, IReadOnlyList<IStepUnit> units)
+    private void BuildShortcutSection(string title, IEnumerable<string> tokens)
     {
-        var byKey = new Dictionary<string, IStepUnit>(StringComparer.OrdinalIgnoreCase);
-        foreach (IStepUnit unit in units) byKey[unit.Spec.Key] = unit;
-
-        var picked = new List<UnitSpec>();
-        foreach (string key in keys)
-            if (byKey.TryGetValue(key, out IStepUnit? unit)) picked.Add(unit.Spec);
+        var picked = new List<UnitCatalogEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in tokens)
+        {
+            UnitCatalogEntry? entry = UnitCatalog.ResolveToken(token);
+            if (entry != null && seen.Add(entry.Token)) picked.Add(entry);
+        }
 
         if (picked.Count == 0) return;
 
         Toolbox.Children.Add(BuildShortcutHeader(title, picked.Count));
-        foreach (UnitSpec spec in picked) Toolbox.Children.Add(BuildToolboxButton(spec));
+        foreach (UnitCatalogEntry entry in picked) Toolbox.Children.Add(BuildToolboxButton(entry));
     }
 
     /// <summary>分类标题：带底色的分组条 + 箭头 + 名称 + 数量，整条可点（点哪都折叠 / 展开）。</summary>
@@ -406,8 +411,9 @@ public partial class ActionEditorWindow
         return header;
     }
 
-    private Button BuildToolboxButton(UnitSpec spec)
+    private Button BuildToolboxButton(UnitCatalogEntry entry)
     {
+        UnitSpec spec = entry.Spec;
         var content = new Grid();
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -425,14 +431,14 @@ public partial class ActionEditorWindow
 
         var label = new TextBlock
         {
-            Text = spec.Name,
+            Text = entry.Label,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
 
-        if (IsFavorite(spec.Key))
+        if (IsFavorite(entry.Token))
         {
             var star = new TextBlock
             {
@@ -456,11 +462,11 @@ public partial class ActionEditorWindow
             Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(0, 1, 0, 1),
             ToolTip = string.IsNullOrWhiteSpace(spec.Description)
-                ? spec.Key
-                : $"{spec.Description}\n{spec.Key}",
+                ? entry.Token
+                : $"{entry.Operation?.Description ?? spec.Description}\n{spec.Description}\n{entry.Token}",
         };
-        button.PreviewMouseLeftButtonDown += (_, e) => BeginUnitPress(button, spec, e);
-        button.ContextMenu = BuildUnitMenu(spec);
+        button.PreviewMouseLeftButtonDown += (_, e) => BeginUnitPress(button, entry, e);
+        button.ContextMenu = BuildUnitMenu(entry);
         button.Click += (_, _) =>
         {
             // 拖拽结束的这一下 mouseup 也会补一个 Click：别再插一步
@@ -474,25 +480,17 @@ public partial class ActionEditorWindow
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
                 var (list, index, _) = InsertionTarget();
-                AddStepAt(spec.Key, list, index, openDrawer: false);
+                AddStepAtOperation(spec.Key, list, index, openDrawer: false, operation: entry.Operation?.Key);
                 return;
             }
 
-            AddStep(spec.Key);
+            InsertStep(spec.Key, entry.Operation?.Key);
         };
         return button;
     }
 
-    private static bool Match(UnitSpec spec, string query)
-    {
-        if (query.Length == 0) return true;
-
-        // 原样子串（名称 / 键 / 分类 / 说明）或拼音首字母：`jt` → 「截图」。
-        return Pinyin.Matches(spec.Name, query)
-            || Pinyin.Matches(spec.Key, query)
-            || Pinyin.Matches(spec.Category ?? "", query)
-            || Pinyin.Matches(spec.Description ?? "", query);
-    }
+    private static bool Match(UnitCatalogEntry entry, string query) =>
+        UnitCatalog.Matches(entry, query);
 
     private static int CategoryOrder(string category) => UnitCategories.Rank(category);
 }

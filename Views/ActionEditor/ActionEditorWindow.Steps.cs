@@ -555,19 +555,27 @@ public partial class ActionEditorWindow
     // ============ 增删改 ============
 
     /// <summary>点一下动作单元：先落进步骤栏，再打开抽屉顺手填参数（关掉抽屉步骤也留着）。</summary>
-    private void AddStep(string unitKey)
+    private void AddStep(string unitKey) => InsertStep(unitKey, null);
+
+    /// <summary>按模块操作插入并填参数；operation 为空时用单元默认。</summary>
+    private void InsertStep(string unitKey, string? operation)
     {
         var (list, index, _) = InsertionTarget();
-        AddStepAt(unitKey, list, index, openDrawer: true);
+        AddStepAtOperation(unitKey, list, index, openDrawer: true, operation: operation);
     }
 
     /// <summary>
     /// 把动作单元插到指定位置。**先落位**：缺必填参数也先建一步（<see cref="StepDefaults.Build"/>），
     /// 参数可以之后在抽屉 / 双击里补；<paramref name="openDrawer"/> 只决定要不要顺手打开参数表单。
     /// </summary>
-    private void AddStepAt(string unitKey, List<Step> list, int index, bool openDrawer)
+    private void AddStepAt(string unitKey, List<Step> list, int index, bool openDrawer) =>
+        AddStepAtOperation(unitKey, list, index, openDrawer, null);
+
+    private void AddStepAtOperation(string unitKey, List<Step> list, int index, bool openDrawer, string? operation)
     {
         Step step = StepDefaults.Build(unitKey);
+        if (!string.IsNullOrWhiteSpace(operation))
+            step.In["operation"] = StepArg.FromText(operation.Trim());
 
         // 快速连点工具箱时，一串添加合成一次撤销（每次都克隆整份动作，几万步时就是几百毫秒）。
         PushUndoBurst("add-step", $"添加「{StepSummary.Title(unitKey)}」");
@@ -587,7 +595,7 @@ public partial class ActionEditorWindow
             }
         }
 
-        NoteUnitUsed(unitKey);
+        NoteUnitUsed(UnitCatalog.StepToken(step));
 
         // 连点添加的常态：往根列表末尾追加。只给这一步建行（含块的空占位 / 结束标记），
         // 不重扫一万步；行号也不变，已实化的行一个都不用碰。

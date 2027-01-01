@@ -257,8 +257,8 @@ public sealed class ProcessUnit : IStepUnit
 /// 列出本机进程（带内存 / 路径 / 标题 / 线程 / 句柄），按过滤词与排序给一段。
 /// </summary>
 /// <remarks>
-/// 与 <c>app.process</c> 分开：那个是「按名字 / pid 精确 count / kill」，这个是「看一眼有什么、挑一个」。
-/// 一个单元一种语义，不把 list 塞回 <c>app.process</c> 的 operation。
+/// P0 过渡期与 <c>app.process</c> 分开（那个是「按名字 / pid 精确 count / kill」，这个是「看一眼有什么、挑一个」）；
+/// P1/P2 按新硬规则并入 <c>app</c> 模块的不同 operation（见 docs/action-units.md §0）。
 /// </remarks>
 public sealed class ProcessListUnit : IStepUnit
 {

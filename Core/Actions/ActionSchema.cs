@@ -257,6 +257,62 @@ internal static class ActionSchema
                 };
             }
 
+            var thenProperties = new JsonObject
+            {
+                ["in"] = inSchema,
+                ["out"] = outSchema,
+            };
+            var thenSchema = new JsonObject { ["properties"] = thenProperties };
+
+            // 模块单元：按 operation 收窄输出集合（校验器与 schema 同一口径）。
+            if (spec.DeclaresOperations)
+            {
+                var operationCases = new JsonArray();
+                foreach (OperationSpec operation in spec.Operations)
+                {
+                    var operationOut = new JsonObject();
+                    foreach (OutputSpec output in spec.Outputs)
+                    {
+                        if (!operation.Outputs.Contains(output.Key, StringComparer.OrdinalIgnoreCase)) continue;
+                        operationOut[output.Key] = new JsonObject { ["type"] = "string" };
+                    }
+
+                    operationCases.Add(new JsonObject
+                    {
+                        ["if"] = new JsonObject
+                        {
+                            ["required"] = new JsonArray("in"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["in"] = new JsonObject
+                                {
+                                    ["required"] = new JsonArray("operation"),
+                                    ["properties"] = new JsonObject
+                                    {
+                                        ["operation"] = new JsonObject { ["const"] = operation.Key },
+                                    },
+                                },
+                            },
+                        },
+                        ["then"] = new JsonObject
+                        {
+                            ["properties"] = new JsonObject
+                            {
+                                ["out"] = new JsonObject
+                                {
+                                    ["type"] = "object",
+                                    ["properties"] = operationOut,
+                                    ["additionalProperties"] = false,
+                                    ["x-unknown"] = "warning",
+                                },
+                            },
+                        },
+                    });
+                }
+
+                thenSchema["allOf"] = operationCases;
+            }
+
             cases.Add(new JsonObject
             {
                 ["if"] = new JsonObject
@@ -264,14 +320,7 @@ internal static class ActionSchema
                     ["properties"] = new JsonObject { ["unit"] = new JsonObject { ["const"] = spec.Key } },
                     ["required"] = new JsonArray("unit"),
                 },
-                ["then"] = new JsonObject
-                {
-                    ["properties"] = new JsonObject
-                    {
-                        ["in"] = inSchema,
-                        ["out"] = outSchema,
-                    },
-                },
+                ["then"] = thenSchema,
             });
         }
 

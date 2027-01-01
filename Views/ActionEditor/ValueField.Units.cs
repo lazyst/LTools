@@ -32,19 +32,14 @@ public partial class ValueField
         "text.selection", "data.time", "input.cursor", "screen.findImage",
     };
 
-    private static string FirstPureUnit()
-    {
-        var keys = StepRegistry.Default.Units
-            .Where(u => u.Spec.Kind == UnitKind.pure)
-            .Select(u => u.Spec.Key)
-            .ToList();
+    /// <summary>默认取值项（含 operation）：模块单元按操作级 Kind 选 pure 操作，旧式单元回落单元级 Kind。</summary>
+    private static UnitCatalogEntry? FirstPureEntry() =>
+        UnitCatalog.FirstPureEntry(PreferredDefaults) ?? UnitCatalog.ResolveToken("text.process");
 
-        foreach (string preferred in PreferredDefaults)
-            if (keys.Contains(preferred, StringComparer.OrdinalIgnoreCase))
-                return preferred;
+    private static string FirstPureUnit() => FirstPureEntry()?.Spec.Key ?? "text.process";
 
-        return keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
-               ?? "text.process";
-    }
+    /// <summary>默认取值步骤：模块单元带默认 / 选中的 operation 字面量，旧式单元带默认参数。</summary>
+    private static Step? FirstPureStep() =>
+        FirstPureEntry() is { } entry ? UnitCatalog.BuildStep(entry) : null;
 
 }

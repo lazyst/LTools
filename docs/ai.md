@@ -77,11 +77,15 @@
   回 `{kind:search, count, total, hasMore, matches[{name,line,text}]}`。
   规则页的小节标题带 `{#id}`（如 `## 边界（不可越） {#boundary}`），`section` 用这个 id；标记不进正文。
   未知页 / 未知小节回 `unknown_doc` / `unknown_section`，并给最近 3 个名字。
-- `ltools_units(query?, key?, keys?, produces?, consumes?, limit?)`：`query / produces / consumes` 查索引
-  （`query` 与 `knowledge` 一样按词切分；顶部 `categories` 是一行分类计数；默认 30 条，`key / summary / in / out`，带 `total / hasMore`），
-  `key / keys`（≤20）取规格卡
+- `ltools_units(query?, key?, keys?, produces?, consumes?, limit?, operation?)`：`query / produces / consumes`
+  查索引（`query` 与 `knowledge` 一样按词切分，并命中操作键 / 中文名 / 说明 / 关键词；顶部 `categories` 是一行
+  分类计数；默认 30 条，`key / summary / in / out`，带 `total / hasMore`；声明了 `Operations` 的模块单元行带
+  `defaultOperation` 与 `operations[]`，`requiresHuman` 取 `AnyRequiresHuman`），`key / keys`（≤20）取规格卡
   （`key / name / summary / inputs / outputs / body / condition / pitfalls / example / probeable /
-  requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,600、五张卡 ≤5,000。
+  requiresHuman`，模块单元另带 `defaultOperation` 与 `operations` 摘要）；`key + operation`（或 `key="unit#op"`）
+  取该操作的规格卡（`operation / label / kind / default / inputs / outputs / failures / keywords / probeable /
+  requiresHuman / conditionalHuman / pitfalls / example`，只列该操作可见参数与输出，未知操作回 `unknown_operation`）。
+  单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,600、五张卡 ≤5,000。
   别名与 `produces` / `consumes` 反查都在这里。
 - `ltools_staging_create(title, description?, kind?, shape?, copyFromActionId?, copyFromSubActionId?, text?, check?, requestId?)`：
   建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`shape` 参数说明写清两种形态，

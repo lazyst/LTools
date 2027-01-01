@@ -614,19 +614,7 @@ internal static class KnowledgePack
 
         // 参数特别多的单元（如 ui.uia）不重复给中文 label；紧凑卡先保证 ≤1,300 字符。
         bool labelled = spec.Inputs.Count <= 6;
-        var inputs = spec.Inputs.Where(Keep).Select(input =>
-        {
-            var row = new Dictionary<string, object?>
-            {
-                ["key"] = input.Key,
-                ["type"] = MachineName(input.Type),
-                ["required"] = input.Required,
-            };
-            if (labelled) row["label"] = input.Label;
-            if (input.Default is { } value && !IsNaturalDefault(value)) row["default"] = value;
-            if (input.Options is { Count: > 0 }) row["options"] = input.Options;
-            return row;
-        }).ToList();
+        var inputs = spec.Inputs.Where(Keep).Select(input => CompactInput(input, labelled)).ToList();
 
         Cards.TryGetValue(spec.Key, out UnitCard? known);
         var payload = new Dictionary<string, object?>
@@ -637,8 +625,13 @@ internal static class KnowledgePack
             ["inputs"] = inputs,
             ["outputs"] = spec.Outputs.Select(output => CompactOutput(output)).ToList(),
         };
+        if (spec.DeclaresOperations)
+        {
+            payload["defaultOperation"] = spec.DefaultOperation;
+            payload["operations"] = spec.Operations.Select(operation => OperationSummaryRow(spec, operation)).ToList();
+        }
         if (AiProbe.IsProbeable(spec.Key)) payload["probeable"] = true;
-        if (spec.RequiresHuman) payload["requiresHuman"] = true;
+        if (spec.AnyRequiresHuman) payload["requiresHuman"] = true;
         if (spec.DynamicInputs) payload["dynamicInputs"] = true;
         if (spec.Body != BodyKind.none) payload["body"] = spec.Body.ToString();
         if (spec.Conditioned)
@@ -666,7 +659,139 @@ internal static class KnowledgePack
                pitfalls is List<string> { Count: > 1 } list)
             list.RemoveAt(list.Count - 1);
 
+        // 模块单元操作很多时，卡片预算优先保住操作 key / 中文名：必要时去掉操作摘要里的 flags。
+        TrimOperationSummaries(payload, spec);
         return payload;
+    }
+
+    private static Dictionary<string, object?> CompactInput(InputSpec input, bool labelled)
+    {
+        var row = new Dictionary<string, object?>
+        {
+            ["key"] = input.Key,
+            ["type"] = MachineName(input.Type),
+            ["required"] = input.Required,
+        };
+        if (labelled) row["label"] = input.Label;
+        if (input.Default is { } value && !IsNaturalDefault(value)) row["default"] = value;
+        if (input.Options is { Count: > 0 }) row["options"] = input.Options;
+        return row;
+    }
+
+    /// <summary>单元概览卡里的操作行：key + 中文名 + 与单元默认不同的标记（不带输出集合，细节去操作卡）。</summary>
+    private static Dictionary<string, object?> OperationSummaryRow(UnitSpec spec, OperationSpec operation)
+    {
+        var row = new Dictionary<string, object?>
+        {
+            ["key"] = operation.Key,
+            ["label"] = operation.Label,
+        };
+        if (operation.Kind != spec.Kind) row["kind"] = operation.Kind.ToString();
+        if (operation.RequiresHuman) row["requiresHuman"] = true;
+        if (operation.HumanWhen is { Count: > 0 }) row["conditionalHuman"] = true;
+        if (operation.Probeable) row["probeable"] = true;
+        return row;
+    }
+
+    private static void TrimOperationSummaries(Dictionary<string, object?> payload, UnitSpec spec)
+    {
+        if (!spec.DeclaresOperations || CardChars(payload) <= CardBudget) return;
+        if (!payload.TryGetValue("operations", out object? value) ||
+            value is not List<Dictionary<string, object?>> rows) return;
+
+        // 先去掉标记，只留 key / label；仍超预算时截掉尾部操作（完整清单在操作卡）。
+        foreach (Dictionary<string, object?> row in rows)
+        {
+            row.Remove("kind");
+            row.Remove("requiresHuman");
+            row.Remove("conditionalHuman");
+            row.Remove("probeable");
+            if (CardChars(payload) <= CardBudget) return;
+        }
+
+        while (rows.Count > 1 && CardChars(payload) > CardBudget)
+            rows.RemoveAt(rows.Count - 1);
+    }
+
+    /// <summary>
+    /// 某个模块操作的规格卡（<c>ltools_units(key, operation=...)</c>）：
+    /// 只列该操作可见的参数与它声明的输出，并带 Kind / 人工 / probe / 失败性质 / 关键词。
+    /// 与单元卡共用同一 1,288 字符预算（回执另加 <c>ok</c> 括号）。
+    /// </summary>
+    internal static Dictionary<string, object?> CompactOperationCard(UnitSpec spec, OperationSpec operation,
+        IReadOnlyCollection<string>? onlyInputs = null)
+    {
+        IReadOnlyList<InputSpec> visible = spec.VisibleInputsFor(operation);
+        bool Keep(InputSpec input) =>
+            onlyInputs == null || input.Required ||
+            onlyInputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase);
+        bool labelled = visible.Count <= 6;
+        var inputs = visible.Where(Keep).Select(input => CompactInput(input, labelled)).ToList();
+        var outputs = spec.Outputs
+            .Where(output => operation.Outputs.Contains(output.Key, StringComparer.OrdinalIgnoreCase))
+            .Select(CompactOutput).ToList();
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["key"] = spec.Key,
+            ["operation"] = operation.Key,
+            ["name"] = $"{spec.Name} · {operation.Label}",
+            ["summary"] = Clip(operation.Description, 120),
+            ["kind"] = operation.Kind.ToString(),
+            ["default"] = operation.Is(spec.DefaultOperation),
+            ["inputs"] = inputs,
+            ["outputs"] = outputs,
+            ["failures"] = operation.Failures
+                .Select(kind => ActionErrors.KeyOf(kind))
+                .Where(key => key != null)
+                .ToList(),
+        };
+        if (operation.RequiresHuman) payload["requiresHuman"] = true;
+        if (operation.HumanWhen is { Count: > 0 }) payload["conditionalHuman"] = true;
+        if (operation.Probeable) payload["probeable"] = true;
+        if (operation.Keywords.Count > 0)
+            payload["keywords"] = operation.Keywords.Take(6).ToList();
+
+        KnowledgePack.Cards.TryGetValue(spec.Key, out UnitCard? unitCard);
+        if (unitCard is { KnowledgeRefs.Count: > 0 })
+            payload["refs"] = unitCard.KnowledgeRefs.Take(2).ToList();
+        if (unitCard is { Pitfalls.Count: > 0 })
+            payload["pitfalls"] = AutoPitfalls(spec, operation).Take(2).Select(p => Clip(p, 120)).ToList();
+
+        if (!string.IsNullOrWhiteSpace(operation.Example))
+        {
+            try
+            {
+                payload["example"] = System.Text.Json.Nodes.JsonNode.Parse(operation.Example!);
+                if (CardChars(payload) > CardBudget) payload.Remove("example");
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // 声明里的示例格式不对不阻塞卡片；自测会单独断言示例可解析。
+            }
+        }
+
+        while (CardChars(payload) > CardBudget &&
+               payload.TryGetValue("pitfalls", out object? pitfalls) &&
+               pitfalls is List<string> { Count: > 1 } list)
+            list.RemoveAt(list.Count - 1);
+        while (CardChars(payload) > CardBudget &&
+               payload.TryGetValue("keywords", out object? keywords) &&
+               keywords is List<string> { Count: > 1 } words)
+            words.RemoveAt(words.Count - 1);
+
+        return payload;
+    }
+
+    private static IEnumerable<string> AutoPitfalls(UnitSpec spec, OperationSpec operation)
+    {
+        if (operation.RequiresHuman)
+            yield return "该操作整步需要人操作，AI 真跑会被 needs_human 拦住；写完后交给用户验证。";
+        if (operation.HumanWhen is { Count: > 0 })
+            yield return "条件型人工操作：参数命中指定值时等待用户；变量值判不了按会等处理。";
+        if (operation.Kind == UnitKind.pure)
+            yield return "该操作是 pure：可在参数 / 条件里内联取值。";
+        yield return $"{spec.Key} 的「{operation.Label}」：只接受该操作列出的参数与输出，写错是 precondition。";
     }
 
     /// <summary>单张卡片的字符预算：回执另加 <c>ok</c> 与括号，留 12 字符。</summary>
@@ -707,6 +832,16 @@ internal static class KnowledgePack
     /// <summary>精选单元卡片（示例 / 反例 / 知识引用）；没有卡片的单元按 UnitSpec 生成摘要。</summary>
     internal static IReadOnlyDictionary<string, UnitCard> Cards => _cards.Value;
 
+    private static readonly Lazy<IReadOnlyDictionary<string, UnitCard>> _operationCards =
+        new(BuildOperationCards, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>模块操作卡片，键 = <c>单元键#操作键</c>；旧式单元没有操作卡。</summary>
+    internal static IReadOnlyDictionary<string, UnitCard> OperationCards => _operationCards.Value;
+
+    /// <summary>操作卡片的复合键（<c>unit#operation</c>）。</summary>
+    internal static string OperationCardKey(string unitKey, string operationKey) =>
+        $"{unitKey.Trim()}#{operationKey.Trim()}";
+
     /// <summary>
     /// 卡片覆盖**全部已注册单元**：`cards.json` 只写精选的（带示例 / 别名 / 特殊坑），
     /// 其余按 <see cref="UnitSpec"/> 现生成摘要、坑与知识引用。新单元不需要手写卡片也有摘要。
@@ -715,7 +850,9 @@ internal static class KnowledgePack
     {
         Dictionary<string, UnitCard> curated = ParseCards(LoadEmbedded("units/cards.json"));
         var result = new Dictionary<string, UnitCard>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pair in curated) result[pair.Key] = pair.Value;
+        foreach (var pair in curated)
+            if (StepRegistry.Default.TryGet(pair.Key, out _))
+                result[pair.Key] = pair.Value;
 
         foreach (IStepUnit unit in StepRegistry.Default.Units)
         {
@@ -737,6 +874,52 @@ internal static class KnowledgePack
 
             result[spec.Key] = new UnitCard(spec.Key, SummaryOf(spec), Array.Empty<string>(),
                 AutoPitfalls(spec), AutoRefs(spec), null);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 操作卡片覆盖全部已声明的 <see cref="OperationSpec"/>：摘要 / 坑 / 知识引用 / 示例由
+    /// Operations 声明与单元卡派生；cards.json 里若已有 <c>unit#operation</c> 手写条目则覆盖摘要与坑。
+    /// 旧式单元的卡片仍在 <see cref="Cards"/>，这里不重复。
+    /// </summary>
+    private static Dictionary<string, UnitCard> BuildOperationCards()
+    {
+        Dictionary<string, UnitCard> curated = ParseCards(LoadEmbedded("units/cards.json"));
+        var result = new Dictionary<string, UnitCard>(StringComparer.OrdinalIgnoreCase);
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            UnitSpec spec = unit.Spec;
+            if (!spec.DeclaresOperations) continue;
+            Cards.TryGetValue(spec.Key, out UnitCard? unitCard);
+            foreach (OperationSpec operation in spec.Operations)
+            {
+                string key = OperationCardKey(spec.Key, operation.Key);
+                curated.TryGetValue(key, out UnitCard? own);
+                var refs = (own?.KnowledgeRefs ?? Array.Empty<string>())
+                    .Concat(unitCard?.KnowledgeRefs ?? Array.Empty<string>())
+                    .Concat(AutoRefs(spec))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var pitfalls = own is { Pitfalls.Count: > 0 }
+                    ? own.Pitfalls
+                    : AutoPitfalls(spec, operation).ToList();
+                var example = own?.Example;
+                if (example == null && !string.IsNullOrWhiteSpace(operation.Example))
+                {
+                    try { example = System.Text.Json.Nodes.JsonNode.Parse(operation.Example!); }
+                    catch (System.Text.Json.JsonException) { /* 示例坏格式由自测单独报 */ }
+                }
+
+                result[key] = new UnitCard(
+                    key,
+                    string.IsNullOrWhiteSpace(own?.Summary) ? operation.Description : own!.Summary,
+                    own?.Aliases ?? Array.Empty<string>(),
+                    pitfalls,
+                    refs,
+                    example);
+            }
         }
 
         return result;

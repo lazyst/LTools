@@ -40,6 +40,61 @@ internal static class DeclarationSuite
         cases.Add(new("declaration", "输出参数声明完整", Outputs));
         cases.Add(new("declaration", "枚举选项都有中文名", OptionLabelCoverage));
         cases.Add(new("declaration", "失败性质矩阵覆盖全部单元", FailureCoverage));
+        cases.Add(new("declaration", "Operations 声明完整且与派生 operation 输入一致", OperationDeclarations));
+    }
+
+    /// <summary>
+    /// 模块单元（Operations 非空）的新口径门禁：派生唯一 operation 输入、默认操作显式、
+    /// 每个操作标签 / 关键词 / 失败性质 / 输出子集完整，probeable 只给 pure / 不等人。
+    /// 旧式单元（Operations 为空）走原有单元级回落，不会被这里误伤。
+    /// </summary>
+    private static void OperationDeclarations()
+    {
+        int modules = 0, operations = 0;
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            UnitSpec spec = unit.Spec;
+            if (!spec.DeclaresOperations) continue;
+            modules++;
+            operations += spec.Operations.Count;
+            string where = "模块单元「" + spec.Key + "」";
+
+            Check.True(UnitKeyPattern.IsMatch(spec.Key), $"{where}：单元键格式非法（{spec.Key}）");
+            Check.False(spec.RequiresHuman, $"{where}：RequiresHuman 应写到具体操作");
+            Check.True(KeyPattern.IsMatch(spec.DefaultOperation ?? ""), $"{where}：DefaultOperation 应是合法操作键");
+            InputSpec? driver = spec.Inputs.FirstOrDefault(i => i.Key == "operation");
+            Check.True(driver != null, $"{where}：派生 operation 输入存在");
+            if (driver != null)
+            {
+                Check.Equal(InputEditor.enumList, driver.Editor, $"{where}：operation 是枚举");
+                Check.True(driver.Required && driver.Default != null, $"{where}：operation 必填且有默认值");
+                Check.Equal(spec.Operations.Count, driver.Options?.Count ?? 0, $"{where}：Options 覆盖全部操作");
+                Check.Equal(spec.Operations.Count, driver.OptionParams?.Count ?? 0, $"{where}：OptionParams 覆盖全部操作");
+            }
+
+            foreach (OperationSpec operation in spec.Operations)
+            {
+                string opWhere = $"{where}操作「{operation.Key}」";
+                Check.Equal(1, spec.Inputs.Count(i => i.Key == "operation"), $"{opWhere}：不重复声明 operation");
+                Check.False(string.IsNullOrWhiteSpace(operation.Label), $"{opWhere}：中文标签必填");
+                Check.False(string.IsNullOrWhiteSpace(operation.Description), $"{opWhere}：说明必填");
+                Check.True(operation.Keywords.Count > 0, $"{opWhere}：关键词必填");
+                Check.True(operation.Failures.Contains(ActionErrorKind.unknown), $"{opWhere}：失败性质含 unknown");
+                Check.False(operation.Failures.Contains(ActionErrorKind.aborted), $"{opWhere}：失败性质不含 aborted");
+                foreach (string output in operation.Outputs)
+                    Check.True(spec.Outputs.Any(o => string.Equals(o.Key, output, StringComparison.OrdinalIgnoreCase)),
+                        $"{opWhere}：输出「{output}」是单元输出子集");
+                if (operation.Probeable)
+                {
+                    Check.Equal(UnitKind.pure, operation.Kind, $"{opWhere}：probeable 必须 pure");
+                    Check.False(operation.RequiresHuman, $"{opWhere}：probeable 不能等人");
+                    Check.Equal(BodyKind.none, spec.Body, $"{opWhere}：probeable 不能带子步骤");
+                }
+            }
+        }
+
+        Check.True(modules >= 3 && operations >= 37, $"应至少覆盖首批 3 个模块单元 / 37 个操作（实际 {modules} / {operations}）");
+        Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
     private static void Count()

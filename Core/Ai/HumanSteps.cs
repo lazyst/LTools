@@ -7,9 +7,11 @@ namespace LTools.Core.Ai;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 判定只有一处：单元声明 <see cref="UnitSpec.RequiresHuman"/>、条件型（<c>mode</c> / <c>wait</c>），
-/// 以及没写声明但默认一直等人的 <c>input.waitKey</c>。条件型按单元实现里的分支判，不另抄名单；
-/// 变量拼出来的模式判不了，按「可能等人」处理。
+/// 判定只有一处：模块单元看操作的 <see cref="OperationSpec.RequiresHuman"/> 与
+/// <see cref="OperationSpec.HumanWhen"/>（条件型按参数声明判，不再按单元键特判）；
+/// 旧式单元回落 <see cref="UnitSpec.RequiresHuman"/>、条件型（<c>mode</c> / <c>wait</c>）
+/// 与没写声明但默认一直等人的 <c>input.waitKey</c>。变量拼出来的操作 / 模式判不了，
+/// 按「可能等人」处理。
 /// </para>
 /// <para>
 /// 脚本里的调用由 <see cref="ScriptHumanSteps"/> 翻成伪步骤后走同一套判定，见 <see cref="MayWaitForUser"/>。
@@ -18,12 +20,58 @@ namespace LTools.Core.Ai;
 /// </remarks>
 internal static class HumanSteps
 {
-    /// <summary>整步会停下等人：只看单元声明与条件参数，不读脚本源码（引擎按这条暂停预算）。</summary>
-    public static bool IsHuman(Step step) => Declared(step.Unit) || Undeclared(step.Unit) || Conditional(step);
+    /// <summary>整步会停下等人：只看单元 / 操作声明与条件参数，不读脚本源码（引擎按这条暂停预算）。</summary>
+    public static bool IsHuman(Step step) => IsHuman(step, StepRegistry.Default);
+
+    /// <summary>同 <see cref="IsHuman(Step)"/>，但可指定注册表（自测用）。</summary>
+    internal static bool IsHuman(Step step, StepRegistry registry)
+    {
+        if (!registry.TryGet(step.Unit, out IStepUnit unit)) return false;
+        UnitSpec spec = unit.Spec;
+
+        if (spec.DeclaresOperations)
+        {
+            spec.ResolveOperation(step.In, out _, out OperationSpec? operation, out bool known);
+            if (operation != null && known)
+                return operation.RequiresHuman || HumanWhenMatches(spec, step, operation);
+            // 操作是变量 / 未知值：只要模块里存在会等人的操作，就按保守口径处理。
+            return spec.Operations.Any(item =>
+                item.RequiresHuman || item.HumanWhen is { Count: > 0 });
+        }
+
+        return spec.RequiresHuman || Undeclared(spec.Key) || Conditional(step);
+    }
 
     /// <summary>AI 判定：整步等人，或脚本源码里调了会等人的单元（写进草稿时就要提示）。</summary>
     public static bool MayWaitForUser(Step step, string? resourceRoot) =>
         IsHuman(step) || ScriptHumanSteps.IsHuman(step, resourceRoot);
+
+    /// <summary>操作级条件型人工：参数值命中设定值即等人（变量 / 判不了按会等；缺省取参数 Default）。</summary>
+    private static bool HumanWhenMatches(UnitSpec spec, Step step, OperationSpec operation)
+    {
+        if (operation.HumanWhen is not { Count: > 0 } rules) return false;
+
+        foreach (var rule in rules)
+        {
+            string actual;
+            if (step.In.TryGetValue(rule.Key, out StepArg? arg))
+            {
+                if (arg.Kind != StepArgKind.literal) return true;
+                actual = arg.Literal.AsText().Trim();
+            }
+            else
+            {
+                InputSpec? input = spec.Inputs.FirstOrDefault(item =>
+                    string.Equals(item.Key, rule.Key, StringComparison.OrdinalIgnoreCase));
+                actual = input?.Default?.AsText().Trim() ?? "";
+            }
+
+            if (!rule.Value.Any(value => string.Equals(value, actual, StringComparison.OrdinalIgnoreCase)))
+                return false;
+        }
+
+        return true;
+    }
 
     /// <summary>整段动作里会等人的步骤：路径 / 标签与校验回执一致；禁用的步骤跳过。</summary>
     /// <param name="resourceRoot">草稿或动作的 <c>files/</c>；脚本 <c>sourceFile</c> 按它解析。</param>
@@ -48,11 +96,7 @@ internal static class HumanSteps
         return rows;
     }
 
-    /// <summary>声明为「整步等人」的单元：<see cref="UnitSpec.RequiresHuman"/> 是唯一来源，别在这里抄名单。</summary>
-    private static bool Declared(string unit) =>
-        StepRegistry.Default.TryGet(unit, out IStepUnit builtIn) && builtIn.Spec.RequiresHuman;
-
-    /// <summary>没写 <see cref="UnitSpec.RequiresHuman"/>、但一定等人的单元。</summary>
+    /// <summary>旧式单元没写声明、但一定等人的情况（模块单元不走这里）。</summary>
     /// <remarks>
     /// <c>input.waitKey</c> 等的是用户按键，默认 <c>timeoutMs = 0</c> 一直等；它不是窗口，没有 mode / wait 可判，
     /// 所以按整步处理。改成声明会连带索引 / 卡片 / 探针白名单，超出「判定」这一层的范围。
