@@ -77,14 +77,16 @@ internal static class CategoryNavSuite
 
     /// <summary>
     /// 归位：几个看着「该在哪」容易再挪错的单元，钉住现在的归属。
-    /// 「等待剪贴板变化」是剪贴板动作（不是输入动作），「输出日志」是数据（不是流程控制），
-    /// 图片加工从「屏幕」里分出来单列一类。
+    /// 等待剪贴板变化随剪贴板模块归「剪贴板」，选区 / 发送文本随输入模块归「键鼠与输入」，
+    /// 「输出日志」是数据（不是流程控制），图片加工从「屏幕」里分出来单列一类。
     /// </summary>
     private static void Placements()
     {
         StepRegistry registry = StepRegistry.Default;
-        Check.Equal("剪贴板", registry.Get("input.waitClipboard").Spec.Category,
-            "等待剪贴板变化归「剪贴板」");
+        Check.Equal("剪贴板", registry.Get("clipboard").Spec.Category,
+            "剪贴板模块归「剪贴板」");
+        Check.Equal("键鼠与输入", registry.Get("input").Spec.Category,
+            "输入模块（含选区 / 发送文本）归「键鼠与输入」");
         Check.Equal("文本与数据", registry.Get("app.log").Spec.Category, "输出日志归「文本与数据」");
         Check.Equal("图片", registry.Get("image.transform").Spec.Category, "图片处理归「图片」");
         Check.Equal("屏幕", registry.Get("screen.findImage").Spec.Category, "找图留在「屏幕」");

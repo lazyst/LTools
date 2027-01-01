@@ -854,12 +854,12 @@ internal static class Program
             if (olderIndex < 0 || newerIndex < 0)
                 return Result.Skip(label, "等不到刚写的两条进历史（系统可能没记录本程序的复制）");
 
-            var unit = StepRegistry.Default.Get("clipboard.history");
-            var step = Step.Of("clipboard.history")
-                .WithText("operation", "restore")
+            var unit = StepRegistry.Default.Get("clipboard");
+            var step = Step.Of("clipboard")
+                .WithText("operation", "historyRestore")
                 .With("index", StepArg.FromNumber(olderIndex));
             foreach (OutputSpec output in unit.Spec.Outputs) step.Out[output.Key] = output.Key;
-            var program = new ActionProgram { Name = "clipboard.history" };
+            var program = new ActionProgram { Name = "clipboard#historyRestore" };
             program.Steps.Add(step);
 
             var result = new ActionEngine().Run(program);

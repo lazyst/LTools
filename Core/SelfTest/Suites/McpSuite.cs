@@ -64,9 +64,8 @@ internal static class McpSuite
 
         foreach (string key in new[]
                  {
-                     "app.runCommand", "app.process", "screen.capture", "text.send",
-                     "window.operate", "text.selection",
-                     "text.clipboard", "clipboard.files", "image.transform",
+                     "app.runCommand", "app.process", "screen.capture",
+                     "window.operate", "image.transform",
                  })
             Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
 
@@ -79,7 +78,11 @@ internal static class McpSuite
         Check.False(AiProbe.IsProbeable("web", "request"), "web#request 发网络，不能 probe");
         Check.False(AiProbe.IsProbeable("text", "unbase64"), "text#unbase64 可写文件，不能 probe");
         Check.True(AiProbe.IsProbeable("data", "add"), "data#add 可以 probe");
-        Check.False(AiProbe.IsProbeable("input.mouse", "click"), "非只读模块操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("input", "click"), "非只读模块操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("input", "sendText"), "input#sendText 会注入，不能 probe");
+        Check.False(AiProbe.IsProbeable("input", "selection"), "input#selection 有注入副作用，不能 probe");
+        Check.False(AiProbe.IsProbeable("clipboard", "readText"), "clipboard#readText 不能 probe");
+        Check.False(AiProbe.IsProbeable("clipboard", "waitChange"), "clipboard#waitChange 等待类不能 probe");
     }
 
     private static void ProbeCalculates()

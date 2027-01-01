@@ -130,8 +130,8 @@ internal static class StepTextSuite
             Step.Of("data").WithText("operation", "group"),
             // data：分块
             Step.Of("data").WithText("operation", "chunk").With("size", StepArg.FromNumber(2)),
-            // clipboard.history：还原第 1 条
-            Step.Of("clipboard.history").WithText("operation", "restore")
+            // clipboard.historyRestore：还原第 1 条
+            Step.Of("clipboard").WithText("operation", "historyRestore")
                 .With("index", StepArg.FromNumber(1)),
             // web#request：省略 Cookie
             Step.Of("web").WithText("operation", "request").WithText("url", "https://example.com"),
@@ -152,7 +152,7 @@ internal static class StepTextSuite
 
         string text = StepText.Write(steps);
         foreach (string key in new[] { "text", "data",
-                     "clipboard.history", "web", "file" })
+                     "clipboard", "web", "file" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -260,9 +260,9 @@ internal static class StepTextSuite
             Step.Of("ltools.pinImage").WithText("path", "shot.png")
                 .With("x", StepArg.FromNumber(120)).With("y", StepArg.FromNumber(80))
                 .With("scale", StepArg.FromNumber(1.5)),
-            // input.keyState：只给按键（必填），两次分别是字母与修饰键。
-            Step.Of("input.keyState").WithText("key", "a"),
-            Step.Of("input.keyState").WithText("key", "ctrl"),
+            // input#keyState：只给按键（必填），两次分别是字母与修饰键。
+            Step.Of("input").WithText("operation", "keyState").WithText("key", "a"),
+            Step.Of("input").WithText("operation", "keyState").WithText("key", "ctrl"),
         };
         steps[2].Out["found"] = "picked";
         steps[3].Out["found"] = "picked";
@@ -274,7 +274,7 @@ internal static class StepTextSuite
         string text = StepText.Write(steps);
         foreach (string key in new[]
                  {
-                     "system.registry", "screen.pickColor", "ltools.pinImage", "input.keyState",
+                     "system.registry", "screen.pickColor", "ltools.pinImage", "input",
                  })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
@@ -775,7 +775,8 @@ internal static class StepTextSuite
 
     private static void ProgramTextErrors()
     {
-        Check.False(ProgramText.TryParse("no header\ntext.send text=\"x\"", out _, out string? missing),
+        Check.False(ProgramText.TryParse("no header\ninput operation=\"sendText\" text=\"x\"",
+            out _, out string? missing),
             "没有节头应报错");
         Check.Contains(missing, "第 1 行", "错误带行号");
 
@@ -791,7 +792,8 @@ internal static class StepTextSuite
             "默认值不是 JSON 应报错");
         Check.Contains(value, "默认值", "默认值错误说明");
 
-        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ntext.send text=\"a\n", out _, out string? step),
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ninput operation=\"sendText\" text=\"a\n",
+            out _, out string? step),
             "步骤错误应带行号");
         Check.Contains(step, "第 3 行", "步骤错误行号按整份文本算");
 
@@ -972,7 +974,7 @@ internal static class StepTextSuite
         branch.Else.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "2"));
 
         Step loop = Step.Of("flow.repeat").With("count", StepArg.FromNumber(3));
-        loop.Body.Add(Step.Of("input.mouse")
+        loop.Body.Add(Step.Of("input")
             .WithText("operation", "click")
             .With("x", StepArg.FromNumber(10))
             .With("y", StepArg.FromNumber(20)));

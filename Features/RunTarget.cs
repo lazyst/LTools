@@ -10,7 +10,7 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 三个输入类动作单元（<c>input.sendKeys</c> / <c>text.send</c> / <c>input.mouse</c>）的可选参数，
+/// 三个输入类操作（<c>input</c> 的键盘 / 发送文本 / 鼠标操作）的可选参数，
 /// 留空 = 当前前台（与以前一致）。见 <c>docs/runtime.md</c>。
 /// </para>
 /// <para>

@@ -803,7 +803,7 @@ dotnet run                                # 8 条，约 6 秒（首次加载 PP-
 
 开一扇真窗口，里面三个一模一样的图标 + 两个「确定」，把第一个图标**截成模板图**（与实际像素完全一致），
 断言：`ImageProbe.RunAll` 分出三个目标、按「上→下、左→右」排好（每个都落在对应图标的中心附近）/
-只框住第一个时 `input.clickImage` 的「点第 2 个」报「只找到 1 个」而不是退回去点第一个 /
+只框住第一个时 `input` 的 `clickImage`「点第 2 个」报「只找到 1 个」而不是退回去点第一个 /
 `TextLocator.LocateAll` 把两处「确定」各算一处。
 纯逻辑（重叠去重、词边界、排序）在 `--selftest --filter findTargets`；这里只验「屏幕上真有多个时真的能分开」。
 它用 `ProjectReference`（要 OpenCvSharp 的 native 与 PP-OCRv6 的模型），跑完关窗、删临时目录。
@@ -1025,14 +1025,16 @@ tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitCon
   tools\unit-conversion\fixtures
 ```
 
-独立 fixture 端到端测试（480 条断言）：`fixtures/convertible` 覆盖 48 个旧单元、动作 / 公共子动作 /
+独立 fixture 端到端测试（622 条断言）：`fixtures/convertible` 覆盖 63 个旧单元、动作 / 公共子动作 /
 动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
 （`glob/subfolders`、`sortBy`、`isFolder` 等）、批 A 操作改名（数字换算的 `round→roundNumber`、
-列表操作的 `add→append`）、48 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
+列表操作的 `add→append`）、批 B 冲突改名（鼠标 `down/up→mouseDown/mouseUp`、键盘 `action` 驱动与
+`down/up→tap/keyDown/keyUp`、剪贴板文字 / 图片 / 文件 / 历史的读写操作改名）、63 个旧 key 清零、
+转换后 `ProgramText` / `StepText` 往返与
 `ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
-验证变量驱动 `operation`（含批 A 动态 `operation`）/ 未知旧 key / 未知参数进报告且退出码 2；
+验证变量驱动 `operation` / `action`（含批 A / 批 B 动态操作）/ 未知旧 key / 未知参数进报告且退出码 2；
 `fixtures/custom-mapping.json` + `custom-root` 验证 `defaults` / `coerce` / `manual` / `unconvertible`；
-多对一输出合并被映射表自检拒绝并退出码 1。工具用法与映射字段见
+多对一输出合并与 `oldOperationParam` 不在旧快照被映射表自检拒绝并退出码 1。工具用法与映射字段见
 [docs/unit-conversion.md](../docs/unit-conversion.md)。
 
 ### 写法约定

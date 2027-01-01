@@ -18,7 +18,8 @@ namespace LTools.Core.Actions;
 /// <code>
 /// screen.capture source="screen" -> file=shot            # 截图
 /// flow.if left=${count} op="greaterOrEqual" right=1 and left=${count} op="lessOrEqual" right=10   # 如果
-///   text.send text="hello"
+/// text operation="trim" text="  hello  "                     # 去空白
+/// input operation="sendText" text="hello"                     # 短按 / 发送文本
 /// elif left=${mode} op="equals" right="retry" or left=${count} op="greater" right="99"
 ///   ui.toast text="重试"
 /// else
@@ -601,7 +602,7 @@ public static class StepText
         string unit = ReadToken(body, ref i);
         if (unit.Length == 0)
         {
-            error = "缺少动作单元（一行要先写单元键，如 text.send）";
+            error = "缺少动作单元（一行要先写单元键，如 input）";
             return false;
         }
         if (unit.Contains('='))

@@ -648,28 +648,25 @@ internal static class KnowledgePack
         if (known is { Pitfalls.Count: > 0 })
             payload["pitfalls"] = known.Pitfalls.Take(3).Select(pitfall => Clip(pitfall, 120)).ToList();
 
-        // 示例先试放；放不下就只留坑，坑再放不下就减到 1 条（预算与旧单卡同一口径）。
+        // 模块单元概览卡放得下就保留示例：先占位，让 TrimModuleDetails 按剩余预算裁参数 / 输出。
         if (known?.Example is not null)
         {
             payload["example"] = known.Example;
-            if (CardChars(payload) > CardBudget) payload.Remove("example");
+            if (!spec.DeclaresOperations && CardChars(payload) > CardBudget) payload.Remove("example");
         }
 
         while (CardChars(payload) > CardBudget && payload.TryGetValue("pitfalls", out object? pitfalls) &&
                pitfalls is List<string> { Count: > 1 } list)
             list.RemoveAt(list.Count - 1);
 
-        // 模块单元概览卡优先保住模块摘要 / 操作列表 / 坑 / operation 驱动；参数与输出细节交给操作卡。
-        TrimModuleDetails(payload, spec);
+        // 模块单元概览卡优先保住模块摘要 / 操作列表 / 示例 / 坑 / operation 驱动；参数与输出细节交给操作卡。
+        TrimModuleDetails(payload, spec, keepRequired: onlyInputs != null);
         return payload;
     }
 
-    private static void TrimModuleDetails(Dictionary<string, object?> payload, UnitSpec spec)
+    private static void TrimModuleDetails(Dictionary<string, object?> payload, UnitSpec spec, bool keepRequired)
     {
         if (!spec.DeclaresOperations || CardChars(payload) <= CardBudget) return;
-
-        // 先丢示例（上面已尽量保留），再丢非 operation 的输入，最后丢输出；细节都在操作卡里。
-        payload.Remove("example");
 
         if (payload.TryGetValue("inputs", out object? rawInputs) &&
             rawInputs is List<Dictionary<string, object?>> inputs)
@@ -677,6 +674,7 @@ internal static class KnowledgePack
             for (int i = inputs.Count - 1; i >= 0 && inputs.Count > 1 && CardChars(payload) > CardBudget; i--)
             {
                 if (string.Equals((string?)inputs[i]["key"], "operation", StringComparison.OrdinalIgnoreCase)) continue;
+                if (keepRequired && inputs[i].TryGetValue("required", out object? required) && required is true) continue;
                 inputs.RemoveAt(i);
             }
         }
@@ -689,6 +687,9 @@ internal static class KnowledgePack
         }
 
         TrimOperationSummaries(payload, spec);
+
+        // 示例最后兜底：操作特别多的模块仍放不下时才丢示例。
+        if (CardChars(payload) > CardBudget) payload.Remove("example");
     }
 
     private static Dictionary<string, object?> CompactInput(InputSpec input, bool labelled)
@@ -749,7 +750,10 @@ internal static class KnowledgePack
     internal static Dictionary<string, object?> CompactOperationCard(UnitSpec spec, OperationSpec operation,
         IReadOnlyCollection<string>? onlyInputs = null)
     {
-        IReadOnlyList<InputSpec> visible = spec.VisibleInputsFor(operation);
+        // operation 已是卡片顶层字段；不再在 inputs 里重复整张操作枚举（模块操作多时会顶破预算）。
+        IReadOnlyList<InputSpec> visible = spec.VisibleInputsFor(operation)
+            .Where(input => !string.Equals(input.Key, "operation", StringComparison.OrdinalIgnoreCase))
+            .ToList();
         bool Keep(InputSpec input) =>
             onlyInputs == null || input.Required ||
             onlyInputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase);
@@ -982,7 +986,7 @@ internal static class KnowledgePack
             input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase));
         if (timeout != null)
         {
-            pitfalls.Add(spec.Key is "window.wait" or "browser.wait" or "screen.waitChange" or "input.waitClipboard"
+            pitfalls.Add(spec.Key is "window.wait" or "browser.wait" or "screen.waitChange" or "clipboard"
                 ? "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。"
                 : "超时是失败（timeout）；命中类找不到是 notFound，只有 retryOn 匹配时才会重试。");
         }
@@ -1018,6 +1022,7 @@ internal static class KnowledgePack
                 ? (spec.Key == "ui.form" ? "skills/forms" : "skills/ui") :
             spec.Key.StartsWith("window.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase) ||
+            spec.Key == "input" ||
             spec.Key.StartsWith("input.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("app.", StringComparison.OrdinalIgnoreCase) ? "skills/desktop" :
             spec.Key.StartsWith("file.", StringComparison.OrdinalIgnoreCase) ||
@@ -1025,7 +1030,7 @@ internal static class KnowledgePack
             spec.Key.StartsWith("script.", StringComparison.OrdinalIgnoreCase)
                 ? (spec.Key is "script.python" or "script.powershell" or "script.ahk" or "script.dotnet"
                     or "script.assembly" ? "skills/runtimes" : "skills/script") :
-            spec.Key is "text" or "data" or "state" or "crypto" or "web" ||
+            spec.Key is "text" or "data" or "state" or "crypto" or "web" or "clipboard" ||
             spec.Key.StartsWith("text.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("data.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase) ||

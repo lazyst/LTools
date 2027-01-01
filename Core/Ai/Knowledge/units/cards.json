@@ -1,5 +1,41 @@
 {
   "cards": {
+    "input": {
+      "aliases": ["输入", "键鼠", "鼠标", "键盘", "按键", "点击", "选区", "wait key"],
+      "summary": "鼠标移动 / 点击 / 拖动 / 滚轮、键盘按键、发送文本、等待按键、按键状态、光标位置、读取选区与找图 / 找字点击共 22 个操作。",
+      "pitfalls": [
+        "默认 cursor（只读、无必填参数、不产生输入副作用）；鼠标 / 键盘注入是 action，不参与只读 probe。",
+        "鼠标与键盘的按下 / 抬起分别是 mouseDown / mouseUp 与 keyDown / keyUp；tap 是键盘短按。",
+        "clickImage / clickText 找不到是 notFound；waitKey 超时是 found=false，不是失败。",
+        "keyState / cursor 可只读 probe；selection 会模拟 Ctrl+C 并还原剪贴板，不能 probe。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "点击屏幕坐标",
+        "steps": [
+          { "unit": "input", "in": { "operation": "click", "x": 100, "y": 100 } }
+        ]
+      }
+    },
+    "clipboard": {
+      "aliases": ["剪贴板", "clipboard", "复制", "粘贴", "剪贴板历史"],
+      "summary": "读写剪贴板文字 / 图片 / 文件列表，管理 Windows 剪贴板历史，清空剪贴板与等待变化共 11 个操作。",
+      "pitfalls": [
+        "默认 readText；readText / writeText 用 format 选 text / html / rtf；writeText 的 text 可空串。",
+        "readImage 把图片存成 png 返回路径；writeImage 的 path 是必填 png 文件。",
+        "historyList / historyDelete / historyRestore 需要系统开启剪贴板历史；restore 的 index 从 0 数。",
+        "waitChange 是等待类：超时 changed=false 不报错；默认 timeoutMs=10000。"
+      ],
+      "refs": ["skills/data", "skills/desktop"],
+      "example": {
+        "name": "把剪贴板内容加前缀写回",
+        "variables": [ { "key": "raw", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "clipboard", "in": { "operation": "readText" }, "out": { "text": "raw" } },
+          { "unit": "clipboard", "in": { "operation": "writeText", "text": "结果：${raw}" } }
+        ]
+      }
+    },
     "window.wait": {
       "aliases": ["等窗口", "wait window", "waitWindow"],
       "summary": "等窗口出现 / 消失 / 前台 / 最小化，返回是等到了还是当前状态。",
@@ -78,37 +114,6 @@
         "steps": [
           { "unit": "window.style", "in": { "title": "记事本", "topmost": "on", "opacity": 60 },
             "out": { "topmost": "topmost" } }
-        ]
-      }
-    },
-    "text.clipboard": {
-      "aliases": ["剪贴板", "clipboard"],
-      "summary": "读 / 写剪贴板文本，可选 HTML / RTF 格式。",
-      "pitfalls": ["写纯文本用 operation=write；要保留格式才写 format。", "读之前先让目标程序复制，或用 input.waitClipboard 等变化。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "把剪贴板内容加前缀写回",
-        "variables": [ { "key": "raw", "type": "text", "default": "" } ],
-        "steps": [
-          { "unit": "text.clipboard", "in": { "operation": "read" }, "out": { "text": "raw" } },
-          { "unit": "text.clipboard", "in": { "operation": "write", "text": "结果：${raw}" } }
-        ]
-      }
-    },
-    "input.waitClipboard": {
-      "aliases": ["等剪贴板", "wait clipboard"],
-      "summary": "等剪贴板发生变化，返回 changed 与新文本。",
-      "pitfalls": ["超时不报错，看 changed；不要用循环读剪贴板 + delay。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "等剪贴板更新",
-        "variables": [
-          { "key": "changed", "type": "bool", "default": false },
-          { "key": "text", "type": "text", "default": "" }
-        ],
-        "steps": [
-          { "unit": "input.waitClipboard", "in": { "timeoutMs": 8000 },
-            "out": { "changed": "changed", "text": "text" } }
         ]
       }
     },
@@ -658,48 +663,6 @@
         ]
       }
     },
-    "input.mouse": {
-      "aliases": ["鼠标", "点击坐标", "mouse click"],
-      "summary": "移动 / 点击 / 拖拽鼠标。",
-      "pitfalls": ["坐标是物理像素；能用 ui.uia / clickText 就别猜坐标。", "点不动就是没找对，不要用偏移硬凑。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "点击屏幕坐标",
-        "steps": [
-          { "unit": "input.mouse", "in": { "operation": "click", "x": 100, "y": 100 } }
-        ]
-      }
-    },
-    "input.sendKeys": {
-      "aliases": ["按键", "快捷键", "send keys"],
-      "summary": "模拟按键 / 组合键。",
-      "pitfalls": ["先激活目标窗口（target 或 window.operate）。", "键名用英文（enter / f5 / a）。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "按回车",
-        "steps": [
-          { "unit": "input.sendKeys", "in": { "key": "enter" } }
-        ]
-      }
-    },
-    "input.keyState": {
-      "aliases": ["按键状态", "是否按下", "key state"],
-      "summary": "读某个键当前是否按着（GetAsyncKeyState）；只读，不发送、不吞键。",
-      "pitfalls": ["键名与「模拟按键」同一份；字母写 a，不用大写。", "读的是这一瞬间；松开后再读就是 false。", "不进输入闸：并发时也不会挡住别的注入。"],
-      "refs": ["skills/desktop"]
-    },
-    "text.send": {
-      "aliases": ["发送文本", "打字"],
-      "summary": "向当前焦点或目标窗口发送一段文本。",
-      "pitfalls": ["target 填标题片段会自动激活；中文优先 mode=auto。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "输入一行文字",
-        "steps": [
-          { "unit": "text.send", "in": { "text": "Hello from LTools", "appendEnter": true } }
-        ]
-      }
-    },
     "ui.form": {
       "aliases": ["表单", "form", "ui.form", "声明式表单"],
       "summary": "用 JSON 字段清单弹表单，结果写成对象变量；取消 found=false。",
@@ -1096,58 +1059,6 @@
         ]
       }
     },
-    "clipboard.image": {
-      "aliases": ["剪贴板图片", "clipboard image", "图片进剪贴板"],
-      "summary": "把剪贴板里的图片存成 png，或把图片文件放进剪贴板。",
-      "pitfalls": ["read 不需要 path；write 才要。", "读出来是 png 文件路径，不是位图对象；要给 OCR / 找图直接用这个路径。"],
-      "refs": ["skills/author", "skills/desktop"],
-      "example": {
-        "name": "把剪贴板里的图片存下来",
-        "variables": [
-          { "key": "clipImage", "type": "text", "default": "" },
-          { "key": "hasImage", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "clipboard.image", "in": { "operation": "read" },
-            "out": { "path": "clipImage", "found": "hasImage" } }
-        ]
-      }
-    },
-    "clipboard.files": {
-      "aliases": ["剪贴板文件", "clipboard files", "复制文件路径"],
-      "summary": "读剪贴板里复制的文件 / 文件夹路径，或把路径放进剪贴板（可剪切）。",
-      "pitfalls": ["read 不需要 list；write 的路径必须存在。", "输出 list 是完整路径，可直接给 flow.forEach 逐个处理。"],
-      "refs": ["skills/author", "skills/desktop"],
-      "example": {
-        "name": "读剪贴板里的文件路径",
-        "variables": [
-          { "key": "files", "type": "list", "default": [] },
-          { "key": "fileCount", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "clipboard.files", "in": { "operation": "read" },
-            "out": { "list": "files", "count": "fileCount" } }
-        ]
-      }
-    },
-    "clipboard.history": {
-      "aliases": ["剪贴板历史", "clipboard history"],
-      "summary": "列 / 删 / 还原剪贴板历史条目。",
-      "pitfalls": ["历史可能为空（用户没开历史），found=false。", "delete 用 id；list 的 items 是对象列表。",
-                   "restore 的 index 从 0 数（0 = 最新）；非文本条目不能还原。"],
-      "refs": ["skills/author", "skills/desktop"],
-      "example": {
-        "name": "列最近 5 条剪贴板历史",
-        "variables": [
-          { "key": "history", "type": "list", "default": [] },
-          { "key": "historyCount", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "clipboard.history", "in": { "operation": "list", "limit": 5 },
-            "out": { "items": "history", "count": "historyCount" } }
-        ]
-      }
-    },
     "path": {
       "aliases": ["路径", "path"],
       "summary": "路径模块：拆解 / 拼接路径、取系统常用文件夹与临时文件路径。",
@@ -1319,48 +1230,6 @@
           { "unit": "ui.selectMany",
             "in": { "title": "选择文件", "options": ["a.txt", "b.txt", "c.txt"], "checked": ["a.txt"] },
             "out": { "values": "picked", "count": "count" } }
-        ]
-      }
-    },
-    "input.clickText": {
-      "aliases": ["文字点击", "click text", "点文字"],
-      "summary": "在区域里 OCR 找文字并点击；找不到这一步失败。",
-      "pitfalls": ["同屏多个同名文字用 index 选第几个（1 起）。", "找不到是 notFound，不会静默跳过；需要等出现用 untilFound=true。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "点前台窗口里的「确定」",
-        "steps": [
-          { "unit": "input.clickText", "in": { "text": "确定", "region": "foreground", "match": "exact" } }
-        ]
-      }
-    },
-    "input.clickImage": {
-      "aliases": ["图片点击", "click image", "点图"],
-      "summary": "按模板图在屏幕里找图并点击；找不到这一步失败。",
-      "pitfalls": ["模板图必须在草稿 files/ 里，先用 ltools_screenshot 产。", "相似度不够调 minScore，不要用坐标偏移硬凑。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "在屏幕里点模板按钮",
-        "steps": [
-          { "unit": "input.clickImage",
-            "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 } }
-        ]
-      }
-    },
-    "input.waitKey": {
-      "aliases": ["等待按键", "wait key", "等快捷键"],
-      "summary": "等用户按下一个键 / 组合键，返回键名与是否等到。",
-      "pitfalls": ["超时是 found=false，不报错；要失败自己判。", "swallow=true 会吃掉这次按键，别对系统快捷键乱用。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "等用户按 Esc",
-        "variables": [
-          { "key": "key", "type": "text", "default": "" },
-          { "key": "keyFound", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "input.waitKey", "in": { "keys": "esc", "timeoutMs": 5000 },
-            "out": { "key": "key", "found": "keyFound" } }
         ]
       }
     },

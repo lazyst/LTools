@@ -73,7 +73,7 @@ internal static partial class StepSummary
         }
 
         // 子动作 / 宏 / 按键有自己的一句话摘要，富文本里保持整句（仍比纯动作单元名有用）。
-        if (step.Unit == "sub.run" || step.Unit == MacroAction.UnitKey || step.Unit == "input.sendKeys")
+        if (step.Unit == "sub.run" || step.Unit == MacroAction.UnitKey || StepSummary.IsInputKeyStep(step))
         {
             string text = Describe(step, program);
             if (text.Length > 0)

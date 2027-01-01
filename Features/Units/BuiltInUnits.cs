@@ -1,6 +1,7 @@
 using LTools.Core.Actions;
 using LTools.Features.Units.Apps;
 using LTools.Features.Units.Browser;
+using LTools.Features.Units.Clipboard;
 using LTools.Features.Units.Data;
 using LTools.Features.Units.Files;
 using LTools.Features.Units.Input;
@@ -45,18 +46,13 @@ public static class BuiltInUnits
         registry.Register(new UiaUnit());
         registry.Register(new PlaySoundUnit());
         registry.Register(new RegistryUnit());
-        registry.Register(new ClipboardUnit());
-        registry.Register(new ClipboardHistoryUnit());
-        registry.Register(new ClipboardClearUnit());
-        registry.Register(new SelectionUnit());
-        registry.Register(new SendTextUnit());
         registry.Register(new TextModuleUnit());
+        registry.Register(new InputModuleUnit());
+        registry.Register(new ClipboardModuleUnit());
 
         // —— 文件 / 路径（P1 试点：模块单元 file / path） ——
         registry.Register(new FileModuleUnit());
         registry.Register(new PathModuleUnit());
-        registry.Register(new ClipboardFilesUnit());
-        registry.Register(new ClipboardImageUnit());
         registry.Register(new ImageInfoUnit());
 
         // —— 程序 ——
@@ -75,15 +71,7 @@ public static class BuiltInUnits
         registry.Register(new PythonScriptUnit());
         registry.Register(new PowerShellScriptUnit());
 
-        // —— 输入 ——
-        registry.Register(new SendKeysUnit());
-        registry.Register(new WaitKeyUnit());
-        registry.Register(new KeyStateUnit());
-        registry.Register(new WaitClipboardUnit());
-        registry.Register(new MouseUnit());
-        registry.Register(new CursorUnit());
-        registry.Register(new ClickTextUnit());
-        registry.Register(new ClickImageUnit());
+        // —— 输入（P2 批 B：模块单元 input；input.macro 例外保留） ——
         registry.Register(new MacroUnit());
 
         // —— 窗口 ——

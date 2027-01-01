@@ -19,8 +19,8 @@
 ## 写入参数 {#params}
 
 - 坐标一律物理像素：屏幕 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
-- 点控件优先 `ui.uia`（Name / AutomationId），其次 `input.mouse` 的 `bounds` 中心。
-- 桌面注入前先激活目标：`input.mouse` / `input.sendKeys` / `text.send` 的 `target` 填标题；`ui.uia` 要先 `window.operate(activate)`。
+- 点控件优先 `ui.uia`（Name / AutomationId），其次 `input` 的 `click`（`bounds` 中心）。
+- 桌面注入前先激活目标：`input`（鼠标 / 按键 / `sendText`）的 `target` 填标题；`ui.uia` 要先 `window.operate(activate)`。
 
 ## 写法
 

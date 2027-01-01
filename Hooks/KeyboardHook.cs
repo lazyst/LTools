@@ -224,7 +224,7 @@ internal static class KeyboardHook
             return true;
         }
 
-        // 「等待按键」（input.waitKey）：命中的键连同它的自动重复 / 抬起一起吞掉（自身配对），
+        // 「等待按键」（input 的 waitKey 操作）：命中的键连同它的自动重复 / 抬起一起吞掉（自身配对），
         // 其余按键照常放行（用户仍可在别的窗口打字）。放在 CapsLock 之前，让「等 CapsLock」也能命中。
         if (KeyWaiter.HandleKey(vk, isDown, isUp)) return true;
 

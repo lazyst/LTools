@@ -249,7 +249,8 @@ internal static class PanelCopySuite
             File.SetLastWriteTime(used, twoDaysAgo);
             File.SetLastWriteTime(old, twoDaysAgo);
 
-            var step = new Step { Unit = "input.clickImage" };
+            var step = new Step { Unit = "input" };
+            step.In["operation"] = StepArg.FromText("clickImage");
             step.In["image"] = StepArg.FromText("files/used.png");
             var program = new ActionProgram { Id = Id, Name = "带图动作" };
             program.Steps.Add(step);
@@ -282,7 +283,11 @@ internal static class PanelCopySuite
             Check.True(File.Exists(pinned), "ltools.pinImage 引用的图不被回收");
 
             var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
-            plainProgram.Steps.Add(new Step { Unit = "input.cursor" });
+            plainProgram.Steps.Add(new Step
+            {
+                Unit = "input",
+                In = { ["operation"] = StepArg.FromText("cursor") },
+            });
             var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };
             OrphanFiles.Collect(anchor, new[] { plainDto }, TimeSpan.FromDays(1));
             Check.False(File.Exists(pinned), "去掉 ltools.pinImage 引用后，图被回收");

@@ -9,9 +9,8 @@ namespace LTools.Core.Ai;
 /// <para>
 /// 判定只有一处：模块单元看操作的 <see cref="OperationSpec.RequiresHuman"/> 与
 /// <see cref="OperationSpec.HumanWhen"/>（条件型按参数声明判，不再按单元键特判）；
-/// 旧式单元回落 <see cref="UnitSpec.RequiresHuman"/>、条件型（<c>mode</c> / <c>wait</c>）
-/// 与没写声明但默认一直等人的 <c>input.waitKey</c>。变量拼出来的操作 / 模式判不了，
-/// 按「可能等人」处理。
+/// 旧式单元回落 <see cref="UnitSpec.RequiresHuman"/> 与条件型（<c>mode</c> / <c>wait</c>）。
+/// 变量拼出来的操作 / 模式判不了，按「可能等人」处理。
 /// </para>
 /// <para>
 /// 脚本里的调用由 <see cref="ScriptHumanSteps"/> 翻成伪步骤后走同一套判定，见 <see cref="MayWaitForUser"/>。
@@ -39,7 +38,7 @@ internal static class HumanSteps
                 item.RequiresHuman || item.HumanWhen is { Count: > 0 });
         }
 
-        return spec.RequiresHuman || Undeclared(spec.Key) || Conditional(step);
+        return spec.RequiresHuman || Conditional(step);
     }
 
     /// <summary>AI 判定：整步等人，或脚本源码里调了会等人的单元（写进草稿时就要提示）。</summary>
@@ -95,17 +94,6 @@ internal static class HumanSteps
 
         return rows;
     }
-
-    /// <summary>旧式单元没写声明、但一定等人的情况（模块单元不走这里）。</summary>
-    /// <remarks>
-    /// <c>input.waitKey</c> 等的是用户按键，默认 <c>timeoutMs = 0</c> 一直等；它不是窗口，没有 mode / wait 可判，
-    /// 所以按整步处理。改成声明会连带索引 / 卡片 / 探针白名单，超出「判定」这一层的范围。
-    /// </remarks>
-    private static bool Undeclared(string unit) => unit switch
-    {
-        "input.waitKey" => true,
-        _ => false,
-    };
 
     /// <summary>条件型：整步不等人，只有某个模式才等。依据是单元实现里的分支。</summary>
     private static bool Conditional(Step step) => step.Unit switch

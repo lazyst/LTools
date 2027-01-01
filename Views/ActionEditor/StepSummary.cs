@@ -37,7 +37,7 @@ internal static partial class StepSummary
         if (unit.Spec.EditorOnly) return FirstArgText(step, unit.Spec);
         if (step.Unit == "sub.run") return SubActionText(step, program);
         if (step.Unit == MacroAction.UnitKey) return MacroText(step);
-        if (step.Unit == "input.sendKeys") return KeyText(step);
+        if (IsInputKeyStep(step)) return KeyText(step);
 
         bool asyncGroup = IsLiteralAsyncGroup(step);
         var parts = new List<string>();
@@ -129,9 +129,18 @@ internal static partial class StepSummary
             ? OptionLabels.For(input, arg.Literal.AsText())
             : ArgText(arg);
 
+    internal static bool IsInputKeyStep(Step step) =>
+        string.Equals(step.Unit, "input", StringComparison.OrdinalIgnoreCase) &&
+        LiteralOperation(step) is "tap" or "keydown" or "keyup";
+
+    private static string LiteralOperation(Step step) =>
+        step.In.TryGetValue("operation", out StepArg? arg) && arg.Kind == StepArgKind.literal
+            ? arg.Literal.AsText().Trim().ToLowerInvariant()
+            : "";
+
     /// <summary>
-    /// 「模拟按键」的摘要：<c>短按 Ctrl+S</c> / <c>按下 Shift</c> / <c>抬起 Shift</c>。
-    /// 三个参数（按键 / 动作 / 修饰键）拼成一句话，比「按键 S · 动作 短按」好读。
+    /// 「短按」类操作的摘要：<c>短按 Ctrl+S</c> / <c>按下 Shift</c> / <c>抬起 Shift</c>。
+    /// 三个参数（按键 / 操作 / 修饰键）拼成一句话，比「按键 S · 操作 短按」好读。
     /// </summary>
     private static string KeyText(Step step)
     {
@@ -141,14 +150,11 @@ internal static partial class StepSummary
         string key = keyArg.Literal.AsText().Trim();
         if (key.Length == 0) return "（未选择按键）";
 
-        string action = step.In.TryGetValue("action", out var actionArg)
-                        && actionArg.Kind == StepArgKind.literal
-            ? actionArg.Literal.AsText().Trim()
-            : "tap";
-        string verb = action switch
+        string operation = LiteralOperation(step);
+        string verb = operation switch
         {
-            "down" => "按下",
-            "up" => "抬起",
+            "keydown" => "按下",
+            "keyup" => "抬起",
             _ => "短按",
         };
 

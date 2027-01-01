@@ -32,6 +32,7 @@ internal sealed class MappingEntry
         new Dictionary<string, JsonNode?>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string, string> OperationMap { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    public string OldOperationParam { get; init; } = "operation";
     public string? OldDefaultOperation { get; init; }
     public string Manual { get; init; } = "";
     public string Unconvertible { get; init; } = "";
@@ -152,6 +153,11 @@ internal sealed class MappingFile
             }
         }
 
+        string oldOperationParam = node["oldOperationParam"]?.GetValue<string>()?.Trim() ?? "";
+        if (node["oldOperationParam"] is not null && oldOperationParam.Length == 0)
+            throw new MappingException($"单元「{oldKey}」的 oldOperationParam 不能为空");
+        if (oldOperationParam.Length == 0) oldOperationParam = "operation";
+
         return new MappingEntry
         {
             OldKey = oldKey,
@@ -162,6 +168,7 @@ internal sealed class MappingFile
             OutputMap = outputMap,
             Defaults = defaults,
             OperationMap = operationMap,
+            OldOperationParam = oldOperationParam,
             OldDefaultOperation = node["oldDefaultOperation"]?.GetValue<string>()?.Trim(),
             Manual = node["manual"]?.GetValue<string>() ?? "",
             Unconvertible = node["unconvertible"]?.GetValue<string>() ?? "",
@@ -284,6 +291,14 @@ internal sealed class MappingFile
 
         var oldInputs = new HashSet<string>(entry.Inputs, StringComparer.OrdinalIgnoreCase);
         var oldOutputs = new HashSet<string>(entry.Outputs, StringComparer.OrdinalIgnoreCase);
+
+        if (entry.HasOldOperation && !oldInputs.Contains(entry.OldOperationParam))
+            throw new MappingException(
+                $"单元「{oldKey}」的 oldOperationParam「{entry.OldOperationParam}」不在 inputs 快照");
+        if (!string.Equals(entry.OldOperationParam, "operation", StringComparison.OrdinalIgnoreCase) &&
+            !entry.HasOldOperation)
+            throw new MappingException(
+                $"单元「{oldKey}」写了 oldOperationParam「{entry.OldOperationParam}」但没有 operationMap");
 
         foreach (var pair in entry.ParamMap)
         {

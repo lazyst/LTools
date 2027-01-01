@@ -37,7 +37,7 @@ var nums: list = []
 var sum: number = 0
 var text: text = ""
 [steps]
-text.clipboard operation="read" -> text=raw
+clipboard operation="readText" -> text=raw
 text operation="regex" text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
 data operation="sum" list=${nums} -> number=sum text=text
 ui.toast text="合计 ${text}%"

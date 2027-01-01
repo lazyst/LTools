@@ -6,7 +6,7 @@
     "id": "01JCONVERTACTION0000000001",
     "name": "old pilot action",
     "icon": "test",
-    "description": "P1 转换工具 fixture：覆盖 P1 25 个 + 批 A 23 个旧单元",
+    "description": "P2 转换工具 fixture：覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个旧单元",
     "steps": [
       { "unit": "ltools.noteRead", "in": { "category": "工作", "filter": "会议" }, "out": { "text": "noteText", "found": "noteFound" } },
       { "unit": "ltools.noteList", "in": { "category": "工作", "keyword": "记录", "limit": 10 }, "out": { "list": "noteList", "count": "noteCount" } },
@@ -65,7 +65,22 @@
       { "unit": "web.open", "in": { "url": "https://example.com" }, "out": { "url": "wurl" } },
       { "unit": "web.request", "in": { "url": "https://example.com", "method": "get", "headers": "X-A: 1", "cookies": "a=1", "charset": "auto", "timeoutMs": 30000 }, "out": { "text": "wtext", "status": "wstatus", "ok": "wok", "json": "wjson", "file": "wfile", "size": "wsize", "setCookies": "wcookies" } },
       { "unit": "web.download", "in": { "url": "https://example.com/a.bin", "savePath": "downloads", "saveName": "a.bin", "headers": "X-A: 1", "cookie": "a=1", "autoRename": true, "timeoutMs": 60000 }, "out": { "file": "wfile2", "size": "wsize2", "md5": "wmd5", "etag": "wetag", "found": "wfound" } },
-      { "unit": "web.html", "in": { "html": "<p>hi</p>", "xpath": "//p", "attribute": "" }, "out": { "value": "hv", "list": "hl", "count": "hc", "text": "htext", "found": "hfound" } }
+      { "unit": "web.html", "in": { "html": "<p>hi</p>", "xpath": "//p", "attribute": "" }, "out": { "value": "hv", "list": "hl", "count": "hc", "text": "htext", "found": "hfound" } },
+      { "unit": "input.clickImage", "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 }, "out": { "x": "ciX", "y": "ciY", "score": "ciScore", "value": "ciValue" } },
+      { "unit": "input.clickText", "in": { "text": "确定", "region": "foreground", "match": "exact", "mouseAction": "click" }, "out": { "x": "ctX", "y": "ctY", "value": "ctValue" } },
+      { "unit": "input.cursor", "in": {}, "out": { "x": "curX", "y": "curY", "value": "curValue" } },
+      { "unit": "input.keyState", "in": { "key": "a" }, "out": { "down": "aDown" } },
+      { "unit": "input.mouse", "in": { "operation": "down", "button": "left" }, "out": { "x": "mDownX", "y": "mDownY", "value": "mDownValue" } },
+      { "unit": "input.sendKeys", "in": { "key": "a", "action": "down", "mods": "ctrl" } },
+      { "unit": "input.waitKey", "in": { "keys": "esc", "swallow": true, "timeoutMs": 5000 }, "out": { "key": "wkKey", "found": "wkFound" } },
+      { "unit": "input.waitClipboard", "in": { "timeoutMs": 1000, "intervalMs": 100 }, "out": { "changed": "wcChanged", "text": "wcText", "elapsed": "wcElapsed", "found": "wcFound" } },
+      { "unit": "text.selection", "in": { "timeoutMs": 300 }, "out": { "text": "selText", "found": "selFound" } },
+      { "unit": "text.send", "in": { "text": "hello", "mode": "auto", "appendEnter": false }, "out": {} },
+      { "unit": "text.clipboard", "in": { "operation": "write", "format": "text", "text": "hi" }, "out": { "text": "clipText", "ok": "clipOk", "value": "clipValue" } },
+      { "unit": "clipboard.image", "in": { "operation": "read" }, "out": { "path": "imgPath", "width": "imgW", "height": "imgH", "found": "imgFound" } },
+      { "unit": "clipboard.files", "in": { "operation": "write", "list": ["a.txt"], "cut": true }, "out": { "list": "cfList", "count": "cfCount", "first": "cfFirst", "names": "cfNames", "text": "cfText", "cut": "cfCut", "found": "cfFound" } },
+      { "unit": "clipboard.history", "in": { "operation": "restore", "index": 0 }, "out": { "items": "hItems", "texts": "hTexts", "ids": "hIds", "count": "hCount", "first": "hFirst", "text": "hText", "deleted": "hDeleted", "found": "hFound" } },
+      { "unit": "clipboard.clear", "in": { "includeHistory": true }, "out": { "cleared": "clCleared", "count": "clCount" } }
     ],
     "subActions": [
       {

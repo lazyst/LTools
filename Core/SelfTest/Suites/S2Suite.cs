@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using LTools.Core.Actions;
+using LTools.Features.Units.Clipboard;
 using LTools.Features.Units.Data;
 using LTools.Features.Units.Input;
 using LTools.Features.Units.Text;
@@ -20,7 +21,7 @@ internal static class S2Suite
         cases.Add(new("s2", "AES / DES 加解密往返", SymmetricRoundTrip));
         cases.Add(new("s2", "RSA 加解密往返", RsaRoundTrip));
         cases.Add(new("s2", "密钥 / 初始向量不对按前置条件报错", CryptoPreconditions));
-        cases.Add(new("s2", "input.waitClipboard 声明与等待类语义", WaitClipboard));
+        cases.Add(new("s2", "clipboard waitChange 声明与等待类语义", WaitClipboard));
     }
 
     private static void HashVectors()
@@ -144,16 +145,20 @@ internal static class S2Suite
 
     private static void WaitClipboard()
     {
-        Check.False(WaitClipboardUnit.Changed("a", "a"), "内容相同不算变化");
-        Check.True(WaitClipboardUnit.Changed("a", "b"), "内容不同算变化");
-        Check.True(WaitClipboardUnit.Changed("", "x"), "空 → 有内容算变化");
+        Check.False(ClipboardModuleUnit.Changed("a", "a"), "内容相同不算变化");
+        Check.True(ClipboardModuleUnit.Changed("a", "b"), "内容不同算变化");
+        Check.True(ClipboardModuleUnit.Changed("", "x"), "空 → 有内容算变化");
 
         Check.Equal(0, Timeouts.Normalize(0), "timeoutMs=0 只判一次");
         Check.Equal(Timeouts.Unlimited, Timeouts.Normalize(-1), "timeoutMs=-1 一直等");
         Check.Equal(Timeouts.MaxMs, Timeouts.Normalize(999_999), "有限值夹到 10 分钟");
 
-        UnitSpec spec = StepRegistry.Default.Get("input.waitClipboard").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("clipboard").Spec;
         spec.Validate();
+        OperationSpec? waitOp = spec.Operation("waitChange");
+        Check.True(waitOp != null, "clipboard#waitChange 已声明");
+        Check.Equal(UnitKind.pure, waitOp?.Kind, "waitChange 是 pure（等待类，不参与只读 probe）");
+        Check.False(waitOp?.Probeable ?? true, "waitChange 不参与只读 probe");
         Check.False(spec.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
             "timeoutMs 必须是可见参数");
         Check.True(spec.Outputs.Any(o => o.Key == "changed"), "声明 changed 输出");

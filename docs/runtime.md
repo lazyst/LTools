@@ -261,7 +261,7 @@
 | 单元 | 输出 |
 | --- | --- |
 | `window.wait` | `done=false` |
-| `input.waitClipboard` | `changed=false` |
+| `clipboard` 的 `waitChange` | `changed=false` |
 | `screen.waitChange` | `changed=false` |
 | `browser.wait` | `done=false` |
 | `ui.confirm` / `ui.select` / `ui.selectMany` | `found=false` |
@@ -273,13 +273,13 @@
 纯读取同样不拿「空」当失败：`window.list` 一条都没枚举到是 `found=false`、`count=0`、这一步成功，
 与 `window.find` 同口径；要当失败就 `flow.if` + `flow.stop`。
 
-命中类（`screen.findText` / `findImage` / `input.clickText` / `clickImage`）找不到 = 这一步失败（`notFound`）；
+命中类（`screen.findText` / `findImage` / `input` 的 `clickText` / `clickImage`）找不到 = 这一步失败（`notFound`）；
 勾「直到找到」等同 `timeoutMs=-1`，由停止热键结束。所有带循环的单元每轮走 `ctx.Wait` / `ctx.EnterIteration`，
 长任务（上传分片 / 哈希 / 二维码 / 日志行）也在循环里接入，停止热键能打断。
 
 ## 9. 目标窗口
 
-`Features/RunTarget.Activate` 是唯一实现（`input.sendKeys` / `text.send` / `input.mouse` 的可选参数）。
+`Features/RunTarget.Activate` 是唯一实现（`input` 的键盘 / `sendText` / 鼠标操作的可选参数）。
 找不到 = 「未找到」性质；切不到前台就失败，绝不打到别的程序。只有「当前前台」，不做后台注入。
 
 ## 10. 结果提示

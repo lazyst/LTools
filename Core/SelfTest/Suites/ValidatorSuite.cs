@@ -79,9 +79,9 @@ internal static class ValidatorSuite
 
     private static void InvisibleParam()
     {
-        // 默认操作 = 单击，dx 只在相对移动 / 拖动时生效。
+        // 默认操作 = cursor，dx 只在相对移动 / 拖动时生效。
         ActionValidationResult result = Validate(Program(
-            Step.Of("input.mouse").With("dx", StepArg.FromNumber(5))));
+            Step.Of("input").With("dx", StepArg.FromNumber(5))));
 
         Check.True(result.Ok, "不可见参数只是提醒，不该拦运行：" + Describe(result));
         Check.True(Has(result, IssueSeverity.warning, "/in/dx"), "位置应指向 dx：" + Describe(result));
@@ -91,7 +91,7 @@ internal static class ValidatorSuite
     {
         ActionValidationResult result = Validate(Program(
             Var("op", ValueKind.text),
-            Step.Of("input.mouse").WithVar("operation", "op")));
+            Step.Of("input").WithVar("operation", "op")));
 
         Check.False(result.Ok, "枚举用变量应是错误");
         Check.True(Has(result, IssueSeverity.error, "/in/operation"), "位置应指向 operation：" + Describe(result));
@@ -128,7 +128,7 @@ internal static class ValidatorSuite
     private static void MissingImageDraft()
     {
         ActionValidationResult result = Validate(
-            Program(Step.Of("input.clickImage").WithText("image", "files/none.png")),
+            Program(Step.Of("input").WithText("operation", "clickImage").WithText("image", "files/none.png")),
             resourceRoot: TempResourceRoot(),
             draftCheck: true);
 
@@ -139,7 +139,7 @@ internal static class ValidatorSuite
     private static void MissingImageEditor()
     {
         ActionValidationResult result = Validate(
-            Program(Step.Of("input.clickImage").WithText("image", "files/none.png")),
+            Program(Step.Of("input").WithText("operation", "clickImage").WithText("image", "files/none.png")),
             resourceRoot: TempResourceRoot(),
             draftCheck: false);
 

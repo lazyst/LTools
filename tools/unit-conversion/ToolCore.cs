@@ -726,7 +726,7 @@ internal static class ToolCore
         if (entry.HasOldOperation)
         {
             consumeOldOperation = true;
-            if (step.In.TryGetValue("operation", out StepArg? oldOpArg))
+            if (step.In.TryGetValue(entry.OldOperationParam, out StepArg? oldOpArg))
             {
                 bool literal = TryLiteralText(oldOpArg, out string oldOp);
                 oldOp = oldOp.Trim();
@@ -804,7 +804,7 @@ internal static class ToolCore
         foreach (var pair in oldIn)
         {
             string key = pair.Key;
-            if (consumeOldOperation && key.Equals("operation", StringComparison.OrdinalIgnoreCase))
+            if (consumeOldOperation && key.Equals(entry.OldOperationParam, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (targetSpec.DeclaresOperations && key.Equals("operation", StringComparison.OrdinalIgnoreCase))
             {

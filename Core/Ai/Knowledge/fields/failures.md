@@ -19,10 +19,10 @@
 
 ## 等待类 vs 命中类
 
-- **等待类**（`window.wait`、`input.waitClipboard`、`browser.wait`、`screen.waitChange`、`ui.xaml`）：等到上限只是
+- **等待类**（`window.wait`、`clipboard`、`input` 的 `waitKey`、`browser.wait`、`screen.waitChange`、`ui.xaml`）：等到上限只是
   `done = false` / `changed = false` / `found = false`，**不是失败**。要「没等到就停」自己写
   `flow.if` + `flow.stop`。
-- **命中类**（`screen.findImage` / `screen.findText` / `input.clickImage` / `input.clickText`、`browser.*` 定位）：
+- **命中类**（`screen.findImage` / `screen.findText` / `input` 的 `clickImage` / `clickText`、`browser.*` 定位）：
   找不到就是这一步失败，性质 `notFound`；勾了「直到找到」等同 `timeoutMs = -1`，由停止热键结束。
 - 等待上限统一三种写法：`0` = 只做一次、`-1` = 一直等（按停止热键结束）、其余毫秒（上限 10 分钟）；见 `fields/special-values`。
 

@@ -20,7 +20,7 @@ namespace LTools.Core.Actions;
 /// var raw: text = ""
 /// var clean: text = ""
 /// [steps]
-/// text.clipboard operation="read" -> text=raw
+/// clipboard operation="readText" -> text=raw
 /// text operation="trim" text=${raw} -> text=clean
 /// [sub print] name="打印"
 /// [steps]

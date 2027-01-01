@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "143-unit-p2-a",
+  "targetVersion": "130-unit-p2-b",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -483,6 +483,139 @@
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
       "notes": "HTML 提取并入 web 模块的 html 操作"
+    },
+    "input.clickImage": {
+      "to": { "unit": "input", "operation": "clickImage" },
+      "inputs": ["image", "region", "rect", "index", "minScore", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
+      "outputs": ["x", "y", "score", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "图片点击并入 input 模块的 clickImage 操作"
+    },
+    "input.clickText": {
+      "to": { "unit": "input", "operation": "clickText" },
+      "inputs": ["text", "region", "rect", "index", "match", "ocrEngine", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
+      "outputs": ["x", "y", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "文字点击并入 input 模块的 clickText 操作"
+    },
+    "input.cursor": {
+      "to": { "unit": "input", "operation": "cursor" },
+      "inputs": [],
+      "outputs": ["x", "y", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "光标位置并入 input 模块的 cursor 操作（模块默认）"
+    },
+    "input.keyState": {
+      "to": { "unit": "input", "operation": "keyState" },
+      "inputs": ["key"],
+      "outputs": ["down"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "按键状态并入 input 模块的 keyState 操作"
+    },
+    "input.mouse": {
+      "to": { "unit": "input", "operation": "click" },
+      "operationMap": { "move": "move", "relativeMove": "relativeMove", "click": "click", "doubleClick": "doubleClick", "rightClick": "rightClick", "middleClick": "middleClick", "wheelUp": "wheelUp", "wheelDown": "wheelDown", "down": "mouseDown", "up": "mouseUp", "drag": "drag", "dragTo": "dragTo" },
+      "oldDefaultOperation": "click",
+      "inputs": ["operation", "x", "y", "dx", "dy", "toX", "toY", "button", "gradual", "steps", "stepMs", "wheel", "wheelInterval", "target"],
+      "outputs": ["x", "y", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "鼠标 12 个操作并入 input 模块；旧 operation=down / up 改名 mouseDown / mouseUp 以避开键盘同名冲突"
+    },
+    "input.sendKeys": {
+      "to": { "unit": "input", "operation": "tap" },
+      "operationMap": { "tap": "tap", "down": "keyDown", "up": "keyUp" },
+      "oldDefaultOperation": "tap",
+      "oldOperationParam": "action",
+      "inputs": ["key", "action", "mods", "holdMs", "repeat", "gapMs", "focusDelayMs", "target"],
+      "outputs": [],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "模拟按键并入 input 模块；旧 action 驱动值升为 operation，down / up 改名 keyDown / keyUp"
+    },
+    "input.waitKey": {
+      "to": { "unit": "input", "operation": "waitKey" },
+      "inputs": ["keys", "swallow", "timeoutMs"],
+      "outputs": ["key", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等待按键并入 input 模块的 waitKey 操作（仍按整步人工处理）"
+    },
+    "input.waitClipboard": {
+      "to": { "unit": "clipboard", "operation": "waitChange" },
+      "inputs": ["timeoutMs", "intervalMs"],
+      "outputs": ["changed", "text", "elapsed", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等待剪贴板变化归 clipboard 模块的 waitChange 操作；超时 changed=false 不报错"
+    },
+    "text.selection": {
+      "to": { "unit": "input", "operation": "selection" },
+      "inputs": ["timeoutMs"],
+      "outputs": ["text", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "读取选中文本迁入 input 模块的 selection 操作"
+    },
+    "text.send": {
+      "to": { "unit": "input", "operation": "sendText" },
+      "inputs": ["text", "mode", "appendEnter", "focusDelayMs", "target"],
+      "outputs": [],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "发送文本迁入 input 模块的 sendText 操作；mode 保留为非驱动参数"
+    },
+    "text.clipboard": {
+      "to": { "unit": "clipboard", "operation": "readText" },
+      "operationMap": { "read": "readText", "write": "writeText" },
+      "oldDefaultOperation": "read",
+      "inputs": ["operation", "format", "text"],
+      "outputs": ["text", "ok", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "剪贴板文字并入 clipboard 模块；旧 operation=read / write 改名 readText / writeText"
+    },
+    "clipboard.image": {
+      "to": { "unit": "clipboard", "operation": "readImage" },
+      "operationMap": { "read": "readImage", "write": "writeImage" },
+      "oldDefaultOperation": "read",
+      "inputs": ["operation", "path"],
+      "outputs": ["path", "width", "height", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "剪贴板图片并入 clipboard 模块；旧 operation=read / write 改名 readImage / writeImage"
+    },
+    "clipboard.files": {
+      "to": { "unit": "clipboard", "operation": "readFiles" },
+      "operationMap": { "read": "readFiles", "write": "writeFiles" },
+      "oldDefaultOperation": "read",
+      "inputs": ["operation", "list", "cut"],
+      "outputs": ["list", "count", "first", "names", "text", "cut", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "剪贴板文件并入 clipboard 模块；旧 operation=read / write 改名 readFiles / writeFiles"
+    },
+    "clipboard.history": {
+      "to": { "unit": "clipboard", "operation": "historyList" },
+      "operationMap": { "list": "historyList", "delete": "historyDelete", "restore": "historyRestore" },
+      "oldDefaultOperation": "list",
+      "inputs": ["operation", "limit", "id", "index"],
+      "outputs": ["items", "texts", "ids", "count", "first", "text", "deleted", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "剪贴板历史并入 clipboard 模块；旧 operation=list / delete / restore 改名 historyList / historyDelete / historyRestore"
+    },
+    "clipboard.clear": {
+      "to": { "unit": "clipboard", "operation": "clear" },
+      "inputs": ["includeHistory"],
+      "outputs": ["cleared", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "清空剪贴板并入 clipboard 模块的 clear 操作"
     }
   }
 }

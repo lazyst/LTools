@@ -201,7 +201,11 @@ internal static class Program
             Check(kept == 0 && File.Exists(image), "ltools.pinImage 引用着这张图时不回收");
 
             var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
-            plainProgram.Steps.Add(new Step { Unit = "input.cursor" });
+            plainProgram.Steps.Add(new Step
+            {
+                Unit = "input",
+                In = { ["operation"] = StepArg.FromText("cursor") },
+            });
             var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };
 
             OrphanFiles.Collect(anchor, new[] { plainDto }, TimeSpan.FromDays(1));

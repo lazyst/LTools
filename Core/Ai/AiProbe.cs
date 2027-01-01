@@ -43,7 +43,6 @@ internal static class AiProbe
         "image.info", "image.qrcodeRead",
         "screen.ocr", "screen.findImage", "screen.findText", "screen.pixel", "screen.table",
         "window.find", "window.foreground",
-        "input.cursor",
     };
 
     /// <summary>单元级查询：模块单元 = 是否有任一操作可 probe；旧式单元 = 在兼容白名单里。</summary>

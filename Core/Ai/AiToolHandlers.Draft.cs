@@ -563,7 +563,8 @@ internal static partial class AiToolHandlers
         }
         else if (key.Length > 0 &&
                  (message.Contains("不在可选范围里", StringComparison.Ordinal) ||
-                  message.Contains("不在允许的选项里", StringComparison.Ordinal)))
+                  message.Contains("不在允许的选项里", StringComparison.Ordinal) ||
+                  message.Contains("未知操作", StringComparison.Ordinal)))
         {
             string? option = null;
             if (StepRegistry.Default.TryGet(step.Unit, out IStepUnit unit))

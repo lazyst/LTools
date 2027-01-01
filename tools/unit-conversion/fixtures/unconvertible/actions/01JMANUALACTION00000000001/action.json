@@ -9,7 +9,8 @@
       { "unit": "ltools.noteRead", "in": { "category": "工作" } },
       { "unit": "ltools.noteRead", "in": { "category": "工作", "bogus": 1 } },
       { "unit": "my.custom", "in": { "x": 1 } },
-      { "unit": "data.calc", "in": { "operation": { "var": "op" }, "a": 1, "b": 2 } }
+      { "unit": "data.calc", "in": { "operation": { "var": "op" }, "a": 1, "b": 2 } },
+      { "unit": "input.sendKeys", "in": { "key": "a", "action": { "var": "op" } } }
     ]
   }
 }

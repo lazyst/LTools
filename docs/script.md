@@ -167,7 +167,7 @@ while (!lt.Stop.Token.IsCancellationRequested)
     lt.Stop.Check();
     if (lt.Stop.Token.WaitHandle.WaitOne(200)) break;
     // 读剪贴板 / 判断变化 …
-    lt.Actions.RunStep("input.sendKeys", new { key = "ctrl+s" });
+    lt.Actions.RunStep("input", new { operation = "tap", key = "ctrl+s" });
     // 或 lt.Actions.CallSub("本地子动作", new { 文本 = text })
 }
 ```

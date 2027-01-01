@@ -495,7 +495,7 @@ internal static class KnowledgeSuite
         string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", true));
         Check.False(brief.Contains("\"more\"", StringComparison.Ordinal), "guide(brief) 不带隐藏工具目录");
 
-        foreach (string key in new[] { "browser.open", "script.action", "text.clipboard" })
+        foreach (string key in new[] { "browser.open", "script.action", "clipboard" })
         {
             Dictionary<string, object?> card = CardRow(key);
             Check.True(card["refs"] is List<string> refs && refs.Count > 0,
@@ -657,9 +657,9 @@ internal static class KnowledgeSuite
         Check.True(filtered.Length <= 4000, $"units(query) 超过 4,000 字符（{filtered.Length}）");
 
         string one = AiToolHandlers.Call("ltools_units", null,
-            () => AiToolHandlers.Units(null, "text.clipboard", null, null, null, 30));
+            () => AiToolHandlers.Units(null, "clipboard", null, null, null, 30));
         Check.True(one.Length <= 1300, $"units(key) 单张规格卡超过 1,300 字符（{one.Length}）");
-        Check.Note($"units(text.clipboard) {one.Length} 字符 / 1300");
+        Check.Note($"units(clipboard) {one.Length} 字符 / 1300");
 
         int maxCard = 0;
         string maxKey = "";
@@ -685,7 +685,7 @@ internal static class KnowledgeSuite
 
         string many = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(null, null,
-                new[] { "text.clipboard", "text", "data", "ui.toast", "window.find" },
+                new[] { "clipboard#readText", "text", "data", "ui.toast", "window.find" },
                 null, null, 30));
         Check.True(many.Length <= 5000, $"units keys 五张超过 5,000 字符（{many.Length}）");
         Check.Note($"units 五张 {many.Length} 字符 / 5000");
@@ -777,7 +777,7 @@ internal static class KnowledgeSuite
                   "name": "usedSpecs 校验",
                   "variables": [{ "key": "raw", "type": "text", "default": "" }],
                   "steps": [
-                    { "unit": "text.clipboard", "in": { "operation": "read" }, "out": { "text": "raw" } },
+                    { "unit": "clipboard", "in": { "operation": "readText" }, "out": { "text": "raw" } },
                     { "unit": "ui.toast", "in": { "text": { "var": "raw" } } }
                   ]
                 }
@@ -791,12 +791,12 @@ internal static class KnowledgeSuite
             Dictionary<string, object?> check = AiToolHandlers.StagingCheck(meta.Id, detail: true);
             var specs = (List<Dictionary<string, object?>>)check["usedSpecs"]!;
             Check.Equal(2, specs.Count, "usedSpecs 应回两个实际引用单元（同键去重）");
-            Dictionary<string, object?> clipboard = specs.First(row => (string?)row["key"] == "text.clipboard");
+            Dictionary<string, object?> clipboard = specs.First(row => (string?)row["key"] == "clipboard");
             Check.True(clipboard.ContainsKey("name") && clipboard.ContainsKey("summary"),
                 "usedSpecs 应带名称与摘要");
             var inputs = (List<Dictionary<string, object?>>)clipboard["inputs"]!;
             Check.True(inputs.Any(row => (string?)row["key"] == "operation"), "usedSpecs 应含实际用到的输入");
-            StepRegistry.Default.TryGet("text.clipboard", out var clipboardUnit);
+            StepRegistry.Default.TryGet("clipboard", out var clipboardUnit);
             foreach (InputSpec required in clipboardUnit.Spec.Inputs.Where(input => input.Required))
                 Check.True(inputs.Any(row => (string?)row["key"] == required.Key),
                     $"usedSpecs 应含必填输入「{required.Key}」");
@@ -840,7 +840,7 @@ internal static class KnowledgeSuite
                 [variables]
                 var raw: text = ""
                 [steps]
-                text.clipboard operation="read" -> text=raw
+                clipboard operation="readText" -> text=raw
                 ui.toast text=${raw}
                 """;
             string write = AiToolHandlers.Call("ltools_staging_write", id,
@@ -1110,14 +1110,14 @@ internal static class KnowledgeSuite
                 text: """
                     [action] name="fix enum"
                     [steps]
-                    text.clipboard operation="nosuch"
+                    clipboard operation="nosuch"
                     """, check: true);
             string enumId = (string)enumCreated["draftId"]!;
             created.Add(enumId);
             var enumIssues = IssuesOf((Dictionary<string, object?>)enumCreated["check"]!);
             Dictionary<string, object?>? badOption = enumIssues.FirstOrDefault(row =>
-                ((string?)row["message"])?.Contains("不在可选范围里", StringComparison.Ordinal) == true);
-            Check.True(badOption?["fix"] is Dictionary<string, object?>, "枚举值不合法应带 fix");
+                ((string?)row["message"])?.Contains("未知操作", StringComparison.Ordinal) == true);
+            Check.True(badOption?["fix"] is Dictionary<string, object?>, "枚举 / 操作值不合法应带 fix");
             if (badOption?["fix"] is Dictionary<string, object?> optionFix)
             {
                 Check.True(((List<object?>)optionFix["edits"]!).Count == 1, "枚举修法是一条 edit");
@@ -1191,7 +1191,7 @@ internal static class KnowledgeSuite
                 var raw: text = ""
                 var clean: text = ""
                 [steps]
-                text.clipboard operation="read" -> text=raw
+                clipboard operation="readText" -> text=raw
                 text operation="trim" text=${raw} -> text=clean
                 """;
             Dictionary<string, object?> createdPayload = AiToolHandlers.StagingCreate("单表示", "text", null,
@@ -2024,7 +2024,8 @@ internal static class KnowledgeSuite
         Check.True(HumanSteps.IsHuman(S("ui.form")), "声明式表单整步等人");
         Check.False(HumanSteps.IsHuman(S("ui.toast")), "提示不阻塞");
         Check.False(HumanSteps.IsHuman(S("ui.progress")), "进度窗不阻塞");
-        Check.True(HumanSteps.IsHuman(S("input.waitKey")), "等按键默认一直等用户按键");
+        Check.True(HumanSteps.IsHuman(S("input", ("operation", StepArg.FromText("waitKey")))),
+            "等按键操作默认一直等用户按键");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("read")))),
             "文本编辑器「读取」会等用户点确定");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow",

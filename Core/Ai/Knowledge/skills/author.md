@@ -43,9 +43,9 @@
 var raw: text = ""
 var clean: text = ""
 [steps]
-text.clipboard operation="read" -> text=raw
+clipboard operation="readText" -> text=raw
 text operation="trim" text=${raw} -> text=clean
-text.clipboard operation="write" text=${clean}
+clipboard operation="writeText" text=${clean}
 ```
 
 - 条件写在步骤行：`flow.if left=${clean} op="isEmpty"`；子步骤缩进两格。
@@ -71,7 +71,7 @@ text.clipboard operation="write" text=${clean}
 
 ## 可直接写的单元
 
-- 下列键直接写，不查卡、不重读目录：`text.clipboard` `text` `data` `state` `crypto` `web` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.group` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `input.mouse` `file` `path` `app.launch` `app.runCommand`。
+- 下列键直接写，不查卡、不重读目录：`text` `data` `state` `crypto` `web` `clipboard` `input` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.group` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `file` `path` `app.launch` `app.runCommand`。
 
 ## 最小改动 {#minimal}
 

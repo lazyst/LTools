@@ -124,7 +124,7 @@ internal static class Program
         var program = new ActionProgram { Name = "拖动到冒烟" };
         program.Steps.Add(new Step
         {
-            Unit = "input.mouse",
+            Unit = "input",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),
@@ -163,7 +163,7 @@ internal static class Program
         var program = new ActionProgram { Name = "拖动位移冒烟" };
         program.Steps.Add(new Step
         {
-            Unit = "input.mouse",
+            Unit = "input",
             In =
             {
                 ["operation"] = StepArg.FromText("drag"),
@@ -193,7 +193,7 @@ internal static class Program
         var missing = new ActionProgram { Name = "拖动到缺目标" };
         missing.Steps.Add(new Step
         {
-            Unit = "input.mouse",
+            Unit = "input",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),
@@ -210,7 +210,7 @@ internal static class Program
         var same = new ActionProgram { Name = "拖动到原地" };
         same.Steps.Add(new Step
         {
-            Unit = "input.mouse",
+            Unit = "input",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),
@@ -291,7 +291,7 @@ internal static class Program
         {
             program.Name, program, null, null,
             new Action<ActionRunResult>(r => { result = r; _finished = true; }),
-            null, RunSource.Manual, null, null, null, false, null, null,
+            null, RunSource.Manual, null, null, null, false, null, null, null,
         })!;
         if (!accepted) return (null, 0);
 

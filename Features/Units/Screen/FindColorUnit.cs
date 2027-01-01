@@ -13,7 +13,7 @@ namespace LTools.Features.Units.Screen;
 /// 不给区域时取主屏整块；给了 <c>x / y / width / height</c> 就四个一起给，超出虚拟桌面的部分裁掉。
 /// </para>
 /// <para>
-/// 命中口径与 <c>input.clickImage</c> / <c>input.clickText</c> 一致：**没找到是这一步失败**
+/// 命中口径与 <c>input</c> 模块的 <c>clickImage</c> / <c>clickText</c> 操作一致：**没找到是这一步失败**
 /// （<c>notFound</c>），不是返回 <c>found = false</c> 就算过。要「等它出现」就配 <c>@retry</c> 或外层循环。
 /// </para>
 /// </remarks>

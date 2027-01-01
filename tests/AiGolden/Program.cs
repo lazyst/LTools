@@ -521,7 +521,7 @@ internal static class Program
                 [variables]
                 var raw: text = ""
                 [steps]
-                text.clipboard operation="read" -> text=raw
+                clipboard operation="readText" -> text=raw
                 ui.toast text=${raw}
                 """;
             JsonElement cleanWrite = await Call("ltools_staging_write", new()
@@ -570,7 +570,7 @@ internal static class Program
                 var raw: text = ""
                 var clean: text = ""
                 [steps]
-                text.clipboard operation="read" -> text=raw
+                clipboard operation="readText" -> text=raw
                 text operation="trim" text=${raw} -> text=clean
                 """;
             JsonElement written = await Call("ltools_staging_write", new()
@@ -1278,9 +1278,9 @@ internal static class Program
             var raw: text = ""
             var clean: text = ""
             [steps]
-            text.clipboard operation="read" -> text=raw
+            clipboard operation="readText" -> text=raw
             text operation="trim" text=${raw} -> text=clean
-            text.clipboard operation="write" text=${clean}
+            clipboard operation="writeText" text=${clean}
             """);
 
         yield return new("截前台窗口并识字", "屏幕", """
@@ -1337,10 +1337,10 @@ internal static class Program
             var nums: list = []
             var total: number = 0
             [steps]
-            text.clipboard operation="read" -> text=raw
+            clipboard operation="readText" -> text=raw
             text operation="regex" text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
             data operation="sum" list=${nums} -> number=total
-            text.clipboard operation="write" text="合计 ${total}%"
+            clipboard operation="writeText" text="合计 ${total}%"
             """);
 
         yield return new("选中文件运行命令", "脚本", """

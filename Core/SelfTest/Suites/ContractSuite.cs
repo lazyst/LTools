@@ -120,7 +120,7 @@ internal static class ContractSuite
     /// </summary>
     private static void WheelInterval()
     {
-        UnitSpec spec = StepRegistry.Default.Get("input.mouse").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("input").Spec;
         InputSpec interval = spec.Inputs.Single(i => i.Key == "wheelInterval");
 
         Check.True(interval.Advanced, "「每格间隔」收在高级参数里");
@@ -129,11 +129,11 @@ internal static class ContractSuite
 
         foreach (string op in new[] { "wheelUp", "wheelDown" })
         {
-            Step step = Step.Of("input.mouse").WithText("operation", op);
+            Step step = Step.Of("input").WithText("operation", op);
             Check.True(VisibleWhen.IsVisible(interval, step.In, spec), $"「{op}」显示每格间隔");
         }
 
-        Step click = Step.Of("input.mouse").WithText("operation", "click");
+        Step click = Step.Of("input").WithText("operation", "click");
         Check.False(VisibleWhen.IsVisible(interval, click.In, spec), "其它操作不显示每格间隔");
     }
 
@@ -144,18 +144,18 @@ internal static class ContractSuite
     /// </summary>
     private static void DragToSpec()
     {
-        UnitSpec spec = StepRegistry.Default.Get("input.mouse").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("input").Spec;
         InputSpec operation = spec.Inputs.Single(i => i.Key == "operation");
         InputSpec toX = spec.Inputs.Single(i => i.Key == "toX");
         InputSpec dx = spec.Inputs.Single(i => i.Key == "dx");
 
         Check.Equal("拖动到", OptionLabels.For(operation, "dragTo"), "dragTo 的中文名");
 
-        Step dragTo = Step.Of("input.mouse").WithText("operation", "dragTo");
+        Step dragTo = Step.Of("input").WithText("operation", "dragTo");
         Check.True(VisibleWhen.IsVisible(toX, dragTo.In, spec), "「拖动到」显示目标坐标");
         Check.False(VisibleWhen.IsVisible(dx, dragTo.In, spec), "「拖动到」不显示位移");
 
-        Step drag = Step.Of("input.mouse").WithText("operation", "drag");
+        Step drag = Step.Of("input").WithText("operation", "drag");
         Check.True(VisibleWhen.IsVisible(dx, drag.In, spec), "「拖动」显示位移");
         Check.False(VisibleWhen.IsVisible(toX, drag.In, spec), "「拖动」不显示目标坐标");
 
@@ -174,7 +174,7 @@ internal static class ContractSuite
 
     private static void ImagePathTypes()
     {
-        foreach (string key in new[] { "clipboard.image", "image.info" })
+        foreach (string key in new[] { "clipboard", "image.info" })
         {
             InputSpec path = StepRegistry.Default.Get(key).Spec.Inputs.Single(i => i.Key == "path");
             Check.Equal(ValueKind.text, path.Type,
@@ -245,7 +245,7 @@ internal static class ContractSuite
     {
         foreach (string key in new[]
                  {
-                     "window.wait", "input.waitClipboard", "browser.wait", "screen.waitChange",
+                     "window.wait", "clipboard", "browser.wait", "screen.waitChange",
                      "ui.confirm", "ui.select", "browser.waitResponse",
                  })
         {
@@ -256,7 +256,7 @@ internal static class ContractSuite
                 $"{key} 的失败矩阵应标 timeout");
         }
 
-        foreach (string key in new[] { "screen.findImage", "screen.findText", "input.clickImage", "input.clickText" })
+        foreach (string key in new[] { "screen.findImage", "screen.findText", "input" })
         {
             UnitSpec spec = StepRegistry.Default.Get(key).Spec;
             Check.True(spec.Failures.Contains(ActionErrorKind.notFound),

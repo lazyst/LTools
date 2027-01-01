@@ -392,9 +392,9 @@ internal static class Program
         Ok((int)list["total"]! >= 1, "units 应命中窗口单元");
         Ok(((IList)list["units"]!).Count <= 3, "units limit 生效");
 
-        Dictionary<string, object?> get = AiToolHandlers.Units(null, "text.clipboard", null, null, null, 30);
+        Dictionary<string, object?> get = AiToolHandlers.Units(null, "clipboard", null, null, null, 30);
         var card = ((IList)get["units"]!).Cast<Dictionary<string, object?>>().First();
-        Ok(card["example"] != null, "text.clipboard 规格卡应带 example");
+        Ok(card["example"] != null, "clipboard 规格卡应带 example");
         Ok(card["pitfalls"] is IList, "规格卡应带 pitfalls");
     }
 

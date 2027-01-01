@@ -383,8 +383,8 @@
             "when": { "rows": [ { "left": { "var": "uiKey" }, "op": "equals", "right": "Ctrl+V" } ] },
             "then": [
               {
-                "unit": "clipboard.image",
-                "in": { "operation": "read" },
+                "unit": "clipboard",
+                "in": { "operation": "readImage" },
                 "out": { "path": "粘贴路径", "found": "粘贴有图" }
               },
               {
@@ -392,8 +392,8 @@
                 "when": { "rows": [ { "left": { "var": "粘贴有图" }, "op": "isFalse" } ] },
                 "then": [
                   {
-                    "unit": "clipboard.files",
-                    "in": { "operation": "read" },
+                    "unit": "clipboard",
+                    "in": { "operation": "readFiles" },
                     "out": { "list": "剪贴板文件", "found": "剪贴板有文件" }
                   },
                   {

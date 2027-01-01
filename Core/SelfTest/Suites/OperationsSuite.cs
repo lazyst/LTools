@@ -15,7 +15,7 @@ internal static class OperationsSuite
 {
     private static readonly string[] DeclaredModuleUnits =
     {
-        "text", "data", "state", "crypto", "web", "input.mouse", "file", "path", "ltools.note",
+        "text", "data", "state", "crypto", "web", "input", "clipboard", "file", "path", "ltools.note",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -74,9 +74,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(117, totalOperations,
-            "当前 9 个模块单元共声明 117 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input.mouse 12 + file 19 + path 4 + ltools.note 8）");
-        Check.Equal(143, StepRegistry.Default.Units.Count, "P2 批 A 后注册单元为 143 个（161-23+5）");
+        Check.Equal(138, totalOperations,
+            "当前 10 个模块单元共声明 138 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8）");
+        Check.Equal(130, StepRegistry.Default.Units.Count, "P2 批 B 后注册单元为 130 个（143-15+2）");
     }
 
     private static void ValidationRules()
@@ -235,12 +235,12 @@ internal static class OperationsSuite
         Check.False(Validate(groupOk).Issues.Any(i => i.Severity == IssueSeverity.error),
             "data#group 写 lists / keys 应通过：" + Describe(Validate(groupOk)));
 
-        // 可见性按操作：mouse down 不显示 x，写 x 只 warning 且不要求 x/y 同时填。
-        ActionValidationResult down = Validate(Step.Of("input.mouse").WithText("operation", "down")
+        // 可见性按操作：mouseDown 不显示 x，写 x 只 warning 且不要求 x/y 同时填。
+        ActionValidationResult down = Validate(Step.Of("input").WithText("operation", "mouseDown")
             .With("x", StepArg.FromNumber(10)));
-        Check.True(down.Ok, "mouse down 带隐藏 x 只是提醒：" + Describe(down));
-        Check.True(HasWarning(down, "/in/x"), "mouse down 的 x 不可见提醒：" + Describe(down));
-        Check.False(down.Issues.Any(i => i.Severity == IssueSeverity.error), "mouse down 不误报错误");
+        Check.True(down.Ok, "mouseDown 带隐藏 x 只是提醒：" + Describe(down));
+        Check.True(HasWarning(down, "/in/x"), "mouseDown 的 x 不可见提醒：" + Describe(down));
+        Check.False(down.Issues.Any(i => i.Severity == IssueSeverity.error), "mouseDown 不误报错误");
 
         // round 才显示 digits；add 写 digits 是提醒。
         ActionValidationResult addDigits = Validate(Step.Of("data").WithText("operation", "add")
@@ -306,7 +306,8 @@ internal static class OperationsSuite
         // 现有旧单元的行为不变：按 key 的条件型判定仍保留给例外 / 非模块单元。
         Check.True(HumanSteps.IsHuman(Step.Of("ui.textWindow").WithText("mode", "read")), "ui.textWindow(read) 仍等人");
         Check.False(HumanSteps.IsHuman(Step.Of("screen.capture").WithText("mode", "screen")), "screen.capture(screen) 不等人");
-        Check.True(HumanSteps.IsHuman(Step.Of("input.waitKey")), "input.waitKey 仍按整步等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("input").WithText("operation", "waitKey")),
+            "input#waitKey 按整步等人");
     }
 
     // ============ 摘要 ============
@@ -321,9 +322,9 @@ internal static class OperationsSuite
         Check.Contains(round, "四舍五入", "显式 operation 显示中文名");
         Check.Contains(round, "A 2.5", "摘要继续显示非默认参数");
 
-        string dragTo = StepSummary.Describe(Step.Of("input.mouse").WithText("operation", "dragTo")
+        string dragTo = StepSummary.Describe(Step.Of("input").WithText("operation", "dragTo")
             .With("toX", StepArg.FromNumber(100)));
-        Check.Contains(dragTo, "拖动到", "input.mouse 操作摘要显示中文名");
+        Check.Contains(dragTo, "拖动到", "input#dragTo 操作摘要显示中文名");
     }
 
     // ============ 目录 / 搜索 / token ============
@@ -342,15 +343,18 @@ internal static class OperationsSuite
         Check.False(UnitCatalog.Matches(add, "绝不匹配词"), "不匹配词返回 false");
 
         UnitCatalogEntry dragTo = UnitCatalog.StepEntries()
-            .Single(e => e.Spec.Key == "input.mouse" && e.Operation?.Key == "dragTo");
-        Check.True(UnitCatalog.Matches(dragTo, "拖动到"), "搜索命中 input.mouse 的 dragTo 标签");
+            .Single(e => e.Spec.Key == "input" && e.Operation?.Key == "dragTo");
+        Check.True(UnitCatalog.Matches(dragTo, "拖动到"), "搜索命中 input 的 dragTo 标签");
 
         IReadOnlyList<UnitCatalogEntry> pure = UnitCatalog.PureEntries();
         Check.True(pure.Any(e => e.Token == "data#roundNumber"), "pure 内联含 data#roundNumber");
         Check.True(pure.Any(e => e.Token == "data#append"), "pure 内联含 data#append");
         Check.True(pure.Any(e => e.Token == "text#trim"), "pure 内联含 text#trim");
-        Check.False(pure.Any(e => e.Spec.Key == "input.mouse"), "pure 内联不含 action 模块 input.mouse");
-        Check.True(pure.Any(e => e.Token == "text.selection"), "pure 内联保留旧式 pure 单元");
+        Check.True(pure.Any(e => e.Token == "input#cursor"), "pure 内联含 input#cursor");
+        Check.True(pure.Any(e => e.Token == "input#selection"), "pure 内联含 input#selection");
+        Check.False(pure.Any(e => e.Token == "input#tap"), "pure 内联不含 action 操作 input#tap");
+        Check.False(pure.Any(e => e.Token == "input#click"), "pure 内联不含 action 操作 input#click");
+        Check.True(pure.Any(e => e.Token == "clipboard#waitChange"), "pure 内联含 clipboard#waitChange");
 
         Check.Equal("data#roundNumber", UnitCatalog.FirstPureEntry(new[] { "data#roundNumber" })?.Token,
             "默认取值项可按 operation 偏好选中");
@@ -363,13 +367,13 @@ internal static class OperationsSuite
         Step clickStep = UnitCatalog.BuildStep("data", "add");
         Check.False(clickStep.In.ContainsKey("digits"), "add 不带 roundNumber 专属默认参数");
 
-        Step mouse = UnitCatalog.BuildStep(UnitCatalog.ResolveToken("input.mouse#down")!);
-        Check.Equal("down", UnitCatalog.StepOperationKey(mouse), "StepOperationKey 取步骤操作");
-        Check.Equal("input.mouse#down", UnitCatalog.StepToken(mouse), "收藏 / 最近 token 按 unit#operation");
-        Check.Equal("text.selection", UnitCatalog.StepToken(Step.Of("text.selection")), "旧式单元 token 仍是单元键");
+        Step mouse = UnitCatalog.BuildStep(UnitCatalog.ResolveToken("input#mouseDown")!);
+        Check.Equal("mouseDown", UnitCatalog.StepOperationKey(mouse), "StepOperationKey 取步骤操作");
+        Check.Equal("input#mouseDown", UnitCatalog.StepToken(mouse), "收藏 / 最近 token 按 unit#operation");
+        Check.Equal("ui.toast", UnitCatalog.StepToken(Step.Of("ui.toast")), "例外单元 token 仍是单元键");
 
-        var parsed = UnitCatalog.ParseToken("input.mouse#dragTo");
-        Check.Equal("input.mouse", parsed.UnitKey, "token 拆单元键");
+        var parsed = UnitCatalog.ParseToken("input#dragTo");
+        Check.Equal("input", parsed.UnitKey, "token 拆单元键");
         Check.Equal("dragTo", parsed.OperationKey, "token 拆操作键");
         Check.Equal("data#now", UnitCatalog.ResolveToken("data")?.Token,
             "只写单元键的旧记录回落到默认操作");
@@ -385,7 +389,7 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(117, declared, "当前已声明 operation 共 117 个");
+        Check.Equal(138, declared, "当前已声明 operation 共 138 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");
@@ -428,11 +432,30 @@ internal static class OperationsSuite
         Check.True(InputsOf(regexCard).Any(i => (string?)i["key"] == "pattern"), "text#regex 操作卡含 pattern");
         Check.Equal("text", (string?)regexCard["key"], "text#regex 操作卡回传单元键");
 
-        Dictionary<string, object?> dragToCard = CardRow("input.mouse", "dragTo");
+        Dictionary<string, object?> dragToCard = CardRow("input", "dragTo");
         Check.True(InputsOf(dragToCard).Any(i => (string?)i["key"] == "toX"), "dragTo 操作卡含 toX");
         Check.False(InputsOf(dragToCard).Any(i => (string?)i["key"] == "dx"), "dragTo 操作卡不含 dx");
         Check.False(dragToCard.TryGetValue("probeable", out object? mouseProbe) && mouseProbe is true,
-            "input.mouse 操作不可 probe");
+            "input#dragTo 操作不可 probe");
+
+        Dictionary<string, object?> readTextCard = CardRow("clipboard", "readText");
+        Check.True(readTextCard.TryGetValue("default", out object? clipboardDefault) && clipboardDefault is true,
+            "默认操作 readText 卡标 default=true");
+        Check.Equal("clipboard", (string?)readTextCard["key"], "clipboard#readText 操作卡回传单元键");
+        Check.Equal("text,ok,value",
+            string.Join(",", OutputsOf(readTextCard).Select(o => (string)o["key"]!)),
+            "readText 操作卡只列 text / ok / value 输出");
+        Check.True(InputsOf(readTextCard).Any(i => (string?)i["key"] == "format"),
+            "readText 操作卡含 format");
+        Check.False(readTextCard.TryGetValue("probeable", out object? clipboardProbe) && clipboardProbe is true,
+            "clipboard#readText 操作不可 probe");
+
+        Dictionary<string, object?> waitChangeCard = CardRow("clipboard", "waitChange");
+        Check.True(InputsOf(waitChangeCard).Any(i => (string?)i["key"] == "timeoutMs"),
+            "waitChange 操作卡含 timeoutMs");
+        Check.Equal("", string.Join(",", new[] { "changed", "text", "elapsed", "found" }
+                .Where(_ => !OutputsOf(waitChangeCard).Any(o => (string?)o["key"] is "changed" or "text" or "elapsed" or "found"))),
+            "waitChange 操作卡列 changed / text / elapsed / found 输出");
 
         // 预算：全部操作卡回执 ≤ 1300 字符。
         int maxCard = 0;
@@ -477,7 +500,12 @@ internal static class OperationsSuite
         Check.True(AiProbe.IsProbeable("data", "add"), "data#add 可 probe");
         Check.True(AiProbe.IsProbeable("data", "roundNumber"), "data#roundNumber 可 probe");
         Check.False(AiProbe.IsProbeable("data", "nosuch"), "未知操作不可 probe");
-        Check.False(AiProbe.IsProbeable("input.mouse", "click"), "input.mouse 操作不可 probe");
+        Check.False(AiProbe.IsProbeable("input", "click"), "input#click 操作不可 probe");
+        Check.True(AiProbe.IsProbeable("input", "cursor"), "input#cursor 可 probe");
+        Check.True(AiProbe.IsProbeable("input", "keyState"), "input#keyState 可 probe");
+        Check.False(AiProbe.IsProbeable("input", "selection"), "input#selection 有注入副作用不可 probe");
+        Check.False(AiProbe.IsProbeable("clipboard", "readText"), "clipboard#readText 操作不可 probe");
+        Check.False(AiProbe.IsProbeable("clipboard", "waitChange"), "clipboard#waitChange 等待类不可 probe");
         Check.True(AiProbe.IsProbeable("data"), "索引级 probeable：有可 probe 操作");
         Check.True(AiProbe.IsProbeable("web", "html") && !AiProbe.IsProbeable("web", "download"),
             "web 的 html / download 操作级 probe 生效");
@@ -524,9 +552,16 @@ internal static class OperationsSuite
         Check.Equal("unknown_operation", unknown.Code, "probe 未知操作错误码");
 
         AiToolException mouse = Check.Throws<AiToolException>(
-            () => AiProbe.Run("input.mouse", Args(("operation", Value.FromText("move"))), null, 1_000),
+            () => AiProbe.Run("input", Args(("operation", Value.FromText("move"))), null, 1_000),
             "probe 非只读模块操作");
-        Check.Equal("not_probeable", mouse.Code, "input.mouse 被只读白名单拦住");
+        Check.Equal("not_probeable", mouse.Code, "input#move 被只读资格拦住");
+
+        Dictionary<string, object?> cursor = AiProbe.Run("input",
+            Args(("operation", Value.FromText("cursor"))), null, 5_000);
+        Check.Equal("cursor", (string?)cursor["operation"], "probe input 回执带回实际 operation");
+        var cursorOutputs = (Dictionary<string, object?>)cursor["outputs"]!;
+        Check.True(cursorOutputs.ContainsKey("x") && cursorOutputs.ContainsKey("y"),
+            "probe input#cursor 返回坐标");
     }
 
     // ============ 小工具 ============

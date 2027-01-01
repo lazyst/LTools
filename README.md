@@ -85,7 +85,7 @@
 
 ## 动作能做什么
 
-- **找图 / 找字 / 找色 → 点击**：`screen.findImage` / `findText` / `findColor` 输出坐标或匹配；`input.clickImage` / `clickText` 直接点击。
+- **找图 / 找字 / 找色 → 点击**：`screen.findImage` / `findText` / `findColor` 输出坐标或匹配；`input` 的 `clickImage` / `clickText` 直接点击。
 - **截图 → 识别 → 判断**：`screen.capture` / `captureWindow` 给区域与图片，`screen.ocr` / `screen.table` 读文字与表格，结果可写入变量。
 - **取值 → 加工 → 输出**：剪贴板、选中文本、文件、JSON、正则与文本处理等单元可取值，输出写入变量或动作输出。
 - **写脚本**：默认 `script.csharp`（Roslyn 与普通权限宿主随包）；`script.action`（整个动作即源码）/ `script.assembly` / `script.ahk` 零依赖；`script.powershell` 用系统；`script.dotnet` / `script.python` 需本机 SDK / CPython。见 [script.md](docs/script.md)、[script-actions.md](docs/script-actions.md)。

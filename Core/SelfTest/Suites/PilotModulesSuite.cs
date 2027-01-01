@@ -48,6 +48,12 @@ internal static class PilotModulesSuite
         "state." + "set", "state." + "get",
         "crypto." + "encrypt", "crypto." + "decrypt",
         "web." + "open", "web." + "request", "web." + "download", "web." + "html",
+        // P2 批 B：input / clipboard 15 个旧单元。
+        "input." + "clickImage", "input." + "clickText", "input." + "cursor", "input." + "keyState",
+        "input." + "mouse", "input." + "sendKeys", "input." + "waitKey", "input." + "waitClipboard",
+        "text." + "selection", "text." + "send",
+        "text." + "clipboard", "clipboard." + "image", "clipboard." + "files", "clipboard." + "history",
+        "clipboard." + "clear",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -57,7 +63,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot path 4 操作行为等价与失败语义", PathBehaviors));
         cases.Add(new("pilot", "pilot ltools.note 8 操作行为等价与 target 校验", NoteBehaviors));
         cases.Add(new("pilot", "pilot 批 A：5 模块元数据 / 示例 / 必填可见性 / 冲突命名 / probe", BatchAModules));
-        cases.Add(new("pilot", "防旧 key 回流：48 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 B：input / clipboard 元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
+        cases.Add(new("pilot", "防旧 key 回流：63 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -717,6 +724,246 @@ internal static class PilotModulesSuite
             ActionStateStore.Remove(stateKey);
         }
     }
+    // ============ 批 B 模块 ============
+
+    private static void BatchBModules()
+    {
+        (string Unit, string Default, string[] Ops)[] modules =
+        {
+            ("input", "cursor", new[]
+            {
+                "move", "relativeMove", "click", "doubleClick", "rightClick", "middleClick", "wheelUp",
+                "wheelDown", "mouseDown", "mouseUp", "drag", "dragTo",
+                "tap", "keyDown", "keyUp",
+                "waitKey", "keyState", "cursor", "selection", "sendText", "clickImage", "clickText",
+            }),
+            ("clipboard", "readText", new[]
+            {
+                "readText", "writeText", "readImage", "writeImage", "readFiles", "writeFiles",
+                "historyList", "historyDelete", "historyRestore", "clear", "waitChange",
+            }),
+        };
+
+        var actionOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "input#move", "input#relativeMove", "input#click", "input#doubleClick", "input#rightClick",
+            "input#middleClick", "input#wheelUp", "input#wheelDown", "input#mouseDown", "input#mouseUp",
+            "input#drag", "input#dragTo", "input#tap", "input#keyDown", "input#keyUp", "input#waitKey",
+            "input#sendText", "input#clickImage", "input#clickText",
+            "clipboard#readText", "clipboard#writeText", "clipboard#readImage", "clipboard#writeImage",
+            "clipboard#readFiles", "clipboard#writeFiles", "clipboard#historyList", "clipboard#historyDelete",
+            "clipboard#historyRestore", "clipboard#clear",
+        };
+        var probeOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "input#keyState", "input#cursor",
+        };
+        var humanOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "input#waitKey",
+        };
+        var timeoutOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "input#waitKey", "input#selection", "input#clickImage", "input#clickText", "clipboard#waitChange",
+        };
+        var notFoundOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "input#clickImage", "input#clickText",
+            "clipboard#readText", "clipboard#writeText", "clipboard#readImage", "clipboard#writeImage",
+            "clipboard#readFiles", "clipboard#writeFiles", "clipboard#historyList",
+            "clipboard#historyDelete", "clipboard#historyRestore", "clipboard#clear", "clipboard#waitChange",
+        };
+
+        int checkedOps = 0;
+        foreach ((string unitKey, string defaultOp, string[] expectedOps) in modules)
+        {
+            UnitSpec spec = StepRegistry.Default.Get(unitKey).Spec;
+            spec.Validate();
+            Check.Equal(string.Join(",", expectedOps), string.Join(",", spec.Operations.Select(o => o.Key)),
+                $"{unitKey} 操作清单");
+            Check.Equal(expectedOps.Length, spec.Operations.Count, $"{unitKey} 操作数量");
+            Check.Equal(defaultOp, spec.DefaultOperation, $"{unitKey} 默认操作");
+
+            foreach (OperationSpec op in spec.Operations)
+            {
+                checkedOps++;
+                string full = $"{unitKey}#{op.Key}";
+                Check.Equal(actionOps.Contains(full) ? UnitKind.action : UnitKind.pure, op.Kind,
+                    $"{full} Kind");
+                Check.Equal(probeOps.Contains(full), op.Probeable, $"{full} Probeable");
+                Check.Equal(op.Probeable, AiProbe.IsProbeable(unitKey, op.Key), $"{full} AiProbe 一致");
+                Check.Equal(humanOps.Contains(full), op.RequiresHuman, $"{full} RequiresHuman");
+                Check.Equal(humanOps.Contains(full), HumanSteps.IsHuman(
+                    Step.Of(unitKey).WithText("operation", op.Key)), $"{full} 人工判定一致");
+                Check.True(!string.IsNullOrWhiteSpace(op.Description), $"{full} 有说明");
+                Check.True(op.Keywords.Count > 0, $"{full} 有关键词");
+                Check.True(op.Failures.Contains(ActionErrorKind.unknown), $"{full} 失败性质含 unknown");
+                Check.True(op.Outputs.All(output => spec.Outputs.Any(o => o.Key == output)),
+                    $"{full} 输出都是单元输出子集");
+                Check.Equal(timeoutOps.Contains(full), op.Failures.Contains(ActionErrorKind.timeout),
+                    $"{full} 失败性质 timeout");
+                Check.Equal(notFoundOps.Contains(full), op.Failures.Contains(ActionErrorKind.notFound),
+                    $"{full} 失败性质 notFound");
+                Check.True(op.Example != null && op.Example.Trim().Length > 0, $"{full} 有示例");
+
+                foreach (string input in op.Inputs)
+                {
+                    InputSpec? inputSpec = spec.Inputs.FirstOrDefault(i => i.Key == input);
+                    Check.True(inputSpec != null, $"{full} 参数 {input} 在单元输入表");
+                    if (inputSpec != null && string.IsNullOrWhiteSpace(inputSpec.VisibleWhen))
+                        Check.True(spec.VisibleInputsFor(op).Any(i => i.Key == input),
+                            $"{full} 无附加条件的参数 {input} 在该操作下可见");
+                }
+                foreach (string output in op.Outputs)
+                    Check.True(spec.Outputs.Any(o => o.Key == output), $"{full} 输出 {output} 在单元输出表");
+
+                ActionProgram? program = null;
+                try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+                catch (JsonException ex) { Check.Fail($"{full} 示例 JSON", ex.Message); }
+                Check.True(program != null, $"{full} 示例可解析");
+                if (program != null)
+                {
+                    ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                    foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                        Check.Fail($"{full} 示例校验", issue.Message);
+
+                    // 纯操作示例直接跑一遍（selection 会注入 Ctrl+C，跳过实际执行）。
+                    if (op.Kind == UnitKind.pure &&
+                        !full.Equals("input#selection", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ActionRunResult run = new ActionEngine(TestRegistry.Create(StepRegistry.Default.Get(unitKey)))
+                            .Run(program);
+                        Check.True(run.Ok, $"{full} 示例可执行：{run.Error}");
+                    }
+                }
+            }
+        }
+        Check.Equal(33, checkedOps, "批 B 2 模块共 33 个操作");
+
+        UnitSpec inputModule = StepRegistry.Default.Get("input").Spec;
+        UnitSpec clipboardModule = StepRegistry.Default.Get("clipboard").Spec;
+        CheckInputs(inputModule, "mouseDown", "button");
+        CheckInputs(inputModule, "mouseUp", "button");
+        CheckInputs(inputModule, "keyDown", "key", "mods", "focusDelayMs", "target");
+        CheckInputs(inputModule, "keyUp", "key", "mods", "focusDelayMs", "target");
+        CheckInputs(inputModule, "tap", "key", "mods", "holdMs", "repeat", "gapMs", "focusDelayMs", "target");
+        Check.False(inputModule.Operations.Any(op => op.Key is "down" or "up"), "鼠标 / 键盘按下抬起不再同名冲突");
+        Check.False(inputModule.Inputs.Any(i => i.Key == "action"), "不再保留旧 action 参数");
+        Check.False(clipboardModule.Inputs.Any(i => i.Key == "action"), "clipboard 不再保留旧 action 参数");
+        Check.Equal(1, clipboardModule.Inputs.Count(i => i.Key == "operation"), "clipboard 只有派生 operation 驱动");
+
+        // 可见性：按操作收起无关参数（矩形区域、鼠标 / 键盘坐标、剪贴板格式 / 文本 / 路径等）。
+        bool Visible(string unit, string op, string key, params (string Key, string Value)[] extra)
+        {
+            UnitSpec spec = StepRegistry.Default.Get(unit).Spec;
+            var step = Step.Of(unit).WithText("operation", op);
+            foreach ((string k, string v) in extra) step.WithText(k, v);
+            InputSpec inputSpec = spec.Inputs.Single(i => i.Key == key);
+            return VisibleWhen.IsVisible(inputSpec, step.In, spec);
+        }
+
+        Check.True(Visible("input", "tap", "key"), "tap 显示 key");
+        Check.False(Visible("input", "tap", "timeoutMs"), "tap 不显示 timeoutMs");
+        Check.False(Visible("input", "tap", "image"), "tap 不显示 image");
+        Check.True(Visible("input", "waitKey", "timeoutMs"), "waitKey 显示 timeoutMs");
+        Check.True(Visible("input", "waitKey", "swallow"), "waitKey 显示 swallow");
+        Check.True(Visible("input", "clickImage", "region"), "clickImage 显示 region");
+        Check.False(Visible("input", "clickImage", "rect"), "clickImage 默认不显示 rect");
+        Check.True(Visible("input", "clickImage", "rect", ("region", "rect")), "region=rect 显示 rect");
+        Check.True(Visible("input", "clickText", "mouseAction"), "clickText 显示 mouseAction");
+        Check.True(Visible("input", "clickImage", "minScore"), "clickImage 显示 minScore");
+        Check.False(Visible("input", "clickText", "minScore"), "clickText 不显示 minScore");
+        Check.False(Visible("input", "mouseDown", "x"), "mouseDown 不显示坐标 X");
+        Check.True(Visible("input", "mouseDown", "button"), "mouseDown 显示 button");
+        Check.True(Visible("input", "move", "gradual"), "move 显示 gradual");
+        Check.False(Visible("input", "move", "steps"), "move 默认不显示 steps");
+        Check.True(Visible("input", "move", "steps", ("gradual", "true")), "move gradual=true 显示 steps");
+        Check.True(Visible("input", "drag", "steps"), "drag 显示 steps");
+        Check.True(Visible("input", "dragTo", "toX"), "dragTo 显示 toX");
+        Check.False(Visible("input", "drag", "toX"), "drag 不显示 toX");
+        Check.True(Visible("clipboard", "readText", "format"), "readText 显示 format");
+        Check.False(Visible("clipboard", "readText", "text"), "readText 不显示 text");
+        Check.True(Visible("clipboard", "writeText", "text"), "writeText 显示 text");
+        Check.False(Visible("clipboard", "readImage", "path"), "readImage 不显示 path");
+        Check.True(Visible("clipboard", "writeImage", "path"), "writeImage 显示 path");
+        Check.True(Visible("clipboard", "writeFiles", "list"), "writeFiles 显示 list");
+        Check.True(Visible("clipboard", "writeFiles", "cut"), "writeFiles 显示 cut");
+        Check.False(Visible("clipboard", "readFiles", "cut"), "readFiles 不显示 cut");
+        Check.True(Visible("clipboard", "historyList", "limit"), "historyList 显示 limit");
+        Check.False(Visible("clipboard", "historyList", "id"), "historyList 不显示 id");
+        Check.True(Visible("clipboard", "historyDelete", "id"), "historyDelete 显示 id");
+        Check.True(Visible("clipboard", "historyRestore", "index"), "historyRestore 显示 index");
+        Check.True(Visible("clipboard", "clear", "includeHistory"), "clear 显示 includeHistory");
+        Check.True(Visible("clipboard", "waitChange", "timeoutMs"), "waitChange 显示 timeoutMs");
+        Check.True(Visible("clipboard", "waitChange", "intervalMs"), "waitChange 显示 intervalMs");
+        Check.False(Visible("clipboard", "waitChange", "format"), "waitChange 不显示 format");
+        Check.False(Visible("input", "cursor", "key"), "cursor 不显示 key");
+
+        // 必填：共享 InputSpec 的必填按操作生效。
+        foreach ((string unitKey, string op, (string Key, string Value)[] args, string expectedPath) in new[]
+                 {
+                     ("input", "tap", Array.Empty<(string, string)>(), "/in/key"),
+                     ("input", "keyState", Array.Empty<(string, string)>(), "/in/key"),
+                     ("input", "clickImage", Array.Empty<(string, string)>(), "/in/image"),
+                     ("input", "clickText", Array.Empty<(string, string)>(), "/in/text"),
+                     ("input", "sendText", Array.Empty<(string, string)>(), "/in/text"),
+                     ("clipboard", "writeImage", Array.Empty<(string, string)>(), "/in/path"),
+                     ("clipboard", "writeFiles", Array.Empty<(string, string)>(), "/in/list"),
+                 })
+        {
+            Step missingStep = Step.Of(unitKey).WithText("operation", op);
+            foreach ((string key, string value) in args) missingStep.WithText(key, value);
+            ActionValidationResult missing = ActionValidator.Validate(
+                new ActionProgram { Name = "batch-b-required", Steps = { missingStep } }, null, null, draftCheck: false);
+            Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                               i.Path.EndsWith(expectedPath, StringComparison.Ordinal)),
+                $"{unitKey}#{op} 缺 {expectedPath} 应报必填");
+        }
+
+        // 输出按操作收窄：cursor 不能写 score，readText 不能写 path。
+        ActionValidationResult cursorBad = ActionValidator.Validate(new ActionProgram
+        {
+            Name = "cursor-bad-out",
+            Steps =
+            {
+                Step.Of("input").WithText("operation", "cursor").Output("score", "score"),
+            },
+        }, null, null, draftCheck: false);
+        Check.True(cursorBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                             i.Path.EndsWith("/out/score", StringComparison.Ordinal)),
+            "input#cursor 写 score 输出应报错");
+        ActionValidationResult readBad = ActionValidator.Validate(new ActionProgram
+        {
+            Name = "read-bad-out",
+            Steps =
+            {
+                Step.Of("clipboard").WithText("operation", "readText").Output("path", "path"),
+            },
+        }, null, null, draftCheck: false);
+        Check.True(readBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/out/path", StringComparison.Ordinal)),
+            "clipboard#readText 写 path 输出应报错");
+
+        // 行为正例：只运行无副作用 / 只读操作；鼠标与键盘注入由冒烟 / 契约覆盖。
+        ActionRunResult cursor = Run("input", ("operation", StepArg.FromText("cursor")));
+        Check.True(cursor.Ok && cursor.Variables.ContainsKey("x") && cursor.Variables.ContainsKey("y"),
+            "input#cursor 读光标：" + cursor.Error);
+        ActionRunResult keyState = Run("input", ("operation", StepArg.FromText("keyState")),
+            ("key", StepArg.FromText("f23")));
+        Check.True(keyState.Ok && !keyState.Variables["down"].AsBool(), "input#keyState F23 默认 false");
+        ActionRunResult waitKey = Run("input", ("operation", StepArg.FromText("waitKey")),
+            ("keys", StepArg.FromText("a")), ("timeoutMs", StepArg.FromNumber(1)));
+        Check.True(waitKey.Ok && !waitKey.Variables["found"].AsBool(), "input#waitKey 超时 found=false");
+        ActionRunResult readText = Run("clipboard", ("operation", StepArg.FromText("readText")),
+            ("format", StepArg.FromText("text")));
+        Check.True(readText.Ok && readText.Variables.ContainsKey("ok") && readText.Variables.ContainsKey("text"),
+            "clipboard#readText 可读：" + readText.Error);
+        ActionRunResult waitChange = Run("clipboard", ("operation", StepArg.FromText("waitChange")),
+            ("timeoutMs", StepArg.FromNumber(0)));
+        Check.True(waitChange.Ok && !waitChange.Variables["changed"].AsBool(),
+            "clipboard#waitChange timeoutMs=0 只查一次且 changed=false：" + waitChange.Error);
+    }
+
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -728,15 +975,21 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(143, StepRegistry.Default.Units.Count, "P2 批 A 后注册单元 143");
-        Check.Equal(9, new[] { "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input.mouse" }
+        Check.Equal(130, StepRegistry.Default.Units.Count, "P2 批 B 后注册单元 130");
+        Check.Equal(10, new[]
+                {
+                    "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
+                    "clipboard",
+                }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "9 个模块单元存在");
+            "10 个模块单元存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "5 个批 A 模块存在");
-        Check.Note("48 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Equal(2, new[] { "input", "clipboard" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "2 个批 B 模块存在");
+        Check.Note("63 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

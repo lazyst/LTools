@@ -145,7 +145,7 @@ internal static class OptionLabels
         ["type"] = "逐字输入",
         ["paste"] = "粘贴",
 
-        // —— 剪贴板格式（text.clipboard）——
+        // —— 剪贴板格式（clipboard 模块）——
         ["text"] = "纯文本",
         ["html"] = "HTML",
         ["rtf"] = "RTF",

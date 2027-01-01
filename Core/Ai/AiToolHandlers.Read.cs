@@ -458,6 +458,9 @@ internal static partial class AiToolHandlers
 
         int total = all.Count;
         int take = limit <= 0 ? total : Math.Min(limit, total);
+        // 无检索条件的默认浏览页（30 条）可能一次带出多个模块行；模块操作清单只在
+        // 有 query / produces / consumes 的定向检索里给，避免整页超出 3,600 字符预算。
+        bool includeOperations = tokens.Count > 0 || wantProduced.Count > 0 || wantConsumed.Count > 0;
         var page = all.Take(take)
             .Select(u =>
             {
@@ -475,7 +478,8 @@ internal static partial class AiToolHandlers
                 if (u.Spec.DeclaresOperations)
                 {
                     row["defaultOperation"] = u.Spec.DefaultOperation;
-                    row["operations"] = u.Spec.Operations.Select(operation => operation.Key).ToList();
+                    if (includeOperations)
+                        row["operations"] = u.Spec.Operations.Select(operation => operation.Key).ToList();
                 }
                 return row;
             })

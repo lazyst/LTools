@@ -81,7 +81,7 @@ internal static partial class CaptureProSuite
         foreach (var (unitKey, inputKey) in new[]
                  {
                      ("screen.ocr", "engine"), ("screen.findText", "engine"),
-                     ("screen.table", "engine"), ("input.clickText", "ocrEngine"),
+                     ("screen.table", "engine"), ("input", "ocrEngine"),
                  })
         {
             Check.True(LTools.Core.Actions.StepRegistry.Default.TryGet(unitKey, out var unit),

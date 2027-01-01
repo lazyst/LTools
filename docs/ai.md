@@ -80,7 +80,8 @@
 - `ltools_units(query?, key?, keys?, produces?, consumes?, limit?, operation?)`：`query / produces / consumes`
   查索引（`query` 与 `knowledge` 一样按词切分，并命中操作键 / 中文名 / 说明 / 关键词；顶部 `categories` 是一行
   分类计数；默认 30 条，`key / summary / in / out`，带 `total / hasMore`；声明了 `Operations` 的模块单元行带
-  `defaultOperation` 与 `operations[]`，`requiresHuman` 取 `AnyRequiresHuman`），`key / keys`（≤20）取规格卡
+  `defaultOperation`，带 query / produces / consumes 的定向检索再带 `operations[]`（默认浏览页不带，避免多个
+  模块行顶破 3,600 字符预算；操作细节用 `key + operation` 取操作卡），`requiresHuman` 取 `AnyRequiresHuman`），`key / keys`（≤20）取规格卡
   （`key / name / summary / inputs / outputs / body / condition / pitfalls / example / probeable /
   requiresHuman`，模块单元另带 `defaultOperation` 与 `operations` 摘要）；`key + operation`（或 `key="unit#op"`）
   取该操作的规格卡（`operation / label / kind / default / inputs / outputs / failures / keywords / probeable /
@@ -220,7 +221,7 @@ fields/              9 篇字段页：conditions / binding / browser-locators / 
                      failures / http / json-path / screen-region
 api.md               lt API 索引：17 个域 → 成员名 + 一句用途
 api/<域>.md          17 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
-units/cards.json     103 张手写卡；只由 units 工具现取，不进上下文
+units/cards.json     86 张手写卡（其余按 UnitSpec 自动生成摘要 / 坑）；只由 units 工具现取，不进上下文
 .version             程序集版本 + 单元数 + 全部生成内容的哈希
 .manifest.json       每个文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片 / 文件数
 ```
@@ -258,7 +259,7 @@ units/cards.json     103 张手写卡；只由 units 工具现取，不进上下
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
 | `api.md` | 17 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
 | `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |
-| `units/cards.json` | 103 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
+| `units/cards.json` | 86 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例，其余按声明兜底） | 不进上下文；只由 `units` 工具现取 |
 
 ### 4.2 入口：`guide.read`
 
@@ -340,13 +341,13 @@ units/cards.json     103 张手写卡；只由 units 工具现取，不进上下
 | 工具面 / 全暴露 | 43 / 43 | **43 / 43** |
 | `tools/list`（仓库口径） | ≤13,000 token | **12,502 token**（50,842 字符 / 43 工具） |
 | `ServerInstructions` | ≤300 字符 | **275 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
-| 知识页数 / 知识目录字符 | 41 / ≤150,000 | **41 / 122,048** |
+| 知识页数 / 知识目录字符 | 41 / ≤150,000 | **41 / 115,304** |
 | 手写正文（不含 `api` 与卡片） | ≤37,000 | **36,913**（`rules` + 12 技能 + 9 字段，LF） |
 | `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **225 / 225 / 435 字符**（形态探针：脚本 435、组合 389） |
 | `rules.md` | ≤900 | **669 字符**（`rules#shape` 单条挂载 224） |
 | `skills/author.md` / `skills/script.md` / `skills/edit.md` / `skills/config.md` / `skills/ui.md` | ≤3,400 / ≤2,600 / ≤1,400 / ≤3,000 / ≤3,600 | **3,389 / 2,597 / 1,397 / 2,884 / 3,592 字符** |
 | `create` 空回执 / 带 `check` 回执 | ≤620 / ≤1,100 | **617 / 1,076 字符** |
-| `units` 索引 / 单卡最大 / 五张 | 3,600 / 1,300 / 5,000 | **2,950 / 1,284 / 4,680 字符** |
+| `units` 索引 / 单卡最大 / 五张 | 3,600 / 1,300 / 5,000 | **3,537 / 1,279 / 4,790 字符** |
 | `knowledge(api)` / 大纲 / 单节 | — | **4,555 / 449 / 350 字符** |
 | 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,569**（guide + 索引 + 卡） |
 | 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,562 字符**（每任务 368–1,569，第 14 条 1,569） |

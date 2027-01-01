@@ -2791,7 +2791,7 @@ internal static partial class Program
     private static void MouseDragSection()
     {
         // ——— 拖动（按位移）：起点 + dx / dy ———
-        Step drag = new() { Unit = "input.mouse" };
+        Step drag = new() { Unit = "input" };
         drag.In["operation"] = StepArg.FromText("drag");
 
         var dialog = new StepEditorDialog(drag);
@@ -2819,7 +2819,7 @@ internal static partial class Program
         dialog.Close();
 
         // ——— 拖动到（目标坐标）：起点 + toX / toY ———
-        Step dragTo = new() { Unit = "input.mouse" };
+        Step dragTo = new() { Unit = "input" };
         dragTo.In["operation"] = StepArg.FromText("dragTo");
 
         var second = new StepEditorDialog(dragTo);

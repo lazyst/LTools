@@ -54,8 +54,8 @@ internal static class SimpleActions
             "录制一段键盘 / 鼠标操作，点一下原样回放"),
         new(RunCommand, "运行命令", "terminal", "app.runCommand",
             "在终端里运行一条命令（窗口 / 后台两种方式）"),
-        new(SendKeys, "模拟按键", "keyboard", "input.sendKeys",
-            "发送一个按键或组合键，例如 Ctrl+S"),
+        new(SendKeys, "模拟按键", "keyboard", "input",
+            "发送一个按键或组合键，例如 Ctrl+S", "tap"),
     };
 
     /// <summary>按预设键找种类；不是已知简单动作返回 null。</summary>
@@ -357,7 +357,6 @@ internal static class SimpleActions
 
             case SendKeys:
                 Optional(step, "key", Get(values, "key"), required: true);
-                step.WithText("action", "tap");
                 Optional(step, "mods", Get(values, "mods"));
                 break;
 
