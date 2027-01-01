@@ -995,7 +995,7 @@ internal static class KnowledgePack
             {
                 "window" =>
                     "等待窗口（wait）等到上限是正常返回（done = false），不是失败；发消息超时（messageSend）与控件找不到（uia）仍是 timeout / notFound。",
-                "screen.waitChange" or "clipboard" =>
+                "screen" or "clipboard" =>
                     "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。",
                 "browser" =>
                     "等待类操作（wait）等到上限是正常返回（done = false），其余操作超时多为 timeout；要失败就自己 flow.if + flow.stop。",
@@ -1032,8 +1032,7 @@ internal static class KnowledgePack
             spec.Key == "browser" ? "skills/browser" :
             spec.Key.StartsWith("ui.", StringComparison.OrdinalIgnoreCase)
                 ? (spec.Key == "ui.form" ? "skills/forms" : "skills/ui") :
-            spec.Key is "window" or "app" or "system" ||
-            spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase) ||
+            spec.Key is "window" or "app" or "system" or "screen" ||
             spec.Key == "input" ||
             spec.Key.StartsWith("input.", StringComparison.OrdinalIgnoreCase) ? "skills/desktop" :
             spec.Key.StartsWith("file.", StringComparison.OrdinalIgnoreCase) ||
@@ -1062,7 +1061,7 @@ internal static class KnowledgePack
             refs.Add("fields/json-path");
         if (spec.Key.StartsWith("state", StringComparison.OrdinalIgnoreCase))
             refs.Add("skills/author");
-        if (spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
+        if (spec.Key == "screen")
             refs.Add("fields/screen-region");
         if (spec.Conditioned)
             refs.Add("fields/conditions");

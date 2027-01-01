@@ -37,7 +37,8 @@ internal static class McpSuite
 
     private static void AllowListIsSafe()
     {
-        Check.True(AiProbe.Keys.Count > 5, "白名单不该空着");
+        Check.Equal(0, AiProbe.Keys.Count, "旧式单元白名单已清空（全部改为操作级 Probeable）");
+        Check.True(AiProbe.DeclaredProbeables().Count() > 5, "操作级 probe 白名单不该空着");
 
         foreach (string key in AiProbe.Keys)
         {
@@ -62,8 +63,11 @@ internal static class McpSuite
         }
         Check.True(declaredProbes > 0, "至少应有一个声明了操作级 Probeable 的操作");
 
-        foreach (string key in new[] { "screen.capture", "image.transform" })
-            Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("screen", "capture"), "screen#capture 有副作用，不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("image", "crop"), "image#crop 有副作用，不能进只读白名单");
+        Check.True(AiProbe.IsProbeable("screen", "findImage"), "screen#findImage 只读可 probe");
+        Check.True(AiProbe.IsProbeable("image", "qrcodeRead"), "image#qrcodeRead 只读可 probe");
+        Check.True(AiProbe.IsProbeable("image", "info"), "image#info 只读可 probe");
 
         foreach ((string unit, string op) in new[]
                  {
@@ -458,7 +462,7 @@ internal static class McpSuite
             const string bad = """
                 [action] name="回执快照"
                 [steps]
-                screen.inf
+                ui.tost
                 """;
             string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, bad, cleanRoot.GetProperty("revision").GetString()));

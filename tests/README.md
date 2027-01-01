@@ -476,7 +476,7 @@ dotnet run -- --label "P4 收口 实测"       # 15 条 golden task；先启动 
   （含 screenshot / windows_list / process_list / staging_list / staging_delete / ui_preview / probe / health）；
   结束时删除草稿。冒烟会在自己的数据根里临时打开真跑开关，结束恢复原文件。
 - `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 15 条 golden task
-  （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units` 的索引与规格卡发现 `image.qrcodeGen`），
+  （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units` 的索引与规格卡发现 `image#qrcodeGen`），
   记录工具调用数 / 首次 check / 失败归因。`--label` 给本轮命名、同名覆盖，`--dump-schema` 只打印
   全部工具的 JSON Schema（排查 `tools/list` 体积）。
   结果同时写 `tests/AiGolden/golden-results.md`（验收数字 + 每轮明细 + 前后对比）与
@@ -503,15 +503,15 @@ dotnet run                                # 93 条，约 15 秒
 `window#resize` 改位置只填 x / y：窗口挪过去而 `1161×740` 不变；`window#center` 后窗口中心 = 工作区中心（±2px，
 工作区已排除任务栏）。四张验收截图在 `%TEMP%\opencode\window-units\`（`1-window-list` / `2-transparent-clickthrough` /
 `3-operate-move-only` / `4-operate-center`）。
-`screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
-不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen.info` 至少 1 块屏且主屏恰好 1 块、
+`screen#captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
+不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen#info` 至少 1 块屏且主屏恰好 1 块、
 DPI > 0；`text#initials` 三组样例；`data#dict` → `data#jsonEncode`；`system#playSound` 缺文件 → `notFound`、
 存在的 wav / 系统声音名成功（听不听得到无法断言）。
-再开一扇 32×32 洋红色块，`screen.findColor` 在它的可见边界里找 `#FF00FF`：`step=1` 命中点数等于像素数、
+再开一扇 32×32 洋红色块，`screen#findColor` 在它的可见边界里找 `#FF00FF`：`step=1` 命中点数等于像素数、
 `step=4` 等于采样点数、第一个命中点落在色块内；找不到的颜色 → `notFound`。结束用 `WM_CLOSE` 关掉记事本。
 取色再起一个子进程显示 240×160 的 `#3366CC` 色块（另一个进程才不会被取色遮罩的「收起自己窗口」收走），
-程序化单击色块中心：断言 `screen.pickColor` 的 `color` 等于该点像素、坐标在 ±2px 内；右键取消与
-`screen.pickPoint` 的右键取消同性质（都不失败、`found=false`、`color` 为空串）。遮罩截图在
+程序化单击色块中心：断言 `screen#pickColor` 的 `color` 等于该点像素、坐标在 ±2px 内；右键取消与
+`screen#pickPoint` 的右键取消同性质（都不失败、`found=false`、`color` 为空串）。遮罩截图在
 `%TEMP%\opencode\window-screen-smoke\pickcolor-overlay.png`。
 
 ### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图 / 贴图文字层命中 / 物理像素拖动）
@@ -777,7 +777,7 @@ resources / 速记 / guides / staging / state / subactions / captures / pins / i
 断言场景 / 动作数与内存不被旧默认顶回去，AI / 接口配置按备份重读，且 MCP / 本地接口 Kestrel 服务真实重启并监听
 `48766` / `48767`（测试工程因此引用 `Microsoft.AspNetCore.App` 共享框架）。`--backup` 模式只读外部 `.ltbak`（不改源文件、不碰真实数据根）；截图写到 `%TEMP%\opencode\backup-smoke\out\`。
 
-### `TableSmoke`（表格识别 `screen.table`）
+### `TableSmoke`（表格识别 `screen#table`）
 
 ```powershell
 cd tests\TableSmoke
@@ -1025,14 +1025,15 @@ tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitCon
   tools\unit-conversion\fixtures
 ```
 
-独立 fixture 端到端测试（1094 条断言）：`fixtures/convertible` 覆盖 113 个旧单元、动作 / 公共子动作 /
+独立 fixture 端到端测试（1277 条断言）：`fixtures/convertible` 覆盖 132 个旧单元、动作 / 公共子动作 /
 动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
 （`glob/subfolders`、`sortBy`、`isFolder` 等）、批 A 操作改名（数字换算的 `round→roundNumber`、
 列表操作的 `add→append`）、批 B 冲突改名（鼠标 `down/up→mouseDown/mouseUp`、键盘 `action` 驱动与
 `down/up→tap/keyDown/keyUp`、剪贴板文字 / 图片 / 文件 / 历史的读写操作改名）、
 批 C browser 35 个旧单元到 `browser` 模块操作的一一映射（共享参数 / 输出透传）、
 批 D 窗口 / 控件 / 程序 / 系统 15 个旧单元归并到 `window` / `app` / `system` 模块操作（平铺操作、参数改名与输出透传）、
-113 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
+批 E screen 12 个与 image 7 个旧单元归并到 `screen` / `image` 模块（旧图片处理按 operation 平铺、归一化裁剪改名 `image#cropRatio`）、
+132 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
 `ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
 验证变量驱动 `operation` / `action`（含批 A / 批 B 动态操作）/ 未知旧 key / 未知参数（含批 C `browser`）进报告且退出码 2；
 `fixtures/custom-mapping.json` + `custom-root` 验证 `defaults` / `coerce` / `manual` / `unconvertible`；

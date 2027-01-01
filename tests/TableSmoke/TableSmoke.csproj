@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    表格识别（screen.table）的冒烟（仓库外跑，不进 CI）。
+    表格识别（screen#table）的冒烟（仓库外跑，不进 CI）。
     - 运行时用 GDI+ 画三张表（带框线 / 无线框 / 合并表头），真跑线检测 + PP-OCRv6；
     - 断言结构（行列数、合并、是否按线还原）与导出格式，不比对具体文字（机器 OCR 有差异）；
     - 图片不入库，跑在 %TEMP% 下。

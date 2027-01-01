@@ -424,7 +424,7 @@ internal static class Program
 
     /// <summary>
     /// 第 14 条：guide 未命中的冷启动。guide 给默认脚本形态与理由，agent 用 units 的索引与规格卡
-    /// 找到 image.qrcodeGen，再写一份能过的草稿。
+    /// 找到 image#qrcodeGen，再写一份能过的草稿。
     /// </summary>
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunColdStartTask(GoldenTask task)
     {
@@ -434,9 +434,9 @@ internal static class Program
         bool missed = shape == "script";
 
         JsonElement list = await Call("ltools_units", new() { ["query"] = "二维码", ["limit"] = 10 });
-        bool found = HasUnit(list, "image.qrcodeGen");
+        bool found = HasOperation(list, "image", "qrcodeGen");
         JsonElement spec = found
-            ? await Call("ltools_units", new() { ["key"] = "image.qrcodeGen" })
+            ? await Call("ltools_units", new() { ["key"] = "image", ["operation"] = "qrcodeGen" })
             : default;
         bool hasInputs = found &&
                          spec.TryGetProperty("units", out JsonElement cards) &&
@@ -462,7 +462,7 @@ internal static class Program
         bool coldRunnable = Runnable(coldCheck);
         int coldBlocking = Blocking(coldCheck);
         string coldDetail = missed && found && hasInputs && coldRunnable
-            ? "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过"
+            ? "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过"
             : FirstIssues(coldCheck);
         await Save(id, Revision(created), "golden cold start task");
         return (missed && found && hasInputs && coldRunnable, coldBlocking, coldDetail);
@@ -1132,11 +1132,14 @@ internal static class Program
             ? text.GetString() ?? ""
             : "";
 
-    private static bool HasUnit(JsonElement list, string key) =>
+    private static bool HasOperation(JsonElement list, string key, string operation) =>
         list.ValueKind == JsonValueKind.Object &&
         list.TryGetProperty("units", out JsonElement units) && units.ValueKind == JsonValueKind.Array &&
         units.EnumerateArray().Any(item =>
-            item.TryGetProperty("key", out JsonElement itemKey) && itemKey.GetString() == key);
+            item.TryGetProperty("key", out JsonElement itemKey) && itemKey.GetString() == key &&
+            item.TryGetProperty("operations", out JsonElement operations) &&
+            operations.ValueKind == JsonValueKind.Array &&
+            operations.EnumerateArray().Any(op => op.GetString() == operation));
 
     private static string FirstIssues(JsonElement check)
     {
@@ -1289,8 +1292,8 @@ internal static class Program
             var shot: text = ""
             var words: text = ""
             [steps]
-            screen.capture mode="foreground" -> file=shot
-            screen.ocr image=${shot} -> text=words
+            screen operation="capture" mode="foreground" -> file=shot
+            screen operation="ocr" image=${shot} -> text=words
             ui.toast text=${words} durationMs=6000
             """);
 
@@ -1400,7 +1403,7 @@ internal static class Program
             [variables]
             var file: text = ""
             [steps]
-            image.qrcodeGen text="https://example.com" size=240 -> file=file
+            image operation="qrcodeGen" text="https://example.com" size=240 -> file=file
             ui.toast text="二维码已生成：${file}" durationMs=3000
             """, ColdStart: true);
 

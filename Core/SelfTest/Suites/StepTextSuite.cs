@@ -72,10 +72,10 @@ internal static class StepTextSuite
 
         var steps = new List<Step>
         {
-            S("screen.captureWindow",
+            S("screen", ("operation", StepArg.FromText("captureWindow")),
                 ("title", StepArg.FromText("记事本")), ("target", StepArg.FromText(@"C:\temp\shot.png")),
                 ("delayMs", StepArg.FromNumber(120))),
-            S("screen.info", ("index", StepArg.FromNumber(1))),
+            S("screen", ("operation", StepArg.FromText("info")), ("index", StepArg.FromNumber(1))),
             S("window", ("operation", StepArg.FromText("style")),
                 ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromText("on"))),
             S("text", ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText("计算器"))),
@@ -88,8 +88,7 @@ internal static class StepTextSuite
         steps[4].Out["value"] = "object";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window",
-                     "text", "data", "system" })
+        foreach (string key in new[] { "captureWindow", "info", "window", "text", "data", "system" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -197,10 +196,10 @@ internal static class StepTextSuite
             Step.Of("file").WithText("operation", "search").WithText("path", @"C:\temp").WithText("pattern", "Needle")
                 .WithText("glob", "*.cs;*.txt").With("ignoreCase", StepArg.FromBool(true))
                 .With("maxResults", StepArg.FromNumber(5)).With("recursive", StepArg.FromBool(false)),
-            // screen.findColor：只给颜色（区域省略 = 主屏）
-            Step.Of("screen.findColor").WithText("color", "#FF00FF"),
-            // screen.findColor：容差 / 区域 / 步长全部显式给
-            Step.Of("screen.findColor").WithText("color", "FF8800")
+            // screen#findColor：只给颜色（区域省略 = 主屏）
+            Step.Of("screen").WithText("operation", "findColor").WithText("color", "#FF00FF"),
+            // screen#findColor：容差 / 区域 / 步长全部显式给
+            Step.Of("screen").WithText("operation", "findColor").WithText("color", "FF8800")
                 .With("tolerance", StepArg.FromNumber(8))
                 .With("x", StepArg.FromNumber(10)).With("y", StepArg.FromNumber(20))
                 .With("width", StepArg.FromNumber(64)).With("height", StepArg.FromNumber(32))
@@ -213,7 +212,7 @@ internal static class StepTextSuite
         steps[4].Out["count"] = "sampleCount";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "file", "screen.findColor", "data" })
+        foreach (string key in new[] { "file", "findColor", "data" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -225,8 +224,8 @@ internal static class StepTextSuite
         Check.False(back[0].In.ContainsKey("workdir"), "file 的 info 操作省略工作目录时不写它");
         Check.False(back[1].In.ContainsKey("glob"), "file 的 search 操作省略通配时不写它");
         Check.False(back[1].In.ContainsKey("ignoreCase"), "file 的 search 操作省略忽略大小写时不写它");
-        Check.False(back[3].In.ContainsKey("x"), "screen.findColor 省略区域时不写它");
-        Check.False(back[3].In.ContainsKey("step"), "screen.findColor 省略步长时不写它");
+        Check.False(back[3].In.ContainsKey("x"), "screen#findColor 省略区域时不写它");
+        Check.False(back[3].In.ContainsKey("step"), "screen#findColor 省略步长时不写它");
 
         Check.Equal("*.cs;*.txt", back[2].In["glob"].Literal.AsText(), "通配原样");
         Check.True(back[2].In["ignoreCase"].Literal.AsBool(), "ignoreCase 读回 true");
@@ -252,9 +251,9 @@ internal static class StepTextSuite
             // system#registryRead：值名 + 32 位视图都显式给。
             Step.Of("system").WithText("hive", "HKCU").WithText("path", @"Software\LTools")
                 .WithText("name", "Path").WithText("view", "32"),
-            // screen.pickColor：没有输入参数，只有输出（取到色 / 取消）。
-            Step.Of("screen.pickColor"),
-            Step.Of("screen.pickColor"),
+            // screen#pickColor：没有输入参数，只有输出（取到色 / 取消）。
+            Step.Of("screen").WithText("operation", "pickColor"),
+            Step.Of("screen").WithText("operation", "pickColor"),
             // ltools.pinImage：只给图片（落点与缩放都留空）。
             Step.Of("ltools.pinImage").WithText("path", "files/shot.png"),
             // ltools.pinImage：落点与缩放都显式给。
@@ -275,7 +274,7 @@ internal static class StepTextSuite
         string text = StepText.Write(steps);
         foreach (string key in new[]
                  {
-                     "system", "screen.pickColor", "ltools.pinImage", "input",
+                     "system", "pickColor", "ltools.pinImage", "input",
                  })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 

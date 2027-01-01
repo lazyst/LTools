@@ -53,7 +53,7 @@ internal static class StepAddSuite
     private static void HiddenDefaults()
     {
         // 找图：limit / order 只在「找全部」勾上时才可见，默认不写进去。
-        Step find = StepDefaults.Build("screen.findImage");
+        Step find = StepDefaults.Build("screen", "findImage");
         Check.Equal("foreground", find.In["region"].Literal.AsText(), "可见的默认值写进去了");
         Check.False(find.In.ContainsKey("limit"), "收起的参数不写默认值");
         Check.False(find.In.ContainsKey("order"), "收起的枚举也不写");

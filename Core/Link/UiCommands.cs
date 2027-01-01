@@ -29,7 +29,7 @@ internal static class UiMethods
     /// <summary>系统文件 / 文件夹选择框（对应 <c>file</c> 的 select 操作）。</summary>
     public const string SelectFile = "ui.selectFile";
 
-    /// <summary>屏幕取点（对应 <c>screen.pickPoint</c>）。</summary>
+    /// <summary>屏幕取点（对应 <c>screen</c> 的 pickPoint 操作）。</summary>
     public const string PickPoint = "ui.pickPoint";
 
     /// <summary>声明式表单（对应 <c>ui.form</c>）。</summary>

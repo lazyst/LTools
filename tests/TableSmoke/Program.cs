@@ -25,7 +25,7 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
-        var lt = typeof(LTools.Features.Units.Screen.TableUnit).Assembly;
+        var lt = typeof(LTools.Core.Actions.ActionEngine).Assembly;
         _reader = lt.GetType("LTools.Features.CapturePro.TableReader", true)!;
 
         string dir = Path.Combine(Path.GetTempPath(), "ltools-table-smoke-" + Guid.NewGuid().ToString("N")[..8]);

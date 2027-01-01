@@ -85,7 +85,7 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 
 ## 5. 二维码
 
-- 生成 / 识别：`image.qrcodeGen` / `image.qrcodeRead`，实现 `Features/Units/Screen/QrCodeAlgorithms.cs`（GDI+ 位图）。
+- 生成 / 识别：`image#qrcodeGen` / `image#qrcodeRead`，实现 `Features/Units/Screen/QrCodeAlgorithms.cs`（GDI+ 位图）。
 - 覆盖层会自动扫选区里的二维码（`QrScan`）；重新截图后要重扫。
 - 识别结果窗有二维码页签。
 

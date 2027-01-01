@@ -176,7 +176,7 @@
         ],
         "steps": [
           {
-            "unit": "image.transform",
+            "unit": "image",
             "in": {
               "image": { "var": "当前图片" },
               "operation": "rotate",
@@ -213,9 +213,10 @@
             ]
           },
           {
-            "unit": "image.crop",
+            "unit": "image",
             "in": {
               "image": { "var": "当前图片" },
+              "operation": "cropRatio",
               "crop": { "var": "裁剪" }
             },
             "out": { "file": "裁剪后" }
@@ -241,9 +242,10 @@
         ],
         "steps": [
           {
-            "unit": "image.compose",
+            "unit": "image",
             "in": {
               "images": { "var": "图片" },
+              "operation": "compose",
               "layout": "vertical",
               "gap": 8
             },
@@ -274,8 +276,8 @@
             "when": { "rows": [ { "left": { "var": "图片" }, "op": "isNotEmpty" } ] },
             "then": [
               {
-                "unit": "image.print",
-                "in": { "images": { "var": "图片" }, "copies": 1 },
+                "unit": "image",
+                "in": { "images": { "var": "图片" }, "operation": "print", "copies": 1 },
                 "out": { "ok": "打印成功", "pages": "打印页数" }
               },
               {

@@ -1336,6 +1336,101 @@
         "unit": "system.playSound",
         "in": { "sound": "beep" },
         "out": { "played": "soundPlayed" }
+      },
+      {
+        "unit": "screen.capture",
+        "in": { "mode": "rect", "rect": "0,0,100,100" },
+        "out": { "x": "shotX", "y": "shotY", "w": "shotW", "h": "shotH", "file": "shotFile", "found": "shotFound" }
+      },
+      {
+        "unit": "screen.captureWindow",
+        "in": { "title": "记事本", "exe": "notepad", "class": "Notepad", "target": "win.png", "delayMs": 150 },
+        "out": { "path": "winPath", "saved": "winSaved", "bounds": "winBounds" }
+      },
+      {
+        "unit": "screen.findColor",
+        "in": { "color": "#FF00FF", "tolerance": 4, "x": 1, "y": 2, "width": 32, "height": 32, "step": 2 },
+        "out": { "found": "colorFound", "x": "colorX", "y": "colorY", "count": "colorCount" }
+      },
+      {
+        "unit": "screen.findImage",
+        "in": { "image": "files/button.png", "region": "screen", "rect": "0,0,100,100", "all": true, "limit": 5, "order": "score", "minScore": 0.9, "gone": false, "untilFound": false, "timeoutMs": 500, "intervalMs": 200 },
+        "out": { "x": "matchX", "y": "matchY", "score": "matchScore", "found": "matchFound", "done": "matchDone", "count": "matchCount", "list": "matchList" }
+      },
+      {
+        "unit": "screen.findText",
+        "in": { "text": "确定", "region": "foreground", "rect": "0,0,100,100", "all": false, "limit": 3, "match": "exact", "engine": "auto", "gone": false, "untilFound": false, "timeoutMs": 500, "intervalMs": 200 },
+        "out": { "text": "foundText", "x": "textX", "y": "textY", "found": "textFound", "done": "textDone", "count": "textCount", "list": "textList" }
+      },
+      {
+        "unit": "screen.ocr",
+        "in": { "source": "image", "image": "files/shot.png", "rect": "0,0,100,100", "engine": "auto" },
+        "out": { "text": "ocrText", "found": "ocrFound" }
+      },
+      {
+        "unit": "screen.pickColor",
+        "in": {},
+        "out": { "color": "pickedColor", "x": "pickColorX", "y": "pickColorY", "found": "pickColorFound" }
+      },
+      {
+        "unit": "screen.pickPoint",
+        "in": { "hint": "点一下目标" },
+        "out": { "x": "pickPointX", "y": "pickPointY", "found": "pickPointFound" }
+      },
+      {
+        "unit": "screen.pixel",
+        "in": { "x": 100, "y": 200 },
+        "out": { "color": "pixelColor", "r": "pixelR", "g": "pixelG", "b": "pixelB" }
+      },
+      {
+        "unit": "screen.info",
+        "in": { "index": 1 },
+        "out": { "list": "monitorList", "count": "monitorCount" }
+      },
+      {
+        "unit": "screen.table",
+        "in": { "source": "image", "image": "files/table.png", "rect": "0,0,200,100", "engine": "auto", "detect": "auto", "format": "tsv" },
+        "out": { "rows": "tableRows", "columns": "tableColumns", "rowCount": "tableRowCount", "merges": "tableMerges", "text": "tableText", "found": "tableFound" }
+      },
+      {
+        "unit": "screen.waitChange",
+        "in": { "region": "rect", "rect": "0,0,100,100", "timeoutMs": 500, "threshold": 2, "intervalMs": 100, "tolerance": 10 },
+        "out": { "changed": "areaChanged", "diff": "areaDiff", "elapsed": "waitElapsed", "value": "waitValue" }
+      },
+      {
+        "unit": "image.transform",
+        "in": { "image": "files/photo.png", "operation": "resize", "width": 800, "height": 600, "target": "resized.jpg" },
+        "out": { "file": "resizedFile", "width": "resizedWidth", "height": "resizedHeight" }
+      },
+      {
+        "unit": "image.compose",
+        "in": { "images": ["files/a.png", "files/b.png"], "layout": "grid", "columns": 2, "gap": 8, "background": "#FFFFFF", "target": "composed.png" },
+        "out": { "file": "composedFile", "width": "composedWidth", "height": "composedHeight" }
+      },
+      {
+        "unit": "image.crop",
+        "in": { "image": "files/photo.png", "crop": "0.1,0.1,0.8,0.8", "target": "cropped.png" },
+        "out": { "file": "croppedFile", "width": "croppedWidth", "height": "croppedHeight" }
+      },
+      {
+        "unit": "image.print",
+        "in": { "images": ["files/photo.png"], "printer": "Microsoft Print to PDF", "copies": 2, "landscape": true, "marginMm": 10 },
+        "out": { "ok": "printedOk", "pages": "printedPages" }
+      },
+      {
+        "unit": "image.qrcodeGen",
+        "in": { "text": "https://example.com", "size": 320, "margin": 4, "level": "M", "target": "qr.png" },
+        "out": { "file": "qrFile", "width": "qrWidth", "height": "qrHeight", "text": "qrText" }
+      },
+      {
+        "unit": "image.qrcodeRead",
+        "in": { "image": "files/qr.png" },
+        "out": { "value": "qrValue", "text": "qrReadText", "list": "qrList", "count": "qrCount", "type": "qrType", "found": "qrFound" }
+      },
+      {
+        "unit": "image.info",
+        "in": { "path": "files/photo.png" },
+        "out": { "width": "infoWidth", "height": "infoHeight", "format": "infoFormat", "orientation": "infoOrientation", "exifDate": "infoExifDate", "found": "infoFound" }
       }
     ],
     "subActions": [

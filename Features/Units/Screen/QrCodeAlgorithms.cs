@@ -12,7 +12,7 @@ using ZXing.QrCode.Internal;
 namespace LTools.Features.Units.Screen;
 
 /// <summary>
-/// <c>image.qrcodeGen</c> / <c>image.qrcodeRead</c> 共用的纯计算（不碰 WPF / 配置 / 键鼠）。
+/// <c>image</c> 的 qrcodeGen / qrcodeRead 操作共用的纯计算（不碰 WPF / 配置 / 键鼠）。
 /// </summary>
 /// <remarks>
 /// <para>

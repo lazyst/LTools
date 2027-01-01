@@ -173,7 +173,7 @@ public sealed class AiTools
         "不写文件、不注入、不发网络、不等人；inputs 按空变量作用域渲染（${x} 报未定义，$ 写 $$）；" +
         "draftId 只解析图片 files/ 相对路径。超时默认 20 秒；真跑期间 busy。")]
     public static string Probe(
-        [Description("动作单元键，如 data / screen.ocr / file（模块单元另给 inputs.operation，如 add / read）")] string key,
+        [Description("动作单元键，如 data / screen / file（模块单元另给 inputs.operation，如 add / read）")] string key,
         [Description("可选：参数 JSON 对象，键见 units(key) 的 inputs")] JsonElement? inputs = null,
         [Description("可选：草稿 id（只影响图片相对路径）")] string? draftId = null,
         [Description("可选：超时毫秒，默认 20000，上限 120000")] int timeoutMs = 0) =>

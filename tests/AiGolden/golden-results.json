@@ -213,7 +213,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -579,7 +579,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -945,7 +945,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -1311,7 +1311,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -1677,7 +1677,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -2043,7 +2043,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -2409,7 +2409,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       }
     ],
     "Probes": [
@@ -2775,7 +2775,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -3180,7 +3180,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+        "Detail": "guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -3585,7 +3585,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -4002,7 +4002,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -4419,7 +4419,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -4844,7 +4844,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -5275,7 +5275,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -5730,7 +5730,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",
@@ -6185,7 +6185,7 @@
         "RunOutputs": 0,
         "Runnable": true,
         "Blocking": 0,
-        "Detail": "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
+        "Detail": "guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save"
       },
       {
         "Name": "带界面的小工具（自绘窗口）",

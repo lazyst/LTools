@@ -174,7 +174,7 @@ internal static class ContractSuite
 
     private static void ImagePathTypes()
     {
-        foreach (string key in new[] { "clipboard", "image.info" })
+        foreach (string key in new[] { "clipboard", "image" })
         {
             InputSpec path = StepRegistry.Default.Get(key).Spec.Inputs.Single(i => i.Key == "path");
             Check.Equal(ValueKind.text, path.Type,
@@ -245,7 +245,7 @@ internal static class ContractSuite
     {
         foreach (string key in new[]
                  {
-                     "window", "clipboard", "browser", "screen.waitChange",
+                     "window", "clipboard", "browser", "screen",
                      "ui.confirm", "ui.select",
                  })
         {
@@ -256,7 +256,7 @@ internal static class ContractSuite
                 $"{key} 的失败矩阵应标 timeout");
         }
 
-        foreach (string key in new[] { "screen.findImage", "screen.findText", "input" })
+        foreach (string key in new[] { "screen", "input" })
         {
             UnitSpec spec = StepRegistry.Default.Get(key).Spec;
             Check.True(spec.Failures.Contains(ActionErrorKind.notFound),

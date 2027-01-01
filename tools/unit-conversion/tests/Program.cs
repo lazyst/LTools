@@ -67,7 +67,7 @@ internal static class Program
         string mappingPath = Path.Combine(_fixtures, "..", "mapping.json");
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
-        Check(units.Count == 113, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个旧单元");
+        Check(units.Count == 132, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个 + 批 E 19 个旧单元");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -106,6 +106,13 @@ internal static class Program
             Old("app.", "launch"), Old("app.", "runCommand"), Old("app.", "process"),
             Old("app.", "processList"), Old("app.", "log"),
             Old("system.", "registry"), Old("system.", "playSound"),
+            Old("screen.", "capture"), Old("screen.", "captureWindow"), Old("screen.", "findColor"),
+            Old("screen.", "findImage"), Old("screen.", "findText"), Old("screen.", "ocr"),
+            Old("screen.", "pickColor"), Old("screen.", "pickPoint"), Old("screen.", "pixel"),
+            Old("screen.", "info"), Old("screen.", "table"), Old("screen.", "waitChange"),
+            Old("image.", "transform"), Old("image.", "compose"), Old("image.", "crop"),
+            Old("image.", "print"), Old("image.", "qrcodeGen"), Old("image.", "qrcodeRead"),
+            Old("image.", "info"),
         };
         foreach (string key in oldKeys)
             Check(units.ContainsKey(key), "映射表包含旧 key：" + key);
@@ -229,6 +236,34 @@ internal static class Program
               units[Old("system.", "playSound")]!["to"]!["operation"]!.GetValue<string>() == "playSound",
             "system.playSound -> system#playSound");
 
+        // 批 E：screen 12 个旧单元一对一映射；image 7 个旧单元平铺 / 改名。
+        foreach (string op in new[]
+                 {
+                     "capture", "captureWindow", "findColor", "findImage", "findText", "ocr",
+                     "pickColor", "pickPoint", "pixel", "info", "table", "waitChange",
+                 })
+        {
+            Check(units[Old("screen.", op)]!["to"]!["unit"]!.GetValue<string>() == "screen" &&
+                  units[Old("screen.", op)]!["to"]!["operation"]!.GetValue<string>() == op,
+                "screen 旧单元 -> screen#" + op);
+        }
+        Check(units[Old("image.", "transform")]!["to"]!["unit"]!.GetValue<string>() == "image" &&
+              units[Old("image.", "transform")]!["to"]!["operation"]!.GetValue<string>() == "crop" &&
+              units[Old("image.", "transform")]!["operationMap"]!["crop"]!.GetValue<string>() == "crop" &&
+              units[Old("image.", "transform")]!["operationMap"]!["resize"]!.GetValue<string>() == "resize" &&
+              units[Old("image.", "transform")]!["operationMap"]!["convert"]!.GetValue<string>() == "convert" &&
+              units[Old("image.", "transform")]!["oldDefaultOperation"]!.GetValue<string>() == "crop",
+            "image.transform 平铺到 crop/resize/rotate/grayscale/flip/convert，缺省 crop");
+        Check(units[Old("image.", "crop")]!["to"]!["unit"]!.GetValue<string>() == "image" &&
+              units[Old("image.", "crop")]!["to"]!["operation"]!.GetValue<string>() == "cropRatio",
+            "image.crop 归一化裁剪改名 image#cropRatio");
+        foreach (string op in new[] { "compose", "print", "qrcodeGen", "qrcodeRead", "info" })
+        {
+            Check(units[Old("image.", op)]!["to"]!["unit"]!.GetValue<string>() == "image" &&
+                  units[Old("image.", op)]!["to"]!["operation"]!.GetValue<string>() == op,
+                "image 旧单元 -> image#" + op);
+        }
+
         CheckMappingKeys(units[Old("file.", "list")]!.AsObject(), ["pattern", "recursive"], ["glob", "subfolders"]);
         CheckMappingKeys(units[Old("file.", "selection")]!.AsObject(), ["sort"], ["sortBy"]);
         CheckMappingKeys(units[Old("file.", "info")]!.AsObject(), ["isDirectory"], ["isFolder"]);
@@ -290,8 +325,8 @@ internal static class Program
         Check(run.ExitCode == 0, "dry-run 全部可转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
-        Check(report["scanned"]!.GetValue<int>() == 132, "dry-run scanned=132");
-        Check(report["converted"]!.GetValue<int>() == 132, "dry-run converted=132");
+        Check(report["scanned"]!.GetValue<int>() == 151, "dry-run scanned=151");
+        Check(report["converted"]!.GetValue<int>() == 151, "dry-run converted=151");
         Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
@@ -344,6 +379,12 @@ internal static class Program
         Check(steps.Contains(Old("app.", "log") + "->app#log"), "dry-run 报告 app.log -> app#log");
         Check(steps.Contains(Old("system.", "registry") + "->system#registryRead"),
             "dry-run 报告 system.registry -> system#registryRead");
+        Check(steps.Contains(Old("screen.", "capture") + "->screen#capture"), "dry-run 报告 screen.capture");
+        Check(steps.Contains(Old("screen.", "waitChange") + "->screen#waitChange"), "dry-run 报告 screen.waitChange");
+        Check(steps.Contains(Old("image.", "transform") + "->image#resize"), "dry-run 报告 image.transform resize");
+        Check(steps.Contains(Old("image.", "crop") + "->image#cropRatio"), "dry-run 报告 image.crop -> cropRatio");
+        Check(steps.Contains(Old("image.", "qrcodeGen") + "->image#qrcodeGen"), "dry-run 报告 image.qrcodeGen");
+        Check(steps.Contains(Old("image.", "info") + "->image#info"), "dry-run 报告 image.info");
         Check(report["files"]!.AsArray().Any(f =>
             f!["file"]!.GetValue<string>() == "packages/action.ltact" &&
             f["status"]!.GetValue<string>() == "would-convert"), "dry-run 覆盖 .ltact");
@@ -366,7 +407,7 @@ internal static class Program
         ToolRun run = RunTool($"--root \"{root}\" --dry-run --include-samples --report \"{Path.Combine(root, "..", "samples-report.json")}\"");
         Check(run.ExitCode == 0, "--include-samples 退出码 0");
         JsonNode report = ParseReport(run.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 134, "--include-samples 多扫 2 个样例步骤");
+        Check(report["scanned"]!.GetValue<int>() == 153, "--include-samples 多扫 2 个样例步骤");
         Check(File.Exists(Path.Combine(root, "..", "samples-report.json")), "--report 写出报告文件");
     }
 
@@ -379,7 +420,7 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 132, "真实转换 converted=132");
+        Check(report["converted"]!.GetValue<int>() == 151, "真实转换 converted=151");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -424,7 +465,14 @@ internal static class Program
             Old("window.", "message"), Old("ui.", "uia"),
             Old("app.", "launch"), Old("app.", "runCommand"), Old("app.", "process"),
             Old("app.", "processList"), Old("app.", "log"),
-            Old("system.", "registry"), Old("system.", "playSound") };
+            Old("system.", "registry"), Old("system.", "playSound"),
+            Old("screen.", "capture"), Old("screen.", "captureWindow"), Old("screen.", "findColor"),
+            Old("screen.", "findImage"), Old("screen.", "findText"), Old("screen.", "ocr"),
+            Old("screen.", "pickColor"), Old("screen.", "pickPoint"), Old("screen.", "pixel"),
+            Old("screen.", "info"), Old("screen.", "table"), Old("screen.", "waitChange"),
+            Old("image.", "transform"), Old("image.", "compose"), Old("image.", "crop"),
+            Old("image.", "print"), Old("image.", "qrcodeGen"), Old("image.", "qrcodeRead"),
+            Old("image.", "info") };
         foreach (string old in oldKeys)
             Check(!actionText.Contains("\"" + old + "\"", StringComparison.Ordinal), "转换后无旧 key：" + old);
         Step listStep = action.Program!.Steps[14];
@@ -714,6 +762,86 @@ internal static class Program
               sound.In["sound"].Literal.AsText() == "beep" && sound.Out.ContainsKey("played"),
             "system.playSound -> system#playSound");
 
+        // 批 E：screen 12 个与 image 7 个旧单元转换；image.transform 平铺、image.crop 改名 cropRatio。
+        string[] screenOps =
+        {
+            "capture", "captureWindow", "findColor", "findImage", "findText", "ocr",
+            "pickColor", "pickPoint", "pixel", "info", "table", "waitChange",
+        };
+        for (int i = 0; i < screenOps.Length; i++)
+        {
+            Step step = action.Program.Steps[123 + i];
+            Check(step.Unit == "screen" && step.In["operation"].Literal.AsText() == screenOps[i],
+                "屏幕旧单元 -> screen#" + screenOps[i]);
+        }
+        Step sCapture = action.Program.Steps[123];
+        Check(sCapture.In["mode"].Literal.AsText() == "rect" &&
+              sCapture.In["rect"].Literal.AsText() == "0,0,100,100" &&
+              sCapture.Out.ContainsKey("file") && sCapture.Out.ContainsKey("x") &&
+              sCapture.Out.ContainsKey("found"), "screen.capture 参数与输出保留");
+        Step sFindColor = action.Program.Steps[125];
+        Check(sFindColor.In["color"].Literal.AsText() == "#FF00FF" &&
+              sFindColor.In["tolerance"].Literal.AsNumber() == 4 &&
+              sFindColor.In["width"].Literal.AsNumber() == 32 &&
+              sFindColor.In["step"].Literal.AsNumber() == 2 &&
+              sFindColor.Out.ContainsKey("count"), "screen.findColor 参数与输出保留");
+        Step sFindImage = action.Program.Steps[126];
+        Check(sFindImage.In["image"].Literal.AsText() == "files/button.png" &&
+              sFindImage.In["all"].Literal.AsBool() &&
+              sFindImage.In["order"].Literal.AsText() == "score" &&
+              sFindImage.Out.ContainsKey("score") && sFindImage.Out.ContainsKey("done") &&
+              sFindImage.Out.ContainsKey("list"), "screen.findImage 参数与输出保留");
+        Step sFindText = action.Program.Steps[127];
+        Check(sFindText.In["text"].Literal.AsText() == "确定" &&
+              sFindText.In["match"].Literal.AsText() == "exact" &&
+              sFindText.Out.ContainsKey("text") && sFindText.Out.ContainsKey("done"),
+            "screen.findText 参数与输出保留");
+        Step sTable = action.Program.Steps[133];
+        Check(sTable.In["detect"].Literal.AsText() == "auto" &&
+              sTable.In["format"].Literal.AsText() == "tsv" &&
+              sTable.Out.ContainsKey("rows") && sTable.Out.ContainsKey("rowCount"),
+            "screen.table 参数与输出保留");
+        Step sWait = action.Program.Steps[134];
+        Check(sWait.In["threshold"].Literal.AsNumber() == 2 &&
+              sWait.In["tolerance"].Literal.AsNumber() == 10 &&
+              sWait.Out.ContainsKey("changed") && sWait.Out.ContainsKey("value"),
+            "screen.waitChange 参数与输出保留");
+
+        Step iTransform = action.Program.Steps[135];
+        Check(iTransform.Unit == "image" && iTransform.In["operation"].Literal.AsText() == "resize" &&
+              iTransform.In["image"].Literal.AsText() == "files/photo.png" &&
+              iTransform.In["width"].Literal.AsNumber() == 800 &&
+              !iTransform.In.ContainsKey("crop") &&
+              iTransform.Out.ContainsKey("file") && iTransform.Out.ContainsKey("width"),
+            "image.transform resize -> image#resize");
+        Step iCompose = action.Program.Steps[136];
+        Check(iCompose.Unit == "image" && iCompose.In["operation"].Literal.AsText() == "compose" &&
+              iCompose.In["layout"].Literal.AsText() == "grid" &&
+              iCompose.In["columns"].Literal.AsNumber() == 2 &&
+              iCompose.Out.ContainsKey("height"), "image.compose -> image#compose");
+        Step iCrop = action.Program.Steps[137];
+        Check(iCrop.Unit == "image" && iCrop.In["operation"].Literal.AsText() == "cropRatio" &&
+              iCrop.In["crop"].Literal.AsText() == "0.1,0.1,0.8,0.8" &&
+              iCrop.Out.ContainsKey("file"), "image.crop -> image#cropRatio（crop 参数保留）");
+        Step iPrint = action.Program.Steps[138];
+        Check(iPrint.Unit == "image" && iPrint.In["operation"].Literal.AsText() == "print" &&
+              iPrint.In["copies"].Literal.AsNumber() == 2 && iPrint.In["landscape"].Literal.AsBool() &&
+              iPrint.Out.ContainsKey("ok") && iPrint.Out.ContainsKey("pages"), "image.print -> image#print");
+        Step iQrGen = action.Program.Steps[139];
+        Check(iQrGen.Unit == "image" && iQrGen.In["operation"].Literal.AsText() == "qrcodeGen" &&
+              iQrGen.In["size"].Literal.AsNumber() == 320 &&
+              iQrGen.Out.ContainsKey("text") && iQrGen.Out.ContainsKey("file"), "image.qrcodeGen -> image#qrcodeGen");
+        Step iQrRead = action.Program.Steps[140];
+        Check(iQrRead.Unit == "image" && iQrRead.In["operation"].Literal.AsText() == "qrcodeRead" &&
+              iQrRead.In["image"].Literal.AsText() == "files/qr.png" &&
+              iQrRead.Out.ContainsKey("type") && iQrRead.Out.ContainsKey("found"),
+            "image.qrcodeRead -> image#qrcodeRead");
+        Step iInfo = action.Program.Steps[141];
+        Check(iInfo.Unit == "image" && iInfo.In["operation"].Literal.AsText() == "info" &&
+              iInfo.In["path"].Literal.AsText() == "files/photo.png" &&
+              iInfo.Out.ContainsKey("orientation") && iInfo.Out.ContainsKey("found"),
+            "image.info -> image#info");
+
         // 重新计算 ProgramText 往返与校验。
         string text = ProgramText.Write(action.Program);
         Check(ProgramText.TryParse(text, out ActionProgram roundtrip, out string? parseError),
@@ -779,7 +907,7 @@ internal static class Program
         Check(again.ExitCode == 0, "二次运行退出码 0");
         JsonNode reportAgain = ParseReport(again.Stdout);
         Check(reportAgain["converted"]!.GetValue<int>() == 0, "二次运行 converted=0");
-        Check(reportAgain["unchanged"]!.GetValue<int>() == 132, "二次运行 unchanged=132");
+        Check(reportAgain["unchanged"]!.GetValue<int>() == 151, "二次运行 unchanged=151");
         Check(reportAgain["backupDir"] == null, "二次运行不产生新备份");
         Check(Directory.GetDirectories(Path.Combine(root, "backups", "unit-conversion")).Length == 1,
             "二次运行备份目录仍为 1 个");

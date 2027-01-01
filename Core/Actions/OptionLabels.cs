@@ -125,13 +125,13 @@ internal static class OptionLabels
         // 识别引擎（windows / v6tiny …）不在这里登记：带「识别引擎」的四个动作单元各自挂
         // OcrEngines.Labels，叫法只有 Features/Flow/OcrEngines.cs 一份。
 
-        // —— 图片格式（image.transform）——
+        // —— 图片格式（image 模块）——
         ["png"] = "PNG（保留透明）",
         ["jpg"] = "JPG（有损、体积小）",
         ["bmp"] = "BMP（无压缩）",
         ["webp"] = "WebP（有损、更小）",
 
-        // —— 表格识别（screen.table）——
+        // —— 表格识别（screen 模块）——
         ["lines"] = "只认表格线",
         ["cluster"] = "只按文字位置",
         ["tsv"] = "TSV（贴 Excel 分列）",

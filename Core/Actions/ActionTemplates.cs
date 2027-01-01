@@ -56,10 +56,12 @@ internal static class ActionTemplates
             Hint = "框选一块屏幕 → 识别成文字 → 发到当前窗口",
             Build = () => new[]
             {
-                Step.Of("screen.capture")
+                Step.Of("screen")
+                    .In("operation", "capture")
                     .In("mode", "interactive")
                     .Out("file", "shot"),
-                Step.Of("screen.ocr")
+                Step.Of("screen")
+                    .In("operation", "ocr")
                     .In("source", "image")
                     .In("image", "${shot}")
                     .Out("text", "text"),

@@ -44,7 +44,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29992 | 6323 | 417942 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -109,7 +109,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29992 | 6323 | 417942 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -174,7 +174,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1532 | 43875 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29992 | 6323 | 417942 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -239,7 +239,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29993 | 6324 | 417945 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -304,7 +304,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29993 | 6324 | 417945 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -369,7 +369,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3029 | 1533 | 43878 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29993 | 6324 | 417945 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -434,7 +434,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2034 | 476 | 26249 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3030 | 1534 | 43881 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3030 | 1534 | 43881 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | | 合计 | 48 | 11341 | 29994 | 6325 | 417948 | 1 | 0 | | | |
 
 - 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
@@ -499,7 +499,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2047 | 489 | 26275 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3030 | 1534 | 43881 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3030 | 1534 | 43881 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2879 | 462 | 39176 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False |
 | | 合计 | 52 | 13092 | 32693 | 6607 | 456764 | 1 | 0 | | | |
 
@@ -565,7 +565,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1825 | 336 | 119300 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4517 | 327 | 285124 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2044 | 489 | 120001 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1535 | 200096 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3028 | 1535 | 200096 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image#qrcodeGen → create(check) 通过 |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2841 | 462 | 164107 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False |
 | | 合计 | 52 | 13092 | 32614 | 6608 | 2081362 | 1 | 0 | | | |
 
@@ -631,7 +631,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 123183 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4760 | 383 | 294954 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 123885 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 169313 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 33805 | 7508 | 2149374 | 1 | 0 | | | |
 
@@ -699,7 +699,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 123183 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4760 | 383 | 294954 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 123885 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 169313 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 33805 | 7508 | 2149374 | 1 | 0 | | | |
 
@@ -767,7 +767,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 125175 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4907 | 437 | 300298 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 125877 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 209809 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 209809 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 171969 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 33952 | 7562 | 2184598 | 1 | 0 | | | |
 
@@ -836,7 +836,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 131403 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 4907 | 437 | 314830 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 132105 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 220189 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 220189 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 180273 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 33952 | 7562 | 2292550 | 1 | 0 | | | |
 
@@ -905,7 +905,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1939 | 399 | 155952 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 5042 | 437 | 372566 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2160 | 551 | 156654 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2957 | 524 | 213005 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 34703 | 7562 | 2718521 | 1 | 0 | | | |
 
@@ -978,7 +978,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1939 | 399 | 155952 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 5042 | 437 | 372566 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2160 | 551 | 156654 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2957 | 524 | 213005 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13114 | 34703 | 7562 | 2718565 | 1 | 0 | | | |
 
@@ -1051,7 +1051,7 @@
 | 11 | 列表去重排序显示 | 3 | 810 | 1939 | 399 | 155952 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
 | 12 | 复制正式动作并最小改动 | 7 | 897 | 5042 | 437 | 372566 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
 | 13 | 脚本动作写选区记录 | 3 | 963 | 2160 | 551 | 156654 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
-| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3113 | 1569 | 261104 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image#qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
 | 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2957 | 524 | 213005 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
 | | 合计 | 52 | 13092 | 34703 | 7562 | 2718521 | 1 | 0 | | | |
 

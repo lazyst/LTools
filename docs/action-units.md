@@ -19,7 +19,7 @@
   `input.macro`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
   合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，批 B 把 input 9 个与
-  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），注册总数 183 → 143 → 130 → 96 → 84（14 个模块单元共 197 个操作）；其余旧式单元（`Operations` 为空）继续按单元级
+  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），批 E 把 screen 12 个与 image 7 个旧单元合并为 `screen`（12 个操作）/ `image`（12 个操作），注册总数 183 → 143 → 130 → 96 → 84 → 67（16 个模块单元共 221 个操作）；其余旧式单元（`Operations` 为空）继续按单元级
   `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并旧式单元（连同例外共 58 个目标）。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
@@ -73,7 +73,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 84 个；14 个模块单元共 197 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 67 个；16 个模块单元共 221 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入（`input` 模块，默认 `cursor`）**：22 个操作——
@@ -177,14 +177,15 @@ UnitSpec
   - `system` 模块（2 个操作，默认 `registryRead` 只读安全）：`registryRead` 读注册表（HKCU / HKLM / HKCR 只读
     读一个值，统一成文本；值与键不存在都是 notFound，不写注册表）、`playSound` 播放声音（旧「播放声音」单元
     从界面迁入；系统提示音 / .wav，异步不阻塞）。
-- **屏幕**：`screen.capture` 截图、`screen.captureWindow` 截取窗口（PrintWindow，被遮挡也能截）、
-  `screen.info` 显示器（边界 / 工作区 / DPI）、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
-  `screen.findText` 找文字、`screen.findColor` 区域找色（`tolerance` + `step`；找不到颜色这一步失败，
-  不是 `found=false`）、`screen.pickPoint` 屏幕取点、`screen.pickColor` 屏幕取色（弹遮罩让人点一下，
-  取 `#RRGGBB` 与物理坐标；取消 found=false，与取点同口径）、`screen.pixel` 取像素颜色、
-  `screen.waitChange` 等待区域变化
-- **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
-  `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
+- **屏幕**：`screen` 模块（默认 `info`，全部操作 `pure`）：`capture` 截图、`captureWindow` 截取窗口
+  （PrintWindow，被遮挡也能截）、`info` 显示器（边界 / 工作区 / DPI）、`ocr` 文字识别、`table` 表格识别、
+  `findImage` 找图、`findText` 找文字、`findColor` 区域找色（`tolerance` + `step`；找不到颜色这一步失败，
+  不是 `found=false`）、`pickPoint` 屏幕取点、`pickColor` 屏幕取色（弹遮罩让人点一下，取 `#RRGGBB`
+  与物理坐标；取消 found=false，与取点同口径）、`pixel` 取像素颜色、`waitChange` 等待区域变化
+- **图片**：`image` 模块（默认 `info`）：`crop` 像素裁剪、`resize` 缩放、`rotate` 旋转、`grayscale` 灰度、
+  `flip` 翻转、`convert` 转格式、`cropRatio` 按归一化矩形裁剪（`crop` 的旧「按比例裁剪」语义改名而来）、
+  `compose` 拼图、`print` 打印图片、`qrcodeGen` 生成二维码、`qrcodeRead` 识别二维码、`info` 图片信息
+  （从原文件类单元迁入；`crop` 命名冲突按此表处理）
 - **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择（挑一项）、
   `ui.selectMany` 用户多选（候选可预勾、有全选 / 清空；勾 0 项点确定 = 确认空选：`found = true`、`count = 0`；
   取消 / 超时 `found = false`）、`ui.confirm` 用户确认、`ui.toast` 消息提示、
@@ -248,7 +249,7 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 模块单元按操作声明：`OperationSpec.RequiresHuman = true` 表示该操作**整步**停下来等人；条件型人工操作写在
 `OperationSpec.HumanWhen`（参数键 → 触发等人的值，缺省取参数 Default；变量判不了按会等）。旧式单元继续用
 `UnitSpec.RequiresHuman`：`browser` 的 `pick` 操作 / `file` 的 `select` 操作 / `ui.input` / `ui.confirm` / `ui.select` /
-`ui.selectMany` / `ui.form` / `screen.pickPoint` 仍按原声明；`input` 的 `waitKey` 已改为操作级
+`ui.selectMany` / `ui.form` / `screen#pickPoint` / `screen#pickColor` 仍按原声明；`input` 的 `waitKey` 已改为操作级
 `RequiresHuman = true`（默认一直等用户按键，判定层同样算）。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
 
@@ -256,7 +257,7 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 
 - `ui.textWindow`：`read` 会等用户点确定；`show` 只有勾了 `wait` 才等；`close` 不等；
 - `ui.xaml`：`wait`（默认）等关窗，`show` / `close` 不等；
-- `screen.capture`：`interactive`（默认，空也算）等用户框选，其它模式不等。
+- `screen#capture`：`interactive`（默认，空也算）等用户框选，其它模式不等。
 
 `mode` / `wait` / `operation` 是变量拼出来的判不了，按「会等」保守处理（模块单元只要有任一操作会等人就按会等）。
 脚本里的调用也扫（`Core/Ai/ScriptHumanSteps`）：`lt.Ui.Ask` / `lt.Ui.Form` 这类门面调用按映射到的单元判，
@@ -289,4 +290,5 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
     P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射；
     P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；
-    P2 批 C 补齐 browser 35 个旧单元（共 98 个）；P2 批 D 补齐窗口 / 控件 / 程序 / 系统 15 个旧单元（共 113 个）。
+    P2 批 C 补齐 browser 35 个旧单元（共 98 个）；P2 批 D 补齐窗口 / 控件 / 程序 / 系统 15 个旧单元（共 113 个）；
+    P2 批 E 补齐 screen 12 个与 image 7 个旧单元（共 132 个），旧归一化裁剪单元改名映射到 `image#cropRatio`（像素裁剪保留 `crop`）。

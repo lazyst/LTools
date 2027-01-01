@@ -27,7 +27,8 @@ internal static class ModelSuite
 
     private static void ArgKindsRoundTrip()
     {
-        Step step = Step.Of("screen.capture")
+        Step step = Step.Of("screen")
+            .WithText("operation", "capture")
             .WithText("mode", "rect")
             .With("count", StepArg.FromNumber(3))
             .With("flag", StepArg.FromBool(true))

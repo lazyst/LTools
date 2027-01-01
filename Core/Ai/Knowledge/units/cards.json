@@ -36,7 +36,26 @@
         ]
       }
     },
-    "screen.findText": {
+    "screen": {
+      "aliases": ["屏幕", "截图", "找图", "找字", "找色", "识字", "OCR", "取色", "取点", "显示器", "表格识别", "等变化", "screen"],
+      "summary": "屏幕模块：截图 / 截取窗口 / 找色 / 找图 / 找字 / OCR / 取色 / 取点 / 取像素 / 显示器 / 表格识别 / 等待区域变化共 12 个操作。",
+      "pitfalls": [
+        "默认 info（只读安全）；写 operation 选择操作，只填该操作可见的参数。",
+        "全部操作都是 pure，可内联取值；ocr / findImage / findText / pixel / table 可只读 probe。",
+        "capture 默认 mode=interactive 要人框选；pickColor / pickPoint 整步等人。",
+        "findColor 找不到是 notFound；waitChange 超时返回 changed=false，不是失败。"
+      ],
+      "refs": ["skills/desktop", "fields/screen-region"],
+      "example": {
+        "name": "截整屏并提示文件",
+        "variables": [ { "key": "shot", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "screen", "in": { "operation": "capture", "mode": "screen" }, "out": { "file": "shot" } },
+          { "unit": "ui.toast", "in": { "text": "${shot}" } }
+        ]
+      }
+    },
+    "screen#findText": {
       "aliases": ["找文字", "找字", "find text", "OCR 找字"],
       "summary": "在屏幕 / 前台窗口里找文字，返回坐标与是否找到。",
       "pitfalls": ["region 默认 foreground；多屏坐标是物理像素。", "untilFound=true 时超时不报错，看 done。"],
@@ -49,13 +68,13 @@
           { "key": "y", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "screen.findText", "in": { "text": "确定", "region": "foreground" },
+          { "unit": "screen", "in": { "operation": "findText", "text": "确定", "region": "foreground" },
             "out": { "found": "found", "x": "x", "y": "y" } },
           { "unit": "ui.toast", "in": { "text": "找到：${found}" } }
         ]
       }
     },
-    "screen.findImage": {
+    "screen#findImage": {
       "aliases": ["找图", "find image"],
       "summary": "按模板图在屏幕里找图，返回中心坐标与相似度。",
       "pitfalls": ["image 必须是草稿 files/ 里的图片；先用 ltools_screenshot(draftId) 产模板。", "相似度不够就调 minScore，不要用偏移硬凑。"],
@@ -68,41 +87,41 @@
           { "key": "y", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "screen.findImage", "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 },
+          { "unit": "screen", "in": { "operation": "findImage", "image": "files/button.png", "region": "screen", "minScore": 0.9 },
             "out": { "found": "found", "x": "x", "y": "y" } }
         ]
       }
     },
-    "screen.capture": {
+    "screen#capture": {
       "aliases": ["截图", "screenshot", "capture"],
       "summary": "截屏幕 / 前台窗口 / 固定区域，输出 png 路径。",
-      "pitfalls": ["interactive 需要人框选；MCP 真跑会返回 needs_human。", "截图与识字是两步：屏幕看完再把 file 交给 screen.ocr。"],
+      "pitfalls": ["interactive 需要人框选；MCP 真跑会返回 needs_human。", "截图与识字是两步：屏幕看完再把 file 交给 screen 的 ocr 操作。"],
       "refs": ["skills/desktop"],
       "example": {
         "name": "截整屏并提示文件",
         "variables": [ { "key": "shot", "type": "text", "default": "" } ],
         "steps": [
-          { "unit": "screen.capture", "in": { "mode": "screen" }, "out": { "file": "shot" } },
+          { "unit": "screen", "in": { "operation": "capture", "mode": "screen" }, "out": { "file": "shot" } },
           { "unit": "ui.toast", "in": { "text": "${shot}" } }
         ]
       }
     },
-    "screen.captureWindow": {
+    "screen#captureWindow": {
       "aliases": ["截取窗口", "截窗", "captureWindow"],
       "summary": "截取指定窗口（被遮挡也能截），存 png 并给可见边界。",
       "pitfalls": ["找不到窗口是 notFound，不会给空图。", "图片尺寸按 DWM 可见边界裁掉不可见边距，等于输出的 bounds。"],
       "refs": ["skills/desktop"]
     },
-    "screen.info": {
+    "screen#info": {
       "aliases": ["显示器", "屏幕信息", "monitor"],
       "summary": "列出每块显示器的边界、工作区与 DPI（物理像素）。",
       "pitfalls": ["不填 index = 全部；填了越界会失败。", "多屏时 x / y 可能是负数，别假设从 0 开始。"],
       "refs": ["fields/screen-region"]
     },
-    "screen.ocr": {
+    "screen#ocr": {
       "aliases": ["识字", "OCR", "识别文字"],
       "summary": "识别一张图片里的文字。",
-      "pitfalls": ["默认 source=image；直接给图片路径或变量。", "先 screen.capture 出图片，再识字。"],
+      "pitfalls": ["默认 source=image；直接给图片路径或变量。", "先 screen 的 capture 出图片，再识字。"],
       "refs": ["skills/desktop"],
       "example": {
         "name": "截前台窗口并识字",
@@ -111,19 +130,19 @@
           { "key": "words", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "screen.capture", "in": { "mode": "foreground" }, "out": { "file": "shot" } },
-          { "unit": "screen.ocr", "in": { "image": { "var": "shot" } }, "out": { "text": "words" } },
+          { "unit": "screen", "in": { "operation": "capture", "mode": "foreground" }, "out": { "file": "shot" } },
+          { "unit": "screen", "in": { "operation": "ocr", "image": { "var": "shot" } }, "out": { "text": "words" } },
           { "unit": "ui.toast", "in": { "text": "${words}", "durationMs": 6000 } }
         ]
       }
     },
-    "screen.pickColor": {
+    "screen#pickColor": {
       "aliases": ["屏幕取色", "取色器", "pickColor"],
       "summary": "弹取色遮罩让人点一下，输出 #RRGGBB 与屏幕物理坐标；取消不算失败。",
       "pitfalls": ["取消时 found=false、color 为空串，用「如果」判断，别当错误。", "需要人点；真跑会一直等，先交给用户验证。", "坐标是虚拟桌面物理像素，多屏可能是负坐标。"],
       "refs": ["skills/desktop"]
     },
-    "screen.pixel": {
+    "screen#pixel": {
       "aliases": ["取色", "拾色", "pixel color"],
       "summary": "取屏幕上一点的 RGB 颜色。",
       "pitfalls": ["坐标是虚拟桌面物理像素，多屏可能是负坐标。", "先看 health.environment.screens。"],
@@ -137,7 +156,7 @@
           { "key": "b", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "screen.pixel", "in": { "x": 100, "y": 100 },
+          { "unit": "screen", "in": { "operation": "pixel", "x": 100, "y": 100 },
             "out": { "color": "color", "r": "r", "g": "g", "b": "b" } }
         ]
       }
@@ -839,7 +858,28 @@
         ]
       }
     },
-    "image.qrcodeGen": {
+    "image": {
+      "aliases": ["图片", "二维码", "图片处理", "裁剪", "缩放", "拼图", "打印图片", "图片信息", "image"],
+      "summary": "图片模块：裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式 / 按比例裁剪 / 拼图 / 打印 / 生成与识别二维码 / 图片信息共 12 个操作。",
+      "pitfalls": [
+        "默认 info（只读安全）；写 operation 选择操作。crop 按像素 region，归一化比例用 cropRatio。",
+        "qrcodeRead 与 info 是 pure 且可只读 probe；其余操作是 action，不参与 probe。",
+        "qrcodeRead 找不到二维码是 found=false；图片文件不存在才是 notFound。",
+        "留空 target = 运行期缓存（下次运行清空）；要留住就填 files/ 路径。"
+      ],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "把图片缩到宽 800",
+        "variables": [
+          { "key": "resized", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "image", "in": { "operation": "resize", "image": "files/photo.png", "width": 800 },
+            "out": { "file": "resized" } }
+        ]
+      }
+    },
+    "image#qrcodeGen": {
       "aliases": ["生成二维码", "qrcode gen", "二维码"],
       "summary": "把文本编成二维码 png；输出文件可直接发给识字 / 图片处理 / 剪贴板。",
       "pitfalls": ["内容越长边长要越大（64–2048），默认 256 只适合短网址。", "安静区 margin 一般 ≥ 4，太小扫码器认不出。"],
@@ -850,15 +890,15 @@
           { "key": "qrFile", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "image.qrcodeGen", "in": { "text": "https://example.com", "size": 320 },
+          { "unit": "image", "in": { "operation": "qrcodeGen", "text": "https://example.com", "size": 320 },
             "out": { "file": "qrFile" } }
         ]
       }
     },
-    "image.qrcodeRead": {
+    "image#qrcodeRead": {
       "aliases": ["识别二维码", "qrcode read", "扫码"],
       "summary": "读图片里的二维码；输出内容与类型。",
-      "pitfalls": ["找不到是 found=false，不报错。", "小图 / 模糊图先 image.transform 放大再读。"],
+      "pitfalls": ["找不到是 found=false，不报错。", "小图 / 模糊图先 image 的 resize 操作放大再读。"],
       "refs": ["skills/author"],
       "example": {
         "name": "读一张二维码图片",
@@ -867,15 +907,15 @@
           { "key": "qrFound", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "image.qrcodeRead", "in": { "image": "files/qr.png" },
+          { "unit": "image", "in": { "operation": "qrcodeRead", "image": "files/qr.png" },
             "out": { "value": "qrText", "found": "qrFound" } }
         ]
       }
     },
-    "image.crop": {
-      "aliases": ["裁剪", "crop image", "按比例裁剪"],
+    "image#cropRatio": {
+      "aliases": ["按比例裁剪", "crop image", "归一化裁剪"],
       "summary": "按归一化矩形 x,y,w,h（0–1）裁图；配合 CropBox 用。",
-      "pitfalls": ["crop 是 x,y,w,h 四个数；大于 1 按像素算。", "留空 target 写运行期缓存，下次运行开始清空；要留住就填 files/ 路径。"],
+      "pitfalls": ["crop 是 x,y,w,h 四个数；大于 1 按像素算；纯像素裁剪用 crop 的 region。", "留空 target 写运行期缓存，下次运行开始清空；要留住就填 files/ 路径。"],
       "refs": ["skills/author"],
       "example": {
         "name": "裁掉图片四周一圈",
@@ -883,15 +923,21 @@
           { "key": "cropped", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "image.crop", "in": { "image": "files/photo.png", "crop": "0.1,0.1,0.8,0.8" },
+          { "unit": "image", "in": { "operation": "cropRatio", "image": "files/photo.png", "crop": "0.1,0.1,0.8,0.8" },
             "out": { "file": "cropped" } }
         ]
       }
     },
-    "image.transform": {
-      "aliases": ["图片处理", "resize image", "转格式"],
-      "summary": "裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式，一个 operation 一种动作。",
-      "pitfalls": ["resize 宽高只填一个按比例；都填 0 会报错。", "crop 用 region（像素或 x,y,w,h），不是 image.crop 的归一化矩形。"],
+    "image#crop": {
+      "aliases": ["裁剪", "像素裁剪", "crop image"],
+      "summary": "按像素区域 x,y,w,h 裁剪图片；超出图片的部分裁掉。",
+      "pitfalls": ["region 是像素坐标；归一化比例用 cropRatio。", "region 留空 = 整张图。"],
+      "refs": ["skills/author"]
+    },
+    "image#resize": {
+      "aliases": ["图片处理", "缩放", "resize image", "转格式"],
+      "summary": "按目标宽高缩放图片；只填一个时按比例。",
+      "pitfalls": ["resize 宽高只填一个按比例；都填 0 会报错。", "crop 用 region（像素），不是 cropRatio 的归一化矩形。"],
       "refs": ["skills/author"],
       "example": {
         "name": "把图片缩到宽 800",
@@ -899,12 +945,12 @@
           { "key": "resized", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "image.transform", "in": { "image": "files/photo.png", "operation": "resize", "width": 800 },
+          { "unit": "image", "in": { "operation": "resize", "image": "files/photo.png", "width": 800 },
             "out": { "file": "resized" } }
         ]
       }
     },
-    "image.compose": {
+    "image#compose": {
       "aliases": ["拼图", "compose image", "图片拼接"],
       "summary": "把多张图按纵向 / 横向 / 网格拼成一张；不缩放原图。",
       "pitfalls": ["images 是列表，不是单个路径。", "grid 的 columns 留空 / 0 = 自动；间距 gap 单位是像素。"],
@@ -915,13 +961,13 @@
           { "key": "composed", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "image.compose",
-            "in": { "images": ["files/a.png", "files/b.png"], "layout": "vertical", "gap": 8 },
+          { "unit": "image",
+            "in": { "operation": "compose", "images": ["files/a.png", "files/b.png"], "layout": "vertical", "gap": 8 },
             "out": { "file": "composed" } }
         ]
       }
     },
-    "image.print": {
+    "image#print": {
       "aliases": ["打印图片", "print image"],
       "summary": "把一张或多张图片发给打印机，一张一页，不弹对话框。",
       "pitfalls": ["images 是列表；printer 留空 = 系统默认打印机。", "打印不可撤销，确认打印机再跑。"],
@@ -932,7 +978,7 @@
           { "key": "printed", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "image.print", "in": { "images": ["files/photo.png"] },
+          { "unit": "image", "in": { "operation": "print", "images": ["files/photo.png"] },
             "out": { "ok": "printed" } }
         ]
       }
@@ -1046,7 +1092,7 @@
         ]
       }
     },
-    "screen.table": {
+    "screen#table": {
       "aliases": ["表格识别", "table ocr", "屏幕表格"],
       "summary": "把屏幕 / 图片里的表格读成行列，可输出 TSV / CSV。",
       "pitfalls": ["没有表格线也能按文字位置聚类，但窄列容易并在一起。", "识别不到是 found=false；别把它当 CSV 读写单元。"],
@@ -1058,7 +1104,7 @@
           { "key": "tableFound", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "screen.table", "in": { "source": "foreground" },
+          { "unit": "screen", "in": { "operation": "table", "source": "foreground" },
             "out": { "text": "tableText", "found": "tableFound" } }
         ]
       }
@@ -1103,7 +1149,7 @@
       "pitfalls": ["只做字面包含；要正则用 text#regex。", "二进制与非法 UTF-8 记 skipped；递归默认开，maxResults=0 不限。", "目录不存在是 notFound；搜不到是空列表，不是失败。"],
       "refs": ["skills/runtimes"]
     },
-    "screen.findColor": {
+    "screen#findColor": {
       "aliases": ["找色", "区域找色", "find color"],
       "summary": "在屏幕区域里按容差找一种颜色。",
       "pitfalls": ["找不到颜色是这一步失败（notFound），不是 found=false。", "坐标是物理像素；区域只填一部分会报前置条件，越界部分裁掉。"],

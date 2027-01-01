@@ -101,12 +101,6 @@ internal static class HumanSteps
         "ui.textWindow" => TextWindow(step),
         // ui.xaml：只有 wait（默认）等关窗；show / close 立即返回（UserXamlUnit.Execute）。
         "ui.xaml" => Mode(step) is not ("show" or "close"),
-        // screen.capture：interactive（默认，空串也算）等用户框选；其余模式直接取图（CaptureScreenUnit）。
-        "screen.capture" => Mode(step) switch
-        {
-            "foreground" or "screen" or "rect" => false,
-            _ => true,
-        },
         _ => false,
     };
 

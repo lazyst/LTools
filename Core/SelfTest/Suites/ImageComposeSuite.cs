@@ -6,7 +6,7 @@ using OpenCvSharp;
 
 namespace LTools.Core.SelfTest;
 
-/// <summary>图片拼合（<c>image.compose</c>）：不真打印，只验尺寸与输出文件。</summary>
+/// <summary>图片拼合（<c>image</c> 的 compose 操作）：不真打印，只验尺寸与输出文件。</summary>
 internal static class ImageComposeSuite
 {
     public static void Register(List<SelfTestCase> cases)
@@ -27,7 +27,8 @@ internal static class ImageComposeSuite
 
             string output = Path.Combine(dir, "out.png");
             var program = new ActionProgram { Id = "crop-test", Name = "裁剪测试" };
-            program.Steps.Add(Step.Of("image.crop")
+            program.Steps.Add(Step.Of("image")
+                .WithText("operation", "cropRatio")
                 .WithText("image", source)
                 .WithText("crop", "0.5,0,0.5,1")
                 .WithText("target", output)
@@ -62,7 +63,8 @@ internal static class ImageComposeSuite
 
             string output = Path.Combine(dir, "out.png");
             var program = new ActionProgram { Id = "compose-test", Name = "拼图测试" };
-            program.Steps.Add(Step.Of("image.compose")
+            program.Steps.Add(Step.Of("image")
+                .WithText("operation", "compose")
                 .With("images", StepArg.FromValue(Value.FromList(new[]
                 {
                     Value.FromText(a), Value.FromText(b),

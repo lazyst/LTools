@@ -144,10 +144,10 @@ internal static class UnitBehaviorSuite
         Check.False(sound.Ok, "system#playSound 文件不存在应失败");
         Check.Equal(ActionErrorKind.notFound, sound.ErrorKind, "system#playSound 文件不存在是 notFound");
 
-        ActionRunResult capture = Run("screen.captureWindow",
+        ActionRunResult capture = Run("screen", ("operation", StepArg.FromText("captureWindow")),
             ("title", StepArg.FromText("绝对不存在的窗口-自测")));
-        Check.False(capture.Ok, "screen.captureWindow 找不到窗口应失败");
-        Check.Equal(ActionErrorKind.notFound, capture.ErrorKind, "screen.captureWindow 找不到窗口是 notFound");
+        Check.False(capture.Ok, "screen#captureWindow 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, capture.ErrorKind, "screen#captureWindow 找不到窗口是 notFound");
 
         ActionRunResult style = RunOp("window", "style",
             ("title", StepArg.FromText("绝对不存在的窗口-自测")), ("topmost", StepArg.FromText("on")));
@@ -177,15 +177,16 @@ internal static class UnitBehaviorSuite
         Check.False(message.Ok, "window#messageSend 找不到窗口应失败");
         Check.Equal(ActionErrorKind.notFound, message.ErrorKind, "window#messageSend 失败性质是 notFound");
 
-        ActionRunResult pixel = Run("screen.pixel", ("x", StepArg.FromNumber(0)), ("y", StepArg.FromNumber(0)));
+        ActionRunResult pixel = Run("screen", ("operation", StepArg.FromText("pixel")),
+            ("x", StepArg.FromNumber(0)), ("y", StepArg.FromNumber(0)));
         Check.True(pixel.Ok || pixel.ErrorKind == ActionErrorKind.precondition,
-            "screen.pixel 要么取到颜色、要么明确前置条件：" + pixel.Error);
+            "screen#pixel 要么取到颜色、要么明确前置条件：" + pixel.Error);
 
-        ActionRunResult change = Run("screen.waitChange",
+        ActionRunResult change = Run("screen", ("operation", StepArg.FromText("waitChange")),
             ("region", StepArg.FromText("rect")), ("rect", StepArg.FromText("0,0,2,2")),
             ("timeoutMs", StepArg.FromNumber(1)), ("intervalMs", StepArg.FromNumber(1)));
         Check.True(change.Ok || change.ErrorKind == ActionErrorKind.precondition,
-            "screen.waitChange 超时不该失败：" + change.Error);
+            "screen#waitChange 超时不该失败：" + change.Error);
 
         string backup = Path.Combine(root, "unit-backup.ltbak");
         if (File.Exists(backup)) File.Delete(backup);
@@ -225,21 +226,21 @@ internal static class UnitBehaviorSuite
         Check.Equal(ActionErrorKind.precondition, selectManyEmpty.ErrorKind,
             "ui.selectMany 候选为空是 precondition");
 
-        ActionRunResult print = Run("image.print",
+        ActionRunResult print = Run("image", ("operation", StepArg.FromText("print")),
             ("images", StepArg.FromValue(Value.FromList([Value.FromText(textFile)]))),
             ("printer", StepArg.FromText("绝对不存在的打印机-自测")));
-        Check.False(print.Ok, "image.print 找不到打印机应失败");
-        Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image.print 打印机不存在是 precondition");
+        Check.False(print.Ok, "image#print 找不到打印机应失败");
+        Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image#print 打印机不存在是 precondition");
 
         Check.Note("B3 已真实执行：input#cursor / input#waitKey / data#json / data#number / data#now / " +
                    "state#get / clipboard#clear / file#info / file#explorerPath / " +
                    "path#folder / file#hash / path#tempPath / file#write / path#parse / " +
-                   "text#initials / data#dict / system#playSound（缺文件）/ screen.captureWindow / " +
+                   "text#initials / data#dict / system#playSound（缺文件）/ screen#captureWindow / " +
                    "window#style / window#list / window#find / " +
-                   "window#foreground / window#messageSend / screen.pixel / screen.waitChange / " +
-                   "ltools.backupNow / ui.select / ui.selectMany / image.print（无效打印机 → precondition）；" +
-                   "clipboard#historyList / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
-                   "screen.info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
+                   "window#foreground / window#messageSend / screen#pixel / screen#waitChange / " +
+                   "ltools.backupNow / ui.select / ui.selectMany / image#print（无效打印机 → precondition）；" +
+                   "clipboard#historyList / screen#pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
+                   "screen#info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
     }
 
     private static void HostUnits()

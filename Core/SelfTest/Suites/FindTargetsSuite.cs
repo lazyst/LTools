@@ -157,14 +157,14 @@ internal static class FindTargetsSuite
 
     private static void AllGatesOptions()
     {
-        var spec = new FindImageUnit().Spec;
+        UnitSpec spec = StepRegistry.Default.Get("screen").Spec;
         InputSpec all = spec.Inputs.First(i => i.Key == "all");
         InputSpec limit = spec.Inputs.First(i => i.Key == "limit");
         InputSpec order = spec.Inputs.First(i => i.Key == "order");
 
         Check.Equal("false", all.Default?.AsText(), "默认只找第一个（老动作行为不变）");
 
-        var step = new Step { Unit = spec.Key };
+        var step = Step.Of(spec.Key).WithText("operation", "findImage");
         Check.False(StepSummary.IsVisible(limit, step, spec), "没勾「找全部」时不显示「最多几个」");
         Check.False(StepSummary.IsVisible(order, step, spec), "没勾「找全部」时不显示「命中顺序」");
         Check.True(StepSummary.IsVisible(all, step, spec), "「找全部」自己始终可见");
@@ -174,35 +174,28 @@ internal static class FindTargetsSuite
         Check.True(StepSummary.IsVisible(order, step, spec), "勾上「找全部」就显示「命中顺序」");
 
         // 找字那边是同一套门（findText 没有顺序，只有数量）
-        var textSpec = new FindTextUnit().Spec;
-        var textStep = new Step { Unit = textSpec.Key };
-        Check.False(StepSummary.IsVisible(textSpec.Inputs.First(i => i.Key == "limit"), textStep, textSpec),
+        var textStep = Step.Of(spec.Key).WithText("operation", "findText");
+        Check.False(StepSummary.IsVisible(limit, textStep, spec),
             "找字默认也不显示「最多几个」");
         textStep.In["all"] = StepArg.FromBool(true);
-        Check.True(StepSummary.IsVisible(textSpec.Inputs.First(i => i.Key == "limit"), textStep, textSpec),
+        Check.True(StepSummary.IsVisible(limit, textStep, spec),
             "找字勾上「找全部」就显示");
     }
 
     private static void Declarations()
     {
-        var image = new FindImageUnit().Spec;
+        UnitSpec image = StepRegistry.Default.Get("screen").Spec;
         Check.Equal(ValueKind.list, image.Outputs.First(o => o.Key == "list").Type, "找图有命中列表");
-        Check.Equal("matchList", image.Outputs.First(o => o.Key == "list").DefaultVariable,
-            "默认变量名 matchList");
+        Check.Equal("screenList", image.Outputs.First(o => o.Key == "list").DefaultVariable,
+            "默认变量名 screenList");
         Check.Equal(ValueKind.number, image.Outputs.First(o => o.Key == "count").Type, "找图有命中个数");
         Check.Equal(ValueKind.number, image.Inputs.First(i => i.Key == "timeoutMs").Type,
             "等待毫秒仍是数字");
 
-        var text = new FindTextUnit().Spec;
-        Check.Equal(ValueKind.list, text.Outputs.First(o => o.Key == "list").Type, "找字有命中列表");
-        Check.Equal("textList", text.Outputs.First(o => o.Key == "list").DefaultVariable,
-            "默认变量名 textList");
-        Check.Equal(ValueKind.number, text.Outputs.First(o => o.Key == "count").Type, "找字有命中个数");
-
         // 命中类动作单元都有「直到找到」开关：勾上就一直找，等待时间那一行收起
         foreach ((string key, string? operation) in new[]
                  {
-                     ("screen.findImage", (string?)null), ("screen.findText", (string?)null),
+                     ("screen", (string?)"findImage"), ("screen", (string?)"findText"),
                      ("input", "clickImage"), ("input", "clickText"),
                  })
         {

@@ -9,7 +9,7 @@ namespace LTools.Core.Ai;
 /// <remarks>
 /// <para>
 /// 白名单是**人工维护**的。`UnitKind.pure` 只表示「可以内联在参数 / 条件里」，并不等于无副作用：
-/// <c>app</c> 的 kill 操作、<c>screen.capture</c> 写 png、<c>text</c> 的 unbase64 写文件、
+/// <c>app</c> 的 kill 操作、<c>screen</c> 的 capture 操作 写 png、<c>text</c> 的 unbase64 写文件、
 /// <c>file</c> 的 selection 会发 Ctrl+C。所以不能按 Kind 批量放行。
 /// </para>
 /// <para>
@@ -38,11 +38,7 @@ internal static class AiProbe
     /// 不发网络、不等人。声明了 Operations 的模块单元改用操作级 <see cref="OperationSpec.Probeable"/>，
     /// 不再从这里放行。
     /// </summary>
-    internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "image.info", "image.qrcodeRead",
-        "screen.ocr", "screen.findImage", "screen.findText", "screen.pixel", "screen.table",
-    };
+    internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>单元级查询：模块单元 = 是否有任一操作可 probe；旧式单元 = 在兼容白名单里。</summary>
     public static bool IsProbeable(string? key)

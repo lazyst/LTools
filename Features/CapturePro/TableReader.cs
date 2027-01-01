@@ -55,7 +55,7 @@ internal sealed class TableReadResult
 /// <para>
 /// 两条路的分工：<see cref="TableLines"/> 负责「行列边界从哪来」，
 /// <see cref="OcrTable"/> 负责「没线时按文字位置聚」，本类只做编排与「词框塞进哪个格子」。
-/// 动作单元（<c>screen.table</c>）只调 <see cref="Read"/>，别再自己拼这套。
+/// 动作单元（<c>screen#table</c>）只调 <see cref="Read"/>，别再自己拼这套。
 /// </para>
 /// <para>
 /// 有线时**只 OCR 表格那一块**（外扩 4 像素防切边）：整屏识别时周围的正文既慢又会把列带歪。

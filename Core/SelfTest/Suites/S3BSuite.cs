@@ -61,26 +61,27 @@ internal static class S3BSuite
 
     private static void QrDeclarations()
     {
-        UnitSpec gen = StepRegistry.Default.Get("image.qrcodeGen").Spec;
-        gen.Validate();
-        Check.Equal("图片", gen.Category, "生成归「图片」");
+        UnitSpec image = StepRegistry.Default.Get("image").Spec;
+        image.Validate();
+        Check.Equal("图片", image.Category, "图片模块归「图片」");
+        OperationSpec genOp = image.Operation("qrcodeGen")!;
+        Check.Equal(UnitKind.action, genOp.Kind, "生成二维码是普通操作");
         foreach (string key in new[] { "text", "size", "margin", "level", "target" })
-            Check.True(gen.Inputs.Any(i => i.Key == key), $"生成声明参数 {key}");
+            Check.True(genOp.Inputs.Contains(key), $"生成操作声明参数 {key}");
         foreach (string key in new[] { "file", "width", "height", "text" })
-            Check.True(gen.Outputs.Any(o => o.Key == key), $"生成声明输出 {key}");
-        Check.False(gen.Inputs.Single(i => i.Key == "target").Required, "目标路径可留空");
-        foreach (string option in gen.Inputs.Single(i => i.Key == "level").Options!)
+            Check.True(genOp.Outputs.Contains(key), $"生成操作声明输出 {key}");
+        Check.False(image.Inputs.Single(i => i.Key == "target").Required, "目标路径可留空");
+        foreach (string option in image.Inputs.Single(i => i.Key == "level").Options!)
             Check.False(string.Equals(
-                OptionLabels.For(gen.Inputs.Single(i => i.Key == "level"), option), option,
+                OptionLabels.For(image.Inputs.Single(i => i.Key == "level"), option), option,
                 StringComparison.Ordinal), $"纠错等级「{option}」有中文名");
 
-        UnitSpec read = StepRegistry.Default.Get("image.qrcodeRead").Spec;
-        read.Validate();
-        Check.Equal(UnitKind.pure, read.Kind, "识别是取值动作单元，可内联");
-        Check.Equal(InputEditor.image, read.Inputs.Single(i => i.Key == "image").Editor,
+        OperationSpec readOp = image.Operation("qrcodeRead")!;
+        Check.Equal(UnitKind.pure, readOp.Kind, "识别二维码是取值操作，可内联");
+        Check.Equal(InputEditor.image, image.Inputs.Single(i => i.Key == "image").Editor,
             "识别的输入键叫 image（引用回收按 ProgramWalker.LiteralText(step,\"image\") 扫描，零改动）");
         foreach (string key in new[] { "value", "list", "count", "type", "found" })
-            Check.True(read.Outputs.Any(o => o.Key == key), $"识别声明输出 {key}");
+            Check.True(readOp.Outputs.Contains(key), $"识别操作声明输出 {key}");
     }
 
     private static void HtmlVectors()

@@ -16,7 +16,7 @@ internal static class OperationsSuite
     private static readonly string[] DeclaredModuleUnits =
     {
         "text", "data", "state", "crypto", "web", "input", "clipboard", "file", "path", "ltools.note", "browser",
-        "window", "app", "system",
+        "window", "app", "system", "screen", "image",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -75,9 +75,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(197, totalOperations,
-            "当前 14 个模块单元共声明 197 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8 + browser 35 + window 15 + app 7 + system 2）");
-        Check.Equal(84, StepRegistry.Default.Units.Count, "P2 批 D 后注册单元为 84 个");
+        Check.Equal(221, totalOperations,
+            "当前 16 个模块单元共声明 221 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8 + browser 35 + window 15 + app 7 + system 2 + screen 12 + image 12）");
+        Check.Equal(67, StepRegistry.Default.Units.Count, "P2 批 E 后注册单元为 67 个");
     }
 
     private static void ValidationRules()
@@ -306,7 +306,8 @@ internal static class OperationsSuite
 
         // 现有旧单元的行为不变：按 key 的条件型判定仍保留给例外 / 非模块单元。
         Check.True(HumanSteps.IsHuman(Step.Of("ui.textWindow").WithText("mode", "read")), "ui.textWindow(read) 仍等人");
-        Check.False(HumanSteps.IsHuman(Step.Of("screen.capture").WithText("mode", "screen")), "screen.capture(screen) 不等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture").WithText("mode", "screen")),
+            "screen#capture(screen) 不等人");
         Check.True(HumanSteps.IsHuman(Step.Of("input").WithText("operation", "waitKey")),
             "input#waitKey 按整步等人");
     }
@@ -390,7 +391,7 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(197, declared, "当前已声明 operation 共 197 个");
+        Check.Equal(221, declared, "当前已声明 operation 共 221 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");

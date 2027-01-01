@@ -32,7 +32,7 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
-        _asm = typeof(LTools.Features.Units.Screen.TableUnit).Assembly;
+        _asm = typeof(LTools.Core.Actions.ActionEngine).Assembly;
 
         string dir = Path.Combine(Path.GetTempPath(),
             "ltools-record-ffmpeg-" + Guid.NewGuid().ToString("N").Substring(0, 8));

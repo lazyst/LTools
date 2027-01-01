@@ -377,7 +377,7 @@ internal static class LtApiSuite
         {
             ("file", "operation = \"info\", path = \".\""),
             ("file", "operation = \"search\", path = \".\", pattern = \"x\", maxResults = 5"),
-            ("screen.findColor", "color = \"#FFFFFF\", tolerance = 4"),
+            ("screen", "operation = \"findColor\", color = \"#FFFFFF\", tolerance = 4"),
             ("data", "operation = \"colorConvert\", color = \"#FFFFFF\""),
         };
         foreach ((string key, string input) in newUnits)
@@ -386,11 +386,11 @@ internal static class LtApiSuite
                 .Count(), $"{key} 的 RunStep 参数应通过 check");
 
         List<ActionIssue> badParam = AiToolHandlers.RunUnitIssues(
-                "lt.Actions.RunStep(\"screen.findColor\", new { color = \"#FFFFFF\", tolerence = 1 });",
+                "lt.Actions.RunStep(\"screen\", new { operation = \"findColor\", color = \"#FFFFFF\", tolerence = 1 });",
                 "/steps/0", "测试", "script.action")
             .ToList();
         Check.True(badParam.Any(issue => issue.Message.Contains("tolerence", StringComparison.Ordinal)),
-            "screen.findColor 的拼错参数应报 error：" + string.Join("；", badParam.Select(issue => issue.Message)));
+            "screen#findColor 的拼错参数应报 error：" + string.Join("；", badParam.Select(issue => issue.Message)));
 
         Check.Equal(0, LtUsage.Check(
                 "return lt.Text.Replace(text: \"a\", find: \"b\", replace: \"c\");").Count,

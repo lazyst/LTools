@@ -3,7 +3,7 @@
 
 # 字段：屏幕区域（region）
 
-屏幕类单元（`screen.capture` / `findImage` / `findText` / `ocr` / `table` / `waitChange` / `pixel`）
+`screen` 模块（`capture` / `findImage` / `findText` / `ocr` / `table` / `waitChange` / `pixel`）
 的 `region` 是**同一套**区域语义。
 
 | 写法 | 含义 |
@@ -18,4 +18,4 @@
 - `findImage` / `findText` 返回的 `x` / `y` 是区域左上角 + 匹配位置后的**屏幕绝对坐标**。
 - 区域和图片没有交集 / 宽高为 0 → `precondition`；找不到目标 → `notFound`（命中类）；
   `waitChange` 等到上限是 `changed = false`（等待类，不是失败）。
-- 取色（`screen.pixel`）只用 `x` / `y`，不读 `region`。
+- 取色（`screen#pixel`）只用 `x` / `y`，不读 `region`。

@@ -81,6 +81,8 @@ internal static class ScriptHumanSteps
             return new Step { Unit = spec.Unit };
 
         Step step = Defaults(unit);
+        if (!string.IsNullOrWhiteSpace(spec.Operation) && unit.Spec.DeclaresOperations)
+            step.In["operation"] = StepArg.FromText(spec.Operation);
         foreach (InputSpec input in unit.Spec.Inputs)
         {
             LtParamSpec? parameter = spec.Parameters.FirstOrDefault(item =>

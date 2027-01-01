@@ -55,13 +55,13 @@ internal static class StepRowSuite
             "变量引用用变量语气并保留 ${…}");
 
         // 枚举：显示中文选项名，用 Option 语气。
-        var capture = Step.Of("screen.capture").WithText("mode", "screen");
+        var capture = Step.Of("screen").WithText("operation", "capture").WithText("mode", "screen");
         Check.True(StepSummary.Segments(capture)
                 .Any(p => p.Tone == StepTone.Option && p.Text == "整个屏幕"),
             "枚举值翻成中文选项名");
 
         // 屏幕区域：一组数字，不加引号。
-        var region = Step.Of("screen.capture")
+        var region = Step.Of("screen").WithText("operation", "capture")
             .WithText("mode", "rect").WithText("rect", "0,0,100,100");
         Check.True(StepSummary.Segments(region)
                 .Any(p => p.Tone == StepTone.Number && p.Text == "0,0,100,100"),

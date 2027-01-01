@@ -150,7 +150,7 @@ internal static class KnowledgeSuite
                     $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
             }
         }
-        Check.True(declaredOperations >= 173, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.True(declaredOperations >= 221, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
         Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
             "操作卡数量应等于全部模块声明操作数");
 
@@ -521,8 +521,8 @@ internal static class KnowledgeSuite
         Check.Contains(cold, "\"routes\":[]", "未命中时不给路线");
         Check.True(AiToolHandlers.Units("二维码", null, null, null, null, 10)["units"] is { } list &&
                    ((IEnumerable<Dictionary<string, object?>>)list).Any(item =>
-                       (string?)item["key"] == "image.qrcodeGen"),
-            "guide 未命中后应能靠 units 找到 image.qrcodeGen");
+                       (string?)item["key"] == "image"),
+            "guide 未命中后应能靠 units 找到 image 模块");
 
         CheckAuthorKnownUnits();
     }
@@ -872,7 +872,7 @@ internal static class KnowledgeSuite
             const string bad = """
                 [action] name="坏单元"
                 [steps]
-                screen.inf
+                ui.progres
                 """;
             string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, bad, checkedRevision));
@@ -1049,7 +1049,7 @@ internal static class KnowledgeSuite
             // 6. 坏 edit → blocking>0，next 回到 edit。
             stage = "badEdit";
             Dictionary<string, object?> broken = AiToolHandlers.StagingEdit(id,
-                Edits((toastNew, "screen.inf")), (string)savedByEdit["savedRevision"]!);
+                Edits((toastNew, "ui.progres")), (string)savedByEdit["savedRevision"]!);
             Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 edit blocking>0");
             AssertNext(broken, "ltools_staging_edit");
             AssertRule(broken, "minimal");
@@ -1060,7 +1060,7 @@ internal static class KnowledgeSuite
                 text: """
                     [action] name="fix unit"
                     [steps]
-                    screen.inf
+                    ui.progres
                     """, check: true);
             string unitId = (string)unitCreated["draftId"]!;
             created.Add(unitId);
@@ -1074,8 +1074,8 @@ internal static class KnowledgeSuite
             if (unitIssue?["fix"] is Dictionary<string, object?> unitFix)
             {
                 var edit = (Dictionary<string, object?>)((List<object?>)unitFix["edits"]!)[0]!;
-                Check.Equal("screen.inf", (string?)edit["oldText"], "fix 的 oldText 是那一行");
-                Check.Contains((string)edit["newText"]!, "screen.info", "fix 换成同前缀的真实单元");
+                Check.Equal("ui.progres", (string?)edit["oldText"], "fix 的 oldText 是那一行");
+                Check.Contains((string)edit["newText"]!, "ui.progress", "fix 换成同前缀的真实单元");
                 Dictionary<string, object?> fixedEdit = AiToolHandlers.StagingEdit(unitId,
                     JsonSerializer.SerializeToElement(unitFix["edits"]), (string)unitCreated["revision"]!);
                 Check.True(fixedEdit["blocking"] is 0, "fix.edits 原样回喂后应无 error");
@@ -2021,7 +2021,8 @@ internal static class KnowledgeSuite
             "file 的 select 操作整步等人");
         Check.False(HumanSteps.IsHuman(S("file", ("operation", StepArg.FromText("read")))),
             "file 的 read 操作不等人");
-        Check.True(HumanSteps.IsHuman(S("screen.pickPoint")), "取点整步等人");
+        Check.True(HumanSteps.IsHuman(S("screen", ("operation", StepArg.FromText("pickPoint")))),
+            "取点整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.confirm")), "确认框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.input")), "输入框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.select")), "选择整步等人");
@@ -2051,10 +2052,13 @@ internal static class KnowledgeSuite
         Check.False(HumanSteps.IsHuman(S("ui.textWindow")), "不写 mode 默认「显示」，不阻塞");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromVar("模式")))),
             "模式是变量时按会等保守处理");
-        Check.True(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("interactive")))),
+        Check.True(HumanSteps.IsHuman(S("screen", ("operation", StepArg.FromText("capture")),
+                ("mode", StepArg.FromText("interactive")))),
             "交互截图会等用户框选");
-        Check.True(HumanSteps.IsHuman(S("screen.capture")), "不写 mode 默认「交互框选」");
-        Check.False(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("screen")))),
+        Check.True(HumanSteps.IsHuman(S("screen", ("operation", StepArg.FromText("capture")))),
+            "不写 mode 默认「交互框选」");
+        Check.False(HumanSteps.IsHuman(S("screen", ("operation", StepArg.FromText("capture")),
+                ("mode", StepArg.FromText("screen")))),
             "整屏截图不等");
         Check.True(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("wait")))),
             "用户界面等待关窗");
@@ -2231,7 +2235,7 @@ internal static class KnowledgeSuite
     private static void TypeTags()
     {
         List<Dictionary<string, object?>> rows = Rows(Units(null, null, null));
-        Check.True(rows.Count >= 70, $"索引应列出全部动作单元（实际 {rows.Count}）");
+        Check.True(rows.Count >= 67, $"索引应列出全部动作单元（实际 {rows.Count}）");
 
         foreach (Dictionary<string, object?> row in rows)
         {

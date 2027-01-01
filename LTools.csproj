@@ -39,7 +39,7 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.9.0" />
     <!-- 动作自定义图标的 SVG 栅格化：MIT；用 3.0.4 与 RapidOcrNet 的 SkiaSharp 3.119.1 兼容（避免再升级 Skia 原生包） -->
     <PackageReference Include="Svg.Skia" Version="3.0.4" />
-    <!-- 二维码生成 / 识别（image.qrcodeGen / image.qrcodeRead）：net5.0+ 主包只含核心类，
+    <!-- 二维码生成 / 识别（image#qrcodeGen / image#qrcodeRead）：net5.0+ 主包只含核心类，
          PNG 由本项目自己画 / 存（ImageLibrary），不引 ZXing.Net.Bindings.* 的 System.Drawing 绑定包。 -->
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <!-- HTML DOM + XPath（web 的 html 操作）：容错 HTML 解析，MIT；与 request 串成「请求 → 提取」两步。 -->

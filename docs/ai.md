@@ -198,7 +198,7 @@
   可交互元素 / 标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数）；带 `locator` 看元素详情；
   再带 `fields` 批量取文本 / 属性。不点击、不滚动、不等待。
 - `ltools_probe` 直接执行一个只读动作单元（`units(key)` 里 `probeable=true`）：给 agent 在写步骤前验证
-  `file` 的 `read` 操作 / `data` 的纯操作 / `text#regex` / `window` 的 `find` 操作 / `screen.ocr` / `screen.findImage` 的真实行为。
+  `file` 的 `read` 操作 / `data` 的纯操作 / `text#regex` / `window` 的 `find` 操作 / `screen#ocr` / `screen#findImage` 的真实行为。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
 - `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / 文件数 / manifest）、浏览器会话；
   不重复工具目录（工具名单只在 `tools/list`），也不报预算数字。
@@ -443,7 +443,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - 含 `run.start` / `run.wait` / `run.stop` 的草稿**不能由 agent 试运行**（`run_in_trial_disabled`）：
   试运行整段独占输入，子运行会等父运行持有的输入闸而互锁。草稿可以保存，由用户手动运行。
 - **读环境先探**：窗口 / 进程看 `ltools_windows_list` / `ltools_process_list`，控件看 `ltools_uia_tree`（可按 `exe` / `handle`），
-  屏幕上的字 / 图 / 像素用 `ltools_probe`（`screen.ocr` / `screen.findImage` / `screen.findText` / `screen.pixel`），
+  屏幕上的字 / 图 / 像素用 `ltools_probe`（`screen#ocr` / `screen#findImage` / `screen#findText` / `screen#pixel`），
   接口用 `ltools_http`。验证过的参数再写进草稿，别把探索步骤留在成品里。
 - **探索不建临时动作**：看页面 / 找定位器 / 批量取字段用 `ltools_browser_open` + `ltools_browser_inspect`
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。

@@ -1678,7 +1678,7 @@ internal static partial class Program
         var branch = Step.Of("flow.if");
         branch.When.Rows.Add(ConditionRow.Of(
             StepArg.FromText("前台窗口"), "contains", StepArg.FromText("Excel")));
-        var shot = Step.Of("screen.capture").WithText("mode", "screen").Output("file", "shot");
+        var shot = Step.Of("screen").WithText("operation", "capture").WithText("mode", "screen").Output("file", "shot");
         shot.Note = "这一张要给客户看";
         branch.Then.Add(shot);
         branch.Else.Add(Step.Of("ui.toast").WithText("text", "Excel 没开"));
@@ -1741,7 +1741,7 @@ internal static partial class Program
         Check(outerIf.RowTintBrush != Brushes.Transparent, "条件块头有淡色底");
         Check(RailColor(outerIf.FlowBrush) == Color.FromRgb(0xB4, 0x53, 0x09), "条件关键字是琥珀色");
 
-        StepRow? shotRow = rows.FirstOrDefault(r => r.Step?.Unit == "screen.capture");
+        StepRow? shotRow = rows.FirstOrDefault(r => r.Step?.Unit == "screen");
         Check(shotRow != null, "截图步骤在列表里");
         Check(shotRow?.Rails.Count == 1 && shotRow.IndentWidth == 20,
             $"子步骤缩进一层 20px（实际 {shotRow?.IndentWidth}）");

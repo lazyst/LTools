@@ -90,8 +90,9 @@ internal static class CategoryNavSuite
         Check.Equal("窗口与程序", registry.Get("app").Spec.Category, "程序模块（含输出日志）归「窗口与程序」");
         Check.Equal("窗口与程序", registry.Get("window").Spec.Category, "窗口模块归「窗口与程序」");
         Check.Equal("窗口与程序", registry.Get("system").Spec.Category, "系统模块归「窗口与程序」");
-        Check.Equal("图片", registry.Get("image.transform").Spec.Category, "图片处理归「图片」");
-        Check.Equal("屏幕", registry.Get("screen.findImage").Spec.Category, "找图留在「屏幕」");
+        Check.Equal("图片", registry.Get("image").Spec.Category, "图片模块归「图片」");
+        Check.True(registry.Get("image").Spec.Operation("info") != null, "旧图片信息归入图片模块");
+        Check.Equal("屏幕", registry.Get("screen").Spec.Category, "屏幕模块留在「屏幕」");
     }
 
     private static void LabelsAndFallback()

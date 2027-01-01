@@ -148,7 +148,7 @@ internal static class Program
         object lookup = locator.GetMethod("LocateAll", Any)!.Invoke(null, new object?[]
         {
             "确定", ImageRegion.rect, new[] { window.X, window.Y, window.Width, window.Height },
-            "v6tiny", 0, 300, false, 1, null,
+            "v6tiny", 0, 300, false, 1, null, false,
         })!;
 
         var hits = Enumerate(lookup, "Hits");

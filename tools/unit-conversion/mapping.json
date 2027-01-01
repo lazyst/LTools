@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "84-unit-p2-d",
+  "targetVersion": "67-unit-p2-e",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -1023,6 +1023,160 @@
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
       "notes": "播放声音从界面并入 system 模块的 playSound 操作"
+    },
+    "screen.capture": {
+      "to": { "unit": "screen", "operation": "capture" },
+      "inputs": ["mode", "rect"],
+      "outputs": ["x", "y", "w", "h", "file", "found", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧屏幕截图并入 screen 模块的 capture 操作；mode 保留为非驱动参数（默认 interactive）"
+    },
+    "screen.captureWindow": {
+      "to": { "unit": "screen", "operation": "captureWindow" },
+      "inputs": ["title", "exe", "class", "target", "delayMs"],
+      "outputs": ["path", "saved", "bounds"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "截取窗口并入 screen 模块的 captureWindow 操作"
+    },
+    "screen.findColor": {
+      "to": { "unit": "screen", "operation": "findColor" },
+      "inputs": ["color", "tolerance", "x", "y", "width", "height", "step"],
+      "outputs": ["found", "x", "y", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "区域找色并入 screen 模块的 findColor 操作"
+    },
+    "screen.findImage": {
+      "to": { "unit": "screen", "operation": "findImage" },
+      "inputs": ["image", "region", "rect", "all", "limit", "order", "minScore", "gone", "untilFound", "timeoutMs", "intervalMs"],
+      "outputs": ["x", "y", "score", "found", "done", "count", "list", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "找图并入 screen 模块的 findImage 操作"
+    },
+    "screen.findText": {
+      "to": { "unit": "screen", "operation": "findText" },
+      "inputs": ["text", "region", "rect", "all", "limit", "match", "engine", "gone", "untilFound", "timeoutMs", "intervalMs"],
+      "outputs": ["text", "x", "y", "found", "done", "count", "list", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "找文字并入 screen 模块的 findText 操作"
+    },
+    "screen.ocr": {
+      "to": { "unit": "screen", "operation": "ocr" },
+      "inputs": ["source", "image", "rect", "engine"],
+      "outputs": ["text", "found", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "文字识别并入 screen 模块的 ocr 操作"
+    },
+    "screen.pickColor": {
+      "to": { "unit": "screen", "operation": "pickColor" },
+      "inputs": [],
+      "outputs": ["color", "x", "y", "found", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "屏幕取色并入 screen 模块的 pickColor 操作（整步等人）"
+    },
+    "screen.pickPoint": {
+      "to": { "unit": "screen", "operation": "pickPoint" },
+      "inputs": ["hint"],
+      "outputs": ["x", "y", "found", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "屏幕取点并入 screen 模块的 pickPoint 操作（整步等人）"
+    },
+    "screen.pixel": {
+      "to": { "unit": "screen", "operation": "pixel" },
+      "inputs": ["x", "y"],
+      "outputs": ["color", "r", "g", "b", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "取像素颜色并入 screen 模块的 pixel 操作"
+    },
+    "screen.info": {
+      "to": { "unit": "screen", "operation": "info" },
+      "inputs": ["index"],
+      "outputs": ["list", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "显示器信息并入 screen 模块的 info 操作（模块默认操作）"
+    },
+    "screen.table": {
+      "to": { "unit": "screen", "operation": "table" },
+      "inputs": ["source", "image", "rect", "engine", "detect", "format"],
+      "outputs": ["rows", "columns", "rowCount", "merges", "text", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "表格识别并入 screen 模块的 table 操作"
+    },
+    "screen.waitChange": {
+      "to": { "unit": "screen", "operation": "waitChange" },
+      "inputs": ["region", "rect", "timeoutMs", "threshold", "intervalMs", "tolerance"],
+      "outputs": ["changed", "diff", "elapsed", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等待区域变化并入 screen 模块的 waitChange 操作；超时 changed=false 不报错"
+    },
+    "image.transform": {
+      "to": { "unit": "image", "operation": "crop" },
+      "operationMap": { "crop": "crop", "resize": "resize", "rotate": "rotate", "grayscale": "grayscale", "flip": "flip", "convert": "convert" },
+      "oldDefaultOperation": "crop",
+      "inputs": ["image", "operation", "region", "width", "height", "angle", "direction", "format", "quality", "target"],
+      "outputs": ["file", "width", "height"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧图片处理按 operation 平铺到 image 的 crop/resize/rotate/grayscale/flip/convert；缺省按 crop"
+    },
+    "image.compose": {
+      "to": { "unit": "image", "operation": "compose" },
+      "inputs": ["images", "layout", "columns", "gap", "background", "target"],
+      "outputs": ["file", "width", "height"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "拼图并入 image 模块的 compose 操作"
+    },
+    "image.crop": {
+      "to": { "unit": "image", "operation": "cropRatio" },
+      "inputs": ["image", "crop", "target"],
+      "outputs": ["file", "width", "height"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧归一化裁剪（crop 参数）改名 image 的 cropRatio 操作，与像素裁剪 crop 区分"
+    },
+    "image.print": {
+      "to": { "unit": "image", "operation": "print" },
+      "inputs": ["images", "printer", "copies", "landscape", "marginMm"],
+      "outputs": ["ok", "pages"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "打印图片并入 image 模块的 print 操作"
+    },
+    "image.qrcodeGen": {
+      "to": { "unit": "image", "operation": "qrcodeGen" },
+      "inputs": ["text", "size", "margin", "level", "target"],
+      "outputs": ["file", "width", "height", "text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "生成二维码并入 image 模块的 qrcodeGen 操作"
+    },
+    "image.qrcodeRead": {
+      "to": { "unit": "image", "operation": "qrcodeRead" },
+      "inputs": ["image"],
+      "outputs": ["value", "text", "list", "count", "type", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "识别二维码并入 image 模块的 qrcodeRead 操作"
+    },
+    "image.info": {
+      "to": { "unit": "image", "operation": "info" },
+      "inputs": ["path"],
+      "outputs": ["width", "height", "format", "orientation", "exifDate", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "图片信息从文件类迁入 image 模块的 info 操作（模块默认操作）"
     }
   }
 }

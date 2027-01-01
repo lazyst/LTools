@@ -51,7 +51,6 @@ public static class BuiltInUnits
         // —— 文件 / 路径（P1 试点：模块单元 file / path） ——
         registry.Register(new FileModuleUnit());
         registry.Register(new PathModuleUnit());
-        registry.Register(new ImageInfoUnit());
 
         // —— 程序（P2 批 D：模块单元 app） ——
         registry.Register(new AppModuleUnit());
@@ -71,25 +70,9 @@ public static class BuiltInUnits
         // —— 窗口（P2 批 D：模块单元 window；控件操作并入 uia） ——
         registry.Register(new WindowModuleUnit());
 
-        // —— 屏幕 ——
-        registry.Register(new CaptureScreenUnit());
-        registry.Register(new CaptureWindowUnit());
-        registry.Register(new ScreenInfoUnit());
-        registry.Register(new PickPointUnit());
-        registry.Register(new PickColorUnit());
-        registry.Register(new FindImageUnit());
-        registry.Register(new OcrUnit());
-        registry.Register(new TableUnit());
-        registry.Register(new FindTextUnit());
-        registry.Register(new FindColorUnit());
-        registry.Register(new WaitChangeUnit());
-        registry.Register(new PixelUnit());
-        registry.Register(new ImageTransformUnit());
-        registry.Register(new ImageComposeUnit());
-        registry.Register(new ImageCropUnit());
-        registry.Register(new ImagePrintUnit());
-        registry.Register(new QrCodeGenUnit());
-        registry.Register(new QrCodeReadUnit());
+        // —— 屏幕 / 图片（P2 批 E：模块单元 screen / image） ——
+        registry.Register(new ScreenModuleUnit());
+        registry.Register(new ImageModuleUnit());
 
         // —— 数据（P2 批 A：模块单元 text / data / state / crypto） ——
         registry.Register(new DataModuleUnit());

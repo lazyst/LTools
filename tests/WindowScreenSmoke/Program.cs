@@ -15,9 +15,9 @@ using LTools.Views;
 namespace WindowScreenSmoke;
 
 /// <summary>
-/// 窗口与屏幕事实的真机冒烟：<c>screen.captureWindow</c>（被遮挡也能截）/ window#list /
+/// 窗口与屏幕事实的真机冒烟：<c>screen#captureWindow</c>（被遮挡也能截）/ window#list /
 /// window#style（置顶 / 透明 / 穿透）/ window#resize（只挪位置）/ window#center /
-/// window#find 的矩形 / <c>screen.info</c> / <c>text#initials</c> / system#playSound /
+/// window#find 的矩形 / <c>screen#info</c> / <c>text#initials</c> / system#playSound /
 /// <c>data#dict</c>。
 /// </summary>
 /// <remarks>
@@ -240,17 +240,17 @@ internal static class Program
             Check(IsWindowVisible(hwnd), "记事本仍然可见（只是被盖住）");
             Check(under == coverHwnd, $"盖板真的在记事本上面（命中 {under}，盖板 {coverHwnd}）");
 
-            // —— screen.captureWindow ——
+            // —— screen#captureWindow ——
             string shotPath = Path.Combine(root, "notepad-covered.png");
             if (File.Exists(shotPath)) File.Delete(shotPath);
-            ActionRunResult capture = RunUnit("screen.captureWindow",
+            ActionRunResult capture = RunUnit("screen", ("operation", StepArg.FromText("captureWindow")),
                 ("title", StepArg.FromText(stem)), ("target", StepArg.FromText(shotPath)),
                 ("delayMs", StepArg.FromNumber(150)));
-            Check(capture.Ok, "screen.captureWindow 成功：" + capture.Error);
-            Check(capture.Ok && capture.Variables["saved"].AsBool(), "screen.captureWindow.saved = true");
+            Check(capture.Ok, "screen#captureWindow 成功：" + capture.Error);
+            Check(capture.Ok && capture.Variables["saved"].AsBool(), "screen#captureWindow.saved = true");
             Check(capture.Ok &&
                   string.Equals(capture.Variables["path"].AsText(), shotPath, StringComparison.OrdinalIgnoreCase),
-                "screen.captureWindow.path = 指定路径：" +
+                "screen#captureWindow.path = 指定路径：" +
                 (capture.Ok ? capture.Variables["path"].AsText() : capture.Error));
 
             if (capture.Ok)
@@ -432,7 +432,7 @@ internal static class Program
             Console.WriteLine($"截图：{centerShot}");
 
 
-            // —— screen.findColor：一扇 32×32 洋红窗口，按区域取色 ——
+            // —— screen#findColor：一扇 32×32 洋红窗口，按区域取色 ——
             block = new Window
             {
                 Title = "WindowScreenSmoke 色块",
@@ -453,6 +453,7 @@ internal static class Program
 
             static (string Key, StepArg Value)[] BlockArgs(RECT rect, string color, int step) => new[]
             {
+                ("operation", StepArg.FromText("findColor")),
                 ("color", StepArg.FromText(color)),
                 ("tolerance", StepArg.FromNumber(0)),
                 ("x", StepArg.FromNumber(rect.Left)), ("y", StepArg.FromNumber(rect.Top)),
@@ -460,8 +461,8 @@ internal static class Program
                 ("step", StepArg.FromNumber(step)),
             };
 
-            ActionRunResult one = RunUnit("screen.findColor", BlockArgs(blockRect, "#FF00FF", 1));
-            Check(one.Ok, "screen.findColor 找洋红成功：" + one.Error);
+            ActionRunResult one = RunUnit("screen", BlockArgs(blockRect, "#FF00FF", 1));
+            Check(one.Ok, "screen#findColor 找洋红成功：" + one.Error);
             if (one.Ok)
             {
                 int hitX = (int)one.Variables["x"].AsNumber();
@@ -474,8 +475,8 @@ internal static class Program
                     $"step=1 的命中点数 = {expected}（实际 {one.Variables["count"].AsNumber()}）");
             }
 
-            ActionRunResult four = RunUnit("screen.findColor", BlockArgs(blockRect, "FF00FF", 4));
-            Check(four.Ok, "screen.findColor（step=4）成功：" + four.Error);
+            ActionRunResult four = RunUnit("screen", BlockArgs(blockRect, "FF00FF", 4));
+            Check(four.Ok, "screen#findColor（step=4）成功：" + four.Error);
             if (four.Ok)
             {
                 int expected = ((blockRect.Width + 3) / 4) * ((blockRect.Height + 3) / 4);
@@ -483,7 +484,7 @@ internal static class Program
                     $"step=4 的命中点数 = {expected}（实际 {four.Variables["count"].AsNumber()}）");
             }
 
-            ActionRunResult absent = RunUnit("screen.findColor", BlockArgs(blockRect, "#123456", 1));
+            ActionRunResult absent = RunUnit("screen", BlockArgs(blockRect, "#123456", 1));
             Check(!absent.Ok && absent.ErrorKind == ActionErrorKind.notFound,
                 $"找不到颜色是 notFound（实际 {absent.ErrorKind}）：{absent.Error}");
 
@@ -491,14 +492,14 @@ internal static class Program
             block = null;
             Pump(100);
 
-            // —— screen.info ——
-            ActionRunResult info = RunUnit("screen.info");
-            Check(info.Ok, "screen.info 成功：" + info.Error);
+            // —— screen#info ——
+            ActionRunResult info = RunUnit("screen");
+            Check(info.Ok, "screen#info 成功：" + info.Error);
             if (info.Ok)
             {
                 IReadOnlyList<Value> list = info.Variables["list"].AsList();
                 Check(list.Count >= 1, $"至少 1 块显示器（{list.Count}）");
-                Check(Math.Abs(info.Variables["count"].AsNumber() - list.Count) < 0.5, "screen.info.count = 列表长度");
+                Check(Math.Abs(info.Variables["count"].AsNumber() - list.Count) < 0.5, "screen#info.count = 列表长度");
                 int primary = 0;
                 foreach (Value item in list)
                 {
@@ -510,7 +511,7 @@ internal static class Program
                 }
 
                 Check(primary == 1, $"主屏恰好 1 块（{primary}）");
-                CheckInt(list[0].Members, "index", 1, "screen.info 序号从 1 起");
+                CheckInt(list[0].Members, "index", 1, "screen#info 序号从 1 起");
                 Console.WriteLine("显示器：" + string.Join("；", list.Select(item =>
                     $"{item.Members["index"].AsText()}{(item.Members["primary"].AsBool() ? " 主" : "")} " +
                     $"{item.Members["width"].AsText()}×{item.Members["height"].AsText()} @ {item.Members["dpi"].AsText()} DPI")));
@@ -552,7 +553,7 @@ internal static class Program
 
             Console.WriteLine("提示：无法用断言确认「真的听见了声音」，这里只验证播放请求被接受。");
 
-            // —— screen.pickColor：另一进程里的已知色块 + 程序化点击 / 右键取消 ——
+            // —— screen#pickColor：另一进程里的已知色块 + 程序化点击 / 右键取消 ——
             string ready = Path.Combine(root, "pickcolor-ready.txt");
             if (File.Exists(ready)) File.Delete(ready);
             string self = Process.GetCurrentProcess().MainModule?.FileName ?? "WindowScreenSmoke.exe";
@@ -569,14 +570,14 @@ internal static class Program
                 SetCursorPos(colorX, colorY);
                 Pump(100);
 
-                ActionRunResult reference = RunUnit("screen.pixel",
+                ActionRunResult reference = RunUnit("screen", ("operation", StepArg.FromText("pixel")),
                     ("x", StepArg.FromNumber(colorX)), ("y", StepArg.FromNumber(colorY)));
                 Check(reference.Ok, "取色前先读一次参考像素：" + reference.Error);
                 string expectedColor = reference.Ok ? reference.Variables["color"].AsText() : "";
 
                 string overlayShot = Path.Combine(root, "pickcolor-overlay.png");
-                ActionRunResult picked = RunWithOverlay("screen.pickColor", colorX, colorY, overlayShot, confirm: true);
-                Check(picked.Ok, "screen.pickColor 真跑成功：" + picked.Error);
+                ActionRunResult picked = RunWithOverlay("pickColor", colorX, colorY, overlayShot, confirm: true);
+                Check(picked.Ok, "screen#pickColor 真跑成功：" + picked.Error);
                 Check(picked.Ok && picked.Variables["found"].AsBool(), "取色时 found = true");
                 Check(!string.IsNullOrEmpty(expectedColor) &&
                       string.Equals(picked.Variables["color"].AsText(), expectedColor, StringComparison.OrdinalIgnoreCase),
@@ -586,12 +587,12 @@ internal static class Program
                     $"取色坐标在点击位置 ±2px（{picked.Variables["x"].AsNumber()},{picked.Variables["y"].AsNumber()}）");
                 Check(File.Exists(overlayShot), "取色遮罩截图写出了：" + overlayShot);
 
-                ActionRunResult cancelled = RunWithOverlay("screen.pickColor", colorX, colorY, null, confirm: false);
+                ActionRunResult cancelled = RunWithOverlay("pickColor", colorX, colorY, null, confirm: false);
                 Check(cancelled.Ok, "取消取色不算失败：" + cancelled.Error);
                 Check(!cancelled.Variables["found"].AsBool(), "取消取色 found = false");
                 Check(cancelled.Variables["color"].AsText().Length == 0, "取消取色 color 为空串");
 
-                ActionRunResult pointCancelled = RunWithOverlay("screen.pickPoint", colorX, colorY, null, confirm: false);
+                ActionRunResult pointCancelled = RunWithOverlay("pickPoint", colorX, colorY, null, confirm: false);
                 Check(pointCancelled.Ok, "取消取点不算失败：" + pointCancelled.Error);
                 Check(!pointCancelled.Variables["found"].AsBool(), "取消取点 found = false");
                 Check(cancelled.Ok == pointCancelled.Ok &&
@@ -653,9 +654,10 @@ internal static class Program
     /// 遮罩是模态 ShowDialog，主线程泵消息时会一直卡在它里面，只有另一个线程能在遮罩开着时点它。
     /// 查到遮罩后等它 Loaded，把光标钉在 <paramref name="x"/> / <paramref name="y"/> 再点。
     /// </summary>
-    private static ActionRunResult RunWithOverlay(string unit, int x, int y, string? shotPath, bool confirm)
+    private static ActionRunResult RunWithOverlay(string operation, int x, int y, string? shotPath, bool confirm)
     {
-        Task<ActionRunResult> task = Task.Run(() => RunUnit(unit));
+        Task<ActionRunResult> task = Task.Run(() =>
+            RunUnit("screen", ("operation", StepArg.FromText(operation))));
         var clicker = new Thread(() =>
         {
             long started = Environment.TickCount64;
@@ -697,7 +699,7 @@ internal static class Program
         long waited = Environment.TickCount64;
         while (!task.IsCompleted && Environment.TickCount64 - waited < 25_000) Pump(80);
 
-        if (!task.IsCompleted) throw new TimeoutException($"{unit} 的遮罩没有在 20 秒内结束");
+        if (!task.IsCompleted) throw new TimeoutException($"{operation} 的遮罩没有在 20 秒内结束");
         return task.Result;
     }
 

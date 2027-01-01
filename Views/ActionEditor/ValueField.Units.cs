@@ -29,7 +29,7 @@ public partial class ValueField
     /// </summary>
     private static readonly string[] PreferredDefaults =
     {
-        "input#selection", "data#now", "input#cursor", "screen.findImage",
+        "input#selection", "data#now", "input#cursor", "screen#findImage",
     };
 
     /// <summary>默认取值项（含 operation）：模块单元按操作级 Kind 选 pure 操作，旧式单元回落单元级 Kind。</summary>

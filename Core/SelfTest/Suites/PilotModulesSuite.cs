@@ -9,6 +9,7 @@ using LTools.Core.Ai;
 using LTools.Features;
 using LTools.Features.Panel;
 using LTools.Features.Units.Data;
+using OpenCvSharp;
 
 namespace LTools.Core.SelfTest;
 
@@ -74,6 +75,14 @@ internal static class PilotModulesSuite
         "app." + "launch", "app." + "runCommand", "app." + "process", "app." + "processList",
         "app." + "log",
         "system." + "registry", "system." + "playSound",
+        // P2 批 E：screen / image 19 个旧单元。
+        "screen." + "capture", "screen." + "captureWindow", "screen." + "findColor",
+        "screen." + "findImage", "screen." + "findText", "screen." + "ocr",
+        "screen." + "pickColor", "screen." + "pickPoint", "screen." + "pixel",
+        "screen." + "info", "screen." + "table", "screen." + "waitChange",
+        "image." + "transform", "image." + "compose", "image." + "crop",
+        "image." + "print", "image." + "qrcodeGen", "image." + "qrcodeRead",
+        "image." + "info",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -86,7 +95,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot 批 B：input / clipboard 元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
         cases.Add(new("pilot", "pilot 批 C：browser 35 操作元数据 / 默认 / 必填可见性 / 失败性质 / 人工 / 示例", BatchCModules));
         cases.Add(new("pilot", "pilot 批 D：window / app / system 24 操作元数据 / 默认 / 必填可见性 / 失败性质 / 示例 / 行为", BatchDModules));
-        cases.Add(new("pilot", "防旧 key 回流：113 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 E：screen / image 24 操作元数据 / 默认 / 人工 / 可见性 / 失败性质 / 行为 / probe / 内联", BatchEModules));
+        cases.Add(new("pilot", "防旧 key 回流：132 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -1644,6 +1654,502 @@ internal static class PilotModulesSuite
             "system#playSound 空声音是 precondition");
     }
 
+    // ============ 批 E：screen / image ============
+
+    private static void BatchEModules()
+    {
+        string[] screenExpected =
+        {
+            "capture|mode,rect|x,y,w,h,file,found,value",
+            "captureWindow|title,exe,class,target,delayMs|path,saved,bounds",
+            "findColor|color,tolerance,x,y,width,height,step|found,x,y,count",
+            "findImage|image,region,rect,all,limit,order,minScore,gone,untilFound,timeoutMs,intervalMs|x,y,score,found,done,count,list,value",
+            "findText|text,region,rect,all,limit,match,engine,gone,untilFound,timeoutMs,intervalMs|text,x,y,found,done,count,list,value",
+            "ocr|source,image,rect,engine|text,found,value",
+            "pickColor||color,x,y,found,value",
+            "pickPoint|hint|x,y,found,value",
+            "pixel|x,y|color,r,g,b,value",
+            "info|index|list,count",
+            "table|source,image,rect,engine,detect,format|rows,columns,rowCount,merges,text,found",
+            "waitChange|region,rect,timeoutMs,threshold,intervalMs,tolerance|changed,diff,elapsed,value",
+        };
+        string[] imageExpected =
+        {
+            "crop|image,region,target|file,width,height",
+            "resize|image,width,height,target|file,width,height",
+            "rotate|image,angle,target|file,width,height",
+            "grayscale|image,target|file,width,height",
+            "flip|image,direction,target|file,width,height",
+            "convert|image,format,quality,target|file,width,height",
+            "cropRatio|image,crop,target|file,width,height",
+            "compose|images,layout,columns,gap,background,target|file,width,height",
+            "print|images,printer,copies,landscape,marginMm|ok,pages",
+            "qrcodeGen|text,size,margin,level,target|file,width,height,text",
+            "qrcodeRead|image|value,text,list,count,type,found",
+            "info|path|width,height,format,orientation,exifDate,found",
+        };
+
+        string[] screenAllOps = screenExpected.Select(row => row.Split('|')[0]).ToArray();
+        string[] screenProbeOps = { "ocr", "findImage", "findText", "pixel", "table" };
+        string[] imagePureOps = { "qrcodeRead", "info" };
+        string[] imageProbeOps = { "qrcodeRead", "info" };
+        string[] screenHumanOps = { "pickColor", "pickPoint" };
+        ActionErrorKind[] screenFailures =
+        {
+            ActionErrorKind.unknown, ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout,
+        };
+        ActionErrorKind[] imageFailures =
+        {
+            ActionErrorKind.unknown, ActionErrorKind.notFound, ActionErrorKind.precondition,
+        };
+
+        void CheckModule(UnitSpec spec, string[] expected, string defaultOperation, string category,
+            string icon, UnitKind moduleKind, string[] pureOps, string[] probeOps, string[] humanOps,
+            ActionErrorKind[] failures)
+        {
+            spec.Validate();
+            Check.Equal(defaultOperation, spec.DefaultOperation, spec.Key + " 默认操作");
+            Check.Equal(category, spec.Category, spec.Key + " 分类");
+            Check.Equal(icon, spec.Icon, spec.Key + " 图标");
+            Check.Equal(moduleKind, spec.Kind, spec.Key + " 模块 Kind");
+            Check.False(spec.RequiresHuman, spec.Key + " 模块级不整步等人");
+            Check.Equal(string.Join(",", expected.Select(row => row.Split('|')[0])),
+                string.Join(",", spec.Operations.Select(o => o.Key)), spec.Key + " 操作顺序与名称");
+            Check.Equal(expected.Length, spec.Operations.Count, spec.Key + " 操作数量");
+
+            foreach (string row in expected)
+            {
+                string[] cells = row.Split('|');
+                string key = cells[0];
+                string full = spec.Key + "#" + key;
+                OperationSpec op = spec.Operation(key) ?? throw new InvalidOperationException(full);
+                Check.Equal(cells[1], string.Join(",", op.Inputs), full + " 输入清单等价");
+                Check.Equal(cells[2], string.Join(",", op.Outputs), full + " 输出清单等价");
+                bool pure = pureOps.Contains(key);
+                Check.Equal(pure ? UnitKind.pure : UnitKind.action, op.Kind, full + " Kind");
+                Check.Equal(probeOps.Contains(key), op.Probeable, full + " Probeable");
+                Check.Equal(op.Probeable, AiProbe.IsProbeable(spec.Key, key), full + " AiProbe 一致");
+                Check.Equal(humanOps.Contains(key), op.RequiresHuman, full + " RequiresHuman");
+                Check.Equal(key == "capture", op.HumanWhen is { Count: > 0 }, full + " HumanWhen");
+                Check.True(!string.IsNullOrWhiteSpace(op.Label), full + " 有标签");
+                Check.True(!string.IsNullOrWhiteSpace(op.Description), full + " 有说明");
+                Check.True(op.Keywords.Count > 0, full + " 有关键词");
+                Check.Equal(string.Join(",", failures.Distinct().OrderBy(kind => kind.ToString())),
+                    string.Join(",", op.Failures.Distinct().OrderBy(kind => kind.ToString())), full + " 失败性质");
+                Check.Equal(string.Join(",", op.Failures),
+                    string.Join(",", FailureMatrix.Of(spec, key)), full + " FailureMatrix 取操作级");
+                Check.True(op.Outputs.All(output => spec.Outputs.Any(o => o.Key == output)),
+                    full + " 输出都是单元输出子集");
+                foreach (string input in op.Inputs)
+                    Check.True(spec.Inputs.Any(i => i.Key == input), full + " 输入 " + input + " 在单元输入表");
+
+                ActionProgram? program = null;
+                try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+                catch (JsonException ex) { Check.Fail(full + " 示例 JSON", ex.Message); }
+                Check.True(program != null, full + " 示例可解析");
+                if (program != null)
+                {
+                    Check.Equal(1, program.Steps.Count, full + " 示例是一步");
+                    Check.Equal(spec.Key, program.Steps[0].Unit, full + " 示例单元键");
+                    Check.Equal(key, ProgramWalker.LiteralText(program.Steps[0], "operation"), full + " 示例写了操作");
+                    ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                    foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                        Check.Fail(full + " 示例校验", issue.Message);
+                }
+
+                Step built = UnitCatalog.BuildStep(spec.Key, key);
+                Check.Equal(spec.Key, built.Unit, full + " 可建步");
+                Check.Equal(key, ProgramWalker.LiteralText(built, "operation"), full + " 建步带操作");
+
+                Dictionary<string, object?> card = KnowledgePack.CompactOperationCard(spec, op);
+                var cardOutputs = ((IEnumerable<Dictionary<string, object?>>)card["outputs"]!)
+                    .Select(row => (string)row["key"]!).ToList();
+                Check.Equal(string.Join(",", op.Outputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    string.Join(",", cardOutputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    full + " 操作卡输出按操作收窄");
+                Check.Equal(op.Probeable,
+                    card.TryGetValue("probeable", out object? probeFlag) && probeFlag is true,
+                    full + " 操作卡 probeable 与声明一致");
+                Check.Equal(op.RequiresHuman,
+                    card.TryGetValue("requiresHuman", out object? humanFlag) && humanFlag is true,
+                    full + " 操作卡 requiresHuman 与声明一致");
+                Check.Equal(op.HumanWhen is { Count: > 0 },
+                    card.TryGetValue("conditionalHuman", out object? conditionalFlag) && conditionalFlag is true,
+                    full + " 操作卡 conditionalHuman 与声明一致");
+            }
+        }
+
+        UnitSpec screen = StepRegistry.Default.Get("screen").Spec;
+        UnitSpec image = StepRegistry.Default.Get("image").Spec;
+        CheckModule(screen, screenExpected, "info", "屏幕", "camera", UnitKind.pure,
+            screenAllOps, screenProbeOps, screenHumanOps, screenFailures);
+        CheckModule(image, imageExpected, "info", "图片", "image", UnitKind.action,
+            imagePureOps, imageProbeOps, Array.Empty<string>(), imageFailures);
+
+        // —— 人工判定：操作级 RequiresHuman / HumanWhen ——
+        var captureWhen = screen.Operation("capture")!.HumanWhen;
+        Check.True(captureWhen != null && captureWhen.TryGetValue("mode", out var whenModes) &&
+                   whenModes.Contains("interactive"), "capture HumanWhen 默认 interactive");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen")), "screen 默认 info 不等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")),
+            "capture 缺省 mode=interactive 等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")
+            .WithText("mode", "interactive")), "capture interactive 等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")
+            .WithText("mode", "")), "capture 空 mode 也按 interactive 等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")
+            .WithText("mode", "screen")), "capture screen 不等");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")
+            .WithText("mode", "foreground")), "capture foreground 不等");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "capture")
+            .WithVar("mode", "m")), "capture mode 是变量时保守按会等");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "pickColor")), "pickColor 整步等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "pickPoint")), "pickPoint 整步等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "findImage")), "findImage 不等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("screen").WithText("operation", "info")), "info 不等人");
+        Check.True(HumanSteps.IsHuman(Step.Of("screen").WithVar("operation", "op")),
+            "screen 的 operation 是变量时按存在人工操作保守处理");
+        Check.False(HumanSteps.IsHuman(Step.Of("image").WithVar("operation", "op")),
+            "image 没有人工操作，变量 operation 也不等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("image").WithText("operation", "crop")), "image#crop 不等人");
+
+        // —— 可见性 ——
+        bool Vis(UnitSpec spec, string op, string key, params (string Key, StepArg Value)[] extra)
+        {
+            var step = Step.Of(spec.Key).WithText("operation", op);
+            foreach ((string k, StepArg v) in extra) step.In[k] = v;
+            return VisibleWhen.IsVisible(spec.Inputs.Single(i => i.Key == key), step.In, spec);
+        }
+
+        Check.True(Vis(screen, "capture", "mode") && Vis(screen, "capture", "rect", ("mode", StepArg.FromText("rect"))),
+            "capture 显示 mode，mode=rect 显示 rect");
+        Check.False(Vis(screen, "capture", "rect"), "capture 默认 interactive 不显示 rect");
+        Check.False(Vis(screen, "capture", "title") || Vis(screen, "capture", "target"), "capture 不显示截窗 / 图片参数");
+        Check.True(Vis(screen, "findImage", "image") && Vis(screen, "findImage", "region") &&
+                   Vis(screen, "findImage", "all") && Vis(screen, "findImage", "minScore") &&
+                   Vis(screen, "findImage", "intervalMs") && Vis(screen, "findImage", "timeoutMs"),
+            "findImage 显示自身参数");
+        Check.False(Vis(screen, "findImage", "limit") || Vis(screen, "findImage", "order"),
+            "findImage 默认不显示 limit / order");
+        Check.True(Vis(screen, "findImage", "limit", ("all", StepArg.FromBool(true))) &&
+                   Vis(screen, "findImage", "order", ("all", StepArg.FromBool(true))),
+            "findImage 勾找全部显示 limit / order");
+        Check.False(Vis(screen, "findImage", "timeoutMs", ("untilFound", StepArg.FromBool(true))),
+            "findImage 勾一直等收起 timeoutMs");
+        Check.False(Vis(screen, "findImage", "rect"), "findImage 默认 foreground 不显示 rect");
+        Check.True(Vis(screen, "findImage", "rect", ("region", StepArg.FromText("rect"))),
+            "findImage region=rect 显示 rect");
+        Check.True(Vis(screen, "findText", "text") && Vis(screen, "findText", "match") &&
+                   Vis(screen, "findText", "engine") && !Vis(screen, "findText", "order"),
+            "findText 显示 text / match / engine，不显示 order");
+        Check.True(Vis(screen, "ocr", "image") && !Vis(screen, "ocr", "rect"),
+            "ocr 默认 source=image 显示 image 不显示 rect");
+        Check.True(Vis(screen, "ocr", "rect", ("source", StepArg.FromText("rect"))) &&
+                   !Vis(screen, "ocr", "image", ("source", StepArg.FromText("rect"))),
+            "ocr source=rect 显示 rect 收起 image");
+        Check.True(Vis(screen, "table", "detect") && Vis(screen, "table", "format") &&
+                   Vis(screen, "table", "image"),
+            "table 显示 detect / format / image");
+        Check.True(Vis(screen, "pickPoint", "hint") && !Vis(screen, "pickPoint", "mode"), "pickPoint 只显示 hint");
+        Check.True(Vis(screen, "pixel", "x") && Vis(screen, "pixel", "y") && !Vis(screen, "pixel", "color"),
+            "pixel 只显示 x / y");
+        Check.True(Vis(screen, "info", "index") && !Vis(screen, "info", "image"), "info 只显示 index");
+        Check.True(Vis(screen, "waitChange", "region") && Vis(screen, "waitChange", "timeoutMs") &&
+                   Vis(screen, "waitChange", "threshold") && Vis(screen, "waitChange", "intervalMs") &&
+                   Vis(screen, "waitChange", "tolerance") && !Vis(screen, "waitChange", "rect"),
+            "waitChange 显示自身参数，默认不显示 rect");
+        Check.True(Vis(screen, "waitChange", "rect", ("region", StepArg.FromText("rect"))),
+            "waitChange region=rect 显示 rect");
+
+        Check.True(Vis(image, "crop", "image") && Vis(image, "crop", "region") &&
+                   Vis(image, "crop", "target") && !Vis(image, "crop", "crop") &&
+                   !Vis(image, "crop", "width") && !Vis(image, "crop", "format"),
+            "image#crop 只显示 image / region / target");
+        Check.True(Vis(image, "resize", "width") && Vis(image, "resize", "height") &&
+                   !Vis(image, "resize", "region"), "image#resize 显示 width / height，不显示 region");
+        Check.True(Vis(image, "rotate", "angle") && !Vis(image, "rotate", "direction"), "image#rotate 显示 angle");
+        Check.True(Vis(image, "grayscale", "image") && Vis(image, "grayscale", "target") &&
+                   !Vis(image, "grayscale", "angle"), "image#grayscale 只显示 image / target");
+        Check.True(Vis(image, "flip", "direction") && !Vis(image, "flip", "angle"), "image#flip 显示 direction");
+        Check.True(Vis(image, "convert", "format") && Vis(image, "convert", "quality") &&
+                   !Vis(image, "convert", "direction"), "image#convert 显示 format / quality");
+        Check.True(Vis(image, "cropRatio", "crop") && !Vis(image, "cropRatio", "region"),
+            "image#cropRatio 显示 crop，不显示 region");
+        Check.True(Vis(image, "compose", "images") && Vis(image, "compose", "layout") &&
+                   Vis(image, "compose", "gap") && Vis(image, "compose", "background") &&
+                   Vis(image, "compose", "target") && !Vis(image, "compose", "columns"),
+            "image#compose 默认不显示 columns");
+        Check.True(Vis(image, "compose", "columns", ("layout", StepArg.FromText("grid"))),
+            "image#compose layout=grid 显示 columns");
+        Check.True(Vis(image, "print", "images") && Vis(image, "print", "printer") &&
+                   Vis(image, "print", "copies") && Vis(image, "print", "landscape") &&
+                   Vis(image, "print", "marginMm") && !Vis(image, "print", "text"),
+            "image#print 显示打印参数");
+        Check.True(Vis(image, "qrcodeGen", "text") && Vis(image, "qrcodeGen", "size") &&
+                   Vis(image, "qrcodeGen", "margin") && Vis(image, "qrcodeGen", "level") &&
+                   Vis(image, "qrcodeGen", "target") && !Vis(image, "qrcodeGen", "images"),
+            "image#qrcodeGen 显示二维码参数");
+        Check.True(Vis(image, "qrcodeRead", "image") && !Vis(image, "qrcodeRead", "path"),
+            "image#qrcodeRead 只显示 image");
+        Check.True(Vis(image, "info", "path") && !Vis(image, "info", "image"),
+            "image#info 只显示 path");
+
+        // —— 必填校验 ——
+        ActionValidationResult ValidateOne(Step step) =>
+            ActionValidator.Validate(new ActionProgram { Name = "batch-e-required", Steps = { step } }, null, null,
+                draftCheck: false);
+
+        bool HasInputError(ActionValidationResult result, string key) =>
+            result.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                   i.Path.EndsWith("/in/" + key, StringComparison.Ordinal));
+
+        void CheckRequired(string unit, string op, string key)
+        {
+            foreach (bool empty in new[] { false, true })
+            {
+                Step step = Step.Of(unit).WithText("operation", op);
+                if (empty) step.WithText(key, "");
+                ActionValidationResult result = ValidateOne(step);
+                Check.True(HasInputError(result, key),
+                    $"{unit}#{op} {(empty ? "空" : "缺")} {key} 应报必填");
+            }
+        }
+
+        CheckRequired("screen", "findColor", "color");
+        CheckRequired("screen", "findImage", "image");
+        CheckRequired("screen", "findText", "text");
+        CheckRequired("screen", "ocr", "image");
+        CheckRequired("screen", "table", "image");
+        CheckRequired("screen", "pixel", "x");
+        CheckRequired("screen", "pixel", "y");
+        CheckRequired("image", "crop", "image");
+        CheckRequired("image", "resize", "image");
+        CheckRequired("image", "rotate", "image");
+        CheckRequired("image", "grayscale", "image");
+        CheckRequired("image", "flip", "image");
+        CheckRequired("image", "convert", "image");
+        CheckRequired("image", "cropRatio", "image");
+        CheckRequired("image", "compose", "images");
+        CheckRequired("image", "print", "images");
+        CheckRequired("image", "qrcodeGen", "text");
+        CheckRequired("image", "qrcodeRead", "image");
+        CheckRequired("image", "info", "path");
+
+        // 图片 / 截图来源切换后不再要求另一条路径必填。
+        Check.False(ValidateOne(Step.Of("screen").WithText("operation", "ocr")
+                .WithText("source", "foreground")).Issues.Any(i => i.Severity == IssueSeverity.error &&
+                    i.Path.EndsWith("/in/image", StringComparison.Ordinal)),
+            "ocr source=foreground 不要求 image");
+        Check.False(ValidateOne(Step.Of("screen").WithText("operation", "table")
+                .WithText("source", "screen")).Issues.Any(i => i.Severity == IssueSeverity.error &&
+                    i.Path.EndsWith("/in/image", StringComparison.Ordinal)),
+            "table source=screen 不要求 image");
+
+        // —— 输出按操作收窄 ——
+        foreach ((string unit, string op, string bogus) in new[]
+                 {
+                     ("screen", "capture", "path"),
+                     ("screen", "captureWindow", "score"),
+                     ("screen", "findColor", "text"),
+                     ("screen", "findImage", "color"),
+                     ("screen", "findText", "score"),
+                     ("screen", "ocr", "rows"),
+                     ("screen", "pickColor", "hint"),
+                     ("screen", "pickPoint", "color"),
+                     ("screen", "pixel", "ok"),
+                     ("screen", "info", "file"),
+                     ("screen", "table", "score"),
+                     ("screen", "waitChange", "found"),
+                     ("image", "crop", "ok"),
+                     ("image", "resize", "pages"),
+                     ("image", "rotate", "text"),
+                     ("image", "grayscale", "list"),
+                     ("image", "flip", "ok"),
+                     ("image", "convert", "found"),
+                     ("image", "cropRatio", "qrText"),
+                     ("image", "compose", "ok"),
+                     ("image", "print", "file"),
+                     ("image", "qrcodeGen", "path"),
+                     ("image", "qrcodeRead", "file"),
+                     ("image", "info", "list"),
+                 })
+        {
+            ActionValidationResult bad = ValidateOne(Step.Of(unit).WithText("operation", op).Output(bogus, bogus));
+            Check.True(bad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/out/" + bogus, StringComparison.Ordinal)),
+                $"{unit}#{op} 写 {bogus} 输出应报错");
+        }
+
+        // —— 纯取值内联 / ValueField 默认项 ——
+        var pureTokens = UnitCatalog.PureEntries().Select(entry => entry.Token).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (string op in screenAllOps)
+            Check.True(pureTokens.Contains("screen#" + op), $"screen#{op} 可内联取值");
+        foreach (string op in imagePureOps)
+            Check.True(pureTokens.Contains("image#" + op), $"image#{op} 可内联取值");
+        foreach (string op in imageExpected.Select(row => row.Split('|')[0]).Except(imagePureOps))
+            Check.False(pureTokens.Contains("image#" + op), $"image#{op} 是 action，不进取值内联");
+        Check.Equal("screen#findImage", UnitCatalog.FirstPureEntry(new[] { "screen#findImage" })?.Token,
+            "ValueField 默认取值项可指向 screen#findImage");
+        Step pureStep = UnitCatalog.BuildStep("screen", "findImage");
+        Check.Equal("findImage", ProgramWalker.LiteralText(pureStep, "operation"), "纯操作按项建步带 operation");
+
+        // —— 运行期行为：失败性质 / 正例 ——
+        ActionRunResult captureBadMode = Run("screen", ("operation", StepArg.FromText("capture")),
+            ("mode", StepArg.FromText("bogus")));
+        Check.False(captureBadMode.Ok, "screen#capture 非法 mode 失败");
+        Check.Contains(captureBadMode.Error, "截图方式", "screen#capture 非法 mode 报截图方式");
+
+        ActionRunResult captureWindowNoTarget = Run("screen", ("operation", StepArg.FromText("captureWindow")));
+        Check.False(captureWindowNoTarget.Ok, "screen#captureWindow 三个选择器都空应失败");
+        Check.Contains(captureWindowNoTarget.Error, "至少要填", "screen#captureWindow 空选择器提示");
+
+        ActionRunResult colorBadTol = Run("screen", ("operation", StepArg.FromText("findColor")),
+            ("color", StepArg.FromText("#FFFFFF")), ("tolerance", StepArg.FromNumber(999)));
+        Check.Equal(ActionErrorKind.precondition, colorBadTol.ErrorKind, "screen#findColor 容差越界是 precondition");
+        ActionRunResult colorPartialRegion = Run("screen", ("operation", StepArg.FromText("findColor")),
+            ("color", StepArg.FromText("#FFFFFF")), ("x", StepArg.FromNumber(1)));
+        Check.Equal(ActionErrorKind.precondition, colorPartialRegion.ErrorKind,
+            "screen#findColor 区域缺值是 precondition");
+
+        ActionRunResult infoBadIndex = Run("screen", ("operation", StepArg.FromText("info")),
+            ("index", StepArg.FromNumber(999_999)));
+        Check.Equal(ActionErrorKind.precondition, infoBadIndex.ErrorKind, "screen#info 序号越界是 precondition");
+        ActionRunResult screenInfo = Run("screen", ("operation", StepArg.FromText("info")));
+        Check.True(screenInfo.Ok, "screen#info 应成功：" + screenInfo.Error);
+        Check.True(screenInfo.Variables["count"].AsNumber() >= 1, "screen#info 至少一块屏");
+        Check.True(screenInfo.Variables["list"].AsList().Count >= 1, "screen#info list 有内容");
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-batch-e-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "source.png");
+            using (var mat = new Mat(20, 40, MatType.CV_8UC3, new Scalar(0, 0, 255))) Cv2.ImWrite(source, mat);
+            string missing = Path.Combine(root, "never-exists.png");
+
+            string cropPath = Path.Combine(root, "crop.png");
+            ActionRunResult crop = Run("image", ("operation", StepArg.FromText("crop")),
+                ("image", StepArg.FromText(source)), ("region", StepArg.FromText("5,5,10,12")),
+                ("target", StepArg.FromText(cropPath)));
+            Check.True(crop.Ok, "image#crop 应成功：" + crop.Error);
+            Check.Equal(10d, crop.Variables["width"].AsNumber(), "image#crop 宽");
+            Check.Equal(12d, crop.Variables["height"].AsNumber(), "image#crop 高");
+            Check.True(File.Exists(cropPath), "image#crop 写出文件");
+
+            string resizePath = Path.Combine(root, "resize.png");
+            ActionRunResult resize = Run("image", ("operation", StepArg.FromText("resize")),
+                ("image", StepArg.FromText(source)), ("width", StepArg.FromNumber(80)),
+                ("target", StepArg.FromText(resizePath)));
+            Check.True(resize.Ok, "image#resize 应成功：" + resize.Error);
+            Check.Equal(80d, resize.Variables["width"].AsNumber(), "image#resize 只给宽按比例");
+            Check.Equal(40d, resize.Variables["height"].AsNumber(), "image#resize 高按比例");
+
+            string rotatePath = Path.Combine(root, "rotate.png");
+            ActionRunResult rotate = Run("image", ("operation", StepArg.FromText("rotate")),
+                ("image", StepArg.FromText(source)), ("angle", StepArg.FromNumber(90)),
+                ("target", StepArg.FromText(rotatePath)));
+            Check.True(rotate.Ok, "image#rotate 应成功：" + rotate.Error);
+            Check.Equal(20d, rotate.Variables["width"].AsNumber(), "image#rotate 90 度宽高互换");
+            Check.Equal(40d, rotate.Variables["height"].AsNumber(), "image#rotate 90 度高");
+
+            foreach ((string op, string name) in new[]
+                     {
+                         ("grayscale", "gray.png"), ("flip", "flip.png"),
+                     })
+            {
+                string target = Path.Combine(root, name);
+                ActionRunResult result = Run("image", ("operation", StepArg.FromText(op)),
+                    ("image", StepArg.FromText(source)), ("direction", StepArg.FromText("vertical")),
+                    ("target", StepArg.FromText(target)));
+                Check.True(result.Ok, $"image#{op} 应成功：" + result.Error);
+                Check.Equal(40d, result.Variables["width"].AsNumber(), $"image#{op} 宽保持");
+                Check.Equal(20d, result.Variables["height"].AsNumber(), $"image#{op} 高保持");
+                Check.True(File.Exists(target), $"image#{op} 写出文件");
+            }
+
+            string convertPath = Path.Combine(root, "convert.jpg");
+            ActionRunResult convert = Run("image", ("operation", StepArg.FromText("convert")),
+                ("image", StepArg.FromText(source)), ("format", StepArg.FromText("jpg")),
+                ("quality", StepArg.FromNumber(80)), ("target", StepArg.FromText(convertPath)));
+            Check.True(convert.Ok, "image#convert 应成功：" + convert.Error);
+            Check.Equal(40d, convert.Variables["width"].AsNumber(), "image#convert 宽");
+            Check.True(File.Exists(convertPath), "image#convert 写出 jpg");
+
+            string ratioPath = Path.Combine(root, "ratio.png");
+            ActionRunResult ratio = Run("image", ("operation", StepArg.FromText("cropRatio")),
+                ("image", StepArg.FromText(source)), ("crop", StepArg.FromText("0.5,0,0.5,1")),
+                ("target", StepArg.FromText(ratioPath)));
+            Check.True(ratio.Ok, "image#cropRatio 应成功：" + ratio.Error);
+            Check.Equal(20d, ratio.Variables["width"].AsNumber(), "image#cropRatio 右半宽");
+            Check.Equal(20d, ratio.Variables["height"].AsNumber(), "image#cropRatio 高");
+
+            string composePath = Path.Combine(root, "compose.png");
+            var composeProgram = Run("image", ("operation", StepArg.FromText("compose")),
+                ("images", StepArg.FromValue(Value.FromList(new[] { Value.FromText(source), Value.FromText(cropPath) }))),
+                ("layout", StepArg.FromText("grid")), ("columns", StepArg.FromNumber(2)),
+                ("target", StepArg.FromText(composePath)));
+            Check.True(composeProgram.Ok, "image#compose 应成功：" + composeProgram.Error);
+            Check.True(File.Exists(composePath), "image#compose 写出文件");
+
+            string qrPath = Path.Combine(root, "qr.png");
+            ActionRunResult qrGen = Run("image", ("operation", StepArg.FromText("qrcodeGen")),
+                ("text", StepArg.FromText("batch-e-qr")), ("size", StepArg.FromNumber(128)),
+                ("target", StepArg.FromText(qrPath)));
+            Check.True(qrGen.Ok, "image#qrcodeGen 应成功：" + qrGen.Error);
+            Check.Equal(128d, qrGen.Variables["width"].AsNumber(), "image#qrcodeGen 宽");
+            Check.Equal("batch-e-qr", qrGen.Variables["text"].AsText(), "image#qrcodeGen 输出原文");
+            Check.True(File.Exists(qrPath), "image#qrcodeGen 写出文件");
+
+            ActionRunResult qrRead = Run("image", ("operation", StepArg.FromText("qrcodeRead")),
+                ("image", StepArg.FromText(qrPath)));
+            Check.True(qrRead.Ok, "image#qrcodeRead 应成功：" + qrRead.Error);
+            Check.True(qrRead.Variables["found"].AsBool(), "image#qrcodeRead found=true");
+            Check.Equal("batch-e-qr", qrRead.Variables["value"].AsText(), "image#qrcodeRead 读回内容");
+            Check.Equal(1d, qrRead.Variables["count"].AsNumber(), "image#qrcodeRead count=1");
+            ActionRunResult qrReadBlank = Run("image", ("operation", StepArg.FromText("qrcodeRead")),
+                ("image", StepArg.FromText(source)));
+            Check.True(qrReadBlank.Ok, "image#qrcodeRead 无码不报错：" + qrReadBlank.Error);
+            Check.False(qrReadBlank.Variables["found"].AsBool(), "image#qrcodeRead 无码 found=false");
+
+            ActionRunResult info = Run("image", ("operation", StepArg.FromText("info")),
+                ("path", StepArg.FromText(qrPath)));
+            Check.True(info.Ok, "image#info 应成功：" + info.Error);
+            Check.True(info.Variables["found"].AsBool(), "image#info found=true");
+            Check.Equal(128d, info.Variables["width"].AsNumber(), "image#info 宽");
+            Check.Equal("png", info.Variables["format"].AsText(), "image#info 格式");
+            ActionRunResult infoMissing = Run("image", ("operation", StepArg.FromText("info")),
+                ("path", StepArg.FromText(missing)));
+            Check.True(infoMissing.Ok, "image#info 文件不存在不失败：" + infoMissing.Error);
+            Check.False(infoMissing.Variables["found"].AsBool(), "image#info 不存在 found=false");
+
+            ActionRunResult cropMissing = Run("image", ("operation", StepArg.FromText("crop")),
+                ("image", StepArg.FromText(missing)));
+            Check.Equal(ActionErrorKind.notFound, cropMissing.ErrorKind, "image#crop 图片不存在是 notFound");
+            ActionRunResult ratioMissing = Run("image", ("operation", StepArg.FromText("cropRatio")),
+                ("image", StepArg.FromText(missing)));
+            Check.Equal(ActionErrorKind.notFound, ratioMissing.ErrorKind, "image#cropRatio 图片不存在是 notFound");
+            ActionRunResult qrMissing = Run("image", ("operation", StepArg.FromText("qrcodeRead")),
+                ("image", StepArg.FromText(missing)));
+            Check.Equal(ActionErrorKind.notFound, qrMissing.ErrorKind, "image#qrcodeRead 图片不存在是 notFound");
+            ActionRunResult qrEmpty = Run("image", ("operation", StepArg.FromText("qrcodeGen")),
+                ("text", StepArg.FromText("")));
+            Check.Equal(ActionErrorKind.precondition, qrEmpty.ErrorKind, "image#qrcodeGen 空内容 precondition");
+            ActionRunResult composeEmpty = Run("image", ("operation", StepArg.FromText("compose")),
+                ("images", StepArg.FromValue(Value.FromList())));
+            Check.Equal(ActionErrorKind.notFound, composeEmpty.ErrorKind, "image#compose 空列表 notFound");
+            ActionRunResult printEmpty = Run("image", ("operation", StepArg.FromText("print")),
+                ("images", StepArg.FromValue(Value.FromList())));
+            Check.Equal(ActionErrorKind.notFound, printEmpty.ErrorKind, "image#print 空列表 notFound");
+            ActionRunResult resizeNoSize = Run("image", ("operation", StepArg.FromText("resize")),
+                ("image", StepArg.FromText(source)));
+            Check.False(resizeNoSize.Ok, "image#resize 宽高都缺失败");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+    }
+
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -1655,14 +2161,14 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(84, StepRegistry.Default.Units.Count, "P2 批 D 后注册单元 84");
-        Check.Equal(14, new[]
+        Check.Equal(67, StepRegistry.Default.Units.Count, "P2 批 E 后注册单元 67");
+        Check.Equal(16, new[]
                 {
                     "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
-                    "clipboard", "browser", "window", "app", "system",
+                    "clipboard", "browser", "window", "app", "system", "screen", "image",
                 }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "14 个模块单元存在");
+            "16 个模块单元存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
@@ -1673,7 +2179,9 @@ internal static class PilotModulesSuite
             "1 个批 C 模块存在");
         Check.Equal(3, new[] { "window", "app", "system" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个批 D 模块存在");
-        Check.Note("113 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Equal(2, new[] { "screen", "image" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "2 个批 E 模块存在");
+        Check.Note("132 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

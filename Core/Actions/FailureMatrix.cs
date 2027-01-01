@@ -59,20 +59,10 @@ internal static class FailureMatrix
     {
         string key = spec.Key;
 
-        if (key is "screen.waitChange")
-            return Set(ActionErrorKind.timeout, ActionErrorKind.notFound, ActionErrorKind.precondition);
-        if (key is "screen.findText" or "screen.findImage")
-            return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("web.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.timeout, ActionErrorKind.precondition);
-        if (key is "image.info")
-            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
-        if (key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
-            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout);
-        if (key.StartsWith("image.", StringComparison.OrdinalIgnoreCase))
-            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
         if (key.StartsWith("ui.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("ltools.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("clipboard.", StringComparison.OrdinalIgnoreCase))

@@ -7,7 +7,7 @@
 
 - 用：去空白 / 大小写 / 截取 / 替换 / 拼接：`text`。
 - 用：提取模式、解析 JSON、列表聚合、数字换算、编码 / 哈希。
-- 不用：等文字出现 → `screen.findText` / `browser` 的 wait 操作；加密走 `crypto`。
+- 不用：等文字出现 → `screen` 的 findText 操作 / `browser` 的 wait 操作；加密走 `crypto`。
 
 ## 形态 {#shape}
 

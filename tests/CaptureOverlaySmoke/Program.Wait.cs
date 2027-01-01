@@ -66,7 +66,8 @@ internal static partial class Program
 
         ActionRunResult change = RunWait(
             new[] { ("changed", ValueKind.@bool), ("diff", ValueKind.number), ("elapsed", ValueKind.number) },
-            MakeStep("screen.waitChange",
+            MakeStep("screen",
+                ("operation", StepArg.FromText("waitChange")),
                 ("region", StepArg.FromText("rect")),
                 ("rect", StepArg.FromText($"{x},{y},{w},{h}")),
                 ("timeoutMs", StepArg.FromNumber(6000)),
@@ -280,7 +281,8 @@ internal static partial class Program
 
         ActionRunResult textShown = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
-            MakeStep("screen.findText",
+            MakeStep("screen",
+                ("operation", StepArg.FromText("findText")),
                 ("text", StepArg.FromText("加载中")),
                 ("region", StepArg.FromText("rect")),
                 ("rect", StepArg.FromText($"{tx},{ty},{tw},{th}")),
@@ -299,7 +301,8 @@ internal static partial class Program
 
         ActionRunResult textGone = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
-            MakeStep("screen.findText",
+            MakeStep("screen",
+                ("operation", StepArg.FromText("findText")),
                 ("text", StepArg.FromText("加载中")),
                 ("region", StepArg.FromText("rect")),
                 ("rect", StepArg.FromText($"{tx},{ty},{tw},{th}")),
@@ -334,9 +337,19 @@ internal static partial class Program
 
         ActionRunResult? result = null;
         using var finished = new ManualResetEventSlim();
-        bool started = (bool)InvokeStatic("LTools.Features.AutomationRunner", "TryRunProgram",
-            "smoke-wait", program, null, null,
-            (Action<ActionRunResult>)(r => { result = r; finished.Set(); }), null, null, null, null)!;
+        bool started = false;
+        long submitStart = Environment.TickCount64;
+        while (!started && Environment.TickCount64 - submitStart < 2_000)
+        {
+            started = (bool)InvokeStatic("LTools.Features.AutomationRunner", "TryRunProgram",
+                "smoke-wait", program, null, null,
+                (Action<ActionRunResult>)(r => { result = r; finished.Set(); }), null, null, null, null)!;
+            if (!started)
+            {
+                PumpFor(20);
+                Thread.Sleep(5);
+            }
+        }
         if (!started)
             throw new InvalidOperationException("等待冒烟起不来：已有动作在跑");
 

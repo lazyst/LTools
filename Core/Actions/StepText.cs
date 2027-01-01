@@ -16,7 +16,7 @@ namespace LTools.Core.Actions;
 /// </para>
 /// <para>格式（<c>#</c> 之前是内容、之后到行尾是注释；写的时候会在行尾带动作单元的中文名）：</para>
 /// <code>
-/// screen.capture source="screen" -> file=shot            # 截图
+/// screen operation="capture" mode="screen" -> file=shot  # 截图
 /// flow.if left=${count} op="greaterOrEqual" right=1 and left=${count} op="lessOrEqual" right=10   # 如果
 /// text operation="trim" text="  hello  "                     # 去空白
 /// input operation="sendText" text="hello"                     # 短按 / 发送文本

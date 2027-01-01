@@ -31,7 +31,7 @@ window operation="activate" title="记事本"
 window operation="uia" name="确定" action="click" timeoutMs=8000
 ```
 
-- 截图：`screen.capture mode="foreground" -> file=shot`，再 `screen.ocr image=${shot}`。
+- 截图：`screen operation="capture" mode="foreground" -> file=shot`，再 `screen operation="ocr" image=${shot}`。
 - 等窗口用 window 的 wait 操作，看 `done` / `found`，不轮询 delay。
 - 列窗口 / 样式用 window 的 list + style；位置与居中用 resize / center 等操作。
 
@@ -40,14 +40,14 @@ window operation="uia" name="确定" action="click" timeoutMs=8000
 - 等待类超时不报错，看 `done` / `found`；要当失败就 `flow.if` + `flow.stop`。
 - 命中类（点击 / 读文本 / 点图 / 点字）找不到才是失败。
 - 点不动就是没找对：收窄标题 / 调 `minScore` / 换控件。
-- `screen.capture(mode=interactive)` 与 `screen.pickPoint` 要人操作，真跑返回 `needs_human`。
+- `screen` 的 capture(interactive) / pickColor / pickPoint 要人操作，真跑返回 `needs_human`。
 - 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
 - 看界面用 `ltools_screenshot(source="window", window=句柄)`（句柄来自 `ltools_windows_list`）；UWP / 硬件加速截白改 `source="region"` + 窗口 `bounds`，再不行 `source="foreground"`。
 - 坐标只从回执换算：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；不要用 PowerShell `CopyFromScreen` 另截一张来对。
-- 保存后的动作截图：`screen.captureWindow`（title / exe / class）或 `screen.capture mode="rect"`。
+- 保存后的动作截图：`screen` 的 captureWindow（title / exe / class）或 capture（mode=rect）。
 - 截图 / 识字 / 点控件都有副作用或等人：先 `stopBeforePath` 跑到它之前。
 
 ## 自检 / 停

@@ -10,7 +10,7 @@
 
 | 性质 | 键 | 什么时候 | 典型单元 |
 | --- | --- | --- | --- |
-| 未找到 | `notFound` | 目标确实不存在：窗口 / 文字 / 模板图 / 文件 / 控件 / 网页元素 | window 的 find / uia、`screen.findImage`、`browser` 的 click 操作 |
+| 未找到 | `notFound` | 目标确实不存在：窗口 / 文字 / 模板图 / 文件 / 控件 / 网页元素 | window 的 find / uia、`screen#findImage`、`browser` 的 click 操作 |
 | 超时 | `timeout` | 等到上限仍未满足（等待 / 轮询 / HTTP 超时） | window 的 wait / messageSend、`web#request`、`web#download`、`browser` 的 waitResponse 操作 |
 | 前置条件 | `precondition` | 参数写错、缺依赖、系统不支持、状态不对 | 大多数单元的「参数非法」分支；`script.csharp` 的权限 / 线程组合、`web#download` 的非 404 状态码 |
 | 未知 | `unknown` | 没分类的普通失败（默认） | 纯计算 / 未特别标注的运行错误 |
@@ -19,10 +19,10 @@
 
 ## 等待类 vs 命中类
 
-- **等待类**（window 的 wait、`clipboard`、`input` 的 `waitKey`、`browser` 的 wait 操作、`screen.waitChange`、`ui.xaml`）：等到上限只是
+- **等待类**（window 的 wait、`clipboard`、`input` 的 `waitKey`、`browser` 的 wait 操作、`screen#waitChange`、`ui.xaml`）：等到上限只是
   `done = false` / `changed = false` / `found = false`，**不是失败**。要「没等到就停」自己写
   `flow.if` + `flow.stop`。
-- **命中类**（`screen.findImage` / `screen.findText` / `input` 的 `clickImage` / `clickText`、`browser` 的定位类操作）：
+- **命中类**（`screen#findImage` / `screen#findText` / `input` 的 `clickImage` / `clickText`、`browser` 的定位类操作）：
   找不到就是这一步失败，性质 `notFound`；勾了「直到找到」等同 `timeoutMs = -1`，由停止热键结束。
 - 等待上限三种写法：0 只做一次、-1 一直等（停止热键结束）、其余毫秒（上限 10 分钟）；见 `fields/special-values`。
 

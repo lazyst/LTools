@@ -14,7 +14,7 @@ namespace LTools.Core.SelfTest;
 /// </remarks>
 internal static class DeclarationSuite
 {
-    /// <summary>动作单元键：小写开头的小驼峰点分（<c>screen.findImage</c>）。</summary>
+    /// <summary>动作单元键：小写开头的小驼峰点分（<c>screen</c> / <c>ltools.note</c>）。</summary>
     private static readonly Regex UnitKeyPattern = new(
         @"^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -93,9 +93,9 @@ internal static class DeclarationSuite
             }
         }
 
-        Check.True(modules >= 14 && operations >= 197,
-            $"应至少覆盖 14 个模块单元 / 197 个操作（实际 {modules} / {operations}）");
-        Check.Equal(84, StepRegistry.Default.Units.Count, "P2 批 D 后注册单元应为 84 个");
+        Check.True(modules >= 16 && operations >= 221,
+            $"应至少覆盖 16 个模块单元 / 221 个操作（实际 {modules} / {operations}）");
+        Check.Equal(67, StepRegistry.Default.Units.Count, "P2 批 E 后注册单元应为 67 个");
         Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
@@ -108,7 +108,7 @@ internal static class DeclarationSuite
             if (!keys.Add(unit.Spec.Key)) duplicated++;
 
         Check.Equal(0, duplicated, "动作单元键不该重复（注册表会拦，这里兜一层）");
-        Check.True(keys.Count >= 70, $"已注册动作单元应 ≥ 70 个（实际 {keys.Count}）");
+        Check.True(keys.Count >= 67, $"已注册动作单元应 ≥ 67 个（实际 {keys.Count}）");
         Check.Note($"动作单元 {keys.Count} 个");
     }
 
@@ -352,10 +352,10 @@ internal static class DeclarationSuite
                     $"{where}：带 timeoutMs 却没声明 timeout");
         }
 
-        Check.True(units >= 84, $"应遍历全部单元（实际 {units}）");
+        Check.True(units >= 67, $"应遍历全部单元（实际 {units}）");
 
         // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
-        foreach (string key in new[] { "screen.findText", "screen.findImage", "input", "clipboard" })
+        foreach (string key in new[] { "screen", "image", "input", "clipboard" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
         foreach (string key in new[] { "window", "browser", "clipboard", "input", "web" })
