@@ -26,7 +26,7 @@ internal static class UiMethods
     /// <summary>记事本式文本编辑器（对应 <c>ui.textWindow</c>）。</summary>
     public const string TextWindow = "ui.textWindow";
 
-    /// <summary>系统文件 / 文件夹选择框（对应 <c>file.select</c>）。</summary>
+    /// <summary>系统文件 / 文件夹选择框（对应 <c>file</c> 的 select 操作）。</summary>
     public const string SelectFile = "ui.selectFile";
 
     /// <summary>屏幕取点（对应 <c>screen.pickPoint</c>）。</summary>

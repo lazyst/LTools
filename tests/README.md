@@ -638,7 +638,7 @@ cd tests\ParamFormSmoke
 dotnet run                                # 约 3 秒
 ```
 
-真开一扇 `StepEditorDialog`（`file.openFile`，带临时数据根与真资源字典），断言值只剩两态：
+真开一扇 `StepEditorDialog`（`file` 的 open 操作，带临时数据根与真资源字典），断言值只剩两态：
 变量读回 `{"var":"who"}` 且输入框显示 `${who}`、字面量原样；点「▾ 来源」弹层能打开，里面
 **只有**「文件… / 清空」，不再有「取值动作单元… / 改参数… / 切回文本」三条（那是已删的第二种值态）。
 再建一份 `flow.if` 表单，确认构造与读值都不抛。
@@ -1014,6 +1014,24 @@ dotnet run --no-build                     # 13 条，约 10 秒
 ③ 再切回预览仍对得上；④ 回到开头来回切仍在开头（不许平白滚 4px）；
 ⑤ 空笔记切过去只显示「还没有内容」占位。
 渲染 `%TEMP%\opencode\note-preview-shots\preview.png` 供人眼看。
+
+### `tools/unit-conversion`（离线动作转换工具，不进主程序构建 / 发布）
+
+```powershell
+dotnet build tools\unit-conversion\LTools.UnitConversion.csproj -p:NoWin32Manifest=true
+dotnet build tools\unit-conversion\tests\LTools.UnitConversion.Tests.csproj -p:NoWin32Manifest=true
+tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitConversion.Tests.exe `
+  tools\unit-conversion\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitConversion.exe `
+  tools\unit-conversion\fixtures
+```
+
+独立 fixture 端到端测试（291 条断言）：`fixtures/convertible` 覆盖 25 个旧单元、动作 / 公共子动作 /
+动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
+（`glob/subfolders`、`sortBy`、`isFolder` 等）、25 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
+`ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
+验证变量驱动 `operation` / 未知旧 key / 未知参数进报告且退出码 2；`fixtures/custom-mapping.json` + `custom-root`
+验证 `defaults` / `coerce` / `manual` / `unconvertible`。工具用法与映射字段见
+[docs/unit-conversion.md](../docs/unit-conversion.md)。
 
 ### 写法约定
 

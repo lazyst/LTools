@@ -22,7 +22,7 @@ internal static class ContractSuite
         cases.Add(new("contract", "data.list 的输出说明写清 operation", ListOutputDocs));
         cases.Add(new("contract", "data.list 的 found 每步都写", ListFoundWritten));
         cases.Add(new("contract", "text.process 的 found 每步都写", TextFoundWritten));
-        cases.Add(new("contract", "file.operation 的 move 显示「移动」", FileOperationLabels));
+        cases.Add(new("contract", "file 的 move 显示「移动」", FileOperationLabels));
         cases.Add(new("contract", "恒真的 found 说明了失败语义", AlwaysTrueFoundDocs));
         cases.Add(new("contract", "图片路径参数声明成文本", ImagePathTypes));
         cases.Add(new("contract", "枚举选项值都能被派发", OptionDispatch));
@@ -107,11 +107,11 @@ internal static class ContractSuite
 
     private static void FileOperationLabels()
     {
-        UnitSpec spec = StepRegistry.Default.Get("file.operation").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("file").Spec;
         InputSpec op = spec.Inputs.Single(i => i.Key == "operation");
 
         Check.Equal("移动", OptionLabels.For(op, "move"),
-            "file.operation 的 move 不该跟着鼠标的「移动到」");
+            "file 的 move 不该跟着鼠标的「移动到」");
         Check.Equal("复制", OptionLabels.For(op, "copy"), "其余选项仍走全局表");
     }
 

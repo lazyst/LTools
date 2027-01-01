@@ -10,7 +10,7 @@ namespace LTools.Core.Ai;
 /// <para>
 /// 白名单是**人工维护**的。`UnitKind.pure` 只表示「可以内联在参数 / 条件里」，并不等于无副作用：
 /// <c>app.process</c> 带 kill、<c>screen.capture</c> 写 png、<c>text.encode</c> 写文件、
-/// <c>file.selection</c> 会发 Ctrl+C。所以不能按 Kind 批量放行。
+/// <c>file</c> 的 selection 会发 Ctrl+C。所以不能按 Kind 批量放行。
 /// </para>
 /// <para>
 /// 执行走 <see cref="ActionEngine.RunUnit"/>，与 <c>script.csharp</c> 里的 <c>lt.Actions.RunStep</c> 同一条路径：
@@ -20,7 +20,7 @@ namespace LTools.Core.Ai;
 /// </para>
 /// <para>
 /// 超时用 <see cref="CancellationTokenSource"/>：它只能打断 `ctx.Wait` 这类等待循环，
-/// 打断不了已经进入的 <c>file.read</c> / OCR / UIA 调用；上限护栏必须放在调用之前。
+/// 打断不了已经进入的 <c>file</c> read / OCR / UIA 调用；上限护栏必须放在调用之前。
 /// </para>
 /// </remarks>
 internal static class AiProbe
@@ -40,13 +40,10 @@ internal static class AiProbe
     /// </summary>
     internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "data.json", "data.jsonEncode", "ltools.noteRead",
+        "data.json", "data.jsonEncode",
         "data.number", "data.random", "data.time",
         "crypto.encrypt", "crypto.decrypt",
         "text.hash", "text.process", "text.regex",
-        "file.exists", "file.list", "file.read", "file.hash", "file.folderPath",
-        "file.tempPath", "file.explorerPath",
-        "path.parts",
         "image.info", "image.qrcodeRead",
         "screen.ocr", "screen.findImage", "screen.findText", "screen.pixel", "screen.table",
         "web.html",
@@ -194,13 +191,11 @@ internal static class AiProbe
         var args = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, Value> pair in inputs) args[pair.Key] = pair.Value;
 
-        bool Is(string unitKey, string operationKey) =>
-            (string.Equals(key, unitKey, StringComparison.OrdinalIgnoreCase) && operation == null) ||
-            (string.Equals(key, "file", StringComparison.OrdinalIgnoreCase) &&
-             string.Equals(operation, operationKey, StringComparison.OrdinalIgnoreCase));
+        bool IsFile(string operationKey) =>
+            string.Equals(key, "file", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(operation, operationKey, StringComparison.OrdinalIgnoreCase);
 
-        if (string.Equals(key, "file.read", StringComparison.OrdinalIgnoreCase) ||
-            Is("file", "read"))
+        if (IsFile("read"))
         {
             string path = FileText.Resolve(Text(args, "path"), Text(args, "workdir"));
             if (File.Exists(path))
@@ -212,8 +207,7 @@ internal static class AiProbe
             }
         }
 
-        if (string.Equals(key, "file.list", StringComparison.OrdinalIgnoreCase) ||
-            Is("file", "list"))
+        if (IsFile("list"))
         {
             double limit = Number(args, "limit");
             int clamped = limit <= 0 ? DefaultListLimit : (int)Math.Clamp(limit, 1, MaxListLimit);

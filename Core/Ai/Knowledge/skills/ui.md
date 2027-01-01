@@ -52,7 +52,7 @@ ui.xaml xamlFile="card.xaml" data={"标题":"title"} mode="show"
 - 禁 `WebBrowser` / `Frame` / `MediaElement` / `Hyperlink`；图片 `Source` 等 URI 属性禁字面 `http(s)://` / `file:` / UNC，只走绑定；XAML ≤512 KB。
 - 事件只在构造时挂逻辑树：`DataTemplate` / `ContextMenu` / `Popup` 里的 `lt:Att.Action` 不保证触发；列表用列表级 `selectionchanged` + 外部按钮，不要给逐项模板放事件。
 - 列表补丁更新后选中会丢：绑 `SelectedIndex`；改的值不声明子动作 `output` 不合并回窗口。
-- 日期 / 密码用 `ui.form`；多选用 `ui.selectMany`；选文件用按钮 → `file.select`；长任务进度用 `ui.progress`。
+- 日期 / 密码用 `ui.form`；多选用 `ui.selectMany`；选文件用按钮 → `file` 的 select 操作；长任务进度用 `ui.progress`。
 - 只做要求的事；不加时钟、剪贴板、菜单、额外提示。
 
 ## 试跑 {#run}

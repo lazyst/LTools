@@ -56,7 +56,8 @@ internal static partial class Program
 
     private static void Run()
     {
-        Step step = new() { Unit = "file.openFile" };
+        Step step = new() { Unit = "file" };
+        step.In["operation"] = StepArg.FromText("open");
         step.In["path"] = StepArg.FromText("C:\\a.txt");
 
         var dialog = new StepEditorDialog(step);

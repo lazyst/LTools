@@ -1,0 +1,12 @@
+{
+  "Id": "01JGROUPACTION00000000001",
+  "Name": "grouped action",
+  "Program": {
+    "id": "01JGROUPACTION00000000001",
+    "name": "grouped action",
+    "steps": [
+      { "unit": "file.folderPath", "in": { "folder": "desktop" } },
+      { "unit": "file.operation", "in": { "operation": "mkdir", "path": "C:\\x" } }
+    ]
+  }
+}

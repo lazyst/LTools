@@ -17,9 +17,10 @@
   （`script.*`）、通用 UI 交互原语（`ui.input` / `ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` /
   `ui.xaml` / `ui.textWindow` / `ui.toast` / `ui.progress`，其中 `ui.select` 与 `ui.selectMany` 不合并）、
   `input.macro`、`server.http`。
-- P0 过渡期：旧式单元（`Operations` 为空）继续按单元级 `Kind` / `RequiresHuman` / `Failures` 回落；
-  P1/P2 按映射表合并为 21 个模块单元（连同 37 个例外共 58 个）。旧动作迁移走离线一次性转换工具
-  （[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
+- P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
+  合并为 3 个模块单元，注册总数 183 → 161；其余旧式单元（`Operations` 为空）继续按单元级
+  `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并到 21 个模块单元（连同 37 个例外共 58 个）。
+  旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
 ## 1. 契约
 
@@ -71,7 +72,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 183 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 161 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -105,15 +106,20 @@ UnitSpec
   不是失败；等待类，每轮走执行器的等待，按停止热键可中断）、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
   `clipboard.history` 剪贴板历史（`list` 列出 / `delete` 删除 / `restore` 按 `index` 写回剪贴板）、
   `clipboard.clear` 清空剪贴板
-- **文件**：`file.openFile` 用默认程序打开文件、`file.explorer` 在资源管理器中定位 / 打开文件夹、
-  `file.read`、`file.write`、`file.operation`、`file.list`（带 `sizes` / `times`，`sort` 按名称 / 大小 / 修改时间 + `descending`）、
-  `file.exists` 路径信息、`file.info` 路径详情（单个文件 / 目录的大小、创建 / 修改 / 访问时间、只读 / 隐藏；
-  不存在给 `exists=false` 不报错）、`file.search` 按内容搜文本文件（字面包含，可给 `glob` / `ignoreCase` /
-  `maxResults` / `recursive`；二进制与读不了的文件计入 `skipped`）、`file.select` 选择文件、
-  `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
-  `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
+- **文件（`file` 模块，默认 `read`）**：19 个操作——
+  `open` 用默认程序打开文件、`explorerShow` 定位文件 / `explorerOpen` 打开文件夹 / `explorerPath` 资源管理器路径、
+  `read`、`write`、`list`（`glob` 通配、`subfolders` 递归、`include`、`sort` 按名称 / 大小 / 修改时间 + `descending`，
+  带 `sizes` / `times`）、`search`（字面内容搜索，保留 `pattern` / `glob` / `ignoreCase` / `maxResults` / `recursive`，
+  二进制与读不了的文件计入 `skipped`）、`hash`、`select`（文件 / 文件夹选择框，`kind` 是非驱动参数；
+  **RequiresHuman**）、`selection`（选中项，`sortBy` 默认 `none`）、`info`（合并旧路径详情与路径信息两份口径：
+  `exists / isFile / isFolder / size / created / modified / accessed / readOnly / hidden / isSystem / fileCount /
+  totalSize / lnkTarget`，不存在 `exists=false` 不报错）、`copy` / `move` / `delete` / `mkdir` / `rename`、
+  `zip` / `unzip`。`explorerPath` / `read` / `list` / `hash` / `info` 可只读 probe；
+  旧的文件 / 路径 / 速记单元已退役，不再注册（首批映射见 [unit-conversion.md](unit-conversion.md)）。
+- **路径（`path` 模块，默认 `parse`）**：4 个操作，全部可只读 probe——
+  `parse` 拆解路径、`combine` 拼接路径、`folder` 系统文件夹、`tempPath` 临时文件路径。
 - **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
-  `file.select` 的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
+  `file` 的 `select` 操作的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
 - **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求（`cookies` 直接给 Cookie 串，
   响应的 `Set-Cookie` 收进 `setCookies`）、`web.download`、`web.html` HTML 提取、
   `server.http` 本机 HTTP 服务（路由到动作内子动作，默认 loopback + 口令）
@@ -168,8 +174,10 @@ UnitSpec
   `script.action` 是「整个动作就是源码」的形态（`Main` 参数 = 动作参数、`return` = 结果、`[ActionMenu]` = 动作右键菜单，
   见 [script-actions.md](script-actions.md)）
   （C# 的 vars / ctx / 返回类型 / 引用 / 普通权限宿主见 [script.md](script.md)）
-- **LTools 功能**：LTools 自身的能力做成步骤——速记 `ltools.noteRead` / `noteWrite` / `noteList` / `noteGet` /
-  `noteOpen` / `noteMove` / `noteReplace` / `noteDelete`；局域网共享 `ltools.shareStatus` / `shareToggle` /
+- **LTools 功能**：LTools 自身的能力做成步骤——速记模块 `ltools.note`（默认 `read`；8 个操作：
+  `read` 读最近 / `list` 列出 / `get` 按标题或路径精确读 / `write` 新建或 `mode=append` 追加 / `move` 改标题换分类 /
+  `replace` 整篇换正文 / `delete` 硬删 / `open` 打开速记窗口；`get/move/replace/delete` 的 `target` 必填，
+  `open/write` 可选）；局域网共享 `ltools.shareStatus` / `shareToggle` /
   `shareSendFiles` / `shareSendText` / `shareList` / `shareRemove` / `shareWaitIncoming` / `shareConfigure`；
   面板 `ltools.panelOpen` / `panelClose`、暂存区 `ltools.stashList` / `stashRun`；备份 `ltools.backupNow`；
   贴图 `ltools.pinImage`（把一张图片贴到屏幕上，窗口在宿主建；输出窗口的实际屏幕矩形）。
@@ -195,9 +203,8 @@ UnitSpec
 不引入 ClearScript / V8（几十 MB 原生依赖）、Jint（生态与性能有限）或外部 Node（依赖用户安装），
 除非出现具体的高频需求再单独立项。
 
-「打开」类在 P0 过渡期仍保留 `file.openFile`、`file.explorer`、`web.open` 三个旧式单元；
-P1/P2 会按映射表分别并入 `file` / `web` 模块的 `open` / `explorerShow` / `explorerOpen` 操作
-（不再为单个操作新建单元）。
+P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `explorerOpen`；`web.open` 仍是
+P0 过渡期的独立旧式单元，P2 再按映射表并入 `web` 模块（不再为单个操作新建单元）。
 
 ## 5. 取值器
 
@@ -212,7 +219,7 @@ P1/P2 会按映射表分别并入 `file` / `web` 模块的 `open` / `explorerSho
 
 模块单元按操作声明：`OperationSpec.RequiresHuman = true` 表示该操作**整步**停下来等人；条件型人工操作写在
 `OperationSpec.HumanWhen`（参数键 → 触发等人的值，缺省取参数 Default；变量判不了按会等）。旧式单元继续用
-`UnitSpec.RequiresHuman`：`browser.pick` / `file.select` / `ui.input` / `ui.confirm` / `ui.select` /
+`UnitSpec.RequiresHuman`：`browser.pick` / `file` 的 `select` 操作 / `ui.input` / `ui.confirm` / `ui.select` /
 `ui.selectMany` / `ui.form` / `screen.pickPoint` 仍按原声明；`input.waitKey` 没写声明（它也有超时语义），
 但默认一直等用户按键，判定层同样算。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
@@ -251,5 +258,5 @@ P1/P2 会按映射表分别并入 `file` / `web` 模块的 `open` / `explorerSho
 8. 跑 `--selftest --filter declaration`、`--filter operations` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
 9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数、规格卡与操作卡由 `ltools_units`
    现算（`ltools_units(key, operation=…)` 取某操作）；`unit#operation` 收藏 / 最近使用 token 由 `UnitCatalog` 统一。
-10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具设计（[unit-conversion.md](unit-conversion.md)），
-    完整 183 映射在 P1/P2 分批落地。
+10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
+    P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；其余映射在 P2 分批补齐。

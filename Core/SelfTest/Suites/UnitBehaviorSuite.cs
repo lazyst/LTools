@@ -34,9 +34,9 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "data.time 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
         cases.Add(new("units", "web.request 的 Cookie 收发（假服务端）", RequestCookies));
         cases.Add(new("units", "text.translate 的请求 / 解析 / 失败（假端点）", TranslateUnitFacts));
-        cases.Add(new("units", "file.list 的大小 / 修改时间与排序", FileListSorts));
-        cases.Add(new("units", "file.info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
-        cases.Add(new("units", "file.search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
+        cases.Add(new("units", "file#list 的大小 / 修改时间与排序", FileListSorts));
+        cases.Add(new("units", "file#info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
+        cases.Add(new("units", "file#search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
         cases.Add(new("units", "data.color 的 hex / RGB / HSL 与透明通道", ColorConversion));
         cases.Add(new("units", "system.registry 读值与 input.keyState 按键状态", RegistryAndKeyState));
         cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
@@ -83,37 +83,41 @@ internal static class UnitBehaviorSuite
         // clipboard.history 在自测进程里读系统剪贴板历史会卡住（宿主 / 资源管理器负责），
         // 交给 tests/ 的真窗口冒烟；这里不跑它，避免把门禁拖死。
 
-        ActionRunResult exists = Run("file.exists", ("path", StepArg.FromText(textFile)));
-        Check.True(exists.Ok, "file.exists 应成功：" + exists.Error);
-        Check.True(exists.Variables["exists"].AsBool(), "file.exists 命中");
+        ActionRunResult exists = Run("file", ("operation", StepArg.FromText("info")),
+            ("path", StepArg.FromText(textFile)));
+        Check.True(exists.Ok, "file info 应成功：" + exists.Error);
+        Check.True(exists.Variables["exists"].AsBool(), "file info 命中");
+        Check.True(exists.Variables["isFile"].AsBool(), "file info 是文件");
 
-        ActionRunResult explorer = Run("file.explorerPath");
-        Check.True(explorer.Ok, "file.explorerPath 应成功（没开资源管理器 = found false）：" + explorer.Error);
+        ActionRunResult explorer = Run("file", ("operation", StepArg.FromText("explorerPath")));
+        Check.True(explorer.Ok, "file explorerPath 应成功（没开资源管理器 = found false）：" + explorer.Error);
 
-        ActionRunResult folder = Run("file.folderPath", ("folder", StepArg.FromText("temp")));
-        Check.True(folder.Ok, "file.folderPath 应成功：" + folder.Error);
-        Check.True(folder.Variables["path"].AsText().Length > 0, "file.folderPath 有路径");
+        ActionRunResult folder = Run("path", ("operation", StepArg.FromText("folder")),
+            ("folder", StepArg.FromText("temp")));
+        Check.True(folder.Ok, "path folder 应成功：" + folder.Error);
+        Check.True(folder.Variables["path"].AsText().Length > 0, "path folder 有路径");
 
-        ActionRunResult hash = Run("file.hash",
+        ActionRunResult hash = Run("file", ("operation", StepArg.FromText("hash")),
             ("path", StepArg.FromText(textFile)), ("algorithm", StepArg.FromText("sha256")));
-        Check.True(hash.Ok, "file.hash 应成功：" + hash.Error);
-        Check.True(hash.Variables["hash"].AsText().Length == 64, "file.hash 输出 sha256");
+        Check.True(hash.Ok, "file hash 应成功：" + hash.Error);
+        Check.True(hash.Variables["hash"].AsText().Length == 64, "file hash 输出 sha256");
 
-        ActionRunResult temp = Run("file.tempPath", ("ext", StepArg.FromText(".txt")));
-        Check.True(temp.Ok, "file.tempPath 应成功：" + temp.Error);
+        ActionRunResult temp = Run("path", ("operation", StepArg.FromText("tempPath")),
+            ("ext", StepArg.FromText(".txt")));
+        Check.True(temp.Ok, "path tempPath 应成功：" + temp.Error);
         Check.True(temp.Variables["path"].AsText().EndsWith(".txt", StringComparison.OrdinalIgnoreCase),
-            "file.tempPath 扩展名");
+            "path tempPath 扩展名");
 
-        ActionRunResult write = Run("file.write",
+        ActionRunResult write = Run("file", ("operation", StepArg.FromText("write")),
             ("path", StepArg.FromText(writeFile)), ("text", StepArg.FromText("written")));
-        Check.True(write.Ok, "file.write 应成功：" + write.Error);
-        Check.Equal("written", File.ReadAllText(writeFile), "file.write 落盘");
+        Check.True(write.Ok, "file write 应成功：" + write.Error);
+        Check.Equal("written", File.ReadAllText(writeFile), "file write 落盘");
         File.Delete(writeFile);
 
-        ActionRunResult parts = Run("path.parts",
+        ActionRunResult parts = Run("path",
             ("operation", StepArg.FromText("parse")), ("path", StepArg.FromText(textFile)));
-        Check.True(parts.Ok, "path.parts 应成功：" + parts.Error);
-        Check.Equal("input", parts.Variables["stem"].AsText(), "path.parts 去扩展名");
+        Check.True(parts.Ok, "path parse 应成功：" + parts.Error);
+        Check.Equal("input", parts.Variables["stem"].AsText(), "path parse 去扩展名");
 
         ActionRunResult initials = Run("text.initials",
             ("text", StepArg.FromText("中华人民共和国")));
@@ -228,8 +232,8 @@ internal static class UnitBehaviorSuite
         Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image.print 打印机不存在是 precondition");
 
         Check.Note("B3 已真实执行：input.cursor / input.waitKey / data.json / data.random / data.time / " +
-                   "state.get / clipboard.clear / file.exists / file.explorerPath / " +
-                   "file.folderPath / file.hash / file.tempPath / file.write / path.parts / " +
+                   "state.get / clipboard.clear / file#info / file#explorerPath / " +
+                   "path#folder / file#hash / path#tempPath / file#write / path#parse / " +
                    "text.initials / data.dict / system.playSound（缺文件）/ screen.captureWindow / " +
                    "window.style / window.list / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
@@ -248,15 +252,24 @@ internal static class UnitBehaviorSuite
 
         var cases = new (string Key, (string Key, StepArg Value)[] Args)[]
         {
-            ("ltools.noteList", new[] { ("keyword", StepArg.FromText("")) }),
-            ("ltools.noteGet", new[] { ("target", StepArg.FromText("自测不存在")) }),
-            ("ltools.noteRead", new[] { ("filter", StepArg.FromText("")) }),
-            ("ltools.noteOpen", new[] { ("target", StepArg.FromText("自测不存在")) }),
-            ("ltools.noteMove", new[] { ("target", StepArg.FromText("自测不存在")), ("category", StepArg.FromText("收件箱")) }),
-            ("ltools.noteReplace", new[] { ("target", StepArg.FromText("自测不存在")), ("body", StepArg.FromText("x")) }),
-            ("ltools.noteDelete", new[] { ("target", StepArg.FromText("自测不存在")) }),
-            ("ltools.noteWrite", new[]
+            ("ltools.note", new[] { ("operation", StepArg.FromText("list")), ("keyword", StepArg.FromText("")) }),
+            ("ltools.note", new[] { ("operation", StepArg.FromText("get")), ("target", StepArg.FromText("自测不存在")) }),
+            ("ltools.note", new[] { ("operation", StepArg.FromText("read")), ("filter", StepArg.FromText("")) }),
+            ("ltools.note", new[] { ("operation", StepArg.FromText("open")), ("target", StepArg.FromText("自测不存在")) }),
+            ("ltools.note", new[]
             {
+                ("operation", StepArg.FromText("move")),
+                ("target", StepArg.FromText("自测不存在")), ("category", StepArg.FromText("收件箱")),
+            }),
+            ("ltools.note", new[]
+            {
+                ("operation", StepArg.FromText("replace")),
+                ("target", StepArg.FromText("自测不存在")), ("body", StepArg.FromText("x")),
+            }),
+            ("ltools.note", new[] { ("operation", StepArg.FromText("delete")), ("target", StepArg.FromText("自测不存在")) }),
+            ("ltools.note", new[]
+            {
+                ("operation", StepArg.FromText("write")),
                 ("mode", StepArg.FromText("append")), ("target", StepArg.FromText("自测不存在")),
                 ("body", StepArg.FromText("自测")),
             }),
@@ -286,20 +299,16 @@ internal static class UnitBehaviorSuite
         foreach (var (key, args) in cases)
         {
             ActionRunResult result = Run(key, args);
+            string op = args.FirstOrDefault(pair => pair.Key == "operation").Value?.Literal.AsText() ?? "";
             switch (key)
             {
-                case "ltools.noteList":
-                case "ltools.noteGet":
-                case "ltools.noteRead":
-                    Check.True(result.Ok, $"{key} 读本地速记应成功：{result.Error}");
+                case "ltools.note" when op is "list" or "get" or "read":
+                    Check.True(result.Ok, $"{key} {op} 读本地速记应成功：{result.Error}");
                     continue;
-                case "ltools.noteMove":
-                case "ltools.noteReplace":
-                case "ltools.noteDelete":
-                case "ltools.noteWrite":
-                    Check.False(result.Ok, $"{key} 目标不存在应失败");
+                case "ltools.note" when op is "move" or "replace" or "delete" or "write":
+                    Check.False(result.Ok, $"{key} {op} 目标不存在应失败");
                     Check.Equal(ActionErrorKind.notFound, result.ErrorKind,
-                        $"{key} 目标不存在应是 notFound（实际 {result.ErrorKind}）：{result.Error}");
+                        $"{key} {op} 目标不存在应是 notFound（实际 {result.ErrorKind}）：{result.Error}");
                     continue;
                 case "ltools.panelOpen":
                 case "ltools.panelClose":
@@ -318,7 +327,7 @@ internal static class UnitBehaviorSuite
         }
 
         Check.Note("B3 宿主单元已真实执行（无宿主 → precondition）：" +
-                   string.Join(" / ", cases.Select(c => c.Key)));
+                   string.Join(" / ", cases.Select(c => c.Key + ":" + (c.Args.FirstOrDefault(p => p.Key == "operation").Value?.Literal.AsText() ?? ""))));
     }
 
     /// <summary>正则替换（捕获组 / 无匹配 / 留空仍是提取）与文本统计、替换开关。</summary>
@@ -789,28 +798,28 @@ internal static class UnitBehaviorSuite
             Write(root, "b.txt", 30, new DateTime(2026, 12, 13, 10, 0, 0));
             Write(root, "c.txt", 20, new DateTime(2026, 12, 14, 10, 0, 0));
 
-            ActionRunResult byName = Run("file.list", ("path", StepArg.FromText(root)));
-            Check.True(byName.Ok, "file.list 应成功：" + byName.Error);
+            ActionRunResult byName = Run("file", ("operation", StepArg.FromText("list")), ("path", StepArg.FromText(root)));
+            Check.True(byName.Ok, "file#list 应成功：" + byName.Error);
             Check.Equal("a.txt,b.txt,c.txt", Names(byName), "默认按名称升序（与以前一致）");
 
-            ActionRunResult bySize = Run("file.list",
+            ActionRunResult bySize = Run("file", ("operation", StepArg.FromText("list")),
                 ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("size")));
             Check.Equal("a.txt,c.txt,b.txt", Names(bySize), "按大小升序");
             Check.Equal("10,20,30", string.Join(",", bySize.Variables["sizes"].Items
                 .Select(value => value.AsNumber().ToString("0"))), "大小与列表同序");
 
-            ActionRunResult bySizeDesc = Run("file.list",
+            ActionRunResult bySizeDesc = Run("file", ("operation", StepArg.FromText("list")),
                 ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("size")),
                 ("descending", StepArg.FromBool(true)));
             Check.Equal("b.txt,c.txt,a.txt", Names(bySizeDesc), "按大小降序");
 
-            ActionRunResult byTime = Run("file.list",
+            ActionRunResult byTime = Run("file", ("operation", StepArg.FromText("list")),
                 ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("time")));
             Check.Equal("b.txt,c.txt,a.txt", Names(byTime), "按修改时间升序");
             Check.Equal("2026-12-13 10:00:00", byTime.Variables["times"].Items[0].AsText(),
                 "修改时间写成 yyyy-MM-dd HH:mm:ss");
 
-            ActionRunResult byTimeDesc = Run("file.list",
+            ActionRunResult byTimeDesc = Run("file", ("operation", StepArg.FromText("list")),
                 ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("time")),
                 ("descending", StepArg.FromBool(true)));
             Check.Equal("a.txt,c.txt,b.txt", Names(byTimeDesc), "按修改时间降序");
@@ -833,34 +842,34 @@ internal static class UnitBehaviorSuite
             File.WriteAllText(file, new string('x', 11));
             File.SetLastWriteTime(file, new DateTime(2026, 12, 13, 10, 0, 0));
 
-            ActionRunResult info = Run("file.info", ("path", StepArg.FromText(file)));
-            Check.True(info.Ok, "file.info 文件应成功：" + info.Error);
-            Check.True(info.Variables["exists"].AsBool(), "file.info 存在的文件 exists=true");
-            Check.False(info.Variables["isDirectory"].AsBool(), "file.info 文件 isDirectory=false");
-            Check.Equal(11d, info.Variables["size"].AsNumber(), "file.info 大小（字节）");
+            ActionRunResult info = Run("file", ("operation", StepArg.FromText("info")), ("path", StepArg.FromText(file)));
+            Check.True(info.Ok, "file#info 文件应成功：" + info.Error);
+            Check.True(info.Variables["exists"].AsBool(), "file#info 存在的文件 exists=true");
+            Check.False(info.Variables["isFolder"].AsBool(), "file#info 文件 isDirectory=false");
+            Check.Equal(11d, info.Variables["size"].AsNumber(), "file#info 大小（字节）");
             Check.Equal("2026-12-13 10:00:00", info.Variables["modified"].AsText(),
-                "file.info 修改时间与仓库口径一致");
+                "file#info 修改时间与仓库口径一致");
             Check.True(info.Variables["created"].AsText().Length > 0 &&
-                       info.Variables["accessed"].AsText().Length > 0, "file.info 创建 / 访问时间非空");
+                       info.Variables["accessed"].AsText().Length > 0, "file#info 创建 / 访问时间非空");
 
             File.SetAttributes(file, FileAttributes.ReadOnly);
-            ActionRunResult readOnly = Run("file.info", ("path", StepArg.FromText(file)));
+            ActionRunResult readOnly = Run("file", ("operation", StepArg.FromText("info")), ("path", StepArg.FromText(file)));
             Check.True(readOnly.Ok && readOnly.Variables["readOnly"].AsBool(),
-                "file.info 只读属性读回 true：" + readOnly.Error);
+                "file#info 只读属性读回 true：" + readOnly.Error);
 
-            ActionRunResult folder = Run("file.info", ("path", StepArg.FromText(root)));
+            ActionRunResult folder = Run("file", ("operation", StepArg.FromText("info")), ("path", StepArg.FromText(root)));
             Check.True(folder.Ok && folder.Variables["exists"].AsBool() &&
-                       folder.Variables["isDirectory"].AsBool(), "file.info 目录 isDirectory=true");
-            Check.Equal(0d, folder.Variables["size"].AsNumber(), "file.info 目录大小给 0");
+                       folder.Variables["isFolder"].AsBool(), "file#info 目录 isDirectory=true");
+            Check.Equal(0d, folder.Variables["size"].AsNumber(), "file#info 目录大小给 0");
 
             string missing = Path.Combine(root, "no-such.txt");
-            ActionRunResult none = Run("file.info", ("path", StepArg.FromText(missing)));
-            Check.True(none.Ok, "file.info 路径不存在不是失败：" + none.Error);
-            Check.False(none.Variables["exists"].AsBool(), "file.info 不存在 exists=false");
-            Check.False(none.Variables["isDirectory"].AsBool(), "file.info 不存在 isDirectory=false");
-            Check.Equal(0d, none.Variables["size"].AsNumber(), "file.info 不存在 size=0");
-            Check.Equal("", none.Variables["modified"].AsText(), "file.info 不存在 modified 为空串");
-            Check.Note("file.info：文件 / 目录 / 不存在 / 只读 四种断言");
+            ActionRunResult none = Run("file", ("operation", StepArg.FromText("info")), ("path", StepArg.FromText(missing)));
+            Check.True(none.Ok, "file#info 路径不存在不是失败：" + none.Error);
+            Check.False(none.Variables["exists"].AsBool(), "file#info 不存在 exists=false");
+            Check.False(none.Variables["isFolder"].AsBool(), "file#info 不存在 isDirectory=false");
+            Check.Equal(0d, none.Variables["size"].AsNumber(), "file#info 不存在 size=0");
+            Check.Equal("", none.Variables["modified"].AsText(), "file#info 不存在 modified 为空串");
+            Check.Note("file#info：文件 / 目录 / 不存在 / 只读 四种断言");
         }
         finally
         {
@@ -890,9 +899,9 @@ internal static class UnitBehaviorSuite
             File.WriteAllBytes(Path.Combine(root, "binary.txt"),
                 new byte[] { (byte)'n', (byte)'e', (byte)'e', (byte)'d', (byte)'l', (byte)'e', 0, 1, 2 });
 
-            ActionRunResult found = Run("file.search",
+            ActionRunResult found = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")));
-            Check.True(found.Ok, "file.search 应成功：" + found.Error);
+            Check.True(found.Ok, "file#search 应成功：" + found.Error);
             Check.Equal(3d, found.Variables["count"].AsNumber(), "递归默认开：a.txt / 子目录 c.txt / d.md 三条命中");
             Check.Equal(1d, found.Variables["skipped"].AsNumber(), "含 NUL 的二进制计入 skipped");
             Check.False(found.Variables["truncated"].AsBool(), "没触顶时 truncated=false");
@@ -908,31 +917,31 @@ internal static class UnitBehaviorSuite
                 Check.Equal(2d, nested.Members["line"].AsNumber(), "子目录 c.txt 也被搜到，行号 2");
             }
 
-            ActionRunResult glob = Run("file.search",
+            ActionRunResult glob = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")),
                 ("glob", StepArg.FromText("*.md")));
             Check.Equal(1d, glob.Variables["count"].AsNumber(), "glob 只搜 *.md");
 
-            ActionRunResult upper = Run("file.search",
+            ActionRunResult upper = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("NEEDLE")),
                 ("ignoreCase", StepArg.FromBool(true)));
             Check.Equal(3d, upper.Variables["count"].AsNumber(), "ignoreCase=true 命中同样 3 条");
 
-            ActionRunResult limited = Run("file.search",
+            ActionRunResult limited = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")),
                 ("maxResults", StepArg.FromNumber(1)));
             Check.Equal(1d, limited.Variables["count"].AsNumber(), "maxResults=1 只回 1 条");
             Check.True(limited.Variables["truncated"].AsBool(), "触顶时 truncated=true");
 
-            ActionRunResult none = Run("file.search",
+            ActionRunResult none = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("absent")));
             Check.True(none.Ok && none.Variables["count"].AsNumber() == 0, "搜不到是空列表，不是失败");
 
-            ActionRunResult missing = Run("file.search",
+            ActionRunResult missing = Run("file", ("operation", StepArg.FromText("search")),
                 ("path", StepArg.FromText(Path.Combine(root, "no-such"))), ("pattern", StepArg.FromText("x")));
             Check.False(missing.Ok, "目录不存在应失败");
             Check.Equal(ActionErrorKind.notFound, missing.ErrorKind, "目录不存在是 notFound");
-            Check.Note("file.search：行号 / 行内容 / 子目录 / glob / 忽略大小写 / 截断 / 二进制跳过");
+            Check.Note("file#search：行号 / 行内容 / 子目录 / glob / 忽略大小写 / 截断 / 二进制跳过");
         }
         finally
         {

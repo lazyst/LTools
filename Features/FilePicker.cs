@@ -7,7 +7,7 @@ using Microsoft.Win32;
 namespace LTools.Features;
 
 /// <summary>
-/// 系统文件 / 文件夹选择框的**唯一实现**（动作单元 <c>file.select</c> 与宿主替它弹窗都用这一份）。
+/// 系统文件 / 文件夹选择框的**唯一实现**（<c>file</c> 的 select 操作与宿主替它弹窗都用这一份）。
 /// </summary>
 /// <remarks>
 /// <para>

@@ -13,7 +13,7 @@ public sealed class LtSelection
         _lt.Text(_lt.Run("text.selection", ("timeoutMs", timeoutMs)), "text");
 
     /// <summary>读取资源管理器 / 桌面里选中的文件与文件夹路径。</summary>
-    [LtUnit("file.selection", Summary = "读取资源管理器 / 桌面里选中的文件与文件夹路径", Returns = "IReadOnlyList<string>")]
+    [LtUnit("file", Operation = "selection", Summary = "读取资源管理器 / 桌面里选中的文件与文件夹路径", Returns = "IReadOnlyList<string>")]
     public IReadOnlyList<string> GetFiles() =>
-        _lt.Items(_lt.Run("file.selection"), "list");
+        _lt.Items(_lt.Run("file", ("operation", "selection")), "list");
 }

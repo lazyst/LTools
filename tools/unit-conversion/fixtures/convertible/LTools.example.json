@@ -1,0 +1,15 @@
+{
+  "Actions": [
+    {
+      "Id": "01JEXAMPLEACTION0000000001",
+      "Name": "example action",
+      "Program": {
+        "id": "01JEXAMPLEACTION0000000001",
+        "name": "example action",
+        "steps": [
+          { "unit": "file.tempPath", "in": { "ext": ".txt" } }
+        ]
+      }
+    }
+  ]
+}

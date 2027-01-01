@@ -54,7 +54,7 @@ dotnet publish Launcher\LTools.Launcher.csproj -c Release -r win-x64 --self-cont
 
 - `build.yml`：push / PR 到 `master` → 缓存 NuGet 与 snow 拼接引擎（按依赖哈希失效；默认分支构建顺带预热缓存，tag 只能恢复默认分支或同 tag 缓存）→ `dotnet restore` → `dotnet build -c Release --no-restore` →
   `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
-- `release.yml`：推 `v*` tag → 恢复 NuGet / snow 引擎缓存（未命中时才跑 `tools/fetch-snow-engine.ps1`）→ `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish/app`
+- `release.yml`：推 `v*` tag → 恢复 NuGet / snow 引擎缓存（未命中时才跑 `tools/fetch-snow-engine.ps1`）→ `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish/app`（主工程已排除 `tools\**`，离线转换工具 `tools/unit-conversion/` 不参与主程序构建与发布包）
   （`PublishReadyToRun=true`、复合 R2R 关）→ `dotnet publish Launcher\LTools.Launcher.csproj … -o publish` 生成根部单文件启动器 `publish/LTools.exe` →
   `tools/release-package.ps1 -Phase Selftest -PublishDir publish`：先校验 `publish` 根部只有 `app/` + `LTools.exe`、`app/` 带 `LTools.app.json` 且无运行期文件 →
   **直接跑 `publish/app/LTools.exe --selftest`**（`Start-Process -Wait` 等 WinExe 退出并校验退出码），

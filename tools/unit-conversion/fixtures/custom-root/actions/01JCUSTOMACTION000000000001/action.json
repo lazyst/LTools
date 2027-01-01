@@ -1,0 +1,14 @@
+{
+  "Id": "01JCUSTOMACTION000000000001",
+  "Name": "custom mapping fixture",
+  "Program": {
+    "id": "01JCUSTOMACTION000000000001",
+    "name": "custom mapping fixture",
+    "steps": [
+      { "unit": "legacy.read", "in": { "path": "a.txt" }, "out": { "text": "t1" } },
+      { "unit": "legacy.coerce", "in": { "dir": "C:\\", "max": "15", "hiddenFlag": "files" }, "out": { "list": "l1" } },
+      { "unit": "legacy.manual", "in": { "path": "a.txt" } },
+      { "unit": "legacy.unconvertible", "in": { "path": "a.txt" } }
+    ]
+  }
+}

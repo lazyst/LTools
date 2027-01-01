@@ -18,7 +18,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "只读白名单：单元存在 / pure / 无 body / 非 human", AllowListIsSafe));
         cases.Add(new("mcp", "只读执行：data.calc", ProbeCalculates));
         cases.Add(new("mcp", "只读执行：text.regex", ProbeRegex));
-        cases.Add(new("mcp", "只读执行：file.read 临时文件", ProbeReadsFile));
+        cases.Add(new("mcp", "只读执行：file 的 read 操作读临时文件", ProbeReadsFile));
         cases.Add(new("mcp", "只读执行：非白名单单元被拒", ProbeRejectsWriteUnit));
         cases.Add(new("mcp", "只读执行：inputs 里的变量模板报未定义", ProbeRejectsTemplate));
         cases.Add(new("mcp", "进程清单包含当前进程", ProcessListContainsSelf));
@@ -30,7 +30,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "索引 / 条件规格：可试跑与运算符", UnitsListProbeableAndCondition));
         cases.Add(new("mcp", "uia_tree：exe 没命中直接 not_found", UiaExeMissIsNotFound));
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
-        cases.Add(new("mcp", "只读执行：file.list 的 limit=0 不变成 1", ProbeListLimitZero));
+        cases.Add(new("mcp", "只读执行：file 的 list 操作 limit=0 不变成 1", ProbeListLimitZero));
         cases.Add(new("mcp", "staging_run(wait)：终态与超时摘要", WaitSummary));
         cases.Add(new("mcp", "回执快照：next 单一形状 / rules 挂载 / 空结果负证据", ReceiptSnapshot));
     }
@@ -65,11 +65,14 @@ internal static class McpSuite
         foreach (string key in new[]
                  {
                      "app.runCommand", "app.process", "screen.capture", "text.encode", "text.send",
-                     "window.operate", "state.set", "file.selection", "text.selection",
-                     "text.clipboard", "clipboard.files", "image.transform", "file.zip", "web.download",
+                     "window.operate", "state.set", "text.selection",
+                     "text.clipboard", "clipboard.files", "image.transform", "web.download",
                  })
             Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
 
+        Check.False(AiProbe.IsProbeable("file", "selection"), "file 的 selection 操作有副作用，不能 probe");
+        Check.False(AiProbe.IsProbeable("file", "zip"), "file 的 zip 操作有副作用，不能 probe");
+        Check.True(AiProbe.IsProbeable("file", "read"), "file 的 read 操作可以 probe");
         Check.False(AiProbe.IsProbeable("data.calc", "nosuch"), "模块单元未知操作不能进只读白名单");
         Check.False(AiProbe.IsProbeable("input.mouse", "click"), "非只读模块操作不能进只读白名单");
     }
@@ -99,8 +102,8 @@ internal static class McpSuite
         try
         {
             File.WriteAllText(path, "hello 世界");
-            Dictionary<string, object?> result = AiProbe.Run("file.read", Args(("path", Text(path))),
-                null, 5_000);
+            Dictionary<string, object?> result = AiProbe.Run("file",
+                Args(("operation", Text("read")), ("path", Text(path))), null, 5_000);
 
             var outputs = (Dictionary<string, object?>)result["outputs"]!;
             Check.Equal("hello 世界", (string?)outputs["text"], "读到临时文件内容");
@@ -217,9 +220,9 @@ internal static class McpSuite
 
     private static void UnitsListProbeableAndCondition()
     {
-        Dictionary<string, object?> list = AiToolHandlers.Units("file.read", null, null, null, null, 30);
+        Dictionary<string, object?> list = AiToolHandlers.Units("file", null, null, null, null, 30);
         var rows = (List<Dictionary<string, object?>>)list["units"]!;
-        Check.True(rows.Any(row => (string?)row["key"] == "file.read" && true.Equals(row["probeable"])),
+        Check.True(rows.Any(row => (string?)row["key"] == "file" && true.Equals(row["probeable"])),
             "units 索引用 probeable 标出可试跑单元");
 
         Dictionary<string, object?> get = CardOf("flow.if");
@@ -285,8 +288,8 @@ internal static class McpSuite
         {
             for (int i = 0; i < 3; i++) File.WriteAllText(Path.Combine(dir, $"f{i}.txt"), "x");
 
-            Dictionary<string, object?> result = AiProbe.Run("file.list", Args(
-                ("path", Text(dir)), ("limit", Number(0))), null, 5_000);
+            Dictionary<string, object?> result = AiProbe.Run("file", Args(
+                ("operation", Text("list")), ("path", Text(dir)), ("limit", Number(0))), null, 5_000);
 
             var outputs = (Dictionary<string, object?>)result["outputs"]!;
             Check.True(Math.Abs(Convert.ToDouble(outputs["count"]) - 3) < 0.0001,

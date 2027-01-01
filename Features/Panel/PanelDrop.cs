@@ -12,8 +12,8 @@ namespace LTools.Features.Panel;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 一个路径 = 一个**简单动作**，1 步：文件夹走「在资源管理器中定位 / 打开文件夹」（<c>file.explorer</c>，
-/// <c>operation=open</c>），文件走「用默认程序打开文件」（<c>file.openFile</c>，工作目录 = 文件所在目录）。
+/// 一个路径 = 一个**简单动作**，1 步：文件夹走 <c>file</c> 的 <c>explorerOpen</c> 操作，
+/// 文件走 <c>file</c> 的 <c>open</c> 操作（工作目录 = 文件所在目录）。
 /// 文件夹排前面，其余按用户给的顺序。建出来带 <see cref="SimpleActions.OpenFile"/> /
 /// <see cref="SimpleActions.OpenFolder"/> 标记，之后在面板里「编辑简单动作」就能改。
 /// </para>
@@ -89,7 +89,7 @@ internal static class PanelDrop
                 continue;
             }
 
-            // 单动作包 / 动作组包不是「要打开的文件」，交给导入，而不是建成 file.openFile。
+            // 单动作包 / 动作组包不是「要打开的文件」，交给导入，而不是建成 file/open。
             // 不参与「已有动作」去重：同一个包再拖一次就是要再导入一份。
             if (!isDirectory
                 && string.Equals(Path.GetExtension(full), BackupService.ActionExtension,
@@ -122,7 +122,7 @@ internal static class PanelDrop
     }
 
     /// <summary>
-    /// 面板里已经有动作的路径（用来去重）：扫所有动作的 <c>file.openFile</c> / <c>file.explorer</c>，
+    /// 面板里已经有动作的路径（用来去重）：扫所有动作里 <c>file</c> 的 open / explorer 操作，
     /// 只认**字面量**路径；带变量的算不出来，当没有。
     /// </summary>
     public static HashSet<string> ExistingPaths()
@@ -227,9 +227,14 @@ internal static class PanelDrop
         return full;
     }
 
-    private static bool IsOpenStep(Step step) =>
-        string.Equals(step.Unit, "file.openFile", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(step.Unit, "file.explorer", StringComparison.OrdinalIgnoreCase);
+    private static bool IsOpenStep(Step step)
+    {
+        if (!string.Equals(step.Unit, "file", StringComparison.OrdinalIgnoreCase)) return false;
+        string op = ProgramWalker.LiteralText(step, "operation") ?? "";
+        return op.Equals("open", StringComparison.OrdinalIgnoreCase)
+               || op.Equals("explorerOpen", StringComparison.OrdinalIgnoreCase)
+               || op.Equals("explorerShow", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static ActionDto FolderAction(string full)
     {
@@ -243,10 +248,10 @@ internal static class PanelDrop
         };
         program.Steps.Add(new Step
         {
-            Unit = "file.explorer",
+            Unit = "file",
             In =
             {
-                ["operation"] = StepArg.FromText("open"),
+                ["operation"] = StepArg.FromText("explorerOpen"),
                 ["path"] = StepArg.FromText(full),
             },
         });
@@ -273,8 +278,12 @@ internal static class PanelDrop
         };
         var step = new Step
         {
-            Unit = "file.openFile",
-            In = { ["path"] = StepArg.FromText(full) },
+            Unit = "file",
+            In =
+            {
+                ["operation"] = StepArg.FromText("open"),
+                ["path"] = StepArg.FromText(full),
+            },
         };
         if (!string.IsNullOrEmpty(workdir)) step.In["workdir"] = StepArg.FromText(workdir);
         program.Steps.Add(step);

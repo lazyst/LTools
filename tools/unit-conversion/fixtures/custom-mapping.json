@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "sourceVersion": "custom-fixture",
+  "targetVersion": "161",
+  "units": {
+    "legacy.read": {
+      "to": { "unit": "file", "operation": "read" },
+      "inputs": ["path"],
+      "outputs": ["text"],
+      "paramMap": { "path": "path" },
+      "outputMap": { "text": "text" },
+      "defaults": { "encoding": "gbk" },
+      "notes": "fixture: defaults 补目标操作缺省值"
+    },
+    "legacy.coerce": {
+      "to": { "unit": "file", "operation": "list" },
+      "inputs": ["dir", "max", "hiddenFlag"],
+      "outputs": ["list"],
+      "paramMap": {
+        "dir": "path",
+        "max": { "key": "limit", "coerce": "number" },
+        "hiddenFlag": { "key": "include", "coerce": "text" }
+      },
+      "outputMap": {},
+      "defaults": {},
+      "notes": "fixture: coerce 转换参数类型"
+    },
+    "legacy.manual": {
+      "to": { "unit": "file", "operation": "delete" },
+      "inputs": ["path"],
+      "outputs": ["ok"],
+      "paramMap": {},
+      "outputMap": {},
+      "defaults": {},
+      "manual": "需要人工确认删除目标",
+      "notes": "fixture: manual 直接进报告"
+    },
+    "legacy.unconvertible": {
+      "to": { "unit": "path", "operation": "parse" },
+      "inputs": ["path"],
+      "outputs": ["text"],
+      "paramMap": {},
+      "outputMap": {},
+      "defaults": {},
+      "unconvertible": "旧路径语义已变化，需改写",
+      "notes": "fixture: unconvertible 直接进报告"
+    }
+  }
+}

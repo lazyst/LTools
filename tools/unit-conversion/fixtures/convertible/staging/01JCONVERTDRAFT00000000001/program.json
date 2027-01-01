@@ -1,0 +1,10 @@
+{
+  "id": "01JCONVERTDRAFT00000000001",
+  "name": "old draft",
+  "icon": "",
+  "description": "",
+  "steps": [
+    { "unit": "ltools.noteRead", "in": { "category": "工作" }, "out": { "text": "noteText" } },
+    { "unit": "path.parts", "in": { "path": "C:\\a.txt" }, "out": { "ext": "ext" } }
+  ]
+}

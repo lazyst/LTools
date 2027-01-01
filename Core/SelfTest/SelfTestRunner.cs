@@ -115,6 +115,7 @@ internal static class SelfTestRunner
         SnapTreeSuite.Register(cases);
         KnowledgeSuite.Register(cases);
         UnitBehaviorSuite.Register(cases);
+        PilotModulesSuite.Register(cases);
         WindowUnitsSuite.Register(cases);
         InfoHelperSuite.Register(cases);
         CaptureProSuite.Register(cases);

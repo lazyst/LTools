@@ -1,0 +1,13 @@
+{
+  "id": "subold",
+  "name": "公共旧子动作",
+  "icon": "",
+  "description": "",
+  "variables": [
+    { "key": "inPath", "type": "text", "direction": "input", "required": true },
+    { "key": "outText", "type": "text", "direction": "output" }
+  ],
+  "steps": [
+    { "unit": "file.read", "in": { "path": { "var": "inPath" } }, "out": { "text": "outText" } }
+  ]
+}

@@ -57,27 +57,12 @@ public static class BuiltInUnits
         registry.Register(new EncodeUnit());
         registry.Register(new HashUnit());
 
-        // —— 文件 ——
-        registry.Register(new OpenFileUnit());
-        registry.Register(new SelectFileUnit());
-        registry.Register(new ReadFileUnit());
-        registry.Register(new WriteFileUnit());
-        registry.Register(new FileOperationUnit());
-        registry.Register(new PathInfoUnit());
-        registry.Register(new FileInfoUnit());
-        registry.Register(new SearchContentUnit());
-        registry.Register(new PathPartsUnit());
-        registry.Register(new ZipUnit());
-        registry.Register(new ListFolderUnit());
-        registry.Register(new ExplorerUnit());
+        // —— 文件 / 路径（P1 试点：模块单元 file / path） ——
+        registry.Register(new FileModuleUnit());
+        registry.Register(new PathModuleUnit());
         registry.Register(new ClipboardFilesUnit());
         registry.Register(new ClipboardImageUnit());
-        registry.Register(new FileSelectionUnit());
-        registry.Register(new ExplorerPathUnit());
-        registry.Register(new TempPathUnit());
-        registry.Register(new FolderPathUnit());
         registry.Register(new ImageInfoUnit());
-        registry.Register(new FileHashUnit());
 
         // —— 程序 ——
         registry.Register(new LaunchAppUnit());
@@ -198,15 +183,8 @@ public static class BuiltInUnits
         registry.Register(new BrowserFillFormUnit());
         registry.Register(new BrowserWaitResponseUnit());
 
-        // —— LTools 功能：速记（读 / 写 / 列 / 取 / 打开 / 改 / 替换 / 删） ——
-        registry.Register(new NoteReadUnit());
-        registry.Register(new NoteWriteUnit());
-        registry.Register(new NoteListUnit());
-        registry.Register(new NoteGetUnit());
-        registry.Register(new NoteOpenUnit());
-        registry.Register(new NoteMoveUnit());
-        registry.Register(new NoteReplaceUnit());
-        registry.Register(new NoteDeleteUnit());
+        // —— LTools 功能：速记（P1 试点：模块单元 ltools.note） ——
+        registry.Register(new NoteModuleUnit());
 
         // —— LTools 功能：局域网共享 ——
         registry.Register(new ShareStatusUnit());

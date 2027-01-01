@@ -1,0 +1,14 @@
+{
+  "Id": "01JMANUALACTION00000000001",
+  "Name": "manual fixture",
+  "Program": {
+    "id": "01JMANUALACTION00000000001",
+    "name": "manual fixture",
+    "steps": [
+      { "unit": "file.operation", "in": { "operation": { "var": "op" }, "path": "a.txt", "target": "b.txt" } },
+      { "unit": "ltools.noteRead", "in": { "category": "工作" } },
+      { "unit": "ltools.noteRead", "in": { "category": "工作", "bogus": 1 } },
+      { "unit": "my.custom", "in": { "x": 1 } }
+    ]
+  }
+}

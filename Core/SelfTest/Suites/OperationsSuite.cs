@@ -13,7 +13,7 @@ namespace LTools.Core.SelfTest;
 /// </summary>
 internal static class OperationsSuite
 {
-    private static readonly string[] DeclaredModuleUnits = { "data.calc", "data.list", "input.mouse" };
+    private static readonly string[] DeclaredModuleUnits = { "data.calc", "data.list", "input.mouse", "file", "path", "ltools.note" };
 
     public static void Register(List<SelfTestCase> cases)
     {
@@ -71,8 +71,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(37, totalOperations, "首批 3 个模块单元共声明 37 个操作（data.calc 10 + data.list 15 + input.mouse 12）");
-        Check.Equal(183, StepRegistry.Default.Units.Count, "P0 不合并单元：注册单元仍为 183 个");
+        Check.Equal(68, totalOperations,
+            "当前 6 个模块单元共声明 68 个操作（data.calc 10 + data.list 15 + input.mouse 12 + file 19 + path 4 + ltools.note 8）");
+        Check.Equal(161, StepRegistry.Default.Units.Count, "P1 试点后注册单元为 161 个（183-25+3）");
     }
 
     private static void ValidationRules()
@@ -379,7 +380,7 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(37, declared, "当前已声明 operation 共 37 个");
+        Check.Equal(68, declared, "当前已声明 operation 共 68 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");
@@ -461,7 +462,15 @@ internal static class OperationsSuite
         Check.False(AiProbe.IsProbeable("data.calc", "nosuch"), "未知操作不可 probe");
         Check.False(AiProbe.IsProbeable("input.mouse", "click"), "input.mouse 操作不可 probe");
         Check.True(AiProbe.IsProbeable("data.calc"), "索引级 probeable：有可 probe 操作");
-        Check.True(AiProbe.IsProbeable("file.read"), "旧式白名单仍生效");
+        Check.True(AiProbe.IsProbeable("data.json"), "旧式白名单仍生效");
+        Check.True(AiProbe.IsProbeable("file", "read") && AiProbe.IsProbeable("file", "list"),
+            "file 的 read / list 操作级 probe 生效");
+        Check.False(AiProbe.IsProbeable("file", "write") && AiProbe.IsProbeable("file", "select"),
+            "file 的写 / 等人操作不可 probe");
+        Check.True(AiProbe.IsProbeable("path", "parse") && AiProbe.IsProbeable("path", "folder"),
+            "path 操作级 probe 生效");
+        Check.True(AiProbe.IsProbeable("ltools.note", "read"), "ltools.note 的 read 操作可 probe");
+        Check.False(AiProbe.IsProbeable("ltools.note", "write"), "ltools.note 的 write 操作不可 probe");
 
         // 每个声明的 Probeable 都必须安全：pure、不等人、无子步骤。
         foreach (var (spec, operation) in AiProbe.DeclaredProbeables())

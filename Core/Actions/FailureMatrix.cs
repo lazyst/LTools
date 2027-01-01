@@ -72,8 +72,7 @@ internal static class FailureMatrix
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.timeout, ActionErrorKind.precondition);
-        if (key.StartsWith("file.", StringComparison.OrdinalIgnoreCase)
-            || key is "path.parts" or "image.info")
+        if (key is "image.info")
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
         if (key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout);

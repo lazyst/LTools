@@ -966,7 +966,9 @@ internal static class Program
                 {
                     Check("⑩ 动作进了分组", group.Actions.Count == beforeCount + 1 && group.Actions.Contains(created.Id));
                     Check("⑩ 动作体是一步「打开文件」",
-                        created.Program is { Steps.Count: 1 } && created.Program.Steps[0].Unit == "file.openFile");
+                        created.Program is { Steps.Count: 1 } && created.Program.Steps[0].Unit == "file" &&
+                        created.Program.Steps[0].In.TryGetValue("operation", out StepArg? op) &&
+                        op.Literal.AsText() == "open");
                     string actionFile = Path.Combine(root, "actions", created.Id, "action.json");
                     Check("⑩ 动作落盘（actions/<id>/action.json）", File.Exists(actionFile), actionFile);
                 }

@@ -138,10 +138,10 @@ internal static class StepTextSuite
             // web.request：显式 Cookie
             Step.Of("web.request").WithText("url", "https://example.com")
                 .WithText("cookies", "a=1; b=2"),
-            // file.list：省略排序参数（默认按名称升序）
-            Step.Of("file.list").WithText("path", @"C:\temp"),
-            // file.list：按大小降序
-            Step.Of("file.list").WithText("path", @"C:\temp")
+            // file 的 list 操作：省略排序参数（默认按名称升序）
+            Step.Of("file").WithText("operation", "list").WithText("path", @"C:\temp"),
+            // file 的 list 操作：按大小降序
+            Step.Of("file").WithText("operation", "list").WithText("path", @"C:\temp")
                 .WithText("sort", "size").With("descending", StepArg.FromBool(true)),
         };
         steps[0].Out["result"] = "replaced";
@@ -152,7 +152,7 @@ internal static class StepTextSuite
 
         string text = StepText.Write(steps);
         foreach (string key in new[] { "text.regex", "text.process", "data.time", "data.list",
-                     "clipboard.history", "web.request", "file.list" })
+                     "clipboard.history", "web.request", "file" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -165,7 +165,7 @@ internal static class StepTextSuite
         Check.False(back[4].In.ContainsKey("operation"), "data.time 省略 operation 时不写它");
         Check.False(back[7].In.ContainsKey("key"), "data.list 省略分组字段时不写它");
         Check.False(back[10].In.ContainsKey("cookies"), "web.request 省略 Cookie 时不写它");
-        Check.False(back[12].In.ContainsKey("sort"), "file.list 省略排序时不写它");
+        Check.False(back[12].In.ContainsKey("sort"), "file#list 省略排序时不写它");
 
         // 显式给的值原样读回。
         Check.Equal("[$1]", back[1].In["replace"].Literal.AsText(), "替换文本原样");
@@ -188,12 +188,12 @@ internal static class StepTextSuite
     {
         var steps = new List<Step>
         {
-            // file.info：只给路径（workdir 省略）
-            Step.Of("file.info").WithText("path", @"C:\temp\a.txt"),
-            // file.search：只给目录与内容，其余走默认
-            Step.Of("file.search").WithText("path", @"C:\temp").WithText("pattern", "needle"),
-            // file.search：通配 / 忽略大小写 / 截断 / 递归都显式给
-            Step.Of("file.search").WithText("path", @"C:\temp").WithText("pattern", "Needle")
+            // file 的 info 操作：只给路径（workdir 省略）
+            Step.Of("file").WithText("operation", "info").WithText("path", @"C:\temp\a.txt"),
+            // file 的 search 操作：只给目录与内容，其余走默认
+            Step.Of("file").WithText("operation", "search").WithText("path", @"C:\temp").WithText("pattern", "needle"),
+            // file 的 search 操作：通配 / 忽略大小写 / 截断 / 递归都显式给
+            Step.Of("file").WithText("operation", "search").WithText("path", @"C:\temp").WithText("pattern", "Needle")
                 .WithText("glob", "*.cs;*.txt").With("ignoreCase", StepArg.FromBool(true))
                 .With("maxResults", StepArg.FromNumber(5)).With("recursive", StepArg.FromBool(false)),
             // screen.findColor：只给颜色（区域省略 = 主屏）
@@ -212,16 +212,18 @@ internal static class StepTextSuite
         steps[4].Out["count"] = "sampleCount";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "file.info", "file.search", "screen.findColor", "data.color" })
+        foreach (string key in new[] { "file", "screen.findColor", "data.color" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
         Check.Equal(text, StepText.Write(back), "四个新单元读回再写出应一字不差");
         Check.Equal(steps.Count, back.Count, "六步都读回");
+        Check.Equal("info", back[0].In["operation"].Literal.AsText(), "file 的 info 操作原样读回");
+        Check.Equal("search", back[1].In["operation"].Literal.AsText(), "file 的 search 操作原样读回");
 
-        Check.False(back[0].In.ContainsKey("workdir"), "file.info 省略工作目录时不写它");
-        Check.False(back[1].In.ContainsKey("glob"), "file.search 省略通配时不写它");
-        Check.False(back[1].In.ContainsKey("ignoreCase"), "file.search 省略忽略大小写时不写它");
+        Check.False(back[0].In.ContainsKey("workdir"), "file 的 info 操作省略工作目录时不写它");
+        Check.False(back[1].In.ContainsKey("glob"), "file 的 search 操作省略通配时不写它");
+        Check.False(back[1].In.ContainsKey("ignoreCase"), "file 的 search 操作省略忽略大小写时不写它");
         Check.False(back[3].In.ContainsKey("x"), "screen.findColor 省略区域时不写它");
         Check.False(back[3].In.ContainsKey("step"), "screen.findColor 省略步长时不写它");
 

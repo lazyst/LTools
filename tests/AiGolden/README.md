@@ -37,7 +37,7 @@ dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
 | 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
 | 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | 路径写 `user.name`；引擎覆盖样例 |
 | 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | 求和用 `data.list(sum)`；引擎覆盖样例 |
-| 8 | 选中一个文件后运行命令，把输出提示出来 | `file.selection` + `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |
+| 8 | 选中一个文件后运行命令，把输出提示出来 | `file`（operation=selection）+ `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
 | 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |

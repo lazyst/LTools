@@ -93,7 +93,9 @@ internal static class DeclarationSuite
             }
         }
 
-        Check.True(modules >= 3 && operations >= 37, $"应至少覆盖首批 3 个模块单元 / 37 个操作（实际 {modules} / {operations}）");
+        Check.True(modules >= 6 && operations >= 68,
+            $"应至少覆盖 6 个模块单元 / 68 个操作（实际 {modules} / {operations}）");
+        Check.Equal(161, StepRegistry.Default.Units.Count, "P1 试点后注册单元应为 161 个");
         Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
@@ -354,7 +356,7 @@ internal static class DeclarationSuite
         foreach (string key in new[] { "window.wait", "browser.wait", "input.waitClipboard", "web.request" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
                 $"{key} 应标 timeout");
-        foreach (string key in new[] { "window.find", "ui.uia", "file.read", "app.launch" })
+        foreach (string key in new[] { "window.find", "ui.uia", "file", "app.launch" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
     }

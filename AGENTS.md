@@ -12,7 +12,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 | 两个进程 / 线程 / 链路 / 配置域 / 数据根 | `docs/architecture.md` |
 | 动作模型、引擎、步骤 DSL、校验 | `docs/actions.md` |
 | 新增或修改动作单元 | `docs/action-units.md` |
-| 旧动作离线转换工具（设计） | `docs/unit-conversion.md` |
+| 旧动作离线转换工具（`tools/unit-conversion/`） | `docs/unit-conversion.md` |
 | 动作编辑器、抽屉、撤销、自动存盘 | `docs/action-editor.md` |
 | 参数模型与参数表单 | `docs/params.md` |
 | 并发运行、子运行、并行分支、值守、准入、停止热键、输入闸 | `docs/runtime.md` |
@@ -50,6 +50,10 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 - 只跑一组：`LTools.exe --selftest --filter run`；`--verbose` 连通过的也列；报告在 `%TEMP%\ltools-selftest\report.txt`。
 - 冒烟：`cd tests\<工程>` → `dotnet build -v q` → `dotnet run --no-build [段名]`。
 - **改引擎 / 校验器 / `StepText` / 动作单元声明时先加或改断言**，别只靠点一遍。
+- 离线转换工具独立构建/测试：`dotnet build tools\unit-conversion\LTools.UnitConversion.csproj -p:NoWin32Manifest=true`、
+  `dotnet build tools\unit-conversion\tests\LTools.UnitConversion.Tests.csproj -p:NoWin32Manifest=true`，再运行
+  `tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitConversion.Tests.exe <工具 exe> tools\unit-conversion\fixtures`
+  （不进主程序构建与发布包）。
 - 日常回归 = 0 警 + `--selftest` 全绿 + 相关冒烟段全绿 + 真机点一遍相关路径。
 
 ## 4. CI 与发版
@@ -63,7 +67,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 - 提交前先给改动清单 + 提交信息，等批准。
 - `git push`、打 tag、发版各自还要单独批准。
 - **不做向后兼容**：格式变了就改读写代码与 `LTools.example.json`，不写运行期迁移器、不认旧字段、不留别名。
-  唯一例外是**离线一次性转换工具**（设计见 `docs/unit-conversion.md`）：用户显式运行、先备份、可 dry-run、
+  唯一例外是**离线一次性转换工具**（实现与用法见 `docs/unit-conversion.md`）：用户显式运行、先备份、可 dry-run、
   转换后运行期只认新格式；它不是运行期兼容，代码里不得据此保留旧 key 别名或双轨解析。
 - **优化不是叠补丁**：动手前先判断这一处是否该被替换。能删的删、能合并的合并、该重构的重构；
   不新增与被改对象并行的参数、开关、模式或分支，不留「新旧两套并存」。同一语义只允许一种写法，

@@ -8,7 +8,7 @@ namespace LTools.Features.Units.Web;
 /// </summary>
 /// <remarks>
 /// 网址不是文件，所以归「网络」分类、也不做路径解析；
-/// 本地文件走 <c>file.openFile</c>，发 HTTP 请求 / 取响应走 <c>web.request</c>。
+/// 本地文件走 <c>file</c> 的 open 操作，发 HTTP 请求 / 取响应走 <c>web.request</c>。
 /// </remarks>
 public sealed class OpenUrlUnit : IStepUnit
 {

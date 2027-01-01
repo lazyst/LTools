@@ -17,8 +17,8 @@ internal static class SimpleActionSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("simpleAction", "目录：七种预设，键唯一、单元都在", Catalog));
-        cases.Add(new("simpleAction", "打开文件：一步 file.openFile + 路径", OpenFile));
-        cases.Add(new("simpleAction", "打开文件夹：一步 file.explorer（operation=open）", OpenFolder));
+        cases.Add(new("simpleAction", "打开文件：一步 file（operation=open）+ 路径", OpenFile));
+        cases.Add(new("simpleAction", "打开文件夹：一步 file（operation=explorerOpen）", OpenFolder));
         cases.Add(new("simpleAction", "启动程序：一步 app.launch + 参数", LaunchApp));
         cases.Add(new("simpleAction", "打开网址：一步 web.open", OpenUrl));
         cases.Add(new("simpleAction", "运行命令：窗口 / 后台两种方式", RunCommand));
@@ -54,22 +54,23 @@ internal static class SimpleActionSuite
     {
         Step step = BuildOne(SimpleActions.OpenFile, Values(("path", @"C:\Work\季度报表.xlsx")));
 
-        Check.Equal("file.openFile", step.Unit, "用「打开文件」");
+        Check.Equal("file", step.Unit, "用「打开文件」");
+        Check.Equal("open", step.In["operation"].Literal.AsText(), "operation=open");
         Check.Equal(@"C:\Work\季度报表.xlsx", step.In["path"].Literal.AsText(), "path = 文件");
-        Check.Equal(1, step.In.Count, "没填工作目录时只有 path");
+        Check.Equal(2, step.In.Count, "没填工作目录时只有 operation / path");
 
         Step withDir = BuildOne(SimpleActions.OpenFile,
             Values(("path", @"C:\Work\季度报表.xlsx"), ("workdir", @"C:\Work")));
         Check.Equal(@"C:\Work", withDir.In["workdir"].Literal.AsText(), "工作目录写进 workdir");
-        Check.Equal(2, withDir.In.Count, "文件 + 工作目录");
+        Check.Equal(3, withDir.In.Count, "operation / path / workdir");
     }
 
     private static void OpenFolder()
     {
         Step step = BuildOne(SimpleActions.OpenFolder, Values(("path", @"C:\Work\项目A")));
 
-        Check.Equal("file.explorer", step.Unit, "用「打开文件夹」");
-        Check.Equal("open", step.In["operation"].Literal.AsText(), "operation=open");
+        Check.Equal("file", step.Unit, "用「打开文件夹」");
+        Check.Equal("explorerOpen", step.In["operation"].Literal.AsText(), "operation=explorerOpen");
         Check.Equal(@"C:\Work\项目A", step.In["path"].Literal.AsText(), "path = 文件夹");
     }
 
@@ -214,7 +215,8 @@ internal static class SimpleActionSuite
     private static void PreserveUntouched()
     {
         var first = new ActionProgram();
-        first.Steps.Add(Step.Of("file.openFile")
+        first.Steps.Add(Step.Of("file")
+            .WithText("operation", "open")
             .WithText("path", @"C:\a\one.txt")
             .WithText("workdir", @"C:\a"));
 

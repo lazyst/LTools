@@ -1,0 +1,11 @@
+{
+  "Id": "01JSAMPLEACTION00000000001",
+  "Name": "sample action",
+  "Program": {
+    "id": "01JSAMPLEACTION00000000001",
+    "name": "sample action",
+    "steps": [
+      { "unit": "file.openFile", "in": { "path": "a.txt" } }
+    ]
+  }
+}

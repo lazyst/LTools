@@ -150,7 +150,7 @@ internal static class OptionLabels
         ["html"] = "HTML",
         ["rtf"] = "RTF",
 
-        // —— 系统文件夹（file.folderPath）——
+        // —— 系统文件夹（path 的 folder 操作）——
         ["desktop"] = "桌面",
         ["downloads"] = "下载",
         ["documents"] = "文档",

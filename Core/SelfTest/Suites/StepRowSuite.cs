@@ -68,7 +68,7 @@ internal static class StepRowSuite
             "屏幕区域用数字语气（不加引号）");
 
         // 文件路径：不加引号、用 File 语气。
-        var open = Step.Of("file.openFile").WithText("path", "files/a.png");
+        var open = Step.Of("file").WithText("operation", "open").WithText("path", "files/a.png");
         Check.True(StepSummary.Segments(open)
                 .Any(p => p.Tone == StepTone.File && p.Text == "files/a.png"),
             "文件路径用文件语气且不加引号");

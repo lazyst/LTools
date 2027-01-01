@@ -63,6 +63,21 @@ internal static class LtApiSuite
                        !member.Unit.StartsWith("sub.", StringComparison.OrdinalIgnoreCase) &&
                        !member.Unit.StartsWith("script.", StringComparison.OrdinalIgnoreCase),
                 $"{member.Domain}.{member.Member} 映射了脚本里不能 RunUnit 的单元「{member.Unit}」");
+            if (unit.Spec.DeclaresOperations)
+            {
+                bool dynamic = member.Parameters.Any(parameter =>
+                    string.Equals(parameter.Name, "operation", StringComparison.OrdinalIgnoreCase));
+                if (string.IsNullOrWhiteSpace(member.Operation))
+                {
+                    Check.True(dynamic,
+                        $"{member.Domain}.{member.Member} 映射模块单元「{member.Unit}」时必须标 Operation（或显式传 operation 参数）");
+                }
+                else
+                {
+                    Check.True(unit.Spec.Operation(member.Operation) != null,
+                        $"{member.Domain}.{member.Member} 的 Operation「{member.Operation}」不在「{member.Unit}」操作表");
+                }
+            }
         }
     }
 
@@ -79,6 +94,12 @@ internal static class LtApiSuite
             ["preselect"] = "checked",
         };
 
+        var memberAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Files.List.pattern"] = "glob",
+            ["Files.List.recursive"] = "subfolders",
+        };
+
         foreach (LtMemberSpec member in LtApiSurface.Members)
         {
             Check.Equal(member.Parameters.Select(parameter => parameter.Name).Distinct(StringComparer.Ordinal).Count(),
@@ -87,12 +108,27 @@ internal static class LtApiSuite
             if (member.Unit == null || !StepRegistry.Default.TryGet(member.Unit, out IStepUnit? unit)) continue;
             if (unit.Spec.DynamicInputs) continue;
 
-            var inputs = unit.Spec.Inputs.Select(input => input.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> inputs;
+            if (unit.Spec.DeclaresOperations && !string.IsNullOrWhiteSpace(member.Operation))
+            {
+                OperationSpec? operation = unit.Spec.Operation(member.Operation);
+                if (operation == null) continue;
+                inputs = operation.Inputs.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                inputs = unit.Spec.Inputs.Select(input => input.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+
             foreach (LtParamSpec parameter in member.Parameters)
             {
-                string key = aliases.TryGetValue(parameter.Name, out string? mapped) ? mapped : parameter.Name;
+                string qualified = $"{member.Domain}.{member.Member}.{parameter.Name}";
+                string key = memberAliases.TryGetValue(qualified, out string? specific)
+                    ? specific
+                    : aliases.TryGetValue(parameter.Name, out string? mapped) ? mapped : parameter.Name;
                 Check.True(inputs.Contains(key),
-                    $"{member.Domain}.{member.Member} 的参数「{parameter.Name}」不是「{member.Unit}」的输入键");
+                    $"{member.Domain}.{member.Member} 的参数「{parameter.Name}」不是「{member.Unit}」" +
+                    (member.Operation == null ? "" : $"#{member.Operation}") + " 的输入键");
             }
         }
     }
@@ -339,8 +375,8 @@ internal static class LtApiSuite
         // 批 2 新单元的键与参数名也要能在 check 期按字面量认出来。
         (string Key, string Args)[] newUnits =
         {
-            ("file.info", "path = \".\""),
-            ("file.search", "path = \".\", pattern = \"x\", maxResults = 5"),
+            ("file", "operation = \"info\", path = \".\""),
+            ("file", "operation = \"search\", path = \".\", pattern = \"x\", maxResults = 5"),
             ("screen.findColor", "color = \"#FFFFFF\", tolerance = 4"),
             ("data.color", "color = \"#FFFFFF\""),
         };
@@ -530,23 +566,26 @@ internal static class LtApiSuite
     /// </summary>
     private static void DataAndFileUnits()
     {
-        (string Domain, string Member, string Unit)[] expected =
+        (string Domain, string Member, string Unit, string? Operation)[] expected =
         {
-            ("Data", "Calc", "data.calc"),
-            ("Data", "Json", "data.json"),
-            ("Data", "JsonEncode", "data.jsonEncode"),
-            ("Data", "Time", "data.time"),
-            ("Text", "Encode", "text.encode"),
-            ("Files", "Hash", "file.hash"),
-            ("Files", "Info", "file.info"),
-            ("Files", "Search", "file.search"),
+            ("Data", "Calc", "data.calc", null),
+            ("Data", "Json", "data.json", null),
+            ("Data", "JsonEncode", "data.jsonEncode", null),
+            ("Data", "Time", "data.time", null),
+            ("Text", "Encode", "text.encode", null),
+            ("Files", "Hash", "file", "hash"),
+            ("Files", "Info", "file", "info"),
+            ("Files", "Search", "file", "search"),
+            ("Files", "TempPath", "path", "tempPath"),
         };
 
-        foreach ((string domain, string member, string unit) in expected)
+        foreach ((string domain, string member, string unit, string? operation) in expected)
         {
             LtMemberSpec? spec = LtApiSurface.Find(domain, member);
             Check.True(spec != null, $"成员表缺少 {domain}.{member}");
             Check.Equal(unit, spec?.Unit ?? "", $"{domain}.{member} 应映射 {unit}");
+            if (operation != null)
+                Check.Equal(operation, spec?.Operation ?? "", $"{domain}.{member} 应映射 {unit}#{operation}");
         }
 
         var program = new ActionProgram { Id = "lt-suite-data" };
@@ -634,36 +673,38 @@ internal static class LtApiSuite
     /// </summary>
     private static void NotesFacade()
     {
-        (string Member, string Unit, string Parameters)[] expected =
+        (string Member, string Operation, string Parameters)[] expected =
         {
-            ("List", "ltools.noteList", "category,keyword,limit"),
-            ("Get", "ltools.noteGet", "target,category"),
-            ("Read", "ltools.noteRead", "category,filter"),
-            ("Write", "ltools.noteWrite", "body,mode,title,target,category,stamp,images"),
-            ("Move", "ltools.noteMove", "target,title,category"),
-            ("Replace", "ltools.noteReplace", "target,body"),
-            ("Delete", "ltools.noteDelete", "target"),
-            ("Open", "ltools.noteOpen", "target,category"),
+            ("List", "list", "category,keyword,limit"),
+            ("Get", "get", "target,category"),
+            ("Read", "read", "category,filter"),
+            ("Write", "write", "body,mode,title,target,category,stamp,images"),
+            ("Move", "move", "target,title,category"),
+            ("Replace", "replace", "target,body"),
+            ("Delete", "delete", "target"),
+            ("Open", "open", "target,category"),
         };
 
-        foreach ((string member, string unit, string parameters) in expected)
+        const string Unit = "ltools.note";
+        foreach ((string member, string operation, string parameters) in expected)
         {
             LtMemberSpec? spec = LtApiSurface.Find("Notes", member);
             Check.True(spec != null, $"成员表缺少 Notes.{member}");
-            Check.Equal(unit, spec?.Unit ?? "", $"Notes.{member} 应映射 {unit}");
+            Check.Equal(Unit, spec?.Unit ?? "", $"Notes.{member} 应映射 {Unit}");
+            Check.Equal(operation, spec?.Operation ?? "", $"Notes.{member} 应映射 {Unit}#{operation}");
             Check.Equal(parameters,
                 string.Join(",", spec?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
                 $"Notes.{member} 的参数名与顺序应照单元声明");
 
-            Check.True(StepRegistry.Default.TryGet(unit, out IStepUnit? step), $"{unit} 应注册");
-            if (step != null)
+            Check.True(StepRegistry.Default.TryGet(Unit, out IStepUnit? step), $"{Unit} 应注册");
+            OperationSpec? operationSpec = step?.Spec.Operation(operation);
+            Check.True(operationSpec != null, $"{Unit} 应声明 {operation} 操作");
+            if (operationSpec != null)
             {
-                string required = string.Join(",",
-                    step.Spec.Inputs.Where(input => input.Required).Select(input => input.Key));
-                string requiredParameters = string.Join(",",
-                    spec?.Parameters.Where(parameter => !parameter.Optional).Select(parameter => parameter.Name)
-                    ?? Array.Empty<string>());
-                Check.Equal(required, requiredParameters, $"Notes.{member} 只有 Required 输入必填");
+                var visible = operationSpec.Inputs.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (LtParamSpec parameter in spec?.Parameters ?? Array.Empty<LtParamSpec>())
+                    Check.True(visible.Contains(parameter.Name),
+                        $"Notes.{member} 的参数「{parameter.Name}」应在 {Unit}#{operation} 的输入里");
             }
 
             Check.Equal(1, typeof(LtNotes)
@@ -672,21 +713,23 @@ internal static class LtApiSuite
                 $"Notes.{member} 不能有重载");
         }
 
-        AssertRecordFields(typeof(LtNoteContent), "ltools.noteGet", "value");
+        AssertRecordFields(typeof(LtNoteContent), "ltools.note", "get", "value");
         Check.Equal("Title,Category,Time,Path,Snippet",
             string.Join(",", typeof(LtNoteSummary).GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Select(property => property.Name)),
             "LtNoteSummary 的字段应是速记列表每项的键");
     }
 
-    /// <summary>记录的字段名 = 单元输出键（按声明顺序，<c>value</c> 是整步结果，不进记录）。</summary>
-    private static void AssertRecordFields(Type record, string unit, params string[] excluded)
+    /// <summary>记录的字段名 = 单元/操作输出键（按声明顺序，<c>value</c> 是整步结果，不进记录）。</summary>
+    private static void AssertRecordFields(Type record, string unit, string? operation, params string[] excluded)
     {
         Check.True(StepRegistry.Default.TryGet(unit, out IStepUnit? step), $"{unit} 应注册");
         if (step == null) return;
 
-        string expected = string.Join(",", step.Spec.Outputs
-            .Select(output => output.Key)
+        IEnumerable<string> outputKeys = operation == null
+            ? step.Spec.Outputs.Select(output => output.Key)
+            : step.Spec.Operation(operation)?.Outputs ?? Array.Empty<string>();
+        string expected = string.Join(",", outputKeys
             .Where(key => !excluded.Contains(key, StringComparer.OrdinalIgnoreCase))
             .Select(key => key.ToLowerInvariant()));
         string actual = string.Join(",", record

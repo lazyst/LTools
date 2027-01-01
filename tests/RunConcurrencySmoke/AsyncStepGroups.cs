@@ -246,7 +246,7 @@ internal static partial class Program
             program.Variables[0].Default = Value.FromText("父初始");
             program.Steps.Add(AsyncGroup("后台组",
                 DelayStep(100),
-                Step.Of("file.write").WithText("path", file).WithText("text", "${v}"),
+                Step.Of("file").WithText("operation", "write").WithText("path", file).WithText("text", "${v}"),
                 SetStep("v", "子修改")));
             program.Steps.Add(SetStep("v", "父后续"));
 

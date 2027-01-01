@@ -9,7 +9,7 @@
 - 用 `ui.xaml`：要按钮事件、列表选择、图片预览 / 裁剪、文件拖入、工具栏或自定义布局。
 - 只收一组值（含日期时间、密码）→ `ui.form`（`skills/forms`）。不要用 `PasswordBox` / `DatePicker` 在 `ui.xaml` 里重造表单。
 - 只要提示 / 确认 / 进度 → `ui.toast` / `ui.confirm` / `ui.progress`。
-- 选文件 / 文件夹 → 按钮事件交给子动作里的 `file.select`，不是窗口内文件对话框控件。
+- 选文件 / 文件夹 → 按钮事件交给子动作里 `file` 模块的 `select` 操作，不是窗口内文件对话框控件。
 - 富文本 / Markdown 编辑 / 只读预览 → `ui.textWindow`；长任务独立进度窗 → `ui.progress`。
 - 多选候选 → `ui.selectMany`；窗口内单个布尔开关用 `ui:Switch`（多项独立开关各绑一个布尔变量，或按场景用一组 `CheckBox`）。
 
@@ -119,7 +119,7 @@
 | 主从分栏 + 页签 | `master-detail` | 左列表 + GridSplitter + 右 TabControl | `sub:新建`、`sub:刷新`、`sub:选中` |
 | 图片预览 / 裁剪 | `image-crop` | ImageList + ImagePreview + CropBox | `sub:选图`、`sub:旋转`、`sub:裁剪`、`sub:选择`、`sub:打印`、`close` |
 | 进度 / 状态反馈 | `progress-status` | 窗口内 ProgressBar + 状态文本 + 取消 | `close`（独立长任务进度窗用 `ui.progress`） |
-| 拖放文件 / 快捷键 | `drop-shortcuts` | 文件拖入 + 窗口 `keydown` + EmptyState + 选择文件 | `sub:快捷键`、`sub:选文件`（内部用 `file.select`）、`sub:清空`、`sub:放入文件`、`sub:选择`、`sub:确定`、`close` |
+| 拖放文件 / 快捷键 | `drop-shortcuts` | 文件拖入 + 窗口 `keydown` + EmptyState + 选择文件 | `sub:快捷键`、`sub:选文件`（内部用 `file` 的 `select` 操作）、`sub:清空`、`sub:放入文件`、`sub:选择`、`sub:确定`、`close` |
 | 可折叠设置分组 | `collapsible-settings` | Expander 分组（常规 / 高级 / 关于），开关用 `ui:Switch` | `sub:保存`、`close` |
 | 空状态 / 首屏 | `empty-start` | 无内容首屏引导 | `sub:开始`、`close` |
 
@@ -128,7 +128,7 @@
 - 模板里的 `{Binding 标题}` / `{Binding 名称}` 等是占位键，插入后改成动作变量名（或在 `data` 里映射）。
 - 每个 `sub:*` 都要在动作里建同名子动作（id 或唯一名字），子动作里把要回写窗口的变量声明为 `output`；否则校验会报「XAML 里引用了 sub:… 但动作里没有这个子动作」。
 - 校验只证明 XAML 能解析、净化与引用存在；布局与文案点「预览…」看，预览不执行事件。
-- 图片路径通过变量传入；文件选择在子动作里用 `file.select`，不要试图在 XAML 里放文件对话框。
+- 图片路径通过变量传入；文件选择在子动作里用 `file` 模块的 `select` 操作，不要试图在 XAML 里放文件对话框。
 
 ## 6. 事件与数据模板 / 菜单 / 弹层限制
 
@@ -152,7 +152,7 @@
 
 - 日期 / 时间表单：`ui.form` 的 `dateTime` 字段（`DatePicker` / `Calendar` 不做）。
 - 密码：`ui.form` 的 `password` 字段（`PasswordBox` 绑定与事件不完整，不做）。
-- 文件 / 目录选择：子动作 `file.select`（不做文件选择器控件）。
+- 文件 / 目录选择：子动作里用 `file` 模块的 `select` 操作（不做文件选择器控件）。
 - 富文本 / Markdown 编辑与预览：`ui.textWindow`（不做 `RichTextBox` 编辑器控件）。
 - 长任务百分比进度：`ui.progress`（窗口内短进度用 `ProgressBar` 绑定变量）。
 - 模态确认 / 输入：`ui.confirm` / `ui.input` / `ui.select` / `ui.selectMany`；`ui.xaml` 窗口一律非模态，停止热键可关窗。

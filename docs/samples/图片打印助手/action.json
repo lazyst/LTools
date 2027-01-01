@@ -58,8 +58,9 @@
         ],
         "steps": [
           {
-            "unit": "file.select",
+            "unit": "file",
             "in": {
+              "operation": "select",
               "kind": "openFile",
               "title": "选择图片",
               "filter": "图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件|*.*"
@@ -71,7 +72,7 @@
             "when": { "rows": [ { "left": { "var": "已选择" }, "op": "isTrue" } ] },
             "then": [
               {
-                "unit": "path.parts",
+                "unit": "path",
                 "in": { "operation": "parse", "path": { "var": "选择路径" } },
                 "out": { "name": "文件名" }
               },
@@ -303,8 +304,9 @@
         ],
         "steps": [
           {
-            "unit": "file.select",
+            "unit": "file",
             "in": {
+              "operation": "select",
               "kind": "saveFile",
               "title": "另存图片",
               "filter": "PNG|*.png|JPEG|*.jpg|所有文件|*.*"
@@ -316,7 +318,7 @@
             "when": { "rows": [ { "left": { "var": "另存已选" }, "op": "isTrue" } ] },
             "then": [
               {
-                "unit": "file.operation",
+                "unit": "file",
                 "in": {
                   "operation": "copy",
                   "path": { "var": "当前图片" },

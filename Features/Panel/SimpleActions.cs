@@ -35,16 +35,17 @@ internal static class SimpleActions
     /// <summary>目标类简单动作（打开文件 / 文件夹 / 启动程序）的默认图标值：动态跟随目标 shell 图标。</summary>
     public const string TargetIcon = "target";
 
-    /// <summary>一种简单动作的预设（名字 / 图标 / 步骤单元）。</summary>
-    internal sealed record Kind(string Key, string Name, string Icon, string Unit, string Description);
+    /// <summary>一种简单动作的预设（名字 / 图标 / 步骤单元与操作）。</summary>
+    internal sealed record Kind(string Key, string Name, string Icon, string Unit, string Description,
+        string Operation = "");
 
     /// <summary>「新建简单动作」菜单里列的全部种类，顺序就是菜单顺序。</summary>
     public static readonly IReadOnlyList<Kind> Catalog = new Kind[]
     {
-        new(OpenFile, "打开文件", "file", "file.openFile",
-            "用默认程序打开一个文件；单击磁贴就打开"),
-        new(OpenFolder, "打开文件夹", "folder", "file.explorer",
-            "在资源管理器里打开一个文件夹"),
+        new(OpenFile, "打开文件", "file", "file",
+            "用默认程序打开一个文件；单击磁贴就打开", "open"),
+        new(OpenFolder, "打开文件夹", "folder", "file",
+            "在资源管理器里打开一个文件夹", "explorerOpen"),
         new(LaunchApp, "启动程序", "play", "app.launch",
             "启动一个程序，可以带命令行参数"),
         new(OpenUrl, "打开网址", "globe", "web.open",
@@ -183,10 +184,19 @@ internal static class SimpleActions
     public static Kind? TargetKindOfProgram(ActionProgram? program)
     {
         if (program is not { Steps.Count: 1 }) return null;
-        return program.Steps[0].Unit switch
+        Step step = program.Steps[0];
+        if (string.Equals(step.Unit, "file", StringComparison.OrdinalIgnoreCase))
         {
-            "file.openFile" => Find(OpenFile),
-            "file.explorer" => Find(OpenFolder),
+            string op = Text(step, "operation").Trim().ToLowerInvariant();
+            return op switch
+            {
+                "open" => Find(OpenFile),
+                "exploreropen" => Find(OpenFolder),
+                _ => null,
+            };
+        }
+        return step.Unit switch
+        {
             "app.launch" => Find(LaunchApp),
             _ => null,
         };
@@ -259,11 +269,12 @@ internal static class SimpleActions
         ActionProgram? basedOn = null)
     {
         Step? existing = basedOn is { Steps.Count: 1 } p
-                          && string.Equals(p.Steps[0].Unit, kind.Unit, StringComparison.OrdinalIgnoreCase)
+                          && MatchesStep(kind, p.Steps[0])
             ? p.Steps[0]
             : null;
 
         Step step = existing?.Clone() ?? Step.Of(kind.Unit);
+        if (kind.Operation.Length > 0) step.WithText("operation", kind.Operation);
         Apply(kind, step, values);
 
         var program = new ActionProgram
@@ -320,7 +331,6 @@ internal static class SimpleActions
                 break;
 
             case OpenFolder:
-                step.WithText("operation", "open");
                 Optional(step, "path", Get(values, "path"), required: true);
                 break;
 
@@ -364,6 +374,13 @@ internal static class SimpleActions
                 break;
             }
         }
+    }
+
+    private static bool MatchesStep(Kind kind, Step step)
+    {
+        if (!string.Equals(step.Unit, kind.Unit, StringComparison.OrdinalIgnoreCase)) return false;
+        if (kind.Operation.Length == 0) return true;
+        return string.Equals(Text(step, "operation"), kind.Operation, StringComparison.OrdinalIgnoreCase);
     }
 
     private static double Num(IReadOnlyDictionary<string, string> values, string key, double fallback)

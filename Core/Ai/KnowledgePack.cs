@@ -659,9 +659,36 @@ internal static class KnowledgePack
                pitfalls is List<string> { Count: > 1 } list)
             list.RemoveAt(list.Count - 1);
 
-        // 模块单元操作很多时，卡片预算优先保住操作 key / 中文名：必要时去掉操作摘要里的 flags。
-        TrimOperationSummaries(payload, spec);
+        // 模块单元概览卡优先保住模块摘要 / 操作列表 / 坑 / operation 驱动；参数与输出细节交给操作卡。
+        TrimModuleDetails(payload, spec);
         return payload;
+    }
+
+    private static void TrimModuleDetails(Dictionary<string, object?> payload, UnitSpec spec)
+    {
+        if (!spec.DeclaresOperations || CardChars(payload) <= CardBudget) return;
+
+        // 先丢示例（上面已尽量保留），再丢非 operation 的输入，最后丢输出；细节都在操作卡里。
+        payload.Remove("example");
+
+        if (payload.TryGetValue("inputs", out object? rawInputs) &&
+            rawInputs is List<Dictionary<string, object?>> inputs)
+        {
+            for (int i = inputs.Count - 1; i >= 0 && inputs.Count > 1 && CardChars(payload) > CardBudget; i--)
+            {
+                if (string.Equals((string?)inputs[i]["key"], "operation", StringComparison.OrdinalIgnoreCase)) continue;
+                inputs.RemoveAt(i);
+            }
+        }
+
+        if (payload.TryGetValue("outputs", out object? rawOutputs) &&
+            rawOutputs is List<Dictionary<string, object?>> outputs)
+        {
+            while (outputs.Count > 0 && CardChars(payload) > CardBudget)
+                outputs.RemoveAt(outputs.Count - 1);
+        }
+
+        TrimOperationSummaries(payload, spec);
     }
 
     private static Dictionary<string, object?> CompactInput(InputSpec input, bool labelled)
@@ -709,6 +736,7 @@ internal static class KnowledgePack
             if (CardChars(payload) <= CardBudget) return;
         }
 
+        // 仍超预算：丢掉非关键输出 / 操作输入以外的输入已经在上一步做；最后才截操作列表。
         while (rows.Count > 1 && CardChars(payload) > CardBudget)
             rows.RemoveAt(rows.Count - 1);
     }
@@ -778,6 +806,13 @@ internal static class KnowledgePack
         while (CardChars(payload) > CardBudget &&
                payload.TryGetValue("keywords", out object? keywords) &&
                keywords is List<string> { Count: > 1 } words)
+            words.RemoveAt(words.Count - 1);
+
+        // 仍超预算：先去掉知识页引用，再去掉剩下的关键词；参数 / 输出是操作卡的主体，不裁。
+        if (CardChars(payload) > CardBudget) payload.Remove("refs");
+        while (CardChars(payload) > CardBudget &&
+               payload.TryGetValue("keywords", out object? keywords) &&
+               keywords is List<string> { Count: > 0 } words)
             words.RemoveAt(words.Count - 1);
 
         return payload;

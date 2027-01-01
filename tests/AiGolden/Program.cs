@@ -1351,7 +1351,7 @@ internal static class Program
             var stdout: text = ""
             var ok: bool = false
             [steps]
-            file.selection -> first=path found=found
+            file operation="selection" -> first=path found=found
             flow.if left=${found} op="isFalse"
               flow.stop
             app.runCommand command="python --version" capture=true -> stdout=stdout ok=ok

@@ -382,14 +382,14 @@ internal static class ValidatorSuite
             string target = Path.Combine(root, "报表.xlsx").Replace('\\', '/');
 
             ActionValidationResult result = Validate(Program(
-                Step.Of("file.select").WithText("kind", "saveFile").WithText("initialDir", target)));
+                Step.Of("file").WithText("operation", "select").WithText("kind", "saveFile").WithText("initialDir", target)));
 
             Check.True(result.Ok, "只是提醒，不该拦运行：" + Describe(result));
             Check.True(Has(result, IssueSeverity.warning, "/in/initialDir"),
                 "位置应指向 initialDir：" + Describe(result));
 
             ActionValidationResult folder = Validate(Program(
-                Step.Of("file.select").WithText("kind", "saveFile")
+                Step.Of("file").WithText("operation", "select").WithText("kind", "saveFile")
                     .WithText("initialDir", root.Replace('\\', '/'))));
             Check.False(Has(folder, IssueSeverity.warning, "/in/initialDir"),
                 "真正的目录不该提醒：" + Describe(folder));

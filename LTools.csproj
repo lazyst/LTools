@@ -65,6 +65,14 @@
     <None Remove="tests\**" />
     <Content Remove="tests\**" />
     <EmbeddedResource Remove="tests\**" />
+    <!-- tools\unit-conversion 是用户显式运行的离线转换工具，独立工程，不属于主程序 / 发布包。 -->
+    <Compile Remove="tools\**" />
+    <Page Remove="tools\**" />
+    <ApplicationDefinition Remove="tools\**" />
+    <Resource Remove="tools\**" />
+    <None Remove="tools\**" />
+    <Content Remove="tools\**" />
+    <EmbeddedResource Remove="tools\**" />
     <!-- UiHost 是独立工程（所有窗口 + 共享服务跑在普通权限进程里），别把它的源码和 obj 生成的
          .cs 一起卷进主程序——它自带 App.xaml 与 Main。 -->
     <Compile Remove="UiHost\**" />
@@ -154,6 +162,10 @@
     <InternalsVisibleTo Include="PinSmoke" />
     <!-- 鼠标手势的真钩子冒烟（tests/MouseGestureSmoke）：直接起 HookDispatcher、调鼠标来源分类与状态。 -->
     <InternalsVisibleTo Include="MouseGestureSmoke" />
+    <!-- 离线转换工具（tools/unit-conversion）复用动作模型 / ProgramText / 校验器。 -->
+    <InternalsVisibleTo Include="LTools.UnitConversion" />
+    <!-- 离线转换工具的端到端测试：验证转换产物可读、可校验、文本往返。 -->
+    <InternalsVisibleTo Include="LTools.UnitConversion.Tests" />
   </ItemGroup>
 
   <ItemGroup>

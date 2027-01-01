@@ -191,8 +191,8 @@ internal static class Program
         };
         folderAction.Program.Steps.Add(new Step
         {
-            Unit = "file.explorer",
-            In = { ["operation"] = StepArg.FromText("open"), ["path"] = StepArg.FromText(@"C:\tmp\项目A") },
+            Unit = "file",
+            In = { ["operation"] = StepArg.FromText("explorerOpen"), ["path"] = StepArg.FromText(@"C:\tmp\项目A") },
         });
 
         var fileAction = new ActionDto
@@ -203,8 +203,13 @@ internal static class Program
         };
         fileAction.Program.Steps.Add(new Step
         {
-            Unit = "file.openFile",
-            In = { ["path"] = StepArg.FromText(@"C:\tmp\报表.xlsx"), ["workdir"] = StepArg.FromText(@"C:\tmp") },
+            Unit = "file",
+            In =
+            {
+                ["operation"] = StepArg.FromText("open"),
+                ["path"] = StepArg.FromText(@"C:\tmp\报表.xlsx"),
+                ["workdir"] = StepArg.FromText(@"C:\tmp"),
+            },
         });
 
         int added = (int)Call(drop, "Insert", new List<ActionDto> { folderAction, fileAction }, a, before)!;
@@ -219,7 +224,9 @@ internal static class Program
             File.Exists(Path.Combine(root, "configs", "actions", folderAction.Id, "action.json")));
 
         string fileJson = File.ReadAllText(Path.Combine(root, "configs", "actions", fileAction.Id, "action.json"));
-        Check("落盘内容带的是一步「打开文件」", fileJson.Contains("file.openFile") && fileJson.Contains("报表.xlsx"));
+        Check("落盘内容带的是一步「打开文件」",
+            fileJson.Contains("\"unit\": \"file\"") && fileJson.Contains("\"operation\": \"open\"") &&
+            fileJson.Contains("报表.xlsx"));
     }
 
     // ============ 夹具 ============

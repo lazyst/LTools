@@ -8,8 +8,8 @@ namespace LTools.Features.Units.Text;
 /// 算文本的摘要（<c>text.hash</c>）：MD5 / SHA-1 / SHA-256 / SHA-512，填 HMAC 密钥即算 HMAC。
 /// </summary>
 /// <remarks>
-/// 与 <c>file.hash</c> 分开：那个对文件流式哈希，这个对一段文本 / 变量值。
-/// 按单一职责拆自 Quicker 的 <c>sys:enc</c>，不做 <c>operation</c> 三合一。
+/// 与 <c>file</c> 的 hash 操作分开：那个对文件流式哈希，这个对一段文本 / 变量值；
+/// P1/P2 按映射表并入相应模块的不同操作。
 /// </remarks>
 public sealed class HashUnit : IStepUnit
 {

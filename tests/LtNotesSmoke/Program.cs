@@ -106,22 +106,22 @@ internal static class Program
 
         // 记录的字段名 = 单元真实输出的对象键（反射核，不核个数）。
         string keys = Script("""
-            var r = lt.Actions.RunStep("ltools.noteList", new { category = "工作" });
+            var r = lt.Actions.RunStep("ltools.note", new { operation = "list", category = "工作" });
             var item = r["list"].AsList()[0];
             return string.Join(",", item.Members.Keys);
             """);
         string[] properties = typeof(LtNoteSummary).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => property.Name.ToLowerInvariant()).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        Check("LtNoteSummary 字段 = noteList 每项键",
+        Check("LtNoteSummary 字段 = ltools.note list 每项键",
             string.Equals(Sorted(keys), string.Join(",", properties), StringComparison.Ordinal), keys);
 
         string getKeys = Script("""
-            var r = lt.Actions.RunStep("ltools.noteGet", new { target = "门面冒烟" });
+            var r = lt.Actions.RunStep("ltools.note", new { operation = "get", target = "门面冒烟" });
             return string.Join(",", r.Keys.Where(key => key != "value"));
             """);
         string[] contentProperties = typeof(LtNoteContent).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => property.Name.ToLowerInvariant()).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        Check("LtNoteContent 字段 = noteGet 输出键（除 value）",
+        Check("LtNoteContent 字段 = ltools.note get 输出键（除 value）",
             string.Equals(Sorted(getKeys), string.Join(",", contentProperties), StringComparison.Ordinal), getKeys);
 
         // 5. 移动分类：旧文件没了，新文件在同一日期下、正文不变，目录跟着换。

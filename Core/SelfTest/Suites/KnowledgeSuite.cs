@@ -104,6 +104,17 @@ internal static class KnowledgeSuite
             }
 
             var card = CardRow(key);
+            if (unit.Spec.DeclaresOperations)
+            {
+                // 模块概览卡只保留 operation 驱动与按预算裁剪后的字段；各操作的必填 / 输出查操作卡。
+                Check.True(InputsOf(card).Any(input => (string?)input["key"] == "operation"),
+                    $"模块「{key}」概览卡应保留 operation 输入");
+                foreach (OperationSpec operation in unit.Spec.Operations)
+                    Check.True(KnowledgePack.OperationCards.ContainsKey($"{key}#{operation.Key}"),
+                        $"模块「{key}」缺少操作卡 {operation.Key}");
+                continue;
+            }
+
             var expected = unit.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList();
             var actual = InputsOf(card).Where(input => input["required"] is true)
                 .Select(input => (string)input["key"]!).ToList();
@@ -118,15 +129,30 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 183）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；单元概览覆盖全部注册单元，模块操作卡覆盖全部 (unit, operation)。</summary>
     private static void CardsHaveSummaryAndPitfalls()
     {
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         Check.Equal(registered.Count, KnowledgePack.Cards.Count, "卡片数应与注册单元数一致");
-        Check.True(KnowledgePack.Cards.Count >= 180,
-            $"知识包应至少 180 张卡片（实际 {KnowledgePack.Cards.Count}）");
+
+        int declaredOperations = 0;
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            if (!unit.Spec.DeclaresOperations) continue;
+            Check.True(KnowledgePack.Cards.ContainsKey(unit.Spec.Key),
+                $"模块「{unit.Spec.Key}」应有概览卡");
+            foreach (OperationSpec operation in unit.Spec.Operations)
+            {
+                declaredOperations++;
+                Check.True(KnowledgePack.OperationCards.ContainsKey($"{unit.Spec.Key}#{operation.Key}"),
+                    $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
+            }
+        }
+        Check.True(declaredOperations >= 68, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
+            "操作卡数量应等于全部模块声明操作数");
 
         foreach (var pair in KnowledgePack.Cards)
         {
@@ -235,44 +261,48 @@ internal static class KnowledgeSuite
     /// </summary>
     private static void NoteUnitsGuidance()
     {
-        if (!StepRegistry.Default.TryGet("ltools.noteRead", out IStepUnit read) ||
-            !StepRegistry.Default.TryGet("ltools.noteWrite", out IStepUnit write) ||
-            !StepRegistry.Default.TryGet("ltools.noteReplace", out IStepUnit replace))
+        if (!StepRegistry.Default.TryGet("ltools.note", out IStepUnit notes))
         {
-            Check.True(false, "速记读写的三个单元都应注册");
+            Check.True(false, "速记模块 ltools.note 应注册");
             return;
         }
 
-        Check.Contains(read.Spec.Description, "最近修改", "ltools.noteRead 的说明应写明默认取最近修改的一篇");
-        Check.Contains(read.Spec.Description, "都留空", "ltools.noteRead 的说明应写明分类与关键字都留空");
-        Check.Contains(read.Spec.Inputs.Single(input => input.Key == "category").Description, "都留空",
-            "ltools.noteRead 的分类说明应写明与关键字都留空");
-        Check.Contains(read.Spec.Inputs.Single(input => input.Key == "filter").Description, "都留空",
-            "ltools.noteRead 的关键字说明应写明与分类都留空");
+        UnitSpec spec = notes.Spec;
+        OperationSpec read = spec.Operation("read")!;
+        OperationSpec write = spec.Operation("write")!;
+        OperationSpec replace = spec.Operation("replace")!;
 
-        InputSpec target = write.Spec.Inputs.Single(input => input.Key == "target");
-        Check.Contains(target.Description, "不要读全文", "ltools.noteWrite 的追加目标应写明不要读全文再整篇替换");
-        Check.Contains(target.Description, "路径", "ltools.noteWrite 的追加目标应写明是文件路径");
-        InputSpec mode = write.Spec.Inputs.Single(input => input.Key == "mode");
-        Check.Contains(mode.Labels?["append"] ?? "", "target", "ltools.noteWrite 的 append 选项应写明按 target 选目标");
+        Check.Contains(spec.Description, "最近修改", "ltools.note 的说明应写明默认取最近修改的一篇");
+        Check.Contains(spec.Description, "都留空", "ltools.note 的说明应写明分类与关键字都留空");
+        Check.Contains(spec.Inputs.Single(input => input.Key == "category").Description, "都留空",
+            "ltools.note 的分类说明应写明与关键字都留空");
+        Check.Contains(spec.Inputs.Single(input => input.Key == "filter").Description, "都留空",
+            "ltools.note 的关键字说明应写明与分类都留空");
 
-        Check.Contains(replace.Spec.Description, "append", "ltools.noteReplace 的说明应指向 ltools.noteWrite 的 append");
+        InputSpec target = spec.Inputs.Single(input => input.Key == "target");
+        Check.Contains(target.Description, "不要读全文", "ltools.note 的追加目标应写明不要读全文再整篇替换");
+        Check.Contains(target.Description, "路径", "ltools.note 的追加目标应写明是文件路径");
+        InputSpec mode = spec.Inputs.Single(input => input.Key == "mode");
+        Check.Contains(mode.Labels?["append"] ?? "", "target", "ltools.note 的 append 选项应写明按 target 选目标");
 
-        var shown = new (string Key, string Phrase)[]
+        Check.Contains(replace.Description, "append", "ltools.note 的 replace 说明应指向 write 的 append");
+        Check.Contains(read.Description, "最近修改", "ltools.note 的 read 说明应写明默认取最近修改的一篇");
+        Check.Contains(write.Description, "append", "ltools.note 的 write 说明应写明 append");
+
+        Dictionary<string, object?> payload = KnowledgePack.CompactCard(spec);
+        payload["ok"] = true;
+        string card = AiToolHandlers.RenderReceipt(payload);
+        Check.Contains(card, "最近修改", "速记模块概览卡应写明「最近修改」");
+        Check.Contains(card, "不要读全文", "速记模块概览卡应写明「不要读全文」");
+        Check.True(card.Length <= 1300, $"速记模块概览卡超过 1,300 字符（{card.Length}）");
+        Check.Note($"速记模块概览卡 {card.Length}/1300");
+
+        foreach (string operationKey in new[] { "read", "write", "replace" })
         {
-            ("ltools.noteRead", "最近修改"),
-            ("ltools.noteWrite", "不要读全文"),
-            ("ltools.noteReplace", "append"),
-        };
-        foreach ((string key, string phrase) in shown)
-        {
-            Dictionary<string, object?> payload = KnowledgePack.CompactCard(
-                StepRegistry.Default.Units.Single(unit => unit.Spec.Key == key).Spec);
-            payload["ok"] = true;
-            string card = AiToolHandlers.RenderReceipt(payload);
-            Check.Contains(card, phrase, $"单元卡「{key}」应写明「{phrase}」");
-            Check.True(card.Length <= 1300, $"单元卡「{key}」超过 1,300 字符（{card.Length}）");
-            Check.Note($"速记卡 {key} {card.Length}/1300");
+            Dictionary<string, object?> opCard = KnowledgePack.CompactOperationCard(spec, spec.Operation(operationKey)!);
+            opCard["ok"] = true;
+            string text = AiToolHandlers.RenderReceipt(opCard);
+            Check.True(text.Length <= 1300, $"速记操作卡 {operationKey} 超过 1,300 字符（{text.Length}）");
         }
     }
 
@@ -604,7 +634,7 @@ internal static class KnowledgeSuite
         Check.True(section != null, "skills/author 缺少「可直接写的单元」小节");
         if (section == null) return;
 
-        var keys = Regex.Matches(section.Content, "`([a-z][A-Za-z0-9]*(?:\\.[A-Za-z0-9]+)+)`")
+        var keys = Regex.Matches(section.Content, "`([a-z][A-Za-z0-9]*(?:\\.[A-Za-z0-9]+)*)`")
             .Select(match => match.Groups[1].Value)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -1982,7 +2012,10 @@ internal static class KnowledgeSuite
         }
 
         Check.True(HumanSteps.IsHuman(S("browser.pick")), "拾取器整步等人");
-        Check.True(HumanSteps.IsHuman(S("file.select")), "选文件整步等人");
+        Check.True(HumanSteps.IsHuman(S("file", ("operation", StepArg.FromText("select")))),
+            "file 的 select 操作整步等人");
+        Check.False(HumanSteps.IsHuman(S("file", ("operation", StepArg.FromText("read")))),
+            "file 的 read 操作不等人");
         Check.True(HumanSteps.IsHuman(S("screen.pickPoint")), "取点整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.confirm")), "确认框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.input")), "输入框整步等人");

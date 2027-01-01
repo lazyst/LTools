@@ -21,7 +21,8 @@ internal static class ActionReferences
             {
                 "app.launch" => ProgramWalker.LiteralText(step, "target"),
                 "app.runCommand" => ProgramWalker.LiteralText(step, "command"),
-                "file.openFile" => ProgramWalker.LiteralText(step, "path"),
+                "file" when string.Equals(ProgramWalker.LiteralText(step, "operation"), "open",
+                    StringComparison.OrdinalIgnoreCase) => ProgramWalker.LiteralText(step, "path"),
                 _ => null,
             };
 

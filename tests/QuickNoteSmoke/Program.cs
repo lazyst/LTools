@@ -561,7 +561,7 @@ internal static class Program
         Editing(win, body);
         EditorAssist(win, body);
 
-        // 外部写入（脚本 / ltools.noteWrite）：窗口要跟上，不能等切分类。
+        // 外部写入（脚本 / ltools.note 的 write 操作）：窗口要跟上，不能等切分类。
         ExternalWriteSection(lt, win, body, title, status, root);
 
         // 实时监听：别的程序直接改 / 删 / 改名 / 连发写入当前笔记（不经过 NoteHost 通知）。
@@ -608,7 +608,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 宿主（<c>lt.Notes</c> / <c>ltools.noteWrite</c>）写完速记后窗口要跟上：没有未保存改动就载入磁盘版本；
+    /// 宿主（<c>lt.Notes</c> / <c>ltools.note</c> 的 write 操作）写完速记后窗口要跟上：没有未保存改动就载入磁盘版本；
     /// 有未保存改动时问一次「重新载入 / 保留我的」，保存前再确认一次。
     /// </summary>
     /// <remarks>

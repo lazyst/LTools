@@ -183,8 +183,8 @@
         "variables": [],
         "steps": [
           {
-            "unit": "file.openFile",
-            "in": { "path": "C:\\Windows\\win.ini", "workdir": "" },
+            "unit": "file",
+            "in": { "operation": "open", "path": "C:\\Windows\\win.ini", "workdir": "" },
             "out": {},
             "when": { "match": "all", "rows": [] },
             "body": [],

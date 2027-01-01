@@ -409,5 +409,5 @@ ui.toast text="打印 ${张数} 份"
 - 别往 `ActionExecutor` 加按类型分支；别在 UI 里另写「可变参数 / 输出类型 / 变量中文名」的第二份实现。
 - 校验按当前 operation：未知 operation 是 error；输出按该操作声明的输出集合校验；必填 / 可见性沿用同一份 `VisibilityModel`。
 - 旧式（未声明 `Operations`）单元在 P0 过渡期按单元级字段回落；P1/P2 合并模块时按映射表迁移，不保留运行期旧 key 别名。
-  离线一次性转换工具的设计见 [unit-conversion.md](unit-conversion.md)。
+  离线一次性转换工具的实现与用法见 [unit-conversion.md](unit-conversion.md)。
 - 改引擎 / 校验器 / `StepText` / 单元声明时先加 `--selftest` 断言。

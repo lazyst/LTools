@@ -120,7 +120,7 @@ internal static class QuickNote
     }
 
     /// <summary>
-    /// 打开速记并定位到某一篇（<c>ltools.noteOpen</c>）：按路径或标题找；找不到返回 false 与原因。
+    /// 打开速记并定位到某一篇（<c>ltools.note</c> 的 open 操作）：按路径或标题找；找不到返回 false 与原因。
     /// 只开窗口（<paramref name="target"/> 为空）也走这里，等价于 <see cref="Toggle"/> 的打开分支。
     /// </summary>
     public static bool TryOpen(string target, string category,

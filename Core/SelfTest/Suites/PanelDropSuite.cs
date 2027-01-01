@@ -46,10 +46,11 @@ internal static class PanelDropSuite
         Check.Equal(1, action.Program?.Steps.Count ?? 0, "只有 1 步");
 
         Step step = action.Program!.Steps[0];
-        Check.Equal("file.openFile", step.Unit, "用「打开文件」");
+        Check.Equal("file", step.Unit, "用「打开文件」");
+        Check.Equal("open", step.In["operation"].Literal.AsText(), "operation=open");
         Check.Equal(@"C:\Work\季度报表.xlsx", step.In["path"].Literal.AsText(), "path = 绝对路径");
         Check.Equal(@"C:\Work", step.In["workdir"].Literal.AsText(), "workdir = 所在目录");
-        Check.Equal(2, step.In.Count, "只有 path / workdir 两个参数");
+        Check.Equal(3, step.In.Count, "只有 operation / path / workdir 三个参数");
         Check.Equal(@"C:\Work\季度报表.xlsx", action.Program.Description, "说明里放全路径");
         Check.Equal(action.Name, action.Program.Name, "动作体名称与外层一致");
         Check.Equal(SimpleActions.OpenFile, action.SimpleKind, "是简单动作（打开文件）");
@@ -66,8 +67,8 @@ internal static class PanelDropSuite
         Check.Equal("target", action.Program?.Icon, "动作体图标与外层同步为 target");
 
         Step step = action.Program!.Steps[0];
-        Check.Equal("file.explorer", step.Unit, "用「打开文件夹」");
-        Check.Equal("open", step.In["operation"].Literal.AsText(), "operation=open");
+        Check.Equal("file", step.Unit, "用「打开文件夹」");
+        Check.Equal("explorerOpen", step.In["operation"].Literal.AsText(), "operation=explorerOpen");
         Check.Equal(@"C:\Work\项目A", step.In["path"].Literal.AsText(), "path = 目录");
         Check.Equal(2, step.In.Count, "只有 operation / path");
         Check.Equal(SimpleActions.OpenFolder, action.SimpleKind, "是简单动作（打开文件夹）");
@@ -246,7 +247,9 @@ internal static class PanelDropSuite
         PanelDrop.Result mixed = PanelDrop.Build(new[] { ltact, text }, probe: fs.Probe);
         Check.Equal(1, mixed.Imports.Count, "老 .ltact 归导入");
         Check.Equal(1, mixed.Actions.Count, "同批普通文件仍建「打开文件」");
-        Check.Equal("file.openFile", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.Equal("file", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.Equal("open", mixed.Actions[0].Program!.Steps[0].In["operation"].Literal.AsText(),
+            "普通文件是 file 的 open 操作");
         Check.True(mixed.Imports[0].EndsWith(BackupService.ActionExtension, StringComparison.OrdinalIgnoreCase),
             "记的是动作包路径");
 
@@ -276,11 +279,15 @@ internal static class PanelDropSuite
         Check.Equal(1, mixed.ActionGroupImports.Count, "动作组包归动作组导入");
         Check.Equal(1, mixed.Imports.Count, "同批 .ltact 仍归单动作导入");
         Check.Equal(1, mixed.Actions.Count, "同批普通文件仍建「打开文件」");
-        Check.Equal("file.openFile", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.Equal("file", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.Equal("open", mixed.Actions[0].Program!.Steps[0].In["operation"].Literal.AsText(),
+            "普通文件是 file 的 open 操作");
         Check.True(mixed.ActionGroupImports[0].EndsWith(BackupService.ActionGroupExtension,
             StringComparison.OrdinalIgnoreCase), "记的是动作组包路径");
-        Check.Equal(0, mixed.Actions.Count(a => a.Program?.Steps.Any(s => s.Unit == "file.openFile") == true
-                                                 && a.Name.Contains("季度报告", StringComparison.Ordinal)),
+        Check.Equal(0, mixed.Actions.Count(a => a.Program?.Steps.Any(s =>
+                s.Unit == "file" && s.In.TryGetValue("operation", out StepArg? op) &&
+                op.Literal.AsText() == "open") == true
+            && a.Name.Contains("季度报告", StringComparison.Ordinal)),
             "动作组包不建成打开文件动作");
 
         PanelDrop.Result dup = PanelDrop.Build(new[] { ltag, @"C:\a\季度报告.LTAG" }, probe: fs.Probe);

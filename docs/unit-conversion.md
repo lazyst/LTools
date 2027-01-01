@@ -1,4 +1,4 @@
-# 旧动作离线转换工具（设计）
+# 旧动作离线转换工具
 
 一句话：**运行期只认新格式、不留旧 key 别名；旧动作由用户显式运行的离线一次性工具按映射表转换，先备份、可 dry-run、逐条报告不可转换项。**
 
@@ -8,27 +8,31 @@
   不写迁移器、不做双轨解析。规则见 [AGENTS.md](../AGENTS.md) §5。
 - 只有这个离线工具按映射表读旧格式；转换产物是标准新格式（`unit` + `operation` + 新参数键 / 新输出键）。
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
-- 分批落地：P1 做工具骨架 + 首批模块（`ltools.note` / `file` / `path`）映射与端到端演练；
-  P2 补齐 183 → 58 的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
+- 分批落地：P1 已落地工具骨架、首批 25 个旧单元（`ltools.note` / `file` / `path`）映射、fixtures 与端到端测试；
+  P2 补齐其余旧单元到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
 
 ## 2. 入口与 CLI 契约
 
-计划落 `tools/unit-conversion/`（.NET 10 控制台项目，独立于主程序；只链接 `Core/Actions` 的值模型与
-`StepText` / `ProgramText` 读写代码，不引用 WPF / 窗口 / 执行器）：
+实现在 `tools/unit-conversion/`（`LTools.UnitConversion.csproj`，.NET 10 控制台项目）：通过
+`ProjectReference` 复用主程序集的值模型、`ProgramText` / `StepText`、`ActionValidator`、`ConfigBundle` /
+`DraftStore` 等纯逻辑，只做离线 JSON / 包读写，不加载 WPF 窗口、不启动执行器、不连接宿主。主
+`LTools.csproj` 已排除 `tools\**` 且不引用工具，工具不进入主程序构建与发布包：
 
 ```text
 LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <path.json>]
                           [--mapping <mapping.json>] [--include-samples] [--yes]
+LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 ```
 
 | 选项 | 含义 |
 | --- | --- |
 | `--root <dir>` | 必填。扫描目标目录（数据根或单个动作 / 包目录）。 |
 | `--dry-run` | 只扫描与生成报告，**不写任何文件、不建备份**；退出码仍按报告状态（有不可转换项 = 2）。 |
-| `--report <file>` | 报告输出路径，默认 `<root>/unit-conversion-report.json`（dry-run 时默认只写标准输出）。 |
-| `--mapping <file>` | 覆盖内置映射表（升级映射或回退到旧映射版本）。 |
+| `--report <file>` | 报告输出路径，转换默认 `<root>/unit-conversion-report.json`；dry-run 默认只写标准输出，显式给 `--report` 才落盘。 |
+| `--mapping <file>` | 覆盖内置嵌入映射表（升级映射或回退到旧映射版本）。 |
 | `--include-samples` | 也扫描 `docs/samples/`、`LTools.example.json` 这类仓库样例（默认不碰仓库文件）。 |
 | `--yes` | 跳过交互确认（CI / 脚本用）；没有它时转换前打印统计并要求确认。 |
+| `--rollback <dir>` | 读取备份目录的 `manifest.json`，校验 SHA-256 / 大小后原样写回；可与 `--report` 合用。 |
 
 退出码：`0` = 全部可转换且已完成（或 dry-run 无未决项）；`1` = 参数 / IO / 映射表错误；
 `2` = 存在不可转换项或需人工处理（其余可转换项照常转换并写报告）。
@@ -37,13 +41,16 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
 
 1. `actions/<id>/action.json`（正式动作）
 2. `subactions/*.json`（公共子动作；动作内 `subActions` 随 action.json 一起）
-3. `staging/<id>/program.json`（或草稿实际落盘文件）+ 草稿文本由程序重新生成
-4. `configs/actiongroups.json` 只改引用到的动作包路径，不改动作本体
-5. `.ltact`（单个动作包）/ `.ltag`（动作组包）：解包 → 转其中动作 / 子动作 → 重新打包，保留原文件名与包内元数据
-6. `configs/backups/` 下的历史备份**不转**（作为回滚资产保留）
+3. `staging/<id>/program.json`（`draft.json` 是宿主状态不改；revision 由内容重算）+ 重新生成 `ProgramText`
+4. `configs/actiongroups.json` 只引用动作 Id、不含动作本体，不转换
+5. `.ltact`（单个动作包，根 `action.json` + `subactions/<key>/subaction.json`）/
+   `.ltag`（动作组包，`actions/<key>/action.json` + `subactions/<key>/subaction.json`）：
+   解包 → 转其中动作 / 子动作 → 重新打包，保留原文件名与包内 manifest / 图标 / 素材
+6. `configs/backups/` 下的历史备份**不转**（作为回滚资产保留）；`backups/`、`cache/`、`logs/` 等目录不扫包
 7. `docs/samples/`、`LTools.example.json` 仅在 `--include-samples` 时转（仓库内样例随代码一次性提交）
 
-转换整份动作 JSON 后，按新数据重算文本（`ProgramText`）与校验；**不直接改 DSL 文本**，避免两种真相。
+转换整份动作 JSON 后，按新数据重算文本（`ProgramText` / 子动作 `StepText`）并往返校验，再跑
+`ActionValidator` / `ValidateSubAction`；有 manual / issue 的文件跳过校验（保留原样待人工），**不直接改 DSL 文本**，避免两种真相。
 
 ## 3. 映射表数据结构
 
@@ -68,18 +75,23 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
       "manual": "toggle 语义要拆成 start / stop 两步；旧动作按当前状态取反，转换器只改 key + operation=start 并记 warning",
       "notes": "P3"
     },
+    "file.list": {
+      "to": { "unit": "file", "operation": "list" },
+      "inputs": ["path", "pattern", "include", "recursive", "limit", "workdir", "sort", "descending"],
+      "outputs": ["list", "count", "text", "truncated", "folder", "sizes", "times"],
+      "paramMap": { "pattern": "glob", "recursive": "subfolders" },
+      "outputMap": {},
+      "defaults": {},
+      "notes": "list 保留 sort；参数冲突按 pilot 方案改名为 glob/subfolders"
+    },
     "file.info": {
       "to": { "unit": "file", "operation": "info" },
-      "paramMap": { "path": "target" },
-      "outputMap": {
-        "size": "size",
-        "exists": "exists",
-        "created": "created",
-        "modified": "modified",
-        "accessed": "accessed"
-      },
-      "unconvertible": "旧 readonly / hidden 两个布尔合并成 flags 列表需表达式，无法逐键改名",
-      "notes": "只自动转换可直接改名的输出；其余进报告 manual[]"
+      "inputs": ["path", "workdir"],
+      "outputs": ["exists", "isDirectory", "size", "created", "modified", "accessed", "readOnly", "hidden"],
+      "paramMap": {},
+      "outputMap": { "isDirectory": "isFolder" },
+      "defaults": {},
+      "notes": "路径详情并入 file.info；isDirectory 输出改名 isFolder"
     }
   }
 }
@@ -88,12 +100,16 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
 字段：
 
 - `to.unit` / `to.operation`：目标模块单元与操作键（必须是当前注册表里存在的 `OperationSpec`）。
+- `inputs` / `outputs`：旧单元声明快照，供加载时自检 `paramMap` / `outputMap` 源键；不在目标动作里读写。
+- `operationMap` / `oldDefaultOperation`：旧单元自带驱动参数 `operation` 时按旧值映射到目标操作（如 `file.explorer`
+  的 `show/open` → `explorerShow/explorerOpen`、`file.operation` → 同名文件操作、`file.zip` → `zip/unzip`、
+  `path.parts` → `parse/combine`）；缺省旧操作按 `oldDefaultOperation` 映射。`operation` 是变量 / `${}` 模板时无法静态决定，进 `manual[]`。
 - `paramMap`：旧参数键 → 新参数键（只写不同的；同名不写）。值可以是字符串（直接改名）或对象
   `{ "key": "newKey", "coerce": "text|number|boolean|list|json" }`。
 - `outputMap`：旧输出键 → 新输出键（同上）。**禁止把多个旧输出合并成一个新输出**（如两个布尔 → `flags`）：
   这类写 `unconvertible` 说明，让用户手改或用 `flow.set` 补齐。
-- `defaults`：目标操作额外必填而旧单元没有的参数（仅限常量默认值；动态值列不可转换）。
-- `unconvertible` / `manual`：已知无法自动转换的原因与人工改法；出现即进报告的 `manual[]`。
+- `defaults`：目标操作额外必填而旧单元没有的参数（仅限常量默认值；动态值列不可转换）；可空对象。
+- `unconvertible` / `manual`：已知无法自动转换的原因与人工改法；出现即整条进报告的 `manual[]`，可空。
 - `notes`：理由与来源文档，不参与转换。
 
 结构约束（映射表加载时自检，失败退出码 1）：`to.unit` 与 `to.operation` 必须存在于当前代码注册表；
@@ -105,9 +121,11 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
 
 - **整份动作结构**：递归处理 `Program.Steps`、`Then` / `Elif` / `Else`、`Body`、`Branches[].Steps`、
   动作内 `SubActions[]` 与公共子动作；`When` / `Out` / 失败策略 / 延迟 / 重试 / 备注 / 禁用原样保留。
-- **步骤**：`unit` 改 `to.unit`；`in.operation` 写 `to.operation`；按 `paramMap` 改键（保留原 `StepArg`，
-  字面量与变量引用都不求值）；按 `outputMap` 改 `out` 键；删除目标声明里不存在的键时**不静默丢弃**，
-  写入 `issues`（`kind=unknown_param`，保留在原键并标 manual，等用户确认）。
+- **步骤**：`unit` 改 `to.unit`；`in.operation` 写目标操作（有 `operationMap` 时按旧字面 `operation` 选，
+  缺省用 `oldDefaultOperation`）；按 `paramMap` 改键（保留原 `StepArg`，字面量与变量引用都不求值；`coerce`
+  仅对字面量转 `text/number/boolean/list/json`）；按 `defaults` 补缺省常量；按 `outputMap` 改 `out` 键；
+  目标声明里不存在的键 / 多对一输出 / 重名参数、重复输出**不静默丢弃**，写入 `issues`
+  （`kind=unknown_param` / `duplicate_param` / `duplicate_output` 等，保留原键，等用户确认）。
 - **参数冲突**：同模块合并后的同键不同义（如 `data.calc` 的 `add` 与 `data.list` 的 `add`）不在映射表里
   猜；映射表按旧单元精确到操作，目标键以该操作的 `OperationSpec.Inputs` 为准。若旧参数在目标操作里没有
   对应键且不能改名，进 `manual[]`。
@@ -140,7 +158,7 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
   "startedAt": "2027-01-01T00:00:00Z",
   "backupDir": null,
   "scanned": 12,
-  "converted": 0,
+  "converted": 9,
   "unchanged": 3,
   "manual": [
     {
@@ -167,6 +185,7 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
 
 - 计数口径：`scanned` = 扫描到的步骤总数；`converted` = 被改写（dry-run 为 would-convert）的步骤数；
   `unchanged` = 已是新格式或无需改的步骤数；`manual` / `skipped` / `issues` 按条列，同一文件可多条。
+  `files[]` 列出每个被扫描文件的状态（`would-convert` / `converted` / `unchanged`）与步骤旧→新映射。
 - 每条 `manual` / `issues` 必须带：文件（相对 root）、步骤路径（`steps/N` 或 `subActions/id/steps/N`）、
   旧单元 key、原因、建议的新写法。**不打印整份动作内容**，只给定位与局部片段。
 - 报告不含变量值、密钥、动作名称以外的业务文本（动作名称可省，只留文件路径）。
@@ -175,19 +194,23 @@ LTools.UnitConversion.exe --root <数据根或目录> [--dry-run] [--report <pat
 
 | 类别 | 例子 | 处理 |
 | --- | --- | --- |
-| 布尔合并 / 输出拆分 | 旧 `file.info` 的只读 / 隐藏两个布尔 → `flags` 列表；`file.exists` 并入 `file.info` | `manual` + 建议用 `flow.set` 或 `file` 新操作组合 |
+| 输出键改名 / 合并 | 旧 `file.info` / `file.exists` 输出键改名（`isDirectory→isFolder`、`createTime→created`、`isReadOnly→readOnly`、`isHidden→hidden`）；多对一合并 | 可逐键改名用 `outputMap`；禁止多对一，映射级 `manual` / `unconvertible` 兜底 |
 | toggle 语义 | `ltools.shareToggle`（on/off 取反）→ `ltools.share` 只留 `start` / `stop` | `manual`：改成显式 start 或 stop |
 | 同键不同义需改名 | `data.calc` / `data.list` 的 `add`；`data.number` / `data.list` / `data.random` 的 `value`；`image.crop` 的 `image` | `paramMap` 明确改名；目标无对应键则 `manual` |
-| 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作 | 映射表逐 old key 精确映射，不猜合并 |
+| 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作；`file.list` → `glob/subfolders` | 映射表逐 old key 精确映射（`paramMap` / `operationMap`），不猜合并 |
 | 输出键合并 / 顺序变化 | 旧操作输出多个键，新操作合并为列表 / 对象 | `manual` + 迁移后自检校验器提示 |
-| 动态参数名 / 变量驱动 operation | `operation` 由 `${x}` 给出 | `manual`：静态转换无法决定分支 |
+| 动态参数名 / 变量驱动 operation | `operation` 由 `${x}` 或变量给出（如 `file.operation`） | `manual`：静态转换无法决定分支 |
 | 旧单元改名后不在目标表 | 自定义 / 第三方单元、已退役 key | `skipped`（不失败），列原因 |
 | 包内动作引用 | `.ltag` 内 `run.start` 引用动作 Id | 只转包内动作内容，Id 不重映射；包名 / 组名原样 |
 | 模板 / 预设 / 内置简单动作 | `SimpleKind` 与 `ActionTemplates` 里的 key 由代码同步，不进用户目录转换 | 仓库内一次性改源码，不靠工具 |
 
 ## 8. 与测试 / 门禁的关系
 
-- 工具自身测试（P1）：映射表自检（目标必须存在、键必须合法）、fixture 旧动作 dry-run 报告快照、
-  转换后 `ActionValidator` 无 error、二次运行幂等、备份 → 改写 → rollback 哈希一致。
-- 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性。
-- 主程序与冒烟不依赖 `tools/unit-conversion/`；工具构建不进 CI 主流程（P1 单独加一段测试）。
+- 工具端到端测试在 `tools/unit-conversion/tests/`（独立 .NET 10 控制台工程，不进主程序构建）：
+  内置映射表 25 项自检、fixture 旧动作 dry-run 报告与零写盘、25 个旧键转换 / 参数冲突 / outputMap、
+  包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
+  备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2、custom mapping 的
+  `defaults / coerce / manual / unconvertible`、错误参数退出码 1。运行方式见 `AGENTS.md` 第 3 节。
+- 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
+  `PilotModulesSuite` 守 pilot 31 个操作的元数据 / 行为等价与 25 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
+- 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

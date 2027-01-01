@@ -1,0 +1,12 @@
+{
+  "Id": "01JPACKAGEACTION0000000001",
+  "Name": "packaged action",
+  "Program": {
+    "id": "01JPACKAGEACTION0000000001",
+    "name": "packaged action",
+    "steps": [
+      { "unit": "file.read", "in": { "path": "a.txt" }, "out": { "text": "t" } },
+      { "unit": "ltools.noteRead", "in": { "category": "工作" } }
+    ]
+  }
+}

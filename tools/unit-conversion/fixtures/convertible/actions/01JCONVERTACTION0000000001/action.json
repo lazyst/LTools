@@ -1,0 +1,50 @@
+{
+  "Id": "01JCONVERTACTION0000000001",
+  "Name": "old pilot action",
+  "Icon": "test",
+  "Program": {
+    "id": "01JCONVERTACTION0000000001",
+    "name": "old pilot action",
+    "icon": "test",
+    "description": "P1 转换工具 fixture：覆盖 25 个旧单元",
+    "steps": [
+      { "unit": "ltools.noteRead", "in": { "category": "工作", "filter": "会议" }, "out": { "text": "noteText", "found": "noteFound" } },
+      { "unit": "ltools.noteList", "in": { "category": "工作", "keyword": "记录", "limit": 10 }, "out": { "list": "noteList", "count": "noteCount" } },
+      { "unit": "ltools.noteGet", "in": { "target": "门面冒烟", "category": "工作" }, "out": { "text": "gotText" } },
+      { "unit": "ltools.noteWrite", "in": { "body": "正文", "mode": "append", "title": "标题", "target": "门面冒烟", "category": "工作", "stamp": false, "images": ["a.png"] }, "out": { "path": "notePath" } },
+      { "unit": "ltools.noteMove", "in": { "target": "门面冒烟", "title": "新标题", "category": "归档" } },
+      { "unit": "ltools.noteReplace", "in": { "target": "门面冒烟", "body": "替换正文" } },
+      { "unit": "ltools.noteDelete", "in": { "target": "门面冒烟" } },
+      { "unit": "ltools.noteOpen", "in": { "target": "门面冒烟", "category": "工作" } },
+      { "unit": "file.openFile", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "target": "openedFile" } },
+      { "unit": "file.explorer", "in": { "path": "a.txt" }, "out": { "ok": "shown" } },
+      { "unit": "file.explorer", "in": { "operation": "open", "path": "C:\\" }, "out": { "path": "openedFolder" } },
+      { "unit": "file.explorerPath", "in": {}, "out": { "path": "currentFolder" } },
+      { "unit": "file.read", "in": { "path": "a.txt", "encoding": "utf8", "workdir": "C:\\" }, "out": { "text": "fileText" } },
+      { "unit": "file.write", "in": { "path": "a.txt", "text": "hello", "append": true, "encoding": "utf8", "workdir": "C:\\" }, "out": { "path": "writtenPath" } },
+      { "unit": "file.list", "in": { "path": "C:\\", "pattern": "*.txt", "include": "files", "recursive": false, "limit": 20, "workdir": "C:\\", "sort": "size", "descending": true }, "out": { "list": "filesList" } },
+      { "unit": "file.search", "in": { "path": "C:\\", "pattern": "needle", "glob": "*.txt", "ignoreCase": true, "maxResults": 5, "recursive": true, "workdir": "C:\\" }, "out": { "list": "hits" } },
+      { "unit": "file.hash", "in": { "path": "a.txt", "algorithm": "sha256", "workdir": "C:\\" }, "out": { "hash": "fileHash" } },
+      { "unit": "file.select", "in": { "kind": "openFile", "title": "选文件", "filter": "文本|*.txt", "initialDir": "C:\\" }, "out": { "path": "selectedPath" } },
+      { "unit": "file.selection", "in": { "useClipboardFallback": false, "waitMs": 200, "sort": "name", "descending": true }, "out": { "list": "selectedFiles" } },
+      { "unit": "file.info", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "isDirectory": "isDir", "modified": "mtime" } },
+      { "unit": "file.exists", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "createTime": "createdAt", "isReadOnly": "ro", "isHidden": "hiddenFlag", "fileCount": "countFiles" } },
+      { "unit": "file.operation", "in": { "path": "a.txt", "target": "b.txt", "overwrite": true, "workdir": "C:\\" }, "out": { "ok": "copied" } },
+      { "unit": "file.operation", "in": { "operation": "rename", "path": "a.txt", "target": "b.txt", "overwrite": false, "workdir": "C:\\" }, "out": { "path": "renamed" } },
+      { "unit": "file.zip", "in": { "operation": "unzip", "path": "a.zip", "target": "C:\\out", "overwrite": false }, "out": { "path": "unzipped", "count": "unzipCount" } },
+      { "unit": "path.parts", "in": { "operation": "combine", "dir": "C:\\", "name": "a.txt" }, "out": { "text": "combined", "ext": "ext" } },
+      { "unit": "file.folderPath", "in": { "folder": "desktop" }, "out": { "path": "desktopPath" } },
+      { "unit": "file.tempPath", "in": { "ext": ".txt" }, "out": { "path": "tempPath" } }
+    ],
+    "subActions": [
+      {
+        "id": "localold",
+        "name": "本地旧步骤",
+        "variables": [],
+        "steps": [
+          { "unit": "file.read", "in": { "path": "a.txt" }, "out": { "text": "localText" } }
+        ]
+      }
+    ]
+  }
+}

@@ -638,7 +638,7 @@ internal static class NoteSuite
     }
 
     /// <summary>
-    /// 脚本口径：按标题「速记」找目标（同 <c>ltools.noteGet</c>），找不到就建一篇「表头 + 第一行」，
+    /// 脚本口径：按标题「速记」找目标（同 <c>ltools.note</c> 的 get 操作），找不到就建一篇「表头 + 第一行」，
     /// 找到就只追加数据行。连跑三次后应该只有一张表、一份表头、行与行之间没有空行。
     /// </summary>
     private static void AppendRowLog()
@@ -655,7 +655,7 @@ internal static class NoteSuite
 
             foreach (string row in rows)
             {
-                // 「按标题找目标」= ltools.noteGet：找不到 found = false（不是错误）
+                // 「按标题找目标」= ltools.note 的 get 操作：找不到 found = false（不是错误）
                 NoteEntry? target = NoteActions.Resolve(repo, "速记", "", root);
                 if (target == null)
                 {

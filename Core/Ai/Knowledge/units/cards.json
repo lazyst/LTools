@@ -559,7 +559,13 @@
         ]
       }
     },
-    "file.read": {
+    "file": {
+      "aliases": ["文件", "file"],
+      "summary": "文件模块：打开 / 定位 / 读写 / 列目录 / 搜内容 / 哈希 / 选择 / 路径信息 / 复制移动删除建目录重命名 / 压缩解压。",
+      "pitfalls": ["按 operation 选操作；各操作的参数与输出查 units(key, operation=...)。", "file 的 select 操作需要人操作，AI 真跑会被 needs_human 拦住。"],
+      "refs": ["skills/runtimes"]
+    },
+    "file#read": {
       "aliases": ["读文件", "read file"],
       "summary": "读一个文本文件。",
       "pitfalls": ["大文件先看大小；编码不对就写 encoding。", "草稿素材用 __files 拼绝对路径。"],
@@ -568,14 +574,14 @@
         "name": "读文件内容",
         "variables": [ { "key": "text", "type": "text", "default": "" } ],
         "steps": [
-          { "unit": "file.read", "in": { "path": "C:\\Windows\\win.ini" }, "out": { "text": "text" } }
+          { "unit": "file", "in": { "operation": "read", "path": "C:\\Windows\\win.ini" }, "out": { "text": "text" } }
         ]
       }
     },
-    "file.list": {
+    "file#list": {
       "aliases": ["列文件", "目录列表", "list files"],
       "summary": "列目录里的文件 / 文件夹，带大小与修改时间。",
-      "pitfalls": ["list 是完整路径；递归要显式 recursive=true。", "limit=0 是默认上限，不是 0 条。",
+      "pitfalls": ["list 是完整路径；递归要显式 subfolders=true。", "limit=0 是默认上限，不是 0 条。",
                    "sizes / times 与 list 同序；sort 默认 name，descending 默认 off。"],
       "refs": ["skills/runtimes"],
       "example": {
@@ -585,12 +591,12 @@
           { "key": "count", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "file.list", "in": { "path": "C:\\Windows", "pattern": "*.ini", "limit": 20 },
+          { "unit": "file", "in": { "operation": "list", "path": "C:\\Windows", "glob": "*.ini", "limit": 20 },
             "out": { "list": "files", "count": "count" } }
         ]
       }
     },
-    "file.selection": {
+    "file#selection": {
       "aliases": ["选中的文件", "资源管理器选择"],
       "summary": "读资源管理器里当前选中的文件。",
       "pitfalls": ["没选中只是 found=false，不报错；用 flow.if 判断。"],
@@ -602,7 +608,7 @@
           { "key": "found", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "file.selection", "out": { "first": "first", "found": "found" } }
+          { "unit": "file", "in": { "operation": "selection" }, "out": { "first": "first", "found": "found" } }
         ]
       }
     },
@@ -845,10 +851,16 @@
         ]
       }
     },
-    "ltools.noteWrite": {
+    "ltools.note": {
+      "aliases": ["速记", "note"],
+      "summary": "速记模块：读 / 列 / 取 / 写 / 改 / 替换 / 删除 / 打开；读不指定分类与关键字时取最近修改的一篇，追加用 write 的 mode=append（不要读全文再整篇替换）。",
+      "pitfalls": ["读不指定分类与关键字时取最近修改的一篇；要指定用 category / filter 或 get 操作。", "追加用 write 的 mode=append + target；不要读全文再整篇替换。", "打开速记需要界面宿主；没连上按 precondition 失败。"],
+      "refs": ["skills/author"]
+    },
+    "ltools.note#write": {
       "aliases": ["写速记", "note write", "noteWrite"],
       "summary": "写一条速记；反复记进同一篇用 append + target，不要读全文再整篇替换。",
-      "pitfalls": ["append 的 target 是文件路径（相对路径按数据根算），可由 ltools.noteGet 按标题取 path；不填 target 时取同分类最近修改的一条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
+      "pitfalls": ["append 的 target 是文件路径（相对路径按数据根算），可由 ltools.note 的 get 操作按标题取 path；不填 target 时取同分类最近修改的一条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
       "refs": ["skills/author"],
       "example": {
         "name": "把处理结果写成速记",
@@ -856,17 +868,17 @@
           { "key": "notePath", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "ltools.noteWrite",
-            "in": { "body": "处理完成：共 3 个文件", "mode": "create", "title": "自动化结果", "stamp": true },
+          { "unit": "ltools.note",
+            "in": { "operation": "write", "body": "处理完成：共 3 个文件", "mode": "create", "title": "自动化结果", "stamp": true },
             "out": { "path": "notePath" } },
           { "unit": "ui.toast", "in": { "text": "已写入 ${notePath}" } }
         ]
       }
     },
-    "ltools.noteList": {
+    "ltools.note#list": {
       "aliases": ["速记列表", "note list", "noteList"],
       "summary": "按分类 / 关键字列速记；limit 控制条数。",
-      "pitfalls": ["list 是速记对象列表（title / category / time / path），不是路径列表。", "要读正文用 ltools.noteRead / noteGet，不要拿列表里的 snippet 当全文。"],
+      "pitfalls": ["list 是速记对象列表（title / category / time / path），不是路径列表。", "要读正文用 ltools.note 的 read / get 操作，不要拿列表里的 snippet 当全文。"],
       "refs": ["skills/author"],
       "example": {
         "name": "列最近 10 条速记",
@@ -875,15 +887,15 @@
           { "key": "noteCount", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "ltools.noteList", "in": { "limit": 10 },
+          { "unit": "ltools.note", "in": { "operation": "list", "limit": 10 },
             "out": { "list": "notes", "count": "noteCount" } }
         ]
       }
     },
-    "ltools.noteRead": {
+    "ltools.note#read": {
       "aliases": ["读速记", "note read", "noteRead"],
       "summary": "读一篇速记的正文；分类与关键字都留空时取最近修改的一篇。",
-      "pitfalls": ["不给分类与关键字时取的是最近修改的一篇，不一定是你要找的那篇；要指定就填 category / filter，或改用 ltools.noteGet。", "找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
+      "pitfalls": ["不给分类与关键字时取的是最近修改的一篇，不一定是你要找的那篇；要指定就填 category / filter，或改用 ltools.note 的 get 操作。", "找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
       "refs": ["skills/author"],
       "example": {
         "name": "读最新一条速记",
@@ -892,14 +904,14 @@
           { "key": "noteFound", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "ltools.noteRead", "out": { "text": "noteText", "found": "noteFound" } }
+          { "unit": "ltools.note", "in": { "operation": "read" }, "out": { "text": "noteText", "found": "noteFound" } }
         ]
       }
     },
-    "ltools.noteReplace": {
+    "ltools.note#replace": {
       "aliases": ["替换速记", "note replace", "noteReplace"],
-      "summary": "整篇替换一篇速记的正文；只想追加内容用 ltools.noteWrite 的 append。",
-      "pitfalls": ["整篇替换会丢正文：只想追加内容用 ltools.noteWrite 的 append + target。", "只能按标题或路径定位已有速记；找不到是 notFound。"],
+      "summary": "整篇替换一篇速记的正文；只想追加内容用 ltools.note 的 write 操作 append。",
+      "pitfalls": ["整篇替换会丢正文：只想追加内容用 ltools.note 的 write 操作 append + target。", "只能按标题或路径定位已有速记；找不到是 notFound。"],
       "refs": ["skills/author"]
     },
     "ltools.shareStatus": {
@@ -1234,10 +1246,16 @@
         ]
       }
     },
-    "file.write": {
+    "path": {
+      "aliases": ["路径", "path"],
+      "summary": "路径模块：拆解 / 拼接路径、取系统常用文件夹与临时文件路径。",
+      "pitfalls": ["按 operation 选操作；拆解 / 拼接只按字符串算，不碰磁盘。", "系统文件夹与临时路径不会创建目录或文件。"],
+      "refs": ["skills/runtimes"]
+    },
+    "file#write": {
       "aliases": ["写文件", "write file", "保存文本"],
       "summary": "把文本写进文件；append=false 覆盖，true 追加。",
-      "pitfalls": ["路径不存在时父目录不会自动建（先 file.operation mkdir）。", "写动作素材用 __files 拼绝对路径；写运行期临时文件先 file.tempPath。"],
+      "pitfalls": ["路径不存在时父目录不会自动建（先 file 的 mkdir 操作）。", "写动作素材用 __files 拼绝对路径；写运行期临时文件先 path 的 tempPath 操作。"],
       "refs": ["skills/runtimes"],
       "example": {
         "name": "写一段文本到临时文件",
@@ -1247,33 +1265,16 @@
           { "key": "writeOk", "type": "bool", "default": false }
         ],
         "steps": [
-          { "unit": "file.tempPath", "in": { "ext": "txt" }, "out": { "path": "tmpFile" } },
-          { "unit": "file.write", "in": { "path": { "var": "tmpFile" }, "text": "hello" },
+          { "unit": "path", "in": { "operation": "tempPath", "ext": "txt" }, "out": { "path": "tmpFile" } },
+          { "unit": "file", "in": { "operation": "write", "path": { "var": "tmpFile" }, "text": "hello" },
             "out": { "path": "written", "ok": "writeOk" } }
         ]
       }
     },
-    "file.exists": {
-      "aliases": ["路径信息", "path exists", "文件存在"],
-      "summary": "查路径存在 / 文件还是文件夹 / 大小 / 时间。",
-      "pitfalls": ["不存在不是失败，exists=false。", "lnkTarget 只对快捷方式有意义。"],
-      "refs": ["skills/runtimes"],
-      "example": {
-        "name": "查 win.ini 是否存在",
-        "variables": [
-          { "key": "exists", "type": "bool", "default": false },
-          { "key": "size", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "file.exists", "in": { "path": "C:/Windows/win.ini" },
-            "out": { "exists": "exists", "size": "size" } }
-        ]
-      }
-    },
-    "file.zip": {
+    "file#zip": {
       "aliases": ["压缩", "解压", "zip"],
       "summary": "压缩文件 / 文件夹，或解压 zip。",
-      "pitfalls": ["zip 的 path 是源、target 是目标 zip；unzip 反过来。", "overwrite=false 时目标已存在会失败，先 file.exists 判。"],
+      "pitfalls": ["zip 的 path 是源、target 是目标 zip；unzip 反过来。", "overwrite=false 时目标已存在会失败，先 file 的 info 操作判断。"],
       "refs": ["skills/runtimes"],
       "example": {
         "name": "把一个文件夹压成 zip",
@@ -1282,12 +1283,12 @@
           { "key": "zipCount", "type": "number", "default": 0 }
         ],
         "steps": [
-          { "unit": "file.zip", "in": { "operation": "zip", "path": "files", "target": "files/out.zip", "overwrite": true },
+          { "unit": "file", "in": { "operation": "zip", "path": "files", "target": "files/out.zip", "overwrite": true },
             "out": { "path": "zipPath", "count": "zipCount" } }
         ]
       }
     },
-    "file.tempPath": {
+    "path#tempPath": {
       "aliases": ["临时文件", "temp path", "临时目录"],
       "summary": "拿一个运行期临时文件路径（按扩展名）。",
       "pitfalls": ["运行结束会清理，别把要保留的产物写这里。", "要落盘到动作素材就写 files/ 下的路径。"],
@@ -1298,7 +1299,7 @@
           { "key": "tmpFile", "type": "text", "default": "" }
         ],
         "steps": [
-          { "unit": "file.tempPath", "in": { "ext": "txt" }, "out": { "path": "tmpFile" } }
+          { "unit": "path", "in": { "operation": "tempPath", "ext": "txt" }, "out": { "path": "tmpFile" } }
         ]
       }
     },
@@ -1495,13 +1496,24 @@
         ]
       }
     },
-    "file.info": {
-      "aliases": ["路径详情", "file info", "文件信息"],
-      "summary": "单个文件 / 目录的大小、三个时间与只读 / 隐藏。",
-      "pitfalls": ["路径不存在不是失败，exists=false，其余给 0 / 空串。", "时间是本地时间 yyyy-MM-dd HH:mm:ss；目录的 size 恒为 0。"],
-      "refs": ["skills/runtimes"]
+    "file#info": {
+      "aliases": ["路径详情", "path exists", "文件信息", "文件存在"],
+      "summary": "查路径存在 / 文件还是文件夹 / 大小 / 三个时间 / 只读隐藏系统属性 / 快捷方式目标。",
+      "pitfalls": ["路径不存在不是失败，exists=false，其余给 0 / 空串。", "时间是本地时间 yyyy-MM-dd HH:mm:ss；目录的 size 恒为 0。", "lnkTarget 只对快捷方式有意义。"],
+      "refs": ["skills/runtimes"],
+      "example": {
+        "name": "查 win.ini 是否存在",
+        "variables": [
+          { "key": "exists", "type": "bool", "default": false },
+          { "key": "size", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "file", "in": { "operation": "info", "path": "C:/Windows/win.ini" },
+            "out": { "exists": "exists", "size": "size" } }
+        ]
+      }
     },
-    "file.search": {
+    "file#search": {
       "aliases": ["内容搜索", "搜索文件内容", "grep 文本"],
       "summary": "按字面内容搜文本文件，返回文件 / 行号 / 该行。",
       "pitfalls": ["只做字面包含；要正则用 text.regex。", "二进制与非法 UTF-8 记 skipped；递归默认开，maxResults=0 不限。", "目录不存在是 notFound；搜不到是空列表，不是失败。"],

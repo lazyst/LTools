@@ -179,7 +179,19 @@ public sealed class ActionEngine
             step.In[pair.Key] = StepArg.FromValue(pair.Value);
 
         // 输出写进子作用域：变量名直接用输出键，调用方看不到这些临时变量。
-        foreach (OutputSpec output in unit.Spec.Outputs)
+        // 模块单元按当前 operation 声明的输出返回（只读 / 操作级输出，不把其它操作的输出混进结果）。
+        IReadOnlyList<OutputSpec> outputs = unit.Spec.Outputs;
+        if (unit.Spec.DeclaresOperations)
+        {
+            unit.Spec.ResolveOperation(step.In, out _, out OperationSpec? operation, out bool known);
+            if (known && operation != null)
+            {
+                outputs = unit.Spec.Outputs
+                    .Where(output => operation.Outputs.Contains(output.Key, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+            }
+        }
+        foreach (OutputSpec output in outputs)
             step.Out[output.Key] = output.Key;
 
         var scope = new VariableScope(caller.Scope);
@@ -195,7 +207,7 @@ public sealed class ActionEngine
                 : $"{caller.Label} › 脚本单元");
 
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
-        foreach (OutputSpec output in unit.Spec.Outputs)
+        foreach (OutputSpec output in outputs)
         {
             result[output.Key] = scope.TryGetLocal(output.Key, out Value? value) && value != null
                 ? value

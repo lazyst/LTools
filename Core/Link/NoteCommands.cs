@@ -9,13 +9,13 @@ internal static class NoteMethods
     /// <summary>事件：开关速记窗口（执行器的托盘 / 快捷键只表达意图）。</summary>
     public const string Toggle = "note.toggle";
 
-    /// <summary>请求：写一条速记（<c>ltools.noteWrite</c> 动作单元在提权进程里跑）。</summary>
+    /// <summary>请求：写一条速记（<c>ltools.note</c> 的 write 操作在提权进程里跑）。</summary>
     public const string Write = "note.write";
 
-    /// <summary>请求：打开速记并定位到某一篇（<c>ltools.noteOpen</c>）；目标留空只开窗口。</summary>
+    /// <summary>请求：打开速记并定位到某一篇（<c>ltools.note</c> 的 open 操作）；目标留空只开窗口。</summary>
     public const string Open = "note.open";
 
-    /// <summary>请求：改标题 / 换分类 / 替换正文 / 删除（<c>ltools.noteMove</c> 等）。</summary>
+    /// <summary>请求：改标题 / 换分类 / 替换正文 / 删除（<c>ltools.note</c> 的 move / replace / delete 操作）。</summary>
     public const string Edit = "note.edit";
 }
 

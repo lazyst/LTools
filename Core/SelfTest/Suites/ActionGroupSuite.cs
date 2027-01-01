@@ -83,7 +83,8 @@ internal static class ActionGroupSuite
         var member1Program = new ActionProgram { Id = member1Id, Name = "成员甲", Icon = iconRef };
         member1Program.Steps.Add(Step.Of("run.start").WithText("action", "成员乙"));
         member1Program.Steps.Add(Step.Of("sub.run").WithText("subAction", subAlphaId));
-        member1Program.Steps.Add(Step.Of("file.openFile").WithText("path", "${__resources}/tool.exe"));
+        member1Program.Steps.Add(Step.Of("file")
+            .WithText("operation", "open").WithText("path", "${__resources}/tool.exe"));
         var member1 = new ActionDto { Id = member1Id, Name = "成员甲", Icon = iconRef, Program = member1Program };
 
         var member2Program = new ActionProgram { Id = member2Id, Name = "成员乙", Icon = "app" };

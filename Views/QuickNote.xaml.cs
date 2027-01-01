@@ -524,7 +524,7 @@ public partial class QuickNoteWindow : Window
         ReloadList();
     }
 
-    /// <summary>切到这一篇（<c>ltools.noteOpen</c>）：先切到它所在分类，再选中并载入正文。</summary>
+    /// <summary>切到这一篇（<c>ltools.note</c> 的 open 操作）：先切到它所在分类，再选中并载入正文。</summary>
     internal bool ShowNote(NoteEntry entry)
     {
         if (!EnsureSavedOrDiscarded()) return false;

@@ -428,9 +428,9 @@ internal static class XamlTemplates
         new XamlTemplate(
             "drop-shortcuts",
             "拖放文件 / 快捷键",
-            "文件拖入 + 窗口 keydown + EmptyState + 选择文件按钮（子动作里用 file.select）。",
+            "文件拖入 + 窗口 keydown + EmptyState + 选择文件按钮（子动作里用 file 的 select 操作）。",
             $$$"""
-            <!-- 模板：拖放文件 / 快捷键。拖入给 uiFiles，按键给 uiKey；「选择文件」子动作里用 file.select，输出路径变量。为 sub:* 建同名动作内子动作。 -->
+            <!-- 模板：拖放文件 / 快捷键。拖入给 uiFiles，按键给 uiKey；「选择文件」子动作里用 file（operation=select），输出路径变量。为 sub:* 建同名动作内子动作。 -->
             <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"

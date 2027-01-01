@@ -15,6 +15,9 @@ public sealed class LtUnitAttribute : Attribute
     /// <summary>动作单元键；<c>null</c> 表示纯函数成员。</summary>
     public string? Unit { get; }
 
+    /// <summary>模块单元的操作键（<c>UnitSpec.Operations</c>）；旧式单操作单元留空。</summary>
+    public string? Operation { get; set; }
+
     /// <summary>一句话说明（知识包 <c>api/&lt;域&gt;</c> 页与索引共用）。</summary>
     public string Summary { get; set; } = "";
 

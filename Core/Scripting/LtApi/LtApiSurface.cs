@@ -25,6 +25,9 @@ public sealed record LtMemberSpec(
     string Returns,
     IReadOnlyList<LtParamSpec> Parameters)
 {
+    /// <summary>映射到模块单元的操作键；旧式单元或纯函数成员为空。</summary>
+    public string? Operation { get; init; }
+
     /// <summary>文档里的一行：<c>ReadText(string path, string? encoding = null) → string</c>。</summary>
     public string Line => $"{Signature} → {Returns}";
 
@@ -124,7 +127,10 @@ public static class LtApiSurface
                     string.IsNullOrWhiteSpace(attribute.Unit) ? null : attribute.Unit,
                     attribute.Summary,
                     string.IsNullOrWhiteSpace(attribute.Returns) ? Pretty(method.ReturnType) : attribute.Returns,
-                    parameters));
+                    parameters)
+                {
+                    Operation = string.IsNullOrWhiteSpace(attribute.Operation) ? null : attribute.Operation,
+                });
             }
 
             // 无参属性（lt.Files.TempDir / lt.Stop.Token）：签名为属性名，参数为空。
@@ -142,7 +148,10 @@ public static class LtApiSurface
                     string.IsNullOrWhiteSpace(attribute.Unit) ? null : attribute.Unit,
                     attribute.Summary,
                     string.IsNullOrWhiteSpace(attribute.Returns) ? Pretty(memberProperty.PropertyType) : attribute.Returns,
-                    Array.Empty<LtParamSpec>()));
+                    Array.Empty<LtParamSpec>())
+                {
+                    Operation = string.IsNullOrWhiteSpace(attribute.Operation) ? null : attribute.Operation,
+                });
             }
         }
 

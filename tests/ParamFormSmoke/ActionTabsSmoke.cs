@@ -608,7 +608,7 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// 真跑内置单元（file.read / flow.set）验证动作级默认四项在引擎里生效、步骤显式覆盖优先；
+    /// 真跑内置单元（file 的 read/delete / flow.set）验证动作级默认四项在引擎里生效、步骤显式覆盖优先；
     /// 结果写进证据目录 runtime-defaults.log。
     /// </summary>
     private static void RuntimeDefaultsSection()
@@ -625,7 +625,7 @@ internal static partial class Program
 
         Step MissingDelete() => new()
         {
-            Unit = "file.operation",
+            Unit = "file",
             In =
             {
                 ["operation"] = StepArg.FromText("delete"),
@@ -695,7 +695,7 @@ internal static partial class Program
             $"真跑：显式重试间隔 30ms 覆盖动作默认 400ms，且仍跟随动作默认重试 1 次（实际 {elapsedC}ms）");
 
         File.WriteAllText(Path.Combine(EvidenceDir(), "runtime-defaults.log"),
-            "动作级默认 / 步骤覆盖 真跑证据（内置单元 file.operation + flow.set）\n" + log, System.Text.Encoding.UTF8);
+            "动作级默认 / 步骤覆盖 真跑证据（内置单元 file 的 delete 操作 + flow.set）\n" + log, System.Text.Encoding.UTF8);
     }
 
     /// <summary>

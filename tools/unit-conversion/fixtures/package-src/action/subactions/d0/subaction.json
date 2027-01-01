@@ -1,0 +1,10 @@
+{
+  "id": "01JPACKAGESUB000000000001",
+  "name": "packaged sub",
+  "icon": "",
+  "description": "",
+  "variables": [],
+  "steps": [
+    { "unit": "path.parts", "in": { "path": "C:\\a.txt" } }
+  ]
+}
