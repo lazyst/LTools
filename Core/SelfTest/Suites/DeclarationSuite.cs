@@ -93,9 +93,9 @@ internal static class DeclarationSuite
             }
         }
 
-        Check.True(modules >= 10 && operations >= 138,
-            $"应至少覆盖 10 个模块单元 / 138 个操作（实际 {modules} / {operations}）");
-        Check.Equal(130, StepRegistry.Default.Units.Count, "P2 批 B 后注册单元应为 130 个（143-15+2）");
+        Check.True(modules >= 11 && operations >= 173,
+            $"应至少覆盖 11 个模块单元 / 173 个操作（实际 {modules} / {operations}）");
+        Check.Equal(96, StepRegistry.Default.Units.Count, "P2 批 C 后注册单元应为 96 个（130-35+1）");
         Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
@@ -266,17 +266,22 @@ internal static class DeclarationSuite
                     $"单元「{spec.Key}」的参数「{input.Key}」：可见条件「{input.VisibleWhen}」解析不了");
                 if (key.Length == 0) continue;
 
-                Check.True(keys.Contains(key),
-                    $"单元「{spec.Key}」的参数「{input.Key}」：可见条件引用了不存在的参数「{key}」");
+                List<VisibilityTerm[]> groups = VisibilityModel.ParseRule(input.VisibleWhen, out string[] unparsed);
+                Check.Equal(0, unparsed.Length,
+                    $"单元「{spec.Key}」的参数「{input.Key}」：可见条件「{input.VisibleWhen}」存在解析不了的片段");
+                foreach (VisibilityTerm term in groups.SelectMany(group => group))
+                {
+                    Check.True(keys.Contains(term.Key),
+                        $"单元「{spec.Key}」的参数「{input.Key}」：可见条件引用了不存在的参数「{term.Key}」");
 
-                // 值是带引号的枚举字面量时，必须在那个参数的 Options 里；布尔 / 裸值不查。
-                InputSpec? driver = spec.Inputs.FirstOrDefault(i =>
-                    string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
-                if (driver?.Options is not { Count: > 0 }) continue;
-                if (input.VisibleWhen!.IndexOf('\'') < 0) continue;
-
-                Check.True(driver.Options.Contains(value, StringComparer.OrdinalIgnoreCase),
-                    $"单元「{spec.Key}」的参数「{input.Key}」：可见条件里的「{value}」不是「{key}」的选项");
+                    // 值是带引号的枚举字面量时，必须在那个参数的 Options 里；布尔 / 裸值不查。
+                    InputSpec? driver = spec.Inputs.FirstOrDefault(i =>
+                        string.Equals(i.Key, term.Key, StringComparison.OrdinalIgnoreCase));
+                    if (driver?.Options is not { Count: > 0 } || !term.Quoted) continue;
+                    foreach (string option in term.Values)
+                        Check.True(driver.Options.Contains(option, StringComparer.OrdinalIgnoreCase),
+                            $"单元「{spec.Key}」的参数「{input.Key}」：可见条件里的「{option}」不是「{term.Key}」的选项");
+                }
             }
         }
     }
@@ -347,13 +352,13 @@ internal static class DeclarationSuite
                     $"{where}：带 timeoutMs 却没声明 timeout");
         }
 
-        Check.True(units >= 130, $"应遍历全部单元（实际 {units}）");
+        Check.True(units >= 96, $"应遍历全部单元（实际 {units}）");
 
         // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
         foreach (string key in new[] { "screen.findText", "screen.findImage", "input", "clipboard" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
-        foreach (string key in new[] { "window.wait", "browser.wait", "clipboard", "input", "web" })
+        foreach (string key in new[] { "window.wait", "browser", "clipboard", "input", "web" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
                 $"{key} 应标 timeout");
         foreach (string key in new[] { "window.find", "ui.uia", "file", "app.launch" })

@@ -286,139 +286,139 @@ internal static class Program
     {
         var happy = new ActionProgram { Name = "browser-smoke-happy" };
 
-        Step status = Add(happy, "browser.status");
+        Step status = Add(happy, "browser", "status");
         status.Out["count"] = "browserCount";
         status.Out["browsers"] = "browsers";
 
-        Step attach = Add(happy, "browser.attach");
+        Step attach = Add(happy, "browser", "attach");
         attach.Out["session"] = "session";
         attach.Out["browser"] = "browserName";
 
-        Step open = Add(happy, "browser.open");
+        Step open = Add(happy, "browser", "open");
         open.In["url"] = StepArg.FromText(url);
         open.In["newTab"] = StepArg.FromBool(true);
         open.Out["tab"] = "tab";
         open.Out["url"] = "pageUrl";
         open.Out["title"] = "pageTitle";
 
-        Step text1 = Add(happy, "browser.getText");
+        Step text1 = Add(happy, "browser", "getText");
         text1.In["locator"] = StepArg.FromText("#out");
         text1.Out["text"] = "before";
 
-        Step click = Add(happy, "browser.click");
+        Step click = Add(happy, "browser", "click");
         click.In["locator"] = StepArg.FromText("#btn");
         click.Out["count"] = "clickCount";
 
-        Step text2 = Add(happy, "browser.getText");
+        Step text2 = Add(happy, "browser", "getText");
         text2.In["locator"] = StepArg.FromText("text=clicked");
         text2.Out["text"] = "after";
 
-        Step list = Add(happy, "browser.getText");
+        Step list = Add(happy, "browser", "getText");
         list.In["locator"] = StepArg.FromText("css=.row");
         list.In["index"] = StepArg.FromNumber(2);
         list.Out["text"] = "second";
 
-        Step script = Add(happy, "browser.script");
+        Step script = Add(happy, "browser", "script");
         script.In["code"] = StepArg.FromText("document.title");
         script.Out["result"] = "title";
 
-        Step type = Add(happy, "browser.type");
+        Step type = Add(happy, "browser", "type");
         type.In["locator"] = StepArg.FromText("#name");
         type.In["text"] = StepArg.FromText("hello");
         type.Out["value"] = "inputValue";
 
-        Step inputValue = Add(happy, "browser.getValue");
+        Step inputValue = Add(happy, "browser", "getValue");
         inputValue.In["locator"] = StepArg.FromText("#name");
         inputValue.Out["value"] = "nameValue";
 
-        Step press = Add(happy, "browser.press");
+        Step press = Add(happy, "browser", "press");
         press.In["locator"] = StepArg.FromText("#name");
         press.In["key"] = StepArg.FromText("Enter");
         press.Out["key"] = "pressedKey";
 
-        Step keys = Add(happy, "browser.getText");
+        Step keys = Add(happy, "browser", "getText");
         keys.In["locator"] = StepArg.FromText("#keys");
         keys.Out["text"] = "keyText";
 
-        Step hover = Add(happy, "browser.hover");
+        Step hover = Add(happy, "browser", "hover");
         hover.In["locator"] = StepArg.FromText("#btn");
 
-        Step hoverText = Add(happy, "browser.getText");
+        Step hoverText = Add(happy, "browser", "getText");
         hoverText.In["locator"] = StepArg.FromText("#hover");
         hoverText.Out["text"] = "hoverText";
 
         // CSS :hover 只有真实鼠标事件才会触发；合成事件不会，所以这条能证明走了调试协议。
-        Step hoverBox = Add(happy, "browser.hover");
+        Step hoverBox = Add(happy, "browser", "hover");
         hoverBox.In["locator"] = StepArg.FromText("#hoverbox");
 
-        Step hoverColor = Add(happy, "browser.script");
+        Step hoverColor = Add(happy, "browser", "script");
         hoverColor.In["code"] = StepArg.FromText(
             "getComputedStyle(document.getElementById('hoverbox')).backgroundColor");
         hoverColor.Out["result"] = "hoverColor";
 
-        Step clickTrusted = Add(happy, "browser.script");
+        Step clickTrusted = Add(happy, "browser", "script");
         clickTrusted.In["code"] = StepArg.FromText(
             "document.getElementById('clickTrusted').textContent");
         clickTrusted.Out["result"] = "clickTrusted";
 
-        Step typeTrusted = Add(happy, "browser.script");
+        Step typeTrusted = Add(happy, "browser", "script");
         typeTrusted.In["code"] = StepArg.FromText(
             "document.getElementById('typeTrusted').textContent");
         typeTrusted.Out["result"] = "typeTrusted";
 
-        Step keyTrusted = Add(happy, "browser.script");
+        Step keyTrusted = Add(happy, "browser", "script");
         keyTrusted.In["code"] = StepArg.FromText(
             "document.getElementById('keyTrusted').textContent");
         keyTrusted.Out["result"] = "keyTrusted";
 
-        Step selectStep = Add(happy, "browser.select");
+        Step selectStep = Add(happy, "browser", "select");
         selectStep.In["locator"] = StepArg.FromText("#sel");
         selectStep.In["value"] = StepArg.FromText("b");
         selectStep.Out["value"] = "selectValue";
 
-        Step check = Add(happy, "browser.check");
+        Step check = Add(happy, "browser", "check");
         check.In["locator"] = StepArg.FromText("#chk");
         check.In["checked"] = StepArg.FromBool(true);
         check.Out["checked"] = "checkedValue";
 
-        Step uncheck = Add(happy, "browser.check");
+        Step uncheck = Add(happy, "browser", "check");
         uncheck.In["locator"] = StepArg.FromText("#chk");
         uncheck.In["checked"] = StepArg.FromBool(false);
         uncheck.Out["checked"] = "uncheckedValue";
 
-        Step scroll = Add(happy, "browser.scroll");
+        Step scroll = Add(happy, "browser", "scroll");
         scroll.In["to"] = StepArg.FromText("bottom");
         scroll.Out["y"] = "scrollY";
 
-        Step scrollCheck = Add(happy, "browser.script");
+        Step scrollCheck = Add(happy, "browser", "script");
         scrollCheck.In["code"] = StepArg.FromText("window.scrollY > 0");
         scrollCheck.Out["result"] = "scrolled";
 
-        Step padding = Add(happy, "browser.getAttribute");
+        Step padding = Add(happy, "browser", "getAttribute");
         padding.In["locator"] = StepArg.FromText("#btn");
         padding.In["attribute"] = StepArg.FromText("data-testid");
         padding.Out["value"] = "attrValue";
 
-        Step count = Add(happy, "browser.getCount");
+        Step count = Add(happy, "browser", "getCount");
         count.In["locator"] = StepArg.FromText("css=.row");
         count.Out["count"] = "rowCount";
 
-        Step html = Add(happy, "browser.getHtml");
+        Step html = Add(happy, "browser", "getHtml");
         html.In["locator"] = StepArg.FromText("#out");
         html.Out["html"] = "htmlText";
 
-        Step waitText = Add(happy, "browser.wait");
+        Step waitText = Add(happy, "browser", "wait");
         waitText.In["condition"] = StepArg.FromText("text");
         waitText.In["locator"] = StepArg.FromText("#out");
         waitText.In["value"] = StepArg.FromText("clicked");
         waitText.Out["done"] = "waitDone";
 
-        Step waitHidden = Add(happy, "browser.wait");
+        Step waitHidden = Add(happy, "browser", "wait");
         waitHidden.In["condition"] = StepArg.FromText("hidden");
         waitHidden.In["locator"] = StepArg.FromText("#no-such-element");
         waitHidden.Out["done"] = "waitHiddenDone";
 
-        Step waitMissing = Add(happy, "browser.wait");
+        Step waitMissing = Add(happy, "browser", "wait");
         waitMissing.In["condition"] = StepArg.FromText("text");
         waitMissing.In["locator"] = StepArg.FromText("#out");
         waitMissing.In["value"] = StepArg.FromText("never");
@@ -426,129 +426,129 @@ internal static class Program
         waitMissing.Out["done"] = "waitMissingDone";
         waitMissing.Out["lastReason"] = "waitMissingReason";
 
-        Step tabs = Add(happy, "browser.listTabs");
+        Step tabs = Add(happy, "browser", "listTabs");
         tabs.Out["count"] = "tabCount";
 
-        Step activate = Add(happy, "browser.activateTab");
+        Step activate = Add(happy, "browser", "activateTab");
         activate.In["tab"] = StepArg.FromVar("tab");
         activate.Out["url"] = "activateUrl";
 
-        Step reload = Add(happy, "browser.reload");
+        Step reload = Add(happy, "browser", "reload");
         reload.In["tab"] = StepArg.FromVar("tab");
         reload.Out["url"] = "reloadUrl";
 
-        Step reloadText = Add(happy, "browser.getText");
+        Step reloadText = Add(happy, "browser", "getText");
         reloadText.In["locator"] = StepArg.FromText("#out");
         reloadText.Out["text"] = "reloadText";
 
-        Step other = Add(happy, "browser.open");
+        Step other = Add(happy, "browser", "open");
         other.In["url"] = StepArg.FromText(url.Replace("basic.html", "other.html"));
         other.In["newTab"] = StepArg.FromBool(false);
 
-        Step back = Add(happy, "browser.back");
+        Step back = Add(happy, "browser", "back");
         back.In["tab"] = StepArg.FromVar("tab");
         back.Out["url"] = "backUrl";
 
-        Step backText = Add(happy, "browser.getText");
+        Step backText = Add(happy, "browser", "getText");
         backText.In["locator"] = StepArg.FromText("#out");
         backText.Out["text"] = "backText";
 
-        Step newWindow = Add(happy, "browser.newWindow");
+        Step newWindow = Add(happy, "browser", "newWindow");
         newWindow.In["url"] = StepArg.FromText(url);
         newWindow.Out["tab"] = "newWindowTab";
         newWindow.Out["url"] = "newWindowUrl";
 
-        Step closeNewWindow = Add(happy, "browser.closeTab");
+        Step closeNewWindow = Add(happy, "browser", "closeTab");
         closeNewWindow.In["tab"] = StepArg.FromVar("newWindowTab");
         closeNewWindow.Out["closed"] = "newWindowClosed";
 
-        Step screenshotVisible = Add(happy, "browser.screenshot");
+        Step screenshotVisible = Add(happy, "browser", "screenshot");
         screenshotVisible.In["target"] = StepArg.FromText("visible");
         screenshotVisible.Out["path"] = "visibleShotPath";
         screenshotVisible.Out["bytes"] = "visibleShotBytes";
 
-        Step screenshotElement = Add(happy, "browser.screenshot");
+        Step screenshotElement = Add(happy, "browser", "screenshot");
         screenshotElement.In["target"] = StepArg.FromText("element");
         screenshotElement.In["locator"] = StepArg.FromText("#btn");
         screenshotElement.Out["path"] = "elementShotPath";
         screenshotElement.Out["width"] = "elementShotWidth";
 
-        Step screenshotFull = Add(happy, "browser.screenshot");
+        Step screenshotFull = Add(happy, "browser", "screenshot");
         screenshotFull.In["target"] = StepArg.FromText("full");
         screenshotFull.Out["path"] = "fullShotPath";
         screenshotFull.Out["height"] = "fullShotHeight";
 
-        Step upload = Add(happy, "browser.upload");
+        Step upload = Add(happy, "browser", "upload");
         upload.In["locator"] = StepArg.FromText("#file");
         upload.In["paths"] = StepArg.FromText(uploadFile);
         upload.Out["count"] = "uploadCount";
         upload.Out["names"] = "uploadNames";
 
-        Step uploadCheck = Add(happy, "browser.script");
+        Step uploadCheck = Add(happy, "browser", "script");
         uploadCheck.In["code"] = StepArg.FromText(
             "document.getElementById('file').files[0]?.name || ''");
         uploadCheck.Out["result"] = "uploadName";
 
-        Step extract = Add(happy, "browser.extractList");
+        Step extract = Add(happy, "browser", "extractList");
         extract.In["itemLocator"] = StepArg.FromText("css=.row");
         extract.In["fields"] = StepArg.FromText("{\"text\":\"\",\"title\":\"@data-title\"}");
         extract.Out["items"] = "extracted";
         extract.Out["count"] = "extractCount";
 
-        Step fill = Add(happy, "browser.fillForm");
+        Step fill = Add(happy, "browser", "fillForm");
         fill.In["fields"] = StepArg.FromText("{\"#name\":\"表单\",\"#sel\":\"a\"}");
         fill.Out["count"] = "fillCount";
 
-        Step fillName = Add(happy, "browser.getValue");
+        Step fillName = Add(happy, "browser", "getValue");
         fillName.In["locator"] = StepArg.FromText("#name");
         fillName.Out["value"] = "formName";
 
-        Step setCookie = Add(happy, "browser.setCookie");
+        Step setCookie = Add(happy, "browser", "setCookie");
         setCookie.In["name"] = StepArg.FromText("ltools_smoke");
         setCookie.In["value"] = StepArg.FromText("on");
         setCookie.In["url"] = StepArg.FromVar("pageUrl");
 
-        Step getCookie = Add(happy, "browser.getCookies");
+        Step getCookie = Add(happy, "browser", "getCookies");
         getCookie.In["url"] = StepArg.FromVar("pageUrl");
         getCookie.Out["count"] = "cookieCount";
 
-        Step deleteCookie = Add(happy, "browser.deleteCookies");
+        Step deleteCookie = Add(happy, "browser", "deleteCookies");
         deleteCookie.In["name"] = StepArg.FromText("ltools_smoke");
         deleteCookie.In["url"] = StepArg.FromVar("pageUrl");
         deleteCookie.Out["removed"] = "cookieRemoved";
 
-        Step cookieGone = Add(happy, "browser.getCookies");
+        Step cookieGone = Add(happy, "browser", "getCookies");
         cookieGone.In["url"] = StepArg.FromVar("pageUrl");
         cookieGone.Out["count"] = "cookieCountAfter";
 
-        Step schedulePing = Add(happy, "browser.script");
+        Step schedulePing = Add(happy, "browser", "script");
         schedulePing.In["code"] = StepArg.FromText(
             "(() => { setTimeout(() => fetch('/api/ping'), 300); return 'scheduled'; })()");
 
-        Step waitPing = Add(happy, "browser.waitResponse");
+        Step waitPing = Add(happy, "browser", "waitResponse");
         waitPing.In["urlContains"] = StepArg.FromText("/api/ping");
         waitPing.In["status"] = StepArg.FromNumber(200);
         waitPing.Out["url"] = "pingUrl";
         waitPing.Out["status"] = "pingStatus";
 
-        Step download = Add(happy, "browser.download");
+        Step download = Add(happy, "browser", "download");
         download.In["locator"] = StepArg.FromText("#dl");
         download.Out["path"] = "downloadPath";
         download.Out["bytes"] = "downloadBytes";
 
-        Step schedulePick = Add(happy, "browser.script");
+        Step schedulePick = Add(happy, "browser", "script");
         schedulePick.In["code"] = StepArg.FromText(
             "(() => { setTimeout(() => document.getElementById('btn').click(), 700); return 'scheduled'; })()");
 
-        Step pick = Add(happy, "browser.pick");
+        Step pick = Add(happy, "browser", "pick");
         pick.In["timeoutMs"] = StepArg.FromNumber(8000);
         pick.Out["locator"] = "pickedLocator";
 
-        Step closeTab = Add(happy, "browser.closeTab");
+        Step closeTab = Add(happy, "browser", "closeTab");
         closeTab.In["tab"] = StepArg.FromVar("tab");
         closeTab.Out["closed"] = "tabClosed";
 
-        Step close = Add(happy, "browser.close");
+        Step close = Add(happy, "browser", "close");
         close.Out["closed"] = "closed";
 
         // 主流程强制 cdp：任何一处真实输入 / 整页截图退化成合成事件或滚动拼接都会失败，
@@ -565,14 +565,14 @@ internal static class Program
         }
 
         Check(result.Ok, "正向流程全部成功：" + result.Error);
-        Check(Num(result.Variables, "browserCount") >= 1, "browser.status 至少看到一个扩展");
+        Check(Num(result.Variables, "browserCount") >= 1, "browser#status 至少看到一个扩展");
         Check(Text(result.Variables, "browserName").Length > 0,
-            "browser.attach 带回浏览器名");
-        Check(Num(result.Variables, "tab") > 0, "browser.open 带回标签页 id");
+            "browser#attach 带回浏览器名");
+        Check(Num(result.Variables, "tab") > 0, "browser#open 带回标签页 id");
         Check(Text(result.Variables, "pageUrl").Contains("basic.html"),
-            "browser.open 带回最终地址");
+            "browser#open 带回最终地址");
         Check(Text(result.Variables, "pageTitle") == "LTools 测试站",
-            "browser.open 等到标题");
+            "browser#open 等到标题");
         Check(Text(result.Variables, "before") == "idle", "getText 读到初始文本");
         Check(Num(result.Variables, "clickCount") == 1, "click 命中 1 个元素");
         Check(Text(result.Variables, "after") == "clicked", "点击后文本变了");
@@ -642,11 +642,11 @@ internal static class Program
 
         // 二次运行：没有浏览器会话时应自动重新发现（close 断开之后），失败性质是 timeout。
         var missingFlow = new ActionProgram { Name = "browser-smoke-missing" };
-        Step reopen = Add(missingFlow, "browser.open");
+        Step reopen = Add(missingFlow, "browser", "open");
         reopen.In["url"] = StepArg.FromText(url);
         reopen.In["newTab"] = StepArg.FromBool(true);
 
-        Step missing = Add(missingFlow, "browser.click");
+        Step missing = Add(missingFlow, "browser", "click");
         missing.In["locator"] = StepArg.FromText("#no-such-element");
         missing.In["timeoutMs"] = StepArg.FromNumber(400);
 
@@ -666,12 +666,12 @@ internal static class Program
               missingError.Contains("basic.html", StringComparison.Ordinal),
             "超时错误带匹配数与页面标题 / 地址：" + missingError);
 
-        // 站点白名单：127.0.0.1 不在 example.com 里，browser.open 应在扩展侧被拦成 precondition。
+        // 站点白名单：127.0.0.1 不在 example.com 里，browser#open 应在扩展侧被拦成 precondition。
         AppState.Browser.AllowedHosts = "example.com";
         try
         {
             var whitelistFlow = new ActionProgram { Name = "browser-smoke-whitelist" };
-            Step blocked = Add(whitelistFlow, "browser.open");
+            Step blocked = Add(whitelistFlow, "browser", "open");
             blocked.In["url"] = StepArg.FromText(url);
             blocked.In["newTab"] = StepArg.FromBool(true);
 
@@ -692,14 +692,14 @@ internal static class Program
         try
         {
             var syntheticFlow = new ActionProgram { Name = "browser-smoke-synthetic" };
-            Step openSynthetic = Add(syntheticFlow, "browser.open");
+            Step openSynthetic = Add(syntheticFlow, "browser", "open");
             openSynthetic.In["url"] = StepArg.FromText(url);
             openSynthetic.In["newTab"] = StepArg.FromBool(true);
 
-            Step clickSynthetic = Add(syntheticFlow, "browser.click");
+            Step clickSynthetic = Add(syntheticFlow, "browser", "click");
             clickSynthetic.In["locator"] = StepArg.FromText("#btn");
 
-            Step trustedSynthetic = Add(syntheticFlow, "browser.script");
+            Step trustedSynthetic = Add(syntheticFlow, "browser", "script");
             trustedSynthetic.In["code"] = StepArg.FromText(
                 "document.getElementById('clickTrusted').textContent");
             trustedSynthetic.Out["result"] = "syntheticTrusted";
@@ -716,11 +716,11 @@ internal static class Program
 
         // 拾取器：滚轮向上切父元素（#chk 的父元素是 label），Enter 确认。
         var wheelFlow = new ActionProgram { Name = "browser-smoke-pick-wheel" };
-        Step openWheel = Add(wheelFlow, "browser.open");
+        Step openWheel = Add(wheelFlow, "browser", "open");
         openWheel.In["url"] = StepArg.FromText(url);
         openWheel.In["newTab"] = StepArg.FromBool(true);
 
-        Step scheduleWheel = Add(wheelFlow, "browser.script");
+        Step scheduleWheel = Add(wheelFlow, "browser", "script");
         scheduleWheel.In["code"] = StepArg.FromText("""
             (() => {
               const el = document.getElementById('chk');
@@ -737,12 +737,12 @@ internal static class Program
             })()
             """);
 
-        Step pickWheel = Add(wheelFlow, "browser.pick");
+        Step pickWheel = Add(wheelFlow, "browser", "pick");
         pickWheel.In["timeoutMs"] = StepArg.FromNumber(8000);
         pickWheel.Out["locator"] = "wheelLocator";
         pickWheel.Out["matches"] = "wheelMatches";
 
-        Step closeWheel = Add(wheelFlow, "browser.close");
+        Step closeWheel = Add(wheelFlow, "browser", "close");
         closeWheel.Out["closed"] = "wheelClosed";
 
         ActionRunResult wheelResult = RunAction(wheelFlow);
@@ -754,16 +754,16 @@ internal static class Program
 
         // 拾取器：Esc 取消 → 失败性质 precondition，字段不写。
         var escFlow = new ActionProgram { Name = "browser-smoke-pick-esc" };
-        Step openEsc = Add(escFlow, "browser.open");
+        Step openEsc = Add(escFlow, "browser", "open");
         openEsc.In["url"] = StepArg.FromText(url);
         openEsc.In["newTab"] = StepArg.FromBool(true);
 
-        Step scheduleEsc = Add(escFlow, "browser.script");
+        Step scheduleEsc = Add(escFlow, "browser", "script");
         scheduleEsc.In["code"] = StepArg.FromText(
             "(() => { setTimeout(() => document.dispatchEvent(new KeyboardEvent('keydown', "
             + "{ key: 'Escape', bubbles: true, cancelable: true })), 700); return 'scheduled'; })()");
 
-        Step pickEsc = Add(escFlow, "browser.pick");
+        Step pickEsc = Add(escFlow, "browser", "pick");
         pickEsc.In["timeoutMs"] = StepArg.FromNumber(8000);
         pickEsc.Out["locator"] = "escLocator";
 
@@ -775,11 +775,11 @@ internal static class Program
 
         // 拾取器：右键预选（useLastContext）从右键元素开始，Enter 确认。
         var contextFlow = new ActionProgram { Name = "browser-smoke-pick-context" };
-        Step openContext = Add(contextFlow, "browser.open");
+        Step openContext = Add(contextFlow, "browser", "open");
         openContext.In["url"] = StepArg.FromText(url);
         openContext.In["newTab"] = StepArg.FromBool(true);
 
-        Step scheduleContext = Add(contextFlow, "browser.script");
+        Step scheduleContext = Add(contextFlow, "browser", "script");
         scheduleContext.In["code"] = StepArg.FromText("""
             (() => {
               document.getElementById('btn').dispatchEvent(
@@ -834,7 +834,7 @@ internal static class Program
         Check(outline?["classes"]?.AsArray().Any(c => c?["name"]?.GetValue<string>() == "row") == true,
             "大纲带高频 class");
 
-        // 批量取字段：B 站这类「卡片里有子元素属性」不用再写 browser.script 探索。
+        // 批量取字段：B 站这类「卡片里有子元素属性」不用再写 browser#script 探索。
         JsonNode? fields = JsonNode.Parse("{\"title\":\"@data-title\",\"text\":\"\"}");
         JsonNode? probeFields = BrowserProbe.Inspect(null, "css=ul li.row", fields, null, 10);
         Check(probeFields?["mode"]?.GetValue<string>() == "fields", "带 fields 返回字段提取");
@@ -878,23 +878,23 @@ internal static class Program
 
         // 第一次：默认不跟随。点击和后面的读取放在同一次运行里，才是真实动作的样子。
         var flow = new ActionProgram { Name = "browser-smoke-popup" };
-        Step openA = Add(flow, "browser.open");
+        Step openA = Add(flow, "browser", "open");
         openA.In["url"] = StepArg.FromText(url);
         openA.In["newTab"] = StepArg.FromBool(true);
         openA.In["active"] = StepArg.FromText("foreground");
         openA.Out["tab"] = "popupTabA";
 
-        Step openB = Add(flow, "browser.open");
+        Step openB = Add(flow, "browser", "open");
         openB.In["url"] = StepArg.FromText(url);
         openB.In["newTab"] = StepArg.FromBool(true);
         openB.In["active"] = StepArg.FromText("background");
         openB.Out["tab"] = "popupTabB";
 
-        Step clickNoFollow = Add(flow, "browser.click");
+        Step clickNoFollow = Add(flow, "browser", "click");
         clickNoFollow.In["locator"] = StepArg.FromText("#blank");
         clickNoFollow.In["timeoutMs"] = StepArg.FromNumber(5000);
 
-        Step readNoFollow = Add(flow, "browser.getText");
+        Step readNoFollow = Add(flow, "browser", "getText");
         readNoFollow.In["locator"] = StepArg.FromText("#out");
         readNoFollow.Out["text"] = "popupTextNoFollow";
 
@@ -917,17 +917,17 @@ internal static class Program
 
         // 第二次：正看着被点的 A + 跟随 = 新标签接上，用户能一直看到过程。
         var followFlow = new ActionProgram { Name = "browser-smoke-popup-follow" };
-        Step clickFollow = Add(followFlow, "browser.click");
+        Step clickFollow = Add(followFlow, "browser", "click");
         clickFollow.In["tab"] = StepArg.FromText(tabA.ToString());
         clickFollow.In["locator"] = StepArg.FromText("#blank");
         clickFollow.In["timeoutMs"] = StepArg.FromNumber(5000);
         clickFollow.In["follow"] = StepArg.FromBool(true);
 
-        Step readFollow = Add(followFlow, "browser.getText");
+        Step readFollow = Add(followFlow, "browser", "getText");
         readFollow.In["locator"] = StepArg.FromText("#out");
         readFollow.Out["text"] = "popupTextFollow";
 
-        Step readExplicit = Add(followFlow, "browser.getText");
+        Step readExplicit = Add(followFlow, "browser", "getText");
         readExplicit.In["locator"] = StepArg.FromText("#out");
         readExplicit.In["tab"] = StepArg.FromText(tabA.ToString());
         readExplicit.Out["text"] = "popupTextExplicit";
@@ -946,13 +946,13 @@ internal static class Program
         // 第三次：A 在后台（当前活动的是上一轮的新标签）+ 跟随 = 新标签留在后台，但后续步骤跟过去。
         List<int> beforeBackground = TabIds(bridge);
         var backgroundFollow = new ActionProgram { Name = "browser-smoke-popup-background-follow" };
-        Step clickBackground = Add(backgroundFollow, "browser.click");
+        Step clickBackground = Add(backgroundFollow, "browser", "click");
         clickBackground.In["tab"] = StepArg.FromText(tabA.ToString());
         clickBackground.In["locator"] = StepArg.FromText("#blank");
         clickBackground.In["timeoutMs"] = StepArg.FromNumber(5000);
         clickBackground.In["follow"] = StepArg.FromBool(true);
 
-        Step readBackground = Add(backgroundFollow, "browser.getText");
+        Step readBackground = Add(backgroundFollow, "browser", "getText");
         readBackground.In["locator"] = StepArg.FromText("#out");
         readBackground.Out["text"] = "popupTextBackground";
 
@@ -985,7 +985,7 @@ internal static class Program
         Directory.CreateDirectory(evidenceDir);
 
         var openFlow = new ActionProgram { Name = "browser-smoke-locators-open" };
-        Step open = Add(openFlow, "browser.open");
+        Step open = Add(openFlow, "browser", "open");
         open.In["url"] = StepArg.FromText(url);
         open.In["newTab"] = StepArg.FromBool(true);
         open.In["active"] = StepArg.FromText("foreground");
@@ -1047,21 +1047,21 @@ internal static class Program
         Check(Count("role=button[name~=\"保存\"]") == 2, "role name~= 支持包含匹配");
         string labelValue = Eval("''");
         var typeFlow = new ActionProgram { Name = "browser-smoke-label-type" };
-        Step typeLabel = Add(typeFlow, "browser.type");
+        Step typeLabel = Add(typeFlow, "browser", "type");
         typeLabel.In["tab"] = StepArg.FromText(tab.ToString());
         typeLabel.In["locator"] = StepArg.FromText("label=用户名");
         typeLabel.In["text"] = StepArg.FromText("来自label");
         typeLabel.Out["value"] = "labelTyped";
         ActionRunResult typed = RunAction(typeFlow);
         Check(typed.Ok && Text(typed.Variables, "labelTyped") == "来自label",
-            "browser.type 用 label= 真的写进输入框：" + typed.Error);
+            "browser#type 用 label= 真的写进输入框：" + typed.Error);
         labelValue = Text(typed.Variables, "labelTyped");
         File.WriteAllText(Path.Combine(evidenceDir, "label-locator.txt"),
             "label=用户名 -> id=" + Attr("label=用户名", "id") + "\n" +
             "placeholder=请输入手机号 -> id=" + Attr("placeholder=请输入手机号", "id") + "\n" +
             "role=textbox[name=\"用户名\"] count=" + Count("role=textbox[name=\"用户名\"]") + "\n" +
             "role=button[name~=\"保存\"] count=" + Count("role=button[name~=\"保存\"]") + "\n" +
-            "browser.type label=用户名 value=" + labelValue + "\n", Encoding.UTF8);
+            "browser#type label=用户名 value=" + labelValue + "\n", Encoding.UTF8);
 
         // C3：没写 nth / index 且多匹配时取第一个可见可操作候选；显式 nth / index 精确取第 N 个。
         Check(Call("element.getText", new JsonObject { ["locator"] = "css=.dup" })?["text"]?.GetValue<string>() == "可见",
@@ -1076,7 +1076,7 @@ internal static class Program
         string timedOutClick(string locator, int timeoutMs)
         {
             var flow = new ActionProgram { Name = "browser-smoke-click-fail" };
-            Step step = Add(flow, "browser.click");
+            Step step = Add(flow, "browser", "click");
             step.In["tab"] = StepArg.FromText(tab.ToString());
             step.In["locator"] = StepArg.FromText(locator);
             step.In["timeoutMs"] = StepArg.FromNumber(timeoutMs);
@@ -1113,7 +1113,7 @@ internal static class Program
 
         // C4：字段键报错与非法相对选择器。
         var badExtract = new ActionProgram { Name = "browser-smoke-bad-extract" };
-        Step extractStep = Add(badExtract, "browser.extractList");
+        Step extractStep = Add(badExtract, "browser", "extractList");
         extractStep.In["tab"] = StepArg.FromText(tab.ToString());
         extractStep.In["itemLocator"] = StepArg.FromText("css=.row");
         extractStep.In["fields"] = StepArg.FromText("{\"坏字段\":\".row[\"}");
@@ -1124,7 +1124,7 @@ internal static class Program
             "extractList 非法相对选择器报错带字段键与选择器：" + badExtractResult.Error);
 
         var multiMissing = new ActionProgram { Name = "browser-smoke-fill-missing" };
-        Step fillStep = Add(multiMissing, "browser.fillForm");
+        Step fillStep = Add(multiMissing, "browser", "fillForm");
         fillStep.In["tab"] = StepArg.FromText(tab.ToString());
         fillStep.In["fields"] = StepArg.FromText("{\"#missing1\":\"a\",\"#missing2\":\"b\",\"#missing3\":\"c\"}");
         ActionRunResult fillResult = RunAction(multiMissing);
@@ -1291,33 +1291,33 @@ internal static class Program
     {
         var flow = new ActionProgram { Name = "browser-smoke-background" };
 
-        Step openA = Add(flow, "browser.open");
+        Step openA = Add(flow, "browser", "open");
         openA.In["url"] = StepArg.FromText(url);
         openA.In["newTab"] = StepArg.FromBool(true);
         openA.In["active"] = StepArg.FromText("foreground");
         openA.Out["tab"] = "backgroundTabA";
 
-        Step openB = Add(flow, "browser.open");
+        Step openB = Add(flow, "browser", "open");
         openB.In["url"] = StepArg.FromText(url);
         openB.In["newTab"] = StepArg.FromBool(true);
         openB.In["active"] = StepArg.FromText("background");
         openB.Out["tab"] = "backgroundTabB";
 
         // 留空 tab：应该命中「最近打开的标签」= B，而不是用户正在看的 A。
-        Step clickB = Add(flow, "browser.click");
+        Step clickB = Add(flow, "browser", "click");
         clickB.In["locator"] = StepArg.FromText("#btn");
         clickB.In["timeoutMs"] = StepArg.FromNumber(5000);
 
-        Step typeB = Add(flow, "browser.type");
+        Step typeB = Add(flow, "browser", "type");
         typeB.In["locator"] = StepArg.FromText("#name");
         typeB.In["text"] = StepArg.FromText("bg");
         typeB.In["timeoutMs"] = StepArg.FromNumber(5000);
 
-        Step hoverB = Add(flow, "browser.hover");
+        Step hoverB = Add(flow, "browser", "hover");
         hoverB.In["locator"] = StepArg.FromText("#btn");
         hoverB.In["timeoutMs"] = StepArg.FromNumber(5000);
 
-        Step shotB = Add(flow, "browser.screenshot");
+        Step shotB = Add(flow, "browser", "screenshot");
         shotB.In["target"] = StepArg.FromText("visible");
         shotB.In["outputPath"] = StepArg.FromText(shotFile);
         shotB.Out["bytes"] = "backgroundShotBytes";
@@ -1352,7 +1352,7 @@ internal static class Program
 
         // B 还开着，但换成另一次运行：留空 tab 不能沿用上一次运行记下的标签（回落到活动标签 A）。
         var after = new ActionProgram { Name = "browser-smoke-background-after" };
-        Step readA = Add(after, "browser.getText");
+        Step readA = Add(after, "browser", "getText");
         readA.In["locator"] = StepArg.FromText("#out");
         readA.Out["text"] = "backgroundAfterText";
         ActionRunResult afterResult = RunAction(after);
@@ -1364,7 +1364,7 @@ internal static class Program
         Check(closeB?["closed"]?.GetValue<bool>() == true, "关掉后台标签");
 
         var afterClose = new ActionProgram { Name = "browser-smoke-background-close" };
-        Step readAgain = Add(afterClose, "browser.getText");
+        Step readAgain = Add(afterClose, "browser", "getText");
         readAgain.In["locator"] = StepArg.FromText("#out");
         readAgain.Out["text"] = "backgroundAfterCloseText";
         ActionRunResult closeResult = RunAction(afterClose);
@@ -1377,7 +1377,7 @@ internal static class Program
         {
             AppState.Browser.OpenInBackground = true;
             var settingFlow = new ActionProgram { Name = "browser-smoke-background-setting" };
-            Step openC = Add(settingFlow, "browser.open");
+            Step openC = Add(settingFlow, "browser", "open");
             openC.In["url"] = StepArg.FromText(url);
             openC.In["newTab"] = StepArg.FromBool(true);
             openC.Out["tab"] = "backgroundTabC";
@@ -1408,9 +1408,10 @@ internal static class Program
             MaxDuration = TimeSpan.FromMinutes(3),
         });
 
-    private static Step Add(ActionProgram action, string unit)
+    private static Step Add(ActionProgram action, string unit, string? operation = null)
     {
         var step = new Step { Unit = unit };
+        if (operation != null) step.In["operation"] = StepArg.FromText(operation);
         action.Steps.Add(step);
         return step;
     }

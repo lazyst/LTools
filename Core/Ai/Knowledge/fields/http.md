@@ -18,7 +18,7 @@
 `headers`（响应头）、`found`（是否拿到响应）。
 
 - 非 2xx 不会自动失败：先看 `status`，要当失败就 `flow.if` + `flow.stop`。
-- 需要登录态 / Cookie 的站点优先用 `browser.*`（复用会话），不要手拼 Cookie。
+- 需要登录态 / Cookie 的站点优先用 `browser` 模块（复用会话），不要手拼 Cookie。
 
 ## web#download
 

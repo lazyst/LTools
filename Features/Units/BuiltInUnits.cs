@@ -114,44 +114,8 @@ public static class BuiltInUnits
         registry.Register(new WebModuleUnit());
         registry.Register(new HttpServerUnit());
 
-        // —— 浏览器 ——
-        registry.Register(new BrowserStatusUnit());
-        registry.Register(new BrowserAttachUnit());
-        registry.Register(new BrowserOpenUnit());
-        registry.Register(new BrowserNewWindowUnit());
-        registry.Register(new BrowserClickUnit());
-        registry.Register(new BrowserTypeUnit());
-        registry.Register(new BrowserPressUnit());
-        registry.Register(new BrowserHoverUnit());
-        registry.Register(new BrowserSelectUnit());
-        registry.Register(new BrowserCheckUnit());
-        registry.Register(new BrowserFocusUnit());
-        registry.Register(new BrowserScrollUnit());
-        registry.Register(new BrowserWaitUnit());
-        registry.Register(new BrowserGetTextUnit());
-        registry.Register(new BrowserGetValueUnit());
-        registry.Register(new BrowserGetAttributeUnit());
-        registry.Register(new BrowserGetCountUnit());
-        registry.Register(new BrowserGetHtmlUnit());
-        registry.Register(new BrowserListTabsUnit());
-        registry.Register(new BrowserActivateTabUnit());
-        registry.Register(new BrowserReloadUnit());
-        registry.Register(new BrowserBackUnit());
-        registry.Register(new BrowserScriptUnit());
-        registry.Register(new BrowserCloseTabUnit());
-        registry.Register(new BrowserCloseUnit());
-
-        // —— 浏览器 · 进阶 ——
-        registry.Register(new BrowserScreenshotUnit());
-        registry.Register(new BrowserUploadUnit());
-        registry.Register(new BrowserDownloadUnit());
-        registry.Register(new BrowserGetCookiesUnit());
-        registry.Register(new BrowserSetCookieUnit());
-        registry.Register(new BrowserDeleteCookiesUnit());
-        registry.Register(new BrowserPickUnit());
-        registry.Register(new BrowserExtractListUnit());
-        registry.Register(new BrowserFillFormUnit());
-        registry.Register(new BrowserWaitResponseUnit());
+        // —— 浏览器（P2 批 C：模块单元 browser） ——
+        registry.Register(new BrowserModuleUnit());
 
         // —— LTools 功能：速记（P1 试点：模块单元 ltools.note） ——
         registry.Register(new NoteModuleUnit());

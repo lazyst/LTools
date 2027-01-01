@@ -580,12 +580,12 @@ public sealed class UnitSpec
             if (string.IsNullOrWhiteSpace(input.VisibleWhen)) continue;
 
             string where = $"动作单元「{Key}」的参数「{input.Key}」的 VisibleWhen「{input.VisibleWhen}」";
-            List<VisibilityTerm> terms = VisibilityModel.ParseRule(input.VisibleWhen, out string[] unparsed);
+            List<VisibilityTerm[]> groups = VisibilityModel.ParseRule(input.VisibleWhen, out string[] unparsed);
 
             if (unparsed.Length > 0)
-                throw new ActionException($"{where}解析不了：「{unparsed[0]}」（支持 key == '值' / key in ('a','b') / 用 || 连接）");
+                throw new ActionException($"{where}解析不了：「{unparsed[0]}」（支持 key == '值' / key in ('a','b') / 用 || 或 && 连接）");
 
-            foreach (VisibilityTerm term in terms)
+            foreach (VisibilityTerm term in groups.SelectMany(group => group))
             {
                 if (!byKey.TryGetValue(term.Key, out var driver))
                     throw new ActionException($"{where}引用了不存在的参数「{term.Key}」");

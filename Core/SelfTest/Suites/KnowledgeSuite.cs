@@ -150,7 +150,7 @@ internal static class KnowledgeSuite
                     $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
             }
         }
-        Check.True(declaredOperations >= 117, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.True(declaredOperations >= 173, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
         Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
             "操作卡数量应等于全部模块声明操作数");
 
@@ -495,7 +495,7 @@ internal static class KnowledgeSuite
         string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", true));
         Check.False(brief.Contains("\"more\"", StringComparison.Ordinal), "guide(brief) 不带隐藏工具目录");
 
-        foreach (string key in new[] { "browser.open", "script.action", "clipboard" })
+        foreach (string key in new[] { "browser", "script.action", "clipboard" })
         {
             Dictionary<string, object?> card = CardRow(key);
             Check.True(card["refs"] is List<string> refs && refs.Count > 0,
@@ -720,7 +720,7 @@ internal static class KnowledgeSuite
         Check.True(((string)slice["content"]!).Contains("Find", StringComparison.Ordinal),
             "knowledge(section) 应只回那一节");
 
-        Dictionary<string, object?> compact = CardRow("browser.open");
+        Dictionary<string, object?> compact = CardRow("browser");
         Check.True(compact.ContainsKey("inputs") && compact.ContainsKey("outputs"),
             "规格卡应有 inputs / outputs");
         Check.False(compact.ContainsKey("description") || compact.ContainsKey("category") ||
@@ -1809,7 +1809,7 @@ internal static class KnowledgeSuite
             dir = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar));
         }
 
-        Check.True(names.Contains("ltools_browser_inspect"), "浏览器只读工具应暴露给 agent（写 browser.* 前先看页面）");
+        Check.True(names.Contains("ltools_browser_inspect"), "浏览器只读工具应暴露给 agent（写 browser 步骤前先看页面）");
         Check.True(names.Contains("ltools_browser_open"), "浏览器导航应暴露给 agent（探索时不必建临时动作）");
         Check.True(names.Contains("ltools_browser_tabs"), "浏览器标签页应暴露给 agent（探索时不必建临时动作）");
         foreach (string name in new[]
@@ -1850,7 +1850,7 @@ internal static class KnowledgeSuite
         Check.True(browser.Contains("定位器"), "skills/browser 应说明定位器");
         Check.True(browser.Contains("allowedHosts"), "skills/browser 应说明站点白名单");
         Check.True(browser.Contains("没有干跑"), "skills/browser 应说明真实执行纪律");
-        Check.True(browser.Contains("browser.pick"), "skills/browser 应标注拾取器需要人操作");
+        Check.True(browser.Contains("pick 操作"), "skills/browser 应标注拾取器需要人操作");
         Check.True(browser.Contains("label=") && browser.Contains("placeholder="),
             "skills/browser 应说明 label= 与 placeholder= 表单定位");
         Check.True(browser.Contains("name~="), "skills/browser 应说明 role name~= 包含匹配");
@@ -1996,7 +1996,7 @@ internal static class KnowledgeSuite
             Check.Equal(expected[key], human, $"单元「{key}」的 requiresHuman 与声明不一致");
         }
 
-        Check.True(expected["browser.pick"], "网页元素拾取器必须标成需要人操作");
+        Check.True(expected["browser"], "网页元素拾取器必须标成需要人操作（模块含 pick 操作）");
         Check.True(expected["ui.confirm"], "确认框必须标成需要人操作");
         Check.False(expected["ui.textWindow"], "文本编辑器的模式相关，不能整步标成需要人操作");
     }
@@ -2011,7 +2011,11 @@ internal static class KnowledgeSuite
             return step;
         }
 
-        Check.True(HumanSteps.IsHuman(S("browser.pick")), "拾取器整步等人");
+        Check.True(HumanSteps.IsHuman(S("browser", ("operation", StepArg.FromText("pick")))),
+            "拾取器整步等人");
+        Check.False(HumanSteps.IsHuman(S("browser")), "browser 默认 status 不等人");
+        Check.True(HumanSteps.IsHuman(S("browser", ("operation", StepArg.FromVar("op")))),
+            "browser 的 operation 是变量时按存在等人操作保守处理");
         Check.True(HumanSteps.IsHuman(S("file", ("operation", StepArg.FromText("select")))),
             "file 的 select 操作整步等人");
         Check.False(HumanSteps.IsHuman(S("file", ("operation", StepArg.FromText("read")))),

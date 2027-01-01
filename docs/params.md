@@ -76,10 +76,11 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 唯一模型在 `Core/Actions/VisibilityModel.cs`，`VisibleWhen` 只是门面：
 
 1. 选项门槛：驱动参数的 `OptionParams`（`OptionMap.Of(("click", ["x","y"]), …)`）；
-2. 参数自己的附加条件：`key == 'value'`、`key in ('a','b')`、`||` 连接、裸 `true/false`。
+2. 参数自己的附加条件：`key == 'value'`、`key in ('a','b')`、裸 `true/false`，`&&` 连接同组 AND、
+   `||` 分隔多组 OR（`&&` 优先于 `||`；组内全成立即该组成立，任一组成立即可见）。
 
-两项 AND；一句都解析不了按可见处理。**枚举驱动一律写 `OptionParams`**，`VisibleWhen` 只留它表达不了的
-（布尔开关、跨键 OR）。运行时、校验器、参数对话框、保存时同步全调同一份 `IsVisible`。
+选项门槛与附加条件 AND；一句都解析不了按可见处理。**枚举驱动一律写 `OptionParams`**，`VisibleWhen` 只留它
+表达不了的（布尔开关、跨键 OR / 跨键 AND）。运行时、校验器、参数对话框、保存时同步全调同一份 `IsVisible`。
 
 ## 5. 非字面量冻结
 

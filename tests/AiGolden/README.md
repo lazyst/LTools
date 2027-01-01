@@ -33,8 +33,8 @@ dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
 | 1 | 等记事本窗口出现，然后提示我 | `window.wait` + `ui.toast` | 超时不报错，看 `done` |
 | 2 | 把剪贴板文本去掉首尾空格再写回去 | `clipboard#readText/writeText` + `text#trim` | 快乐路径基准（3 次调用）；引擎覆盖样例 |
 | 3 | 截前台窗口，识别里面的文字并提示 | `screen.capture` + `screen.ocr` + `ui.toast` | 截图与识字是两步 |
-| 4 | 打开 example.com，读页面标题 | `browser.open` + `browser.getText` | 探索用 newTab |
-| 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
+| 4 | 打开 example.com，读页面标题 | `browser#open` + `browser#getText` | 探索用 newTab |
+| 5 | 抓 example.com/list 表格前 5 条并显示 | `browser#open` + `browser#wait` + `browser#extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
 | 6 | 解析一段 JSON，把 user.name 提示出来 | `data#json` + `ui.toast` | 路径写 `user.name`；引擎覆盖样例 |
 | 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `clipboard#readText/writeText` + `text#regex` + `data#sum` | 求和用 `data` 的 `sum`；引擎覆盖样例 |
 | 8 | 选中一个文件后运行命令，把输出提示出来 | `file`（operation=selection）+ `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |

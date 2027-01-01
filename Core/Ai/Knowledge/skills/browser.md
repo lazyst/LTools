@@ -1,14 +1,12 @@
 # 网页自动化
 
 > 读法：整篇 ≤2,700 字符；读完再动手，只查被指向的一节。
-> 适用：browser.* / 定位器 / 会话 / 白名单 ｜ 不适用：只要 HTTP → `fields/http`。
+> 适用：browser 模块 / 定位器 / 会话 / 白名单 ｜ 不适用：只要 HTTP → `fields/http`。
 
 ## 何时用 / 不用
 
-- 用：操作真实 Chrome / Edge 页面（已登录、已装扩展、已开的标签）。
-- 用：抓列表、填表、点按钮、等元素、读文本或属性。
-- 不用：只要发请求 / 下载 → `web#request` / `web#download`。
-- 不用：为看一眼页面建临时动作；用 `browser_open` + `browser_inspect`。
+- 用：真实 Chrome / Edge 页面（已登录、已装扩展、已开的标签），抓列表、填表、点按钮、等元素、读文本或属性。
+- 不用：只要请求 / 下载 → `web#request` / `web#download`；也别为看页面建临时动作，用 `browser_open` + `browser_inspect`。
 
 ## 开工
 
@@ -22,13 +20,12 @@
 
 ## 写入参数 {#params}
 
-- `browser.open` 输出 `session` / `tab` / `url` / `title`；后续 `session` 留空 = 最近一个会话。
-- `browser.extractList` / `fillForm` 的 `fields` 是 JSON 文本；`browser_inspect` 的 `fields` 是 JSON 对象，别混。
-- `a@href` 原样返回页面属性，可能相对；绝对地址用 `browser.script` 的 `new URL(href, location.href).href`。
+- `browser` 用唯一 `operation` 选操作（默认 `status`），35 个；清单与可见参数看 `units(browser)` 或 `units(browser, operation=...)`。
+- `operation=open` 输出 `session` / `tab` / `url` / `title`；后续 `session` 留空 = 最近会话。
+- `operation=extractList` / `fillForm` 的 `fields` 是 JSON 文本；`browser_inspect` 的 `fields` 是 JSON 对象，别混。
+- `a@href` 原样返回页面属性，可能相对；绝对地址用 `operation=script` 的 `new URL(href, location.href).href`。
 
 ## 写法
-
-常用：`browser.open` / `click` / `type` / `getText` / `wait` / `extractList` / `fillForm` / `screenshot` / `script`；`wait` 条件 exists / visible / hidden / text / url / count。
 
 ```text
 [action] name="登录示例站并读结果"
@@ -36,21 +33,21 @@
 var session: text = ""
 var message: text = ""
 [steps]
-browser.open url="https://example.com/login" newTab=true -> session=session
-browser.type session=${session} locator="label=用户名" text="demo"
-browser.type session=${session} locator="placeholder=密码" text="secret"
-browser.click session=${session} locator="role=button[name=\"登录\"]"
-browser.getText session=${session} locator="css=.message" timeoutMs=10000 -> text=message
+browser operation="open" url="https://example.com/login" newTab=true -> session=session
+browser operation="type" session=${session} locator="label=用户名" text="demo"
+browser operation="type" session=${session} locator="placeholder=密码" text="secret"
+browser operation="click" session=${session} locator="role=button[name=\"登录\"]"
+browser operation="getText" session=${session} locator="css=.message" timeoutMs=10000 -> text=message
 ui.toast title="登录结果" text=${message}
 ```
 
 ## 坑与修法 {#fix}
 
 - 找不到 / 不可见 / 禁用 = `notfound`；超时 = `timeout`；扩展没连 / 不能注入 / 白名单 = `precondition`。
-- 失败文案带最后原因、匹配数、页面标题 / 地址；`browser.wait` 超时 `done=false` 且 `lastReason` 写原因；要当失败就 `flow.if` + `flow.stop`。
+- 失败文案带最后原因、匹配数、页面标题 / 地址；`browser` 的 wait 操作超时 `done=false` 且 `lastReason` 写原因；要当失败就 `flow.if` + `flow.stop`。
 - 探针给每个元素 `candidates`（含 `matches`），过滤易变 id；0 命中给 `near` 近邻与 `hiddenMatches`。
-- 等页面变化优先 `browser.wait` / `getText(timeoutMs)`，不要固定 `flow.delay`。
-- `browser.pick` 要人拾取（HUD Tab/[ ] 切候选、← → 选第 N 个），真跑返回 `needs_human`；已有自动化在跑返回 `busy`。
+- 等页面变化优先 `browser` 的 wait / getText（timeoutMs），别用固定 `flow.delay`。
+- `browser` 的 pick 操作要人拾取（HUD Tab/[ ] 切候选、← → 选第 N 个），真跑返回 `needs_human`；已有自动化在跑返回 `busy`。
 
 ## 试跑 {#run}
 
@@ -65,4 +62,4 @@ ui.toast title="登录结果" text=${message}
 
 ## 离开
 
-- 只要 HTTP → `fields/http`；页面内 JS 逻辑大 → `browser.script` 或 `skills/script`。
+- 只要 HTTP → `fields/http`；页面内 JS 逻辑大 → `browser` 的 script 操作或 `skills/script`。

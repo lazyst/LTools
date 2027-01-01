@@ -522,10 +522,10 @@
     el.focus();
 
     if (el instanceof HTMLSelectElement) {
-      fail("precondition", "下拉框请用 browser.select，不要用 browser.type");
+      fail("precondition", "下拉框请用 browser 的 select 操作，不要用 type 操作");
     }
     if (el instanceof HTMLInputElement && (el.type || "").toLowerCase() === "file") {
-      fail("precondition", "文件输入框请用 browser.upload");
+      fail("precondition", "文件输入框请用 browser 的 upload 操作");
     }
 
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
@@ -665,10 +665,10 @@
     const picked = pick(parseLocator(params.locator));
     const el = picked.el;
     if (el instanceof HTMLSelectElement) {
-      fail("precondition", "下拉框请用 browser.select，不要用 browser.type");
+      fail("precondition", "下拉框请用 browser 的 select 操作，不要用 type 操作");
     }
     if (el instanceof HTMLInputElement && (el.type || "").toLowerCase() === "file") {
-      fail("precondition", "文件输入框请用 browser.upload");
+      fail("precondition", "文件输入框请用 browser 的 upload 操作");
     }
     if (!isVisible(el)) fail("notfound", "元素不可见，不能输入");
 
@@ -733,7 +733,7 @@
     };
   }
 
-  // CDP 的 Input.insertText 会派发 input，但不会派发 change；补一个，保持和 browser.type 一致。
+  // CDP 的 Input.insertText 会派发 input，但不会派发 change；补一个，保持和 browser 的 type 操作一致。
   function notifyChange(params) {
     let target = params.token ? typeTargets.get(params.token) : null;
     if (target) typeTargets.delete(params.token);

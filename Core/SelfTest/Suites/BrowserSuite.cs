@@ -253,7 +253,7 @@ internal static class BrowserSuite
             AppState.Browser.OpenInBackground = saved;
         }
 
-        InputSpec? active = StepRegistry.Default.Get("browser.open")!.Spec.Inputs
+        InputSpec? active = StepRegistry.Default.Get("browser")!.Spec.Inputs
             .FirstOrDefault(input => input.Key == "active");
         Check.True(active is { Options.Count: 3 }, "「打开网页」有前台 / 后台三态参数");
         Check.Equal("auto", active!.Default?.AsText(), "默认跟随设置");
@@ -278,26 +278,32 @@ internal static class BrowserSuite
     /// <summary>显式 tab 覆盖到哪些单元；「跟随新标签页」的默认值与版本闸。</summary>
     private static void ExplicitTabAndFollow()
     {
-        foreach (string key in new[]
+        UnitSpec browserSpec = StepRegistry.Default.Get("browser").Spec;
+        foreach (string op in new[]
                  {
-                     "browser.click", "browser.press", "browser.script", "browser.type",
-                     "browser.getText", "browser.screenshot", "browser.upload", "browser.download",
-                     "browser.extractList", "browser.fillForm", "browser.pick", "browser.wait",
-                     "browser.getHtml", "browser.getCount", "browser.select", "browser.check",
+                     "click", "press", "script", "type",
+                     "getText", "screenshot", "upload", "download",
+                     "extractList", "fillForm", "pick", "wait",
+                     "getHtml", "getCount", "select", "check",
                  })
         {
-            InputSpec? tab = StepRegistry.Default.Get(key)!.Spec.Inputs
-                .FirstOrDefault(input => input.Key == "tab");
-            Check.True(tab != null, key + " 能显式指定标签页");
+            OperationSpec operation = browserSpec.Operation(op)
+                ?? throw new InvalidOperationException("browser#" + op);
+            Check.True(operation.Inputs.Contains("tab"), "browser#" + op + " 能显式指定标签页");
+        }
+        foreach (string op in new[] { "status", "attach", "close", "listTabs" })
+        {
+            OperationSpec operation = browserSpec.Operation(op)!;
+            Check.False(operation.Inputs.Contains("tab"), "browser#" + op + " 不暴露标签页参数");
         }
 
-        foreach (string key in new[] { "browser.click", "browser.press", "browser.script" })
+        foreach (string op in new[] { "click", "press", "script" })
         {
-            InputSpec? follow = StepRegistry.Default.Get(key)!.Spec.Inputs
-                .FirstOrDefault(input => input.Key == "follow");
-            Check.True(follow != null, key + " 有「跟随新标签页」");
-            Check.True(follow!.Default?.AsBool() == false, key + " 默认不跟随");
+            OperationSpec operation = browserSpec.Operation(op)!;
+            Check.True(operation.Inputs.Contains("follow"), "browser#" + op + " 有「跟随新标签页」");
         }
+        InputSpec? followInput = browserSpec.Inputs.FirstOrDefault(input => input.Key == "follow");
+        Check.True(followInput != null && followInput.Default?.AsBool() == false, "跟随默认不跟随");
 
         Check.True(BrowserUnitHelpers.SupportsFollowNewTab("1.6.3"), "扩展 1.6.3 起支持跟随");
         Check.False(BrowserUnitHelpers.SupportsFollowNewTab("1.6.2"), "1.6.2 不支持跟随（会抢走标签）");
@@ -745,42 +751,55 @@ internal static class BrowserSuite
 
     private static void UnitDeclarations()
     {
-        foreach (string key in new[]
-                 {
-                     "browser.status", "browser.attach", "browser.open", "browser.click",
-                     "browser.getText", "browser.script", "browser.closeTab", "browser.close",
-                     "browser.type", "browser.press", "browser.hover", "browser.select",
-                     "browser.check", "browser.focus", "browser.scroll", "browser.wait",
-                     "browser.getValue", "browser.getAttribute", "browser.getCount", "browser.getHtml",
-                     "browser.listTabs", "browser.activateTab", "browser.reload", "browser.back",
-                     "browser.newWindow",
-                     "browser.screenshot", "browser.upload", "browser.download",
-                     "browser.getCookies", "browser.setCookie", "browser.deleteCookies",
-                     "browser.pick", "browser.extractList", "browser.fillForm",
-                     "browser.waitResponse",
-                 })
+        UnitSpec spec = StepRegistry.Default.Get("browser").Spec;
+        string[] expectedOps =
         {
-            Check.True(StepRegistry.Default.Get(key) != null, "注册了 " + key);
+            "status", "attach", "open", "newWindow", "close", "closeTab", "listTabs", "activateTab",
+            "reload", "back", "click", "hover", "focus", "type", "press", "select", "check", "scroll",
+            "upload", "download", "wait", "waitResponse", "getText", "getValue", "getAttribute", "getCount",
+            "getHtml", "script", "screenshot", "pick", "getCookies", "setCookie", "deleteCookies",
+            "extractList", "fillForm",
+        };
+        Check.Equal(string.Join(",", expectedOps),
+            string.Join(",", spec.Operations.Select(operation => operation.Key)),
+            "browser 模块操作清单");
+        Check.Equal("status", spec.DefaultOperation, "browser 默认操作是 status");
+        foreach (string op in expectedOps)
+        {
+            Check.True(spec.Operation(op) != null, "注册了 browser#" + op);
+            Check.False(StepRegistry.Default.TryGet("browser." + op, out _), "旧浏览器单元不再注册：" + op);
         }
 
-        Check.Equal(0, StepRegistry.Default.Get("browser.status")!.Spec.Inputs.Count,
-            "浏览器状态不需要输入");
-        Check.True(StepRegistry.Default.Get("browser.click")!.Spec.Inputs
-            .Any(input => input.Key == "locator" && input.Required), "点击要求 locator");
-        Check.True(StepRegistry.Default.Get("browser.wait")!.Spec.Inputs
-            .Any(input => input.Key == "condition" && input.Options?.Count == 6), "等待有六种条件");
-        Check.True(StepRegistry.Default.Get("browser.wait")!.Spec.Outputs
-            .Any(output => output.Key == "lastReason"), "等待输出带最后原因 lastReason");
-        Check.True(StepRegistry.Default.Get("browser.pick")!.Spec.Outputs
-            .Any(output => output.Key == "candidates"), "拾取输出带可选候选数组");
-        Check.True(StepRegistry.Default.Get("browser.getHtml")!.Spec.Inputs
-            .Any(input => input.Key == "html") == false, "读取 HTML 没有名为 html 的输入");
+        OperationSpec status = spec.Operation("status")!;
+        Check.Equal(0, status.Inputs.Count, "浏览器状态操作不需要输入");
+        Check.True(spec.VisibleInputsFor(status).All(input => input.Key == "operation"),
+            "browser#status 只显示 operation");
 
-        foreach (string key in new[] { "browser.extractList", "browser.fillForm" })
+        Check.True(spec.Operation("click")!.Inputs.Contains("locator"), "点击声明 locator");
+        Check.True(spec.Inputs.Any(input => input.Key == "locator" && !input.Required),
+            "共享 locator 不是全局必填（由操作级校验控制）");
+        ActionValidationResult clickMissing = ActionValidator.Validate(new ActionProgram
         {
-            InputSpec fields = StepRegistry.Default.Get(key)!.Spec.Inputs.Single(input => input.Key == "fields");
-            Check.Equal(CodeLanguage.json, fields.Language, key + " 的 fields 按 JSON 高亮");
-        }
+            Name = "browser-click-required",
+            Steps = { Step.Of("browser").WithText("operation", "click") },
+        }, null, null, draftCheck: false);
+        Check.True(clickMissing.Issues.Any(issue => issue.Severity == IssueSeverity.error &&
+                                                     issue.Path.EndsWith("/in/locator", StringComparison.Ordinal)),
+            "browser#click 缺 locator 仍报必填");
+
+        Check.True(spec.Inputs.Any(input => input.Key == "condition" && input.Options?.Count == 6),
+            "等待有六种条件");
+        Check.True(spec.Outputs.Any(output => output.Key == "lastReason"),
+            "等待输出带最后原因 lastReason");
+        Check.True(spec.Outputs.Any(output => output.Key == "candidates"),
+            "拾取输出带可选候选数组");
+        Check.True(spec.Inputs.Any(input => input.Key == "html") == false,
+            "读取 HTML 没有名为 html 的输入");
+
+        InputSpec fields = spec.Inputs.Single(input => input.Key == "fields");
+        Check.Equal(CodeLanguage.json, fields.Language, "fields 按 JSON 高亮");
+        foreach (string op in new[] { "extractList", "fillForm" })
+            Check.True(spec.Operation(op)!.Inputs.Contains("fields"), "browser#" + op + " 使用 fields");
 
         Check.True(UnitCategories.Rank("浏览器") > UnitCategories.Rank("网络"),
             "浏览器分类排在网络后面");
@@ -801,7 +820,7 @@ internal static class BrowserSuite
             });
         }
 
-        string text = BrowserFillFormUnit.DescribeFillFailure(missing);
+        string text = BrowserModuleUnit.DescribeFillFailure(missing);
         Check.True(text.Contains("#field1", StringComparison.Ordinal) &&
                    text.Contains("#field5", StringComparison.Ordinal),
             "报错列出前 5 个缺失字段键：" + text);
@@ -810,46 +829,42 @@ internal static class BrowserSuite
         Check.True(text.Contains("等 7 个", StringComparison.Ordinal), "写明总共有 7 个失败字段");
         Check.True(text.Contains("没有找到元素", StringComparison.Ordinal), "保留各字段失败原因");
 
-        Check.Contains(BrowserFillFormUnit.DescribeFillFailure(new JsonArray()), "没有匹配到字段",
+        Check.Contains(BrowserModuleUnit.DescribeFillFailure(new JsonArray()), "没有匹配到字段",
             "空 missing 仍给默认原因");
     }
 
     /// <summary>拾取器只挂在「网页元素」上：会话 / 比较值这些参数不该出现这个入口。</summary>
     private static void PickerContract()
     {
-        foreach (string key in new[]
+        UnitSpec spec = StepRegistry.Default.Get("browser").Spec;
+        foreach (string op in new[]
                  {
-                     "browser.click", "browser.type", "browser.hover", "browser.select",
-                     "browser.check", "browser.focus", "browser.getText", "browser.getValue",
-                     "browser.getAttribute", "browser.getCount", "browser.getHtml",
-                     "browser.scroll", "browser.wait", "browser.screenshot", "browser.press",
-                     "browser.extractList", "browser.download", "browser.upload",
+                     "click", "type", "hover", "select", "check", "focus", "getText", "getValue",
+                     "getAttribute", "getCount", "getHtml", "scroll", "wait", "screenshot", "press",
+                     "extractList", "download", "upload",
                  })
         {
-            UnitSpec? spec = StepRegistry.Default.Get(key)?.Spec;
-            Check.True(spec != null, "注册了 " + key);
+            OperationSpec operation = spec.Operation(op)
+                ?? throw new InvalidOperationException("browser#" + op);
+            string locatorKey = op == "extractList" ? "itemLocator" : "locator";
+            Check.True(operation.Inputs.Contains(locatorKey), "browser#" + op + " 有定位器参数");
 
-            InputSpec? locator = spec?.Inputs.FirstOrDefault(i => i.Key is "locator" or "itemLocator");
-            Check.True(locator != null, key + " 有定位器参数");
-            Check.True((locator!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
-                key + " 的定位器可拾取");
+            InputSpec locator = spec.Inputs.Single(i => i.Key == locatorKey);
+            Check.True((locator.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+                "browser#" + op + " 的定位器可拾取");
         }
 
-        InputSpec? session = StepRegistry.Default.Get("browser.click")?.Spec.Inputs
-            .FirstOrDefault(i => i.Key == "session");
-        Check.True(session != null, "点击有会话参数");
-        Check.False((session!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+        InputSpec session = spec.Inputs.Single(i => i.Key == "session");
+        Check.False((session.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
             "会话不挂拾取器");
 
-        InputSpec? compare = StepRegistry.Default.Get("browser.wait")?.Spec.Inputs
-            .FirstOrDefault(i => i.Key == "value");
-        Check.True(compare != null, "等待有比较值");
-        Check.False((compare!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+        InputSpec compare = spec.Inputs.Single(i => i.Key == "value");
+        Check.False((compare.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
             "比较值不挂拾取器");
 
-        Check.False(StepRegistry.Default.Get("browser.pick")!.Spec.Inputs
+        Check.False(spec.VisibleInputsFor(spec.Operation("pick")!)
                 .Any(i => (i.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement)),
-            "拾取单元自己不挂拾取器");
+            "拾取操作自己不显示 / 不挂拾取器");
     }
 
     /// <summary>链路 DTO 往返：token 必须原样带回，宿主靠它认领结果。</summary>

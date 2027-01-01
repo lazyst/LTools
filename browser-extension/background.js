@@ -734,7 +734,7 @@ async function elementClickReal(params) {
   }
 
   // 真实点击 <select> / 文件输入框会弹系统下拉 / 文件选择框，挡住后续步骤；
-  // 这两类保持合成点击（下拉用 browser.select，上传用 browser.upload）。
+  // 这两类保持合成点击（下拉用 browser 的 select 操作，上传用 upload 操作）。
   if (rect.tag === "select" || (rect.tag === "input" && rect.inputType === "file")) {
     return sendToContent(tab.id, "element.click", params);
   }

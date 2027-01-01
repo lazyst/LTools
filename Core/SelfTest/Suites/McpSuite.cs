@@ -217,9 +217,10 @@ internal static class McpSuite
 
     private static void UnitsCardDetails()
     {
-        var inputs = InputsOf(CardOf("browser.open"));
-        var timeout = inputs.First(input => (string?)input["key"] == "timeoutMs");
-        Check.True(timeout.ContainsKey("default"), "浏览器超时给出非天然默认值");
+        var inputs = InputsOf(CardOf("browser", "open"));
+        var newTab = inputs.First(input => (string?)input["key"] == "newTab");
+        Check.True(newTab.ContainsKey("default"), "浏览器打开网页的 newTab 给出非天然默认值");
+        Check.True(inputs.Any(input => (string?)input["key"] == "timeoutMs"), "浏览器打开网页带共享超时输入");
 
         var operation = InputsOf(CardOf("data")).First(input => (string?)input["key"] == "operation");
         Check.True(operation["options"] is IEnumerable<string> options && options.Any(),
@@ -251,8 +252,9 @@ internal static class McpSuite
         Check.Equal(11, needsRight.Length, "needsRight 只列 11 个二元比较");
     }
 
-    private static Dictionary<string, object?> CardOf(string key) =>
-        ((IEnumerable<Dictionary<string, object?>>)AiToolHandlers.Units(null, key, null, null, null, 30)["units"]!)
+    private static Dictionary<string, object?> CardOf(string key, string? operation = null) =>
+        ((IEnumerable<Dictionary<string, object?>>)AiToolHandlers.Units(
+            null, key, null, null, null, 30, operation)["units"]!)
         .First();
 
     private static List<Dictionary<string, object?>> InputsOf(Dictionary<string, object?> card) =>

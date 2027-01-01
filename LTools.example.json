@@ -20,8 +20,9 @@
         ],
         "steps": [
           {
-            "unit": "browser.open",
+            "unit": "browser",
             "in": {
+              "operation": "open",
               "url": "https://example.com",
               "newTab": true,
               "waitLoad": true,

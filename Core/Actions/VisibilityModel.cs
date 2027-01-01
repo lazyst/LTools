@@ -62,8 +62,8 @@ internal sealed class VisibilityModel
     /// <summary>参数键 → 声明（取默认值用；重名时第一个赢，与旧的 FirstOrDefault 一致）。</summary>
     private readonly Dictionary<string, InputSpec> _byKey;
 
-    /// <summary>参数键 → 附加条件（多个 <c>||</c> 之间任意成立即可）。</summary>
-    private readonly Dictionary<string, VisibilityTerm[]> _rules;
+    /// <summary>参数键 → 附加条件（<c>||</c> 分隔多组 OR，组内 <c>&&</c> 为 AND；任一组全成立即可见）。</summary>
+    private readonly Dictionary<string, VisibilityTerm[][]> _rules;
 
     internal VisibilityModel(UnitSpec spec)
     {
@@ -90,14 +90,14 @@ internal sealed class VisibilityModel
             }
         }
 
-        _rules = new Dictionary<string, VisibilityTerm[]>(StringComparer.OrdinalIgnoreCase);
+        _rules = new Dictionary<string, VisibilityTerm[][]>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var input in spec.Inputs)
         {
             if (string.IsNullOrWhiteSpace(input.VisibleWhen)) continue;
 
-            List<VisibilityTerm> terms = ParseRule(input.VisibleWhen, out _);
-            if (terms.Count > 0) _rules[input.Key] = terms.ToArray();
+            List<VisibilityTerm[]> parsedGroups = ParseRule(input.VisibleWhen, out _);
+            if (parsedGroups.Count > 0) _rules[input.Key] = parsedGroups.ToArray();
         }
     }
 
@@ -134,18 +134,28 @@ internal sealed class VisibilityModel
         return !valid;
     }
 
-    /// <summary>附加条件：<c>||</c> 之间任一成立即可；一句都解析不了时按可见处理。</summary>
+    /// <summary>附加条件：<c>||</c> 之间任一组成立；组内 <c>&&</c> 全成立；一句都解析不了时按可见处理。</summary>
     private bool RuleAllows(string key, IReadOnlyDictionary<string, StepArg> args)
     {
-        if (!_rules.TryGetValue(key, out VisibilityTerm[]? terms)) return true;
+        if (!_rules.TryGetValue(key, out VisibilityTerm[][]? groups)) return true;
 
-        foreach (VisibilityTerm term in terms)
+        foreach (VisibilityTerm[] group in groups)
         {
-            string actual = args.TryGetValue(term.Key, out var arg)
-                ? arg.Literal.AsText()
-                : (_byKey.TryGetValue(term.Key, out var spec) ? spec.Default?.AsText() ?? "" : "");
+            bool all = true;
+            foreach (VisibilityTerm term in group)
+            {
+                string actual = args.TryGetValue(term.Key, out var arg)
+                    ? arg.Literal.AsText()
+                    : (_byKey.TryGetValue(term.Key, out var spec) ? spec.Default?.AsText() ?? "" : "");
 
-            if (term.Values.Any(v => string.Equals(actual, v, StringComparison.Ordinal))) return true;
+                if (!term.Values.Any(v => string.Equals(actual, v, StringComparison.Ordinal)))
+                {
+                    all = false;
+                    break;
+                }
+            }
+
+            if (all) return true;
         }
 
         return false;
@@ -180,21 +190,31 @@ internal sealed class VisibilityModel
     /// 解析整条 <c>VisibleWhen</c>：返回所有能解析的判定项，并给出第一段解析不了时的原文
     /// （<paramref name="unparsed"/> 非空 = 声明有错，<see cref="UnitSpec.Validate"/> 会拒绝）。
     /// </summary>
-    public static List<VisibilityTerm> ParseRule(string rule, out string[] unparsed)
+    public static List<VisibilityTerm[]> ParseRule(string rule, out string[] unparsed)
     {
         var bad = new List<string>();
-        var terms = new List<VisibilityTerm>();
+        var groups = new List<VisibilityTerm[]>();
 
         foreach (string part in rule.Split("||"))
         {
             if (string.IsNullOrWhiteSpace(part)) continue;
-            VisibilityTerm? term = TryParseTerm(part);
-            if (term == null || term.Values.Count == 0) bad.Add(part.Trim());
-            else terms.Add(term);
+            var group = new List<VisibilityTerm>();
+            foreach (string atom in part.Split("&&"))
+            {
+                if (string.IsNullOrWhiteSpace(atom))
+                {
+                    bad.Add(part.Trim());
+                    continue;
+                }
+                VisibilityTerm? term = TryParseTerm(atom);
+                if (term == null || term.Values.Count == 0) bad.Add(atom.Trim());
+                else group.Add(term);
+            }
+            if (group.Count > 0) groups.Add(group.ToArray());
         }
 
         unparsed = bad.ToArray();
-        return terms;
+        return groups;
     }
 
     private static VisibilityTerm? TryParseTerm(string text)

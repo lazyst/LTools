@@ -2541,7 +2541,8 @@ internal static partial class Program
         json.In["text"] = StepArg.FromText("{\"a\":1,\"b\":[2,3]}");
         program.Steps.Add(json);
 
-        var extract = new Step { Unit = "browser.extractList" };
+        var extract = new Step { Unit = "browser" };
+        extract.In["operation"] = StepArg.FromText("extractList");
         extract.In["itemLocator"] = StepArg.FromText("css=.row");
         extract.In["fields"] = StepArg.FromText("{\"标题\":\".title\"}");
         program.Steps.Add(extract);
@@ -2582,17 +2583,19 @@ internal static partial class Program
         editor.UpdateLayout();
         SyntaxEditor? extractFields = DrawerSyntax(editor);
         Check(extractFields?.SyntaxLanguage == CodeLanguage.json,
-            "browser.extractList 的 fields 按 JSON 高亮");
+            "browser#extractList 的 fields 按 JSON 高亮");
 
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
     }
 
-    private static SyntaxEditor? DrawerSyntax(ActionEditorWindow editor) =>
-        Field(editor, "DrawerHost") is ContentControl { Content: DependencyObject root }
-            ? FindFirst<SyntaxEditor>(root)
-            : null;
+    private static SyntaxEditor? DrawerSyntax(ActionEditorWindow editor)
+    {
+        if (Field(editor, "DrawerHost") is not ContentControl { Content: DependencyObject root }) return null;
+        var editors = FindAll<SyntaxEditor>(root);
+        return editors.FirstOrDefault(item => item.IsVisible) ?? editors.FirstOrDefault();
+    }
 
     /// <summary>
     /// 嵌入式长文本框统一最大高度（<see cref="LongTextInput.MaxHeight"/>）：长内容到上限后框内滚动，

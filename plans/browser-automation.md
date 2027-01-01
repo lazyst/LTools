@@ -190,22 +190,22 @@ testid=submit
 
 | key | 名称 | 关键参数 | 输出 |
 | --- | --- | --- | --- |
-| `browser.status` | 浏览器状态 | — | browsers / count |
-| `browser.attach` | 连接浏览器 | browser / profile | session / version |
-| `browser.open` | 打开网址 | url / newTab / waitLoad / timeoutMs | tab / url / title |
-| `browser.click` | 点击网页元素 | locator / button / clickCount / timeoutMs | found / count / rect |
-| `browser.getText` | 读取网页文本 | locator / index / timeoutMs | text / count |
-| `browser.script` | 执行网页脚本 | code / world / awaitPromise / timeoutMs | result / json |
-| `browser.closeTab` | 关闭标签页 | tab | closed |
-| `browser.close` | 断开浏览器 | session | closed |
+| `browser#status` | 浏览器状态 | — | browsers / count |
+| `browser#attach` | 连接浏览器 | browser / profile | session / version |
+| `browser#open` | 打开网址 | url / newTab / waitLoad / timeoutMs | tab / url / title |
+| `browser#click` | 点击网页元素 | locator / button / clickCount / timeoutMs | found / count / rect |
+| `browser#getText` | 读取网页文本 | locator / index / timeoutMs | text / count |
+| `browser#script` | 执行网页脚本 | code / world / awaitPromise / timeoutMs | result / json |
+| `browser#closeTab` | 关闭标签页 | tab | closed |
+| `browser#close` | 断开浏览器 | session | closed |
 
 ### P1 · 核心自动化（M2）
 
-`browser.type`、`browser.press`、`browser.wait`、`browser.getAttribute`、`browser.getValue`、`browser.getHtml`、`browser.getCount`、`browser.listTabs`、`browser.activateTab`、`browser.newWindow`、`browser.hover`、`browser.scroll`、`browser.select`、`browser.check`、`browser.focus`、`browser.reload`、`browser.back`。
+`browser#type`、`browser#press`、`browser#wait`、`browser#getAttribute`、`browser#getValue`、`browser#getHtml`、`browser#getCount`、`browser#listTabs`、`browser#activateTab`、`browser#newWindow`、`browser#hover`、`browser#scroll`、`browser#select`、`browser#check`、`browser#focus`、`browser#reload`、`browser#back`。
 
 ### P2 · 常用增强（M3–M4）
 
-`browser.screenshot`、`browser.upload`、`browser.download`、`browser.getCookies`、`browser.setCookie`、`browser.deleteCookies`、`browser.pick`、`browser.extractList`、`browser.fillForm`、`browser.waitResponse`。
+`browser#screenshot`、`browser#upload`、`browser#download`、`browser#getCookies`、`browser#setCookie`、`browser#deleteCookies`、`browser#pick`、`browser#extractList`、`browser#fillForm`、`browser#waitResponse`。
 
 ### P3 · 最好用形态（M5）
 
@@ -222,7 +222,7 @@ testid=submit
 1. **安装 / 修复扩展**：复制随包扩展目录到 `数据根/browser/extension/`，写 Native Host manifest，写注册表（HKCU，无需管理员）。
 2. 打开资源管理器到扩展目录；尝试打开 `chrome://extensions`，失败则复制地址并提示。
 3. 三步图文：开启开发者模式 → 加载已解压的扩展程序 → 选择该目录。
-4. 轮询 `browser.status`，连上后显示「已连接 Chrome · 扩展 v1.0.0」。
+4. 轮询 `browser#status`，连上后显示「已连接 Chrome · 扩展 v1.0.0」。
 5. **打开扩展目录** / **修复注册** / **卸载** / **重新检测**。
 6. 升级 LTools 后比较扩展版本，提示在扩展页点「重新加载」。
 
@@ -242,7 +242,7 @@ testid=submit
 - Native Host 只接受固定扩展 ID；管道带 token。
 - 扩展权限显式列出；站点白名单在扩展侧过滤。
 - 不记录输入内容、Cookie 值、页面正文到日志；错误只记 locator / URL / 元素数量。
-- `browser.script` 标记为高风险；AI 生成的动作仍走采纳确认。
+- `browser#script` 标记为高风险；AI 生成的动作仍走采纳确认。
 - 上传只允许参数列出的本机文件，不把路径写进页面 DOM。
 - 开发者模式扩展的提示照实说明，不隐藏。
 
@@ -285,7 +285,7 @@ GitHub 托管 runner **不跑 L3**：无桌面会话、开发者模式扩展加�
 - 超时 / 取消：
   - `0` 只试一次、`-1` 一直等、默认 5000。
   - 取消后不再回调；重复取消幂等。
-  - 取消能打断等待中的 `browser.wait`。
+  - 取消能打断等待中的 `browser#wait`。
 - 错误映射：
   - 扩展错误码 → `NotFound` / `Timeout` / `Precondition`。
   - 未知错误码不猜，落 `ActionErrors.KindOf` 的兜底。
@@ -335,24 +335,24 @@ GitHub 托管 runner **不跑 L3**：无桌面会话、开发者模式扩展加�
 
 | 单元 | 正向 | 失败 / 边界 |
 | --- | --- | --- |
-| `browser.status` | 无扩展时返回空并提示安装 | Host 存在但扩展未连 |
-| `browser.attach` | 选 Chrome / Edge、选 profile | 不存在时 `Precondition` |
-| `browser.open` | 新标签、当前标签、重定向、等待加载 | URL 非法、超时、标签被关 |
-| `browser.click` | css / xpath / text / role / testid、nth、iframe | 不存在、不可见、被遮挡、禁用 |
-| `browser.type` | 清空、追加、中文、contenteditable、延迟 | 只读、隐藏、焦点丢失 |
-| `browser.press` | Enter / Tab / Esc / Ctrl+A | 页面无焦点、组合键非法 |
-| `browser.wait` | 出现、消失、可见、文本、URL、属性、数量 | 超时 `done=false`、页面跳走 |
-| `browser.getText` | innerText、隐藏元素、多个值 | 不存在、跨 frame |
-| `browser.getAttribute` | attr / prop、布尔属性 | 属性不存在返回空 |
-| `browser.script` | string / number / bool / object / array / null、Promise、异常 | 语法错误、超时、CSP、MAIN/ISOLATED |
-| `browser.select` / `check` | 下拉、复选、单选 | 非表单元素、值不存在 |
-| `browser.scroll` | 元素滚动、页面滚动、滚动加载 | 不可滚动 |
+| `browser#status` | 无扩展时返回空并提示安装 | Host 存在但扩展未连 |
+| `browser#attach` | 选 Chrome / Edge、选 profile | 不存在时 `Precondition` |
+| `browser#open` | 新标签、当前标签、重定向、等待加载 | URL 非法、超时、标签被关 |
+| `browser#click` | css / xpath / text / role / testid、nth、iframe | 不存在、不可见、被遮挡、禁用 |
+| `browser#type` | 清空、追加、中文、contenteditable、延迟 | 只读、隐藏、焦点丢失 |
+| `browser#press` | Enter / Tab / Esc / Ctrl+A | 页面无焦点、组合键非法 |
+| `browser#wait` | 出现、消失、可见、文本、URL、属性、数量 | 超时 `done=false`、页面跳走 |
+| `browser#getText` | innerText、隐藏元素、多个值 | 不存在、跨 frame |
+| `browser#getAttribute` | attr / prop、布尔属性 | 属性不存在返回空 |
+| `browser#script` | string / number / bool / object / array / null、Promise、异常 | 语法错误、超时、CSP、MAIN/ISOLATED |
+| `browser#select` / `check` | 下拉、复选、单选 | 非表单元素、值不存在 |
+| `browser#scroll` | 元素滚动、页面滚动、滚动加载 | 不可滚动 |
 | 标签页 | 列出、激活、新窗口、关闭后操作 | 关闭后 `Precondition` |
-| `browser.screenshot` | 视口、元素、整页 | 标签页不可见 |
-| `browser.upload` | input[type=file]、拖放区 | 文件不存在、控件拒绝 |
-| `browser.download` | 立即、延时、取消 | 404、超时、目录不可写 |
+| `browser#screenshot` | 视口、元素、整页 | 标签页不可见 |
+| `browser#upload` | input[type=file]、拖放区 | 文件不存在、控件拒绝 |
+| `browser#download` | 立即、延时、取消 | 404、超时、目录不可写 |
 | Cookie | 读、写、删、跨域限制 | 无权限、SameSite |
-| `browser.pick` | 生成唯一选择器、滚轮父子切换 | 取消、点不到元素 |
+| `browser#pick` | 生成唯一选择器、滚轮父子切换 | 取消、点不到元素 |
 
 ### 9.6 L4 稳定性 / 回归
 
@@ -408,7 +408,7 @@ GitHub 托管 runner **不跑 L3**：无桌面会话、开发者模式扩展加�
 | 开发者模式扩展被 Chrome 提示 / 禁用 | 文档写清；提供「修复 / 重新加载」；P3 考虑商店包 |
 | MV3 service worker 休眠 | 长连接 + 断线重连；必要时 offscreen 保活 |
 | 固定扩展 ID 丢失导致 Host 拒绝 | key 固化在扩展 manifest；安装器校验 ID |
-| 页面 CSP 阻止脚本 | DOM 操作用 ISOLATED world；`MAIN` 仅 `browser.script` 显式选择 |
+| 页面 CSP 阻止脚本 | DOM 操作用 ISOLATED world；`MAIN` 仅 `browser#script` 显式选择 |
 | iframe / shadow DOM | P1 支持 frameId；shadow DOM 用 JS 穿透 |
 | 上传控件拒绝 DataTransfer | P2 用 `chrome.debugger` 的 `DOM.setFileInputFiles` 兜底 |
 | 多浏览器 / 多 Profile 发现冲突 | 发现文件 + 随机管道名 + profile 名，不猜 |

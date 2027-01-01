@@ -15,7 +15,7 @@ internal static class OperationsSuite
 {
     private static readonly string[] DeclaredModuleUnits =
     {
-        "text", "data", "state", "crypto", "web", "input", "clipboard", "file", "path", "ltools.note",
+        "text", "data", "state", "crypto", "web", "input", "clipboard", "file", "path", "ltools.note", "browser",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -74,9 +74,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(138, totalOperations,
-            "当前 10 个模块单元共声明 138 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8）");
-        Check.Equal(130, StepRegistry.Default.Units.Count, "P2 批 B 后注册单元为 130 个（143-15+2）");
+        Check.Equal(173, totalOperations,
+            "当前 11 个模块单元共声明 173 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8 + browser 35）");
+        Check.Equal(96, StepRegistry.Default.Units.Count, "P2 批 C 后注册单元为 96 个（130-35+1）");
     }
 
     private static void ValidationRules()
@@ -389,7 +389,7 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(138, declared, "当前已声明 operation 共 138 个");
+        Check.Equal(173, declared, "当前已声明 operation 共 173 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");

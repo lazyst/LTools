@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "130-unit-p2-b",
+  "targetVersion": "96-unit-p2-c",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -616,6 +616,286 @@
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
       "notes": "清空剪贴板并入 clipboard 模块的 clear 操作"
+    },
+    "browser.status": {
+      "to": { "unit": "browser", "operation": "status" },
+      "inputs": [],
+      "outputs": ["browsers", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "只读列状态；并入 browser 模块的 status 操作（无输入）"
+    },
+    "browser.attach": {
+      "to": { "unit": "browser", "operation": "attach" },
+      "inputs": ["browser", "profile", "timeoutMs"],
+      "outputs": ["session", "browser", "version", "extension"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 attach 操作（同名参数与输出直接透传）"
+    },
+    "browser.open": {
+      "to": { "unit": "browser", "operation": "open" },
+      "inputs": ["session", "url", "newTab", "active", "waitLoad", "timeoutMs"],
+      "outputs": ["tab", "url", "title", "session"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 open 操作（同名参数与输出直接透传）"
+    },
+    "browser.newWindow": {
+      "to": { "unit": "browser", "operation": "newWindow" },
+      "inputs": ["session", "url", "waitLoad", "timeoutMs"],
+      "outputs": ["tab", "url", "title", "windowId", "session"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 newWindow 操作（同名参数与输出直接透传）"
+    },
+    "browser.close": {
+      "to": { "unit": "browser", "operation": "close" },
+      "inputs": ["session"],
+      "outputs": ["closed"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 close 操作（同名参数与输出直接透传）"
+    },
+    "browser.closeTab": {
+      "to": { "unit": "browser", "operation": "closeTab" },
+      "inputs": ["session", "tab", "timeoutMs"],
+      "outputs": ["closed", "tab"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 closeTab 操作（同名参数与输出直接透传）"
+    },
+    "browser.listTabs": {
+      "to": { "unit": "browser", "operation": "listTabs" },
+      "inputs": ["session"],
+      "outputs": ["tabs", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 listTabs 操作（同名参数与输出直接透传）"
+    },
+    "browser.activateTab": {
+      "to": { "unit": "browser", "operation": "activateTab" },
+      "inputs": ["session", "tab", "timeoutMs"],
+      "outputs": ["tab", "url", "title", "status"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 activateTab 操作（同名参数与输出直接透传）"
+    },
+    "browser.reload": {
+      "to": { "unit": "browser", "operation": "reload" },
+      "inputs": ["session", "tab", "bypassCache", "waitLoad", "timeoutMs"],
+      "outputs": ["tab", "url", "title", "status"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 reload 操作（同名参数与输出直接透传）"
+    },
+    "browser.back": {
+      "to": { "unit": "browser", "operation": "back" },
+      "inputs": ["session", "tab", "waitLoad", "timeoutMs"],
+      "outputs": ["tab", "url", "title", "status"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 back 操作（同名参数与输出直接透传）"
+    },
+    "browser.click": {
+      "to": { "unit": "browser", "operation": "click" },
+      "inputs": ["session", "tab", "locator", "index", "timeoutMs", "intervalMs", "follow"],
+      "outputs": ["found", "count", "x", "y", "tag", "text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 click 操作（同名参数与输出直接透传）"
+    },
+    "browser.hover": {
+      "to": { "unit": "browser", "operation": "hover" },
+      "inputs": ["session", "tab", "locator", "timeoutMs", "intervalMs"],
+      "outputs": ["found", "count", "tag", "text", "x", "y"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 hover 操作（同名参数与输出直接透传）"
+    },
+    "browser.focus": {
+      "to": { "unit": "browser", "operation": "focus" },
+      "inputs": ["session", "tab", "locator", "timeoutMs", "intervalMs"],
+      "outputs": ["focused", "tag", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 focus 操作（同名参数与输出直接透传）"
+    },
+    "browser.type": {
+      "to": { "unit": "browser", "operation": "type" },
+      "inputs": ["session", "tab", "locator", "text", "clearFirst", "timeoutMs", "intervalMs"],
+      "outputs": ["value", "tag", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 type 操作（同名参数与输出直接透传）"
+    },
+    "browser.press": {
+      "to": { "unit": "browser", "operation": "press" },
+      "inputs": ["session", "tab", "key", "locator", "timeoutMs", "intervalMs", "follow"],
+      "outputs": ["key", "tag", "defaultPrevented"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 press 操作（同名参数与输出直接透传）"
+    },
+    "browser.select": {
+      "to": { "unit": "browser", "operation": "select" },
+      "inputs": ["session", "tab", "locator", "value", "timeoutMs", "intervalMs"],
+      "outputs": ["value", "text", "index", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 select 操作（同名参数与输出直接透传）"
+    },
+    "browser.check": {
+      "to": { "unit": "browser", "operation": "check" },
+      "inputs": ["session", "tab", "locator", "checked", "timeoutMs", "intervalMs"],
+      "outputs": ["checked", "tag", "text", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 check 操作（同名参数与输出直接透传）"
+    },
+    "browser.scroll": {
+      "to": { "unit": "browser", "operation": "scroll" },
+      "inputs": ["session", "tab", "locator", "to", "timeoutMs", "intervalMs"],
+      "outputs": ["scrolled", "x", "y", "tag"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 scroll 操作（同名参数与输出直接透传）"
+    },
+    "browser.upload": {
+      "to": { "unit": "browser", "operation": "upload" },
+      "inputs": ["session", "tab", "locator", "paths", "timeoutMs", "intervalMs"],
+      "outputs": ["count", "names", "totalBytes"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 upload 操作（同名参数与输出直接透传）"
+    },
+    "browser.download": {
+      "to": { "unit": "browser", "operation": "download" },
+      "inputs": ["session", "tab", "locator", "index", "timeoutMs", "intervalMs"],
+      "outputs": ["path", "bytes", "id", "state", "url"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 download 操作（同名参数与输出直接透传）"
+    },
+    "browser.wait": {
+      "to": { "unit": "browser", "operation": "wait" },
+      "inputs": ["session", "tab", "condition", "locator", "value", "timeoutMs", "intervalMs"],
+      "outputs": ["done", "count", "text", "url", "elapsedMs", "lastReason"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等待并入 browser 模块的 wait 操作；condition 保留为普通参数，超时 done=false"
+    },
+    "browser.waitResponse": {
+      "to": { "unit": "browser", "operation": "waitResponse" },
+      "inputs": ["session", "urlContains", "status", "tab", "timeoutMs", "intervalMs"],
+      "outputs": ["url", "status", "method", "type", "elapsedMs"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等响应并入 browser 模块的 waitResponse 操作"
+    },
+    "browser.getText": {
+      "to": { "unit": "browser", "operation": "getText" },
+      "inputs": ["session", "tab", "locator", "index", "timeoutMs", "intervalMs"],
+      "outputs": ["text", "values", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getText 操作（同名参数与输出直接透传）"
+    },
+    "browser.getValue": {
+      "to": { "unit": "browser", "operation": "getValue" },
+      "inputs": ["session", "tab", "locator", "timeoutMs", "intervalMs"],
+      "outputs": ["value", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getValue 操作（同名参数与输出直接透传）"
+    },
+    "browser.getAttribute": {
+      "to": { "unit": "browser", "operation": "getAttribute" },
+      "inputs": ["session", "tab", "locator", "attribute", "property", "timeoutMs", "intervalMs"],
+      "outputs": ["value", "values", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getAttribute 操作（同名参数与输出直接透传）"
+    },
+    "browser.getCount": {
+      "to": { "unit": "browser", "operation": "getCount" },
+      "inputs": ["session", "tab", "locator", "timeoutMs"],
+      "outputs": ["count", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getCount 操作（同名参数与输出直接透传）"
+    },
+    "browser.getHtml": {
+      "to": { "unit": "browser", "operation": "getHtml" },
+      "inputs": ["session", "tab", "locator", "outer", "maxChars", "timeoutMs", "intervalMs"],
+      "outputs": ["html", "length", "truncated", "tag", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getHtml 操作（同名参数与输出直接透传）"
+    },
+    "browser.script": {
+      "to": { "unit": "browser", "operation": "script" },
+      "inputs": ["session", "tab", "code", "world", "awaitPromise", "follow", "timeoutMs"],
+      "outputs": ["result", "json"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 script 操作（同名参数与输出直接透传）"
+    },
+    "browser.screenshot": {
+      "to": { "unit": "browser", "operation": "screenshot" },
+      "inputs": ["session", "tab", "target", "locator", "format", "quality", "outputPath", "timeoutMs"],
+      "outputs": ["path", "width", "height", "bytes", "target"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 screenshot 操作（同名参数与输出直接透传）"
+    },
+    "browser.pick": {
+      "to": { "unit": "browser", "operation": "pick" },
+      "inputs": ["session", "tab", "timeoutMs"],
+      "outputs": ["locator", "css", "matches", "tag", "text", "id", "className", "candidates"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "网页元素拾取并入 browser 模块的 pick 操作（整步等人）"
+    },
+    "browser.getCookies": {
+      "to": { "unit": "browser", "operation": "getCookies" },
+      "inputs": ["session", "url", "timeoutMs"],
+      "outputs": ["cookies", "count", "url"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 getCookies 操作（同名参数与输出直接透传）"
+    },
+    "browser.setCookie": {
+      "to": { "unit": "browser", "operation": "setCookie" },
+      "inputs": ["session", "name", "value", "url", "domain", "path", "sameSite", "secure", "httpOnly", "expirationDays", "timeoutMs"],
+      "outputs": ["cookie", "name"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 setCookie 操作（同名参数与输出直接透传）"
+    },
+    "browser.deleteCookies": {
+      "to": { "unit": "browser", "operation": "deleteCookies" },
+      "inputs": ["session", "name", "url", "timeoutMs"],
+      "outputs": ["removed", "name"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 browser 模块的 deleteCookies 操作（同名参数与输出直接透传）"
+    },
+    "browser.extractList": {
+      "to": { "unit": "browser", "operation": "extractList" },
+      "inputs": ["session", "tab", "itemLocator", "fields", "limit", "timeoutMs"],
+      "outputs": ["items", "count", "total"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "列表提取并入 browser 模块的 extractList 操作"
+    },
+    "browser.fillForm": {
+      "to": { "unit": "browser", "operation": "fillForm" },
+      "inputs": ["session", "tab", "fields", "timeoutMs"],
+      "outputs": ["filled", "missing", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "批量表单并入 browser 模块的 fillForm 操作"
     }
   }
 }

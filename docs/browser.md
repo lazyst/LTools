@@ -39,7 +39,7 @@ browser-extension/（MV3，随包，用户本地加载）
 - `extension/`：随包扩展的副本（安装器写入，用户加载这个目录）。
 - `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它；`path` 指向宿主副本（见下）。
 - `hosts/`：发现文件（pid / 管道 / token / 浏览器 / profile / 版本 / 启动时间）。
-- `shots/`：`browser.screenshot` 的默认输出目录。
+- `shots/`：`browser` 的 screenshot 操作默认输出目录。
 
 整个 `browser/` 可删除重建，不进备份、不进仓库。
 
@@ -93,13 +93,13 @@ browser-extension/（MV3，随包，用户本地加载）
 - 真实输入在页面里只做「滚动到视口 + 返回坐标 / 焦点 / 按键描述」，事件由 background 发；
   可见、尺寸、遮挡检查在 `content.js` 的 `element.rect` 里完成，失败按 `notfound` 报错。
 - 真实点击 `<select>` / `<input type="file">` 会弹系统下拉 / 文件选择框，这两类仍走合成点击；
-  下拉与上传请用 `browser.select` / `browser.upload`。
+  下拉与上传请用 `browser` 的 select / upload 操作。
 - 元素被覆盖层挡住（`pointer-events:none`、自定义控件）时，`auto` 模式会退回合成点击；
   `cdp` 模式按 `notfound` 失败，不会悄悄换实现。
 - 扩展版本：`manifest.json`、`background.js` 的 `VERSION`、`BrowserProtocol.ExtensionVersion` 三处同步为
   `1.7.1`。1.7.1 新增拾取自动跳转用的 `tabs.focus`（不进标签页命令队列，把正在拾取的标签页所在窗口切前台，
   最小化时先还原）；1.7.0 的表单定位、可见优先、拾取候选、探针诊断与 1.7.1 的自动跳转都在扩展侧；旧扩展连新程序
-  执行任何 `element.*` 操作（含 `browser.pick` 与只读探针）会按 `precondition` 提示先「安装 / 修复扩展」并到
+  执行任何 `element.*` 操作（含 `browser` 的 pick 操作与只读探针）会按 `precondition` 提示先「安装 / 修复扩展」并到
   扩展页「重新加载」，不会静默按旧规则跑。1.7.0 扩展仍可正常拾取，只是自动跳转的 `tabs.focus` 会按未知命令
   失败并退回手动切换（不阻塞拾取）；要自动跳转需升到 1.7.1。协议新字段（拾取结果的 `candidates`）是可选字段，
   旧字段保持不变。
@@ -158,7 +158,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   旧字段不变、旧客户端忽略即可）。`matches > 1` 时 HUD 和编辑器仍提示「可能不唯一」。
 - `background.js` 存 `lastPick` 时也带上可选的 `candidates`；编辑器只把选中的 `locator` 文本写回参数，
   不为候选新增动作参数模式。
-- 约束：一次只允许一个拾取；正在运行动作时拒绝（先停再拾取）。`browser.pick` 单元仍在，供动作运行时拾取。
+- 约束：一次只允许一个拾取；正在运行动作时拒绝（先停再拾取）。`browser` 的 pick 操作仍在，供动作运行时拾取。
   MCP agent 不能自己调用它（需要人点选，`ltools_staging_run` 会返回 `needs_human`）；它应改用只读工具
   `ltools_browser_inspect`，或让用户拾取后把定位器交给它。
 - 动作编辑器在宿主、浏览器会话在执行器：`browser.pick.start`（带 token）→ 执行器调 `element.pick` →
@@ -189,50 +189,66 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   相似 class / 同角色，各带 `locator` / `matches` / `why`）。
 - 批量取字段：`fields` 是 JSON 对象，`"a@href"` = 子元素 `a` 的 `href`，`"@href"` = 元素自己的 `href`，
   `""` = 元素文本；例如 `{"链接":"a@href","标题":".title"}`。
-- 不点击、不滚动、不等待；真正改页面的步骤仍写进草稿（`browser.click` / `browser.type` / …）。
+- 不点击、不滚动、不等待；真正改页面的步骤仍写进草稿（`browser` 的 click / type 等操作）。
 
 ## 5. 动作单元
 
-分类「浏览器」，排在「网络」之后。八个 P0 单元：
+分类「浏览器」，排在「网络」之后。P2 批 C 起 35 个旧单元合并为一个模块单元 `browser`（默认 `status`，
+唯一 `operation` 枚举参数；旧动作走离线转换工具映射到 `browser#<operation>`）。`status` 只读列出已连接的扩展；
+除 `pick`（整步等人）外都是 action；失败性质均为 `unknown / notFound / timeout / precondition`，
+但 `wait` 超时仍按 `done = false` 正常返回，`waitResponse` 超时按 `timeout` 失败。全部 `Probeable = false`。
 
-| key | 名称 | 输入 | 输出 |
+公共输入由派生 `operation` 按操作收起；共享参数：`session` / `tab` / `locator` / `index` / `timeoutMs` /
+`intervalMs` / `follow` / `url` / `value` / `text` / `code` / `fields` 等。`timeoutMs` 默认 `0`，
+运行时按操作回落到旧单元默认值（元素类跟随设置里的默认超时；`open/newWindow/script/screenshot/waitResponse` 15000、
+`download` 30000、`upload` 10000、`pick` 60000、其馀 5000）；`intervalMs` 默认 200。共享 `url` / `locator` / `value`
+的必填按操作由 `IValidatingUnit` 校验：`open` / `newWindow` 要 `url`；`click/hover/focus/type/select/check/upload/download/getText/getValue/getAttribute/getCount` 要 `locator`；`select` 还要 `value`。
+`wait` 的 `condition`（`exists/visible/hidden/text/url/count`，默认 `exists`）是非驱动条件参数：
+`locator` 在 `url` 条件隐藏，`value` 只在 `text/url/count` 显示；`screenshot` 的 `locator` 只在 `target=element` 显示（`VisibleWhen` 支持 `&&` / `||`）。
+
+| operation | 名称 | 主要输入（共享 `session` / `tab` / `timeoutMs` 省略） | 输出 |
 | --- | --- | --- | --- |
-| `browser.status` | 浏览器状态 | — | `browsers` / `count` |
-| `browser.attach` | 连接浏览器 | `browser` / `profile` / `timeoutMs` | `session` / `browser` / `version` / `extension` |
-| `browser.open` | 打开网页 | `url` / `newTab` / `active` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `session` |
-| `browser.click` | 点击网页元素 | `locator` / `index` / `timeoutMs` / `intervalMs` / `follow` | `found` / `count` / `x` / `y` / `tag` / `text` |
-| `browser.getText` | 读取网页文本 | `locator` / `index` / `timeoutMs` / `intervalMs` | `text` / `values` / `count` |
-| `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` / `follow` | `result` / `json` |
-| `browser.closeTab` | 关闭标签页 | `tab` / `timeoutMs` | `closed` / `tab` |
-| `browser.close` | 断开浏览器 | `session` | `closed` |
-
-### M2 已实现
-
-| key | 名称 | 输入 | 输出 |
-| --- | --- | --- | --- |
-| `browser.type` | 填写网页输入框 | `locator` / `text` / `clearFirst` / `timeoutMs` / `intervalMs` | `value` / `tag` / `count` |
-| `browser.press` | 网页按键 | `key` / `locator`（可空） / `timeoutMs` / `follow` | `key` / `tag` / `defaultPrevented` |
-| `browser.hover` | 悬停网页元素 | `locator` / `timeoutMs` | `found` / `count` / `tag` / `text` / `x` / `y` |
-| `browser.select` | 选择下拉选项 | `locator` / `value` / `timeoutMs` | `value` / `text` / `index` / `count` |
-| `browser.check` | 勾选网页控件 | `locator` / `checked` / `timeoutMs` | `checked` / `tag` / `text` / `count` |
-| `browser.focus` | 聚焦网页元素 | `locator` / `timeoutMs` | `focused` / `tag` / `count` |
-| `browser.scroll` | 滚动网页 | `locator`（可空） / `to` / `timeoutMs` | `scrolled` / `x` / `y` / `tag` |
-| `browser.wait` | 等待网页状态 | `condition` / `locator` / `value` / `timeoutMs` | `done` / `count` / `text` / `url` / `elapsedMs` / `lastReason` |
-| `browser.getAttribute` | 读取网页属性 | `locator` / `attribute` / `property` / `timeoutMs` | `value` / `values` / `count` |
-| `browser.getValue` | 读取网页值 | `locator` / `timeoutMs` | `value` / `count` |
-| `browser.getCount` | 数网页元素 | `locator` / `timeoutMs` | `count` / `found` |
-| `browser.getHtml` | 读取网页 HTML | `locator`（可空） / `outer` / `maxChars` / `timeoutMs` | `html` / `length` / `truncated` / `tag` / `count` |
-| `browser.listTabs` | 列出浏览器标签页 | — | `tabs` / `count` |
-| `browser.newWindow` | 新建浏览器窗口 | `url` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `windowId` / `session` |
-| `browser.activateTab` | 切换浏览器标签页 | `tab`（可空） / `timeoutMs` | `tab` / `url` / `title` / `status` |
-| `browser.reload` | 刷新网页 | `tab`（可空） / `bypassCache` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
-| `browser.back` | 网页后退 | `tab`（可空） / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
+| `status` | 浏览器状态 | —（只读，无输入） | `browsers` / `count` |
+| `attach` | 连接浏览器 | `browser` / `profile` | `session` / `browser` / `version` / `extension` |
+| `open` | 打开网页 | `url`(必填) / `newTab` / `active` / `waitLoad` | `tab` / `url` / `title` / `session` |
+| `newWindow` | 新建浏览器窗口 | `url`(必填) / `waitLoad` | `tab` / `url` / `title` / `windowId` / `session` |
+| `close` | 断开浏览器 | `session` | `closed` |
+| `closeTab` | 关闭标签页 | `tab` | `closed` / `tab` |
+| `listTabs` | 列出浏览器标签页 | `session` | `tabs` / `count` |
+| `activateTab` | 切换浏览器标签页 | `tab` | `tab` / `url` / `title` / `status` |
+| `reload` | 刷新网页 | `tab` / `bypassCache` / `waitLoad` | `tab` / `url` / `title` / `status` |
+| `back` | 网页后退 | `tab` / `waitLoad` | `tab` / `url` / `title` / `status` |
+| `click` | 点击网页元素 | `locator`(必填) / `index` / `intervalMs` / `follow` | `found` / `count` / `x` / `y` / `tag` / `text` |
+| `hover` | 悬停网页元素 | `locator`(必填) / `intervalMs` | `found` / `count` / `tag` / `text` / `x` / `y` |
+| `focus` | 聚焦网页元素 | `locator`(必填) / `intervalMs` | `focused` / `tag` / `count` |
+| `type` | 填写网页输入框 | `locator`(必填) / `text` / `clearFirst` / `intervalMs` | `value` / `tag` / `count` |
+| `press` | 网页按键 | `key`(必填) / `locator` / `intervalMs` / `follow` | `key` / `tag` / `defaultPrevented` |
+| `select` | 选择下拉选项 | `locator`(必填) / `value`(必填) / `intervalMs` | `value` / `text` / `index` / `count` |
+| `check` | 勾选网页控件 | `locator`(必填) / `checked` / `intervalMs` | `checked` / `tag` / `text` / `count` |
+| `scroll` | 滚动网页 | `locator` / `to` / `intervalMs` | `scrolled` / `x` / `y` / `tag` |
+| `upload` | 上传网页文件 | `locator`(必填) / `paths`(必填，一行一个，≤48 MB) / `intervalMs` | `count` / `names` / `totalBytes` |
+| `download` | 下载网页文件 | `locator`(必填) / `index` / `intervalMs` | `path` / `bytes` / `id` / `state` / `url` |
+| `wait` | 等待网页状态 | `condition` / `locator` / `value` / `intervalMs` | `done` / `count` / `text` / `url` / `elapsedMs` / `lastReason` |
+| `waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `intervalMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
+| `getText` | 读取网页文本 | `locator`(必填) / `index` / `intervalMs` | `text` / `values` / `count` |
+| `getValue` | 读取网页值 | `locator`(必填) / `intervalMs` | `value` / `count` |
+| `getAttribute` | 读取网页属性 | `locator`(必填) / `attribute`(必填) / `property` / `intervalMs` | `value` / `values` / `count` |
+| `getCount` | 数网页元素 | `locator`(必填) | `count` / `found` |
+| `getHtml` | 读取网页 HTML | `locator` / `outer` / `maxChars` / `intervalMs` | `html` / `length` / `truncated` / `tag` / `count` |
+| `script` | 执行网页脚本 | `code`(必填) / `world` / `awaitPromise` / `follow` | `result` / `json` |
+| `screenshot` | 网页截图 | `target`(visible/element/full) / `locator`(仅 element) / `format` / `quality` / `outputPath` | `path` / `width` / `height` / `bytes` / `target` |
+| `pick` | 拾取网页元素（等人） | `session` / `tab` | `locator` / `css` / `matches` / `tag` / `text` / `id` / `className` / `candidates` |
+| `getCookies` | 读取网页 Cookie | `url` | `cookies` / `count` / `url` |
+| `setCookie` | 写入网页 Cookie | `name`(必填) / `value` / `url` / `domain` / `path` / `sameSite` / `secure` / `httpOnly` / `expirationDays` | `cookie` / `name` |
+| `deleteCookies` | 删除网页 Cookie | `name`(必填) / `url` | `removed` / `name` |
+| `extractList` | 提取网页列表 | `itemLocator`(必填) / `fields`(必填 JSON) / `limit` | `items` / `count` / `total` |
+| `fillForm` | 填写网页表单 | `fields`(必填 JSON) | `filled` / `missing` / `count` |
 
 - 「打开网页」的「前台 / 后台」：后台 = `tabs.create({active:false})`，不切换你正在看的标签、不把窗口抬到前台；
-  留空 / 跟随设置 = 用设置里的「打开网页默认后台」。`browser.newWindow` 仍然是前台窗口——名字就是「新建窗口」。
+  留空 / 跟随设置 = 用设置里的「打开网页默认后台」。`open` 的新窗口 / `newWindow` 仍然是前台窗口——名字就是「新建窗口」。
   后台打开要求扩展 ≥ 1.6.2（旧扩展不按运行记当前标签，会直接报 `precondition`，免得后续步骤打到你的页面上）。
-- 除 `browser.status` / `attach` / `open` / `newWindow` / `listTabs` / `close` 和三个 Cookie 单元外，
-  每个浏览器单元都能选填 `tab`（`browser.listTabs` 里看 id）；留空才走「本次运行记住的标签 → 活动标签」。
+- `status` / `attach` / `open` / `newWindow` / `listTabs` / `close` 和三个 Cookie 操作没有 `tab`；其余带 `tab` 的操作都能选填
+  `tab`（`listTabs` 的输出里看 id）；留空才走「本次运行记住的标签 → 活动标签」。
 - 点击 / 按键 / 脚本打开的新标签页（`target=_blank` / `window.open`）：默认把上一个活动标签还回去——
   弹窗不抢你正在看的页面，窗口也不抬，后续步骤留在原标签。勾了「跟随新标签页」（`follow`）才跟到新页面：
   如果你正看着被点的那个页面，新标签会接上，让你一直看到过程；动作在后台标签上跑时，新标签也留在后台。
@@ -246,45 +262,29 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 - 「网页截图」在目标标签不在前台时改走调试协议（`Page.captureScreenshot`），不再先把标签 + 窗口拉到前台；
   「拾取网页元素」需要人看着点，目标标签不在前台就直接按 `precondition` 失败。
 - MCP 的 `ltools_browser_open` 也跟随「打开网页默认后台」这个设置。
-- `browser.open` 勾「新标签页」时，浏览器只剩后台进程、一个窗口都没有也会开一个新窗口：
+- `open` 勾「新标签页」时，浏览器只剩后台进程、一个窗口都没有也会开一个新窗口：
   `tabs.create` 失败后再确认 `windows.getAll` 是 0 个窗口，才改走 `windows.create`
   （Chrome 在这种状态下报 `No current window`）；其它失败照原样抛出。
   不勾「新标签页」仍是「当前标签页跳转」——目标是最近打开的标签（没有才用活动标签），没有活动标签页就按 `precondition` 失败。
-- `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
+- `wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
   **超时只把 `done` 置 false，不中断动作**；`lastReason` 输出最后一次没达成的原因（不可见 / 被遮挡 /
   文本不包含 / 地址不包含 / 数量不符等），要按失败处理就在步骤上配「失败时停止 / 重试」。
 - 点击 / 悬停 / 按键 / 输入优先走真实输入（见上）；`InputMode = synthetic` 时退回合成事件，
   合成按键只覆盖 Ctrl/Cmd+A 全选、Tab 切换焦点、Escape 失焦、输入框里 Enter 提交表单。
   `cdp` 模式下浏览器不支持 / 开发者工具占用会直接按 `precondition` 失败，不会悄悄换实现。
-- `browser.press` 的 `defaultPrevented` 只在合成事件下有意义；真实输入不回传页面是否拦截。
+- `press` 的 `defaultPrevented` 只在合成事件下有意义；真实输入不回传页面是否拦截。
 - 真实输入要求元素可编辑且是文本类输入（`text` / `search` / `email` / `url` / `tel` / `password` /
   `number`、`textarea`、contenteditable）；日期 / 颜色 / 单选 / range 等 `auto` 退回原生 setter，
   `cdp` 模式按 `precondition` 失败。
-- `browser.getHtml` 默认最多 20 万字符、上限 400 万；超过会截断并输出 `truncated = true`。
-- `browser.reload` / `browser.back` 的 `waitLoad` 会等地址变化或页面重新进入 complete，避免把旧页的
+- `getHtml` 默认最多 20 万字符、上限 400 万；超过会截断并输出 `truncated = true`。
+- `reload` / `back` 的 `waitLoad` 会等地址变化或页面重新进入 complete，避免把旧页的
   complete 当加载完成。
-
 - `session` 留空 = 当前连接；没有就按设置里的默认浏览器从发现文件里挑一个。
   会话按管道名区分，浏览器重启 / 换 profile 不会串。
-- `timeoutMs`：`0` = 用单元默认值（元素类用设置里的默认超时），`-1` = 一直等（按停止热键结束），正数 = 毫秒。
+- `timeoutMs`：`0` = 用该操作旧默认值（元素类用设置里的默认超时），`-1` = 一直等（按停止热键结束），正数 = 毫秒。
   单次命令本身另有 15 秒上限；整体等待在单元里循环，按 `ctx.Wait` 走。
-- 点击 / 取值是命中类：找不到就是这一步失败；等待类超时的 `done` 语义由具体的等待单元决定。
+- 点击 / 取值是命中类：找不到就是这一步失败；等待类超时语义见上（`wait` 为 `done=false`，`waitResponse` 为 `timeout`）。
 - 打开网页 / 切换标签页会记住「当前标签」；后续留空 tab 的步骤默认打到它（没有才用窗口的活动标签）。
-
-### M4 已实现
-
-| key | 名称 | 输入 | 输出 |
-| --- | --- | --- | --- |
-| `browser.screenshot` | 网页截图 | `target`(visible/element/full) / `locator` / `format` / `quality` / `outputPath` | `path` / `width` / `height` / `bytes` |
-| `browser.upload` | 上传网页文件 | `locator` / `paths`（一行一个，总量 ≤ 48 MB） | `count` / `names` / `totalBytes` |
-| `browser.download` | 下载网页文件 | `locator` / `index` / `timeoutMs` | `path` / `bytes` / `id` / `state` / `url` |
-| `browser.getCookies` | 读取网页 Cookie | `url`（可空 = 当前标签） | `cookies` / `count` / `url` |
-| `browser.setCookie` | 写入网页 Cookie | `name` / `value` / `url` / `domain` / `path` / `sameSite` / `secure` / `httpOnly` / `expirationDays` | `cookie` / `name` |
-| `browser.deleteCookies` | 删除网页 Cookie | `name` / `url` | `removed` / `name` |
-| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `css` / `matches` / `tag` / `text` / `id` / `className` / `candidates` |
-| `browser.extractList` | 提取网页列表 | `itemLocator` / `fields`(JSON) / `limit` | `items` / `count` / `total` |
-| `browser.fillForm` | 填写网页表单 | `fields`(JSON) | `filled` / `missing` / `count` |
-| `browser.waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `timeoutMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
 
 - 截图：`visible` 用 `tabs.captureVisibleTab`；`element` 滚动到视口后按 DPR 裁剪；
   `full` 优先用调试协议 `Page.captureScreenshot` + `captureBeyondViewport` 按块截取，不滚动页面；
@@ -293,7 +293,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   图存数据根 `browser/shots/`（或参数指定的文件 / 目录）。
   整页截图只处理窗口滚动：内部滚动容器（`overflow:auto` 的列表）仍只能截到当前可见区域；
   `position: fixed` 元素在分块边界可能重复出现。调试协议整页截图不滚动页面，依赖滚动懒加载的
-  图片可能没加载；需要时先 `browser.scroll` 到底再截。要完整截取内部容器需要后续做容器级拼接。
+  图片可能没加载；需要时先 `scroll` 到底再截。要完整截取内部容器需要后续做容器级拼接。
 - 上传：分片发送（每片 512 KB，规避 Native Messaging host→扩展 1 MB 单帧上限），
   内容脚本按 `uploadId` 攒起来，最后一次性构造 `DataTransfer` 并派发 `change`；
   不需要调试端口，单次总量限制 48 MB。
@@ -356,7 +356,7 @@ manifest），并刷新副本里的 `browser-host.json`。刷新失败只记日�
   `allowed_extensions`，注册到 `HKCU\Software\Mozilla\NativeMessagingHosts\...`。
   Firefox 里用 `about:debugging#/runtime/this-firefox` 临时加载（或自行签名打包）。
 - 多 Profile：扩展从 `identity.getProfileUserInfo` 取邮箱，只把哈希前缀写进握手（不落邮箱），
-  发现文件的 `profile` 因此能区分同一浏览器的不同 Profile；`browser.attach` 可以按 `profile` 选。
+  发现文件的 `profile` 因此能区分同一浏览器的不同 Profile；`browser` 的 attach 操作可以按 `profile` 选。
   Firefox 没有这个 Chrome API，所有 Profile 都报 `default`（只支持单 Profile）。
 - 右键菜单只有「LTools：拾取网页元素…」：进入同一套拾取器并预选右键元素。原来的「复制元素定位器」
   直连入口已移除——它没有交互和视觉反馈，和拾取器重复。
@@ -412,7 +412,7 @@ manifest），并刷新副本里的 `browser-host.json`。刷新失败只记日�
 
 ## 10. 示例与发布
 
-- 示例动作：`LTools.example.json` 里的「网页标题」= `browser.open`（example.com）+ `ui.toast`（读标题）。
+- 示例动作：`LTools.example.json` 里的「网页标题」= `browser` 的 open 操作（example.com）+ `ui.toast`（读标题）。
   第一次运行前先在设置 → 连接 → 浏览器连接里启用、安装并加载扩展。
 - 发布：`dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish/app`
   会在 `app/` 里带上 `LTools.BrowserHost.exe` 与 `browser-extension/`；`PublishBrowserHost` 有断言守着。

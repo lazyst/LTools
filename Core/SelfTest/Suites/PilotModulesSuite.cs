@@ -54,6 +54,19 @@ internal static class PilotModulesSuite
         "text." + "selection", "text." + "send",
         "text." + "clipboard", "clipboard." + "image", "clipboard." + "files", "clipboard." + "history",
         "clipboard." + "clear",
+        // P2 批 C：browser 35 个旧单元。
+        "browser." + "status", "browser." + "attach", "browser." + "open",
+        "browser." + "newWindow", "browser." + "close", "browser." + "closeTab",
+        "browser." + "listTabs", "browser." + "activateTab", "browser." + "reload",
+        "browser." + "back", "browser." + "click", "browser." + "hover",
+        "browser." + "focus", "browser." + "type", "browser." + "press",
+        "browser." + "select", "browser." + "check", "browser." + "scroll",
+        "browser." + "upload", "browser." + "download", "browser." + "wait",
+        "browser." + "waitResponse", "browser." + "getText", "browser." + "getValue",
+        "browser." + "getAttribute", "browser." + "getCount", "browser." + "getHtml",
+        "browser." + "script", "browser." + "screenshot", "browser." + "pick",
+        "browser." + "getCookies", "browser." + "setCookie", "browser." + "deleteCookies",
+        "browser." + "extractList", "browser." + "fillForm",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -64,7 +77,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot ltools.note 8 操作行为等价与 target 校验", NoteBehaviors));
         cases.Add(new("pilot", "pilot 批 A：5 模块元数据 / 示例 / 必填可见性 / 冲突命名 / probe", BatchAModules));
         cases.Add(new("pilot", "pilot 批 B：input / clipboard 元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
-        cases.Add(new("pilot", "防旧 key 回流：63 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 C：browser 35 操作元数据 / 默认 / 必填可见性 / 失败性质 / 人工 / 示例", BatchCModules));
+        cases.Add(new("pilot", "防旧 key 回流：98 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -964,6 +978,259 @@ internal static class PilotModulesSuite
             "clipboard#waitChange timeoutMs=0 只查一次且 changed=false：" + waitChange.Error);
     }
 
+    // ============ browser（批 C） ============
+
+    private static void BatchCModules()
+    {
+        string[] expected =
+        {
+            "status||browsers,count",
+            "attach|browser,profile,timeoutMs|session,browser,version,extension",
+            "open|session,url,newTab,active,waitLoad,timeoutMs|tab,url,title,session",
+            "newWindow|session,url,waitLoad,timeoutMs|tab,url,title,windowId,session",
+            "close|session|closed",
+            "closeTab|session,tab,timeoutMs|closed,tab",
+            "listTabs|session|tabs,count",
+            "activateTab|session,tab,timeoutMs|tab,url,title,status",
+            "reload|session,tab,bypassCache,waitLoad,timeoutMs|tab,url,title,status",
+            "back|session,tab,waitLoad,timeoutMs|tab,url,title,status",
+            "click|session,tab,locator,index,timeoutMs,intervalMs,follow|found,count,x,y,tag,text",
+            "hover|session,tab,locator,timeoutMs,intervalMs|found,count,tag,text,x,y",
+            "focus|session,tab,locator,timeoutMs,intervalMs|focused,tag,count",
+            "type|session,tab,locator,text,clearFirst,timeoutMs,intervalMs|value,tag,count",
+            "press|session,tab,key,locator,timeoutMs,intervalMs,follow|key,tag,defaultPrevented",
+            "select|session,tab,locator,value,timeoutMs,intervalMs|value,text,index,count",
+            "check|session,tab,locator,checked,timeoutMs,intervalMs|checked,tag,text,count",
+            "scroll|session,tab,locator,to,timeoutMs,intervalMs|scrolled,x,y,tag",
+            "upload|session,tab,locator,paths,timeoutMs,intervalMs|count,names,totalBytes",
+            "download|session,tab,locator,index,timeoutMs,intervalMs|path,bytes,id,state,url",
+            "wait|session,tab,condition,locator,value,timeoutMs,intervalMs|done,count,text,url,elapsedMs,lastReason",
+            "waitResponse|session,urlContains,status,tab,timeoutMs,intervalMs|url,status,method,type,elapsedMs",
+            "getText|session,tab,locator,index,timeoutMs,intervalMs|text,values,count",
+            "getValue|session,tab,locator,timeoutMs,intervalMs|value,count",
+            "getAttribute|session,tab,locator,attribute,property,timeoutMs,intervalMs|value,values,count",
+            "getCount|session,tab,locator,timeoutMs|count,found",
+            "getHtml|session,tab,locator,outer,maxChars,timeoutMs,intervalMs|html,length,truncated,tag,count",
+            "script|session,tab,code,world,awaitPromise,follow,timeoutMs|result,json",
+            "screenshot|session,tab,target,locator,format,quality,outputPath,timeoutMs|path,width,height,bytes,target",
+            "pick|session,tab,timeoutMs|locator,css,matches,tag,text,id,className,candidates",
+            "getCookies|session,url,timeoutMs|cookies,count,url",
+            "setCookie|session,name,value,url,domain,path,sameSite,secure,httpOnly,expirationDays,timeoutMs|cookie,name",
+            "deleteCookies|session,name,url,timeoutMs|removed,name",
+            "extractList|session,tab,itemLocator,fields,limit,timeoutMs|items,count,total",
+            "fillForm|session,tab,fields,timeoutMs|filled,missing,count",
+        };
+
+        UnitSpec spec = StepRegistry.Default.Get("browser").Spec;
+        spec.Validate();
+        Check.Equal("status", spec.DefaultOperation, "browser 默认操作是 status（只读、无输入）");
+        Check.Equal("浏览器", spec.Category, "browser 分类");
+        Check.Equal("globe", spec.Icon, "browser 模块图标");
+        Check.Equal(string.Join(",", expected.Select(row => row.Split('|')[0])),
+            string.Join(",", spec.Operations.Select(o => o.Key)), "browser 35 个操作顺序与名称");
+        Check.Equal(35, spec.Operations.Count, "browser 操作数量");
+        Check.False(spec.RequiresHuman, "browser 模块级不整步等人（只有 pick 操作）");
+
+        var allFailures = new[]
+        {
+            ActionErrorKind.unknown, ActionErrorKind.notFound, ActionErrorKind.timeout,
+            ActionErrorKind.precondition,
+        };
+        foreach (string row in expected)
+        {
+            string[] cells = row.Split('|');
+            string key = cells[0];
+            OperationSpec op = spec.Operation(key) ?? throw new InvalidOperationException("browser#" + key);
+            string full = "browser#" + key;
+            Check.Equal(cells[1], string.Join(",", op.Inputs), full + " 输入清单等价");
+            Check.Equal(cells[2], string.Join(",", op.Outputs), full + " 输出清单等价");
+            Check.Equal(UnitKind.action, op.Kind, full + " Kind=action");
+            Check.False(op.Probeable, full + " 不可 probe");
+            Check.False(AiProbe.IsProbeable("browser", key), full + " AiProbe 一致为不可 probe");
+            Check.Equal(key == "pick", op.RequiresHuman, full + " RequiresHuman");
+            Check.Equal(op.RequiresHuman, HumanSteps.IsHuman(Step.Of("browser").WithText("operation", key)),
+                full + " HumanSteps 一致");
+            Check.True(!string.IsNullOrWhiteSpace(op.Label), full + " 有标签");
+            Check.True(!string.IsNullOrWhiteSpace(op.Description), full + " 有说明");
+            Check.True(op.Keywords.Count > 0, full + " 有关键词");
+            Check.Equal(string.Join(",", allFailures.OrderBy(kind => kind)),
+                string.Join(",", op.Failures.Distinct().OrderBy(kind => kind)), full + " 失败性质四类齐全");
+            Check.Equal(string.Join(",", op.Failures),
+                string.Join(",", FailureMatrix.Of(spec, key)), full + " FailureMatrix 取操作级");
+            Check.True(op.Outputs.All(output => spec.Outputs.Any(o => o.Key == output)),
+                full + " 输出都是单元输出子集");
+
+            foreach (string input in op.Inputs)
+                Check.True(spec.Inputs.Any(i => i.Key == input), full + " 输入 " + input + " 在单元输入表");
+
+            ActionProgram? program = null;
+            try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+            catch (JsonException ex) { Check.Fail(full + " 示例 JSON", ex.Message); }
+            Check.True(program != null, full + " 示例可解析");
+            if (program != null)
+            {
+                Check.Equal(1, program.Steps.Count, full + " 示例是一步");
+                Check.Equal("browser", program.Steps[0].Unit, full + " 示例单元键");
+                Check.Equal(key, ProgramWalker.LiteralText(program.Steps[0], "operation"), full + " 示例写了操作");
+                ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                    Check.Fail(full + " 示例校验", issue.Message);
+            }
+
+            Step built = UnitCatalog.BuildStep("browser", key);
+            Check.Equal("browser", built.Unit, full + " 可建步");
+            Check.Equal(key, ProgramWalker.LiteralText(built, "operation"), full + " 建步带操作");
+
+            Dictionary<string, object?> card = KnowledgePack.CompactOperationCard(spec, op);
+            var cardOutputs = ((IEnumerable<Dictionary<string, object?>>)card["outputs"]!)
+                .Select(row => (string)row["key"]!).ToList();
+            Check.Equal(string.Join(",", op.Outputs.OrderBy(x => x, StringComparer.Ordinal)),
+                string.Join(",", cardOutputs.OrderBy(x => x, StringComparer.Ordinal)),
+                full + " 操作卡输出按操作收窄");
+            Check.Equal(key == "pick", card.ContainsKey("requiresHuman"), full + " 操作卡人工标记");
+            Check.False(card.ContainsKey("probeable"), full + " 操作卡不带 probeable");
+        }
+
+        // 共享参数默认值等价（旧单元逐项默认）。
+        InputSpec Input(string key) => spec.Inputs.Single(i => i.Key == key);
+        Check.Equal(0d, Input("timeoutMs").Default?.AsNumber(), "timeoutMs 默认值 0（运行时按操作回落旧默认值）");
+        Check.Equal(200d, Input("intervalMs").Default?.AsNumber(), "intervalMs 默认 200");
+        Check.Equal(true, Input("newTab").Default?.AsBool(), "newTab 默认 true");
+        Check.Equal("auto", Input("active").Default?.AsText(), "active 默认 auto");
+        Check.Equal(true, Input("waitLoad").Default?.AsBool(), "waitLoad 默认 true");
+        Check.Equal(false, Input("bypassCache").Default?.AsBool(), "bypassCache 默认 false");
+        Check.Equal(0d, Input("index").Default?.AsNumber(), "index 默认 0");
+        Check.Equal(false, Input("follow").Default?.AsBool(), "follow 默认 false");
+        Check.Equal(true, Input("clearFirst").Default?.AsBool(), "clearFirst 默认 true");
+        Check.Equal("exists", Input("condition").Default?.AsText(), "condition 默认 exists");
+        Check.Equal("center", Input("to").Default?.AsText(), "to 默认 center");
+        Check.Equal(true, Input("checked").Default?.AsBool(), "checked 默认 true");
+        Check.Equal(0d, Input("status").Default?.AsNumber(), "waitResponse status 默认 0");
+        Check.Equal(false, Input("property").Default?.AsBool(), "property 默认 false");
+        Check.Equal(false, Input("outer").Default?.AsBool(), "outer 默认 false");
+        Check.Equal(200000d, Input("maxChars").Default?.AsNumber(), "maxChars 默认 200000");
+        Check.Equal("MAIN", Input("world").Default?.AsText(), "world 默认 MAIN");
+        Check.Equal(true, Input("awaitPromise").Default?.AsBool(), "awaitPromise 默认 true");
+        Check.Equal("visible", Input("target").Default?.AsText(), "target 默认 visible");
+        Check.Equal("png", Input("format").Default?.AsText(), "format 默认 png");
+        Check.Equal(90d, Input("quality").Default?.AsNumber(), "quality 默认 90");
+        Check.Equal("/", Input("path").Default?.AsText(), "path 默认 /");
+        Check.Equal("unspecified", Input("sameSite").Default?.AsText(), "sameSite 默认 unspecified");
+        Check.Equal(false, Input("secure").Default?.AsBool(), "secure 默认 false");
+        Check.Equal(false, Input("httpOnly").Default?.AsBool(), "httpOnly 默认 false");
+        Check.Equal(0d, Input("expirationDays").Default?.AsNumber(), "expirationDays 默认 0");
+        Check.Equal(100d, Input("limit").Default?.AsNumber(), "limit 默认 100");
+        Check.Equal(6, Input("condition").Options?.Count, "wait 六种条件");
+        Check.Equal("exists,visible,hidden,text,url,count",
+            string.Join(",", Input("condition").Options!), "wait 条件选项");
+        Check.Equal(CodeLanguage.json, Input("fields").Language, "fields 按 JSON 高亮");
+        Check.Equal(CodeLanguage.text, Input("code").Language, "code 不是 JSON 高亮");
+
+        // 可见性：operation 驱动 + 条件参数 AND。
+        bool Visible(string op, string key, params (string Key, string Value)[] extra)
+        {
+            var step = Step.Of("browser").WithText("operation", op);
+            foreach ((string k, string v) in extra) step.WithText(k, v);
+            InputSpec input = spec.Inputs.Single(i => i.Key == key);
+            return VisibleWhen.IsVisible(input, step.In, spec);
+        }
+
+        Check.True(Visible("status", "operation"), "status 显示 operation");
+        Check.False(Visible("status", "session"), "status 不显示 session");
+        Check.False(Visible("status", "locator"), "status 不显示 locator");
+        Check.False(Visible("status", "timeoutMs"), "status 不显示 timeoutMs");
+        Check.True(Visible("open", "url"), "open 显示 url");
+        Check.True(Visible("open", "active"), "open 显示 active");
+        Check.False(Visible("open", "locator"), "open 不显示 locator");
+        Check.True(Visible("click", "locator"), "click 显示 locator");
+        Check.True(Visible("click", "follow"), "click 显示 follow");
+        Check.False(Visible("click", "value"), "click 不显示 value");
+        Check.True(Visible("press", "locator"), "press 显示可选 locator");
+        Check.True(Visible("scroll", "locator"), "scroll 显示可选 locator");
+        Check.True(Visible("getHtml", "locator"), "getHtml 显示可选 locator");
+        Check.False(Visible("extractList", "locator"), "extractList 不显示 locator");
+        Check.True(Visible("extractList", "itemLocator"), "extractList 显示 itemLocator");
+        Check.True(Visible("select", "value"), "select 显示 value");
+        Check.True(Visible("setCookie", "value"), "setCookie 显示 value");
+        Check.True(Visible("wait", "locator"), "wait 默认 exists 显示 locator");
+        Check.False(Visible("wait", "value"), "wait 默认 exists 不显示 value");
+        Check.True(Visible("wait", "value", ("condition", "text")), "wait text 显示 value");
+        Check.True(Visible("wait", "locator", ("condition", "text")), "wait text 显示 locator");
+        Check.True(Visible("wait", "value", ("condition", "url")), "wait url 显示 value");
+        Check.False(Visible("wait", "locator", ("condition", "url")), "wait url 不显示 locator");
+        Check.True(Visible("wait", "locator", ("condition", "count")), "wait count 显示 locator");
+        Check.True(Visible("wait", "value", ("condition", "count")), "wait count 显示 value");
+        Check.True(Visible("wait", "locator", ("condition", "hidden")), "wait hidden 显示 locator");
+        Check.False(Visible("screenshot", "locator"), "screenshot 默认 visible 不显示 locator");
+        Check.True(Visible("screenshot", "locator", ("target", "element")),
+            "screenshot target=element 显示 locator");
+        Check.False(Visible("screenshot", "locator", ("target", "full")),
+            "screenshot target=full 不显示 locator");
+        Check.True(Visible("screenshot", "quality"), "screenshot 显示 quality");
+
+        // 必填：共享参数按操作补校验（url / locator / value）。
+        foreach ((string op, string key, string value) in new[]
+                 {
+                     ("open", "url", ""),
+                     ("newWindow", "url", ""),
+                     ("click", "locator", ""),
+                     ("hover", "locator", ""),
+                     ("focus", "locator", ""),
+                     ("type", "locator", ""),
+                     ("select", "locator", ""),
+                     ("check", "locator", ""),
+                     ("upload", "locator", ""),
+                     ("download", "locator", ""),
+                     ("getText", "locator", ""),
+                     ("getValue", "locator", ""),
+                     ("getAttribute", "locator", ""),
+                     ("getCount", "locator", ""),
+                     ("select", "value", ""),
+                 })
+        {
+            foreach (bool empty in new[] { false, true })
+            {
+                Step step = Step.Of("browser").WithText("operation", op);
+                if (empty) step.WithText(key, value);
+                ActionValidationResult missing = ActionValidator.Validate(
+                    new ActionProgram { Name = "batch-c-required", Steps = { step } }, null, null, draftCheck: false);
+                Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                                   i.Path.EndsWith("/in/" + key, StringComparison.Ordinal)),
+                    $"browser#{op} {(empty ? "空" : "缺")} {key} 应报必填");
+            }
+        }
+
+        // 输出按操作收窄。
+        foreach ((string op, string bogus) in new[]
+                 {
+                     ("status", "tab"),
+                     ("wait", "path"),
+                     ("click", "result"),
+                     ("screenshot", "value"),
+                 })
+        {
+            ActionValidationResult bad = ActionValidator.Validate(new ActionProgram
+            {
+                Name = "batch-c-output",
+                Steps =
+                {
+                    Step.Of("browser").WithText("operation", op).Output(bogus, bogus),
+                },
+            }, null, null, draftCheck: false);
+            Check.True(bad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/out/" + bogus, StringComparison.Ordinal)),
+                $"browser#{op} 写 {bogus} 输出应报错");
+        }
+
+        // 等待类超时 done=false，waitResponse 超时是 timeout：操作卡失败性质已分别声明；
+        // 这里只测纯逻辑可测的输入校验（不发页面命令）。
+        ActionRunResult badWait = Run("browser", ("operation", StepArg.FromText("wait")),
+            ("condition", StepArg.FromText("count")), ("locator", StepArg.FromText("css=.x")),
+            ("value", StepArg.FromText("bad")));
+        Check.False(badWait.Ok, "browser#wait 非整数 count 失败");
+        Check.Equal(ActionErrorKind.precondition, badWait.ErrorKind, "wait count 非整数是 precondition");
+    }
+
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -975,21 +1242,23 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(130, StepRegistry.Default.Units.Count, "P2 批 B 后注册单元 130");
-        Check.Equal(10, new[]
+        Check.Equal(96, StepRegistry.Default.Units.Count, "P2 批 C 后注册单元 96");
+        Check.Equal(11, new[]
                 {
                     "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
-                    "clipboard",
+                    "clipboard", "browser",
                 }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "10 个模块单元存在");
+            "11 个模块单元存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "5 个批 A 模块存在");
         Check.Equal(2, new[] { "input", "clipboard" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "2 个批 B 模块存在");
-        Check.Note("63 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Equal(1, new[] { "browser" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "1 个批 C 模块存在");
+        Check.Note("98 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

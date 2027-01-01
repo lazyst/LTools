@@ -263,7 +263,7 @@
 | `window.wait` | `done=false` |
 | `clipboard` 的 `waitChange` | `changed=false` |
 | `screen.waitChange` | `changed=false` |
-| `browser.wait` | `done=false` |
+| `browser` 的 `wait` 操作 | `done=false` |
 | `ui.confirm` / `ui.select` / `ui.selectMany` | `found=false` |
 | `ui.xaml` / `ui.form` | `closed=false` / `found=false` |
 

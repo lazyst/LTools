@@ -33,7 +33,7 @@
 - 可见参数省略即取默认值；隐藏参数照原样保留，不要省。
 - 键以 `units(key).inputs` 为准，不发明；未知参数是 error，按 `fix.edits` 删。
 - 整串只有一个 `${名}` 时取变量本身；夹在文本里才拼成字符串。
-- `Raw` 参数不解析 `${…}`：`script.*` / `browser.script` 的 `code`，`ui.xaml` 的 `xaml` / `data`。
+- `Raw` 参数不解析 `${…}`：`script.*` / `browser` 的 script 操作 `code`，`ui.xaml` 的 `xaml` / `data`。
 
 ## 写法
 

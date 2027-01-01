@@ -37,12 +37,10 @@ internal static class VisibleWhen
         key = "";
         value = "";
 
-        // 旧语义：只看第一段（<c>a == 'x' || …</c> 里的 <c>a == 'x'</c>），第一段解析不了就是没有。
-        List<VisibilityTerm> terms = VisibilityModel.ParseRule(
-            (input.VisibleWhen ?? "").Split("||")[0], out _);
-        if (terms.Count == 0) return false;
+        List<VisibilityTerm[]> groups = VisibilityModel.ParseRule(input.VisibleWhen ?? "", out _);
+        if (groups.Count == 0 || groups[0].Length == 0) return false;
 
-        VisibilityTerm term = terms[0];
+        VisibilityTerm term = groups[0][0];
         key = term.Key;
         value = term.Values[0];
         return true;

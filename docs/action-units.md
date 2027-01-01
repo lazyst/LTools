@@ -19,7 +19,7 @@
   `input.macro`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
   合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，批 B 把 input 9 个与
-  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，注册总数 183 → 143 → 130；其余旧式单元（`Operations` 为空）继续按单元级
+  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），注册总数 183 → 143 → 130 → 96；其余旧式单元（`Operations` 为空）继续按单元级
   `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并到 21 个模块单元（连同 37 个例外共 58 个）。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
@@ -73,7 +73,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 130 个；10 个模块单元共 138 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 96 个；11 个模块单元共 173 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入（`input` 模块，默认 `cursor`）**：22 个操作——
@@ -145,15 +145,17 @@ UnitSpec
 - **网络（`web` 模块，默认 `html`）**：`open` 用浏览器打开网址、`request` HTTP 请求（`cookies` 直接给 Cookie 串，
   响应的 `Set-Cookie` 收进 `setCookies`）、`download` 下载文件、`html` HTML 提取（XPath）；`html` 可只读 probe，`request` / `download` 默认超时 30000 / 60000 ms。
   `server.http` 本机 HTTP 服务（路由到动作内子动作，默认 loopback + 口令）
-- **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
-  `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、
-  `browser.select` 下拉、`browser.check` 勾选、`browser.focus` 聚焦、`browser.scroll` 滚动、
-  `browser.wait` 等待状态、`browser.getText` / `getValue` / `getAttribute` / `getCount` / `getHtml` 取值、
-  `browser.listTabs` / `activateTab` / `reload` / `back` 标签页、`browser.script` 执行脚本、
-  `browser.screenshot` 截图、`browser.upload` 上传、`browser.download` 下载、
-  `browser.getCookies` / `setCookie` / `deleteCookies` Cookie、`browser.pick` 拾取、
-  `browser.extractList` 列表提取、`browser.fillForm` 批量表单、`browser.waitResponse` 等响应、
-  `browser.closeTab` 关闭标签页、`browser.close` 断开浏览器（见 [browser.md](browser.md)）
+- **浏览器（`browser` 模块，默认 `status`）**：35 个操作——
+  `status` 已连接的扩展、`attach` 连接浏览器、`open` 打开网页、`newWindow` 新建窗口、
+  `close` 断开浏览器、`closeTab` 关闭标签页、`listTabs` / `activateTab` / `reload` / `back` 标签页、
+  `click` 点击、`type` 填写、`press` 按键、`hover` 悬停、`select` 下拉、`check` 勾选、`focus` 聚焦、`scroll` 滚动、
+  `upload` 上传、`download` 下载、`wait` 等待状态（超时 `done=false`）、`waitResponse` 等响应（超时 `timeout`）、
+  `getText` / `getValue` / `getAttribute` / `getCount` / `getHtml` 取值、
+  `script` 执行脚本、`screenshot` 截图、`pick` 拾取（RequiresHuman）、
+  `getCookies` / `setCookie` / `deleteCookies` Cookie、`extractList` 列表提取、`fillForm` 批量表单。
+  公共参数（`session` / `tab` / `locator` / `timeoutMs` 等）统一；`timeoutMs` 默认 `0` 按操作回落旧默认值；
+  `wait` 的 `condition` 为非驱动条件参数（`locator` / `value` 用 `VisibleWhen` 按条件收起），
+  `url` / `locator` / `value` 的必填按操作由 `IValidatingUnit` 校验（见 [browser.md](browser.md)）
 - **窗口与程序**：`app.launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 / 商店应用；商店应用存
   `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作
   （按名字或 `pid` 精确 count / exists / list / kill）、`app.processList` 进程列表（带内存 / 路径 / 标题 /
@@ -221,7 +223,7 @@ UnitSpec
   Quicker 迁移：`quicker.context.SetVarValue("名", 值)` → `v.set("名", 值)`。
   第一版仍只接受 `code` 正文；已有 `.py` 文件用「运行命令」跑（可随动作备份 / 单独维护）。
 
-**没有通用 JavaScript 单元。** 网页内 JS 用 `browser.script`，通用逻辑用 `script.csharp` / `script.dotnet`；
+**没有通用 JavaScript 单元。** 网页内 JS 用 `browser` 的 script 操作，通用逻辑用 `script.csharp` / `script.dotnet`；
 不引入 ClearScript / V8（几十 MB 原生依赖）、Jint（生态与性能有限）或外部 Node（依赖用户安装），
 除非出现具体的高频需求再单独立项。
 
@@ -241,7 +243,7 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 
 模块单元按操作声明：`OperationSpec.RequiresHuman = true` 表示该操作**整步**停下来等人；条件型人工操作写在
 `OperationSpec.HumanWhen`（参数键 → 触发等人的值，缺省取参数 Default；变量判不了按会等）。旧式单元继续用
-`UnitSpec.RequiresHuman`：`browser.pick` / `file` 的 `select` 操作 / `ui.input` / `ui.confirm` / `ui.select` /
+`UnitSpec.RequiresHuman`：`browser` 的 `pick` 操作 / `file` 的 `select` 操作 / `ui.input` / `ui.confirm` / `ui.select` /
 `ui.selectMany` / `ui.form` / `screen.pickPoint` 仍按原声明；`input` 的 `waitKey` 已改为操作级
 `RequiresHuman = true`（默认一直等用户按键，判定层同样算）。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
@@ -282,4 +284,5 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
    现算（`ltools_units(key, operation=…)` 取某操作）；`unit#operation` 收藏 / 最近使用 token 由 `UnitCatalog` 统一。
 10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
     P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射；
-    P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名。
+    P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；
+  P2 批 C 补齐 browser 35 个旧单元（共 98 个）。

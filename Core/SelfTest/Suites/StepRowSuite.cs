@@ -251,7 +251,7 @@ internal static class StepRowSuite
         // 普通行 / 未知块走中性导轨，不会变成彩色。
         Check.Equal(Color.FromRgb(0xD8, 0xDC, 0xE4), FlowPalette.StyleOf(FlowKind.none).Rail,
             "中性导轨颜色");
-        Check.Equal(FlowKind.none, FlowPalette.KindOf("browser.click"), "未知单元按普通步骤");
+        Check.Equal(FlowKind.none, FlowPalette.KindOf("legacy.unknown"), "未知单元按普通步骤");
         Check.Equal(FlowKind.none, FlowPalette.KindOf(""), "空单元键按普通步骤");
     }
 

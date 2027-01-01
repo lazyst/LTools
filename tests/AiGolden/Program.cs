@@ -1300,8 +1300,8 @@ internal static class Program
             var session: text = ""
             var heading: text = ""
             [steps]
-            browser.open url="https://example.com" newTab=true -> session=session
-            browser.getText session=${session} locator="css=h1" timeoutMs=10000 -> text=heading
+            browser operation="open" url="https://example.com" newTab=true -> session=session
+            browser operation="getText" session=${session} locator="css=h1" timeoutMs=10000 -> text=heading
             ui.toast text=${heading}
             """);
 
@@ -1312,9 +1312,9 @@ internal static class Program
             var rows: list = []
             var rowCount: number = 0
             [steps]
-            browser.open url="https://example.com/list" newTab=true -> session=session
-            browser.wait session=${session} condition="visible" locator="css=table tbody tr" timeoutMs=10000
-            browser.extractList session=${session} itemLocator="css=table tbody tr" fields="{\"标题\":\".title\",\"链接\":\"a@href\"}" limit=5 -> items=rows count=rowCount
+            browser operation="open" url="https://example.com/list" newTab=true -> session=session
+            browser operation="wait" session=${session} condition="visible" locator="css=table tbody tr" timeoutMs=10000
+            browser operation="extractList" session=${session} itemLocator="css=table tbody tr" fields="{\"标题\":\".title\",\"链接\":\"a@href\"}" limit=5 -> items=rows count=rowCount
             ui.textWindow mode="show" title="抓取结果" text=${rows} monospace=true
             """);
 

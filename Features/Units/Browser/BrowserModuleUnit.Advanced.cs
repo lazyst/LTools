@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -7,74 +8,55 @@ using OpenCvSharp;
 
 namespace LTools.Features.Units.Browser;
 
-/// <summary>截取网页：当前视口、单个元素或整页（滚动拼接）。</summary>
-public sealed class BrowserScreenshotUnit : IStepUnit
+public sealed partial class BrowserModuleUnit
 {
-    private static readonly string[] Targets = { "visible", "element", "full" };
-    private static readonly string[] Formats = { "png", "jpeg" };
+    private void ExecuteScript(StepContext ctx, StepArgs args)
+    {
+        string code = args.Text("code");
+        if (string.IsNullOrWhiteSpace(code))
+            throw ActionErrors.Precondition("网页脚本为空");
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 15000);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+
+        string world = args.Text("world").Trim().ToUpperInvariant();
+        if (world.Length == 0) world = "MAIN";
+        if (world is not ("MAIN" or "ISOLATED"))
+            throw ActionErrors.Precondition("执行环境只支持 MAIN / ISOLATED");
+
+        var parameters = new JsonObject
+        {
+            ["code"] = code,
+            ["world"] = world,
+            ["awaitPromise"] = args.Bool("awaitPromise"),
+        };
+        bool follow = args.Bool("follow");
+        if (follow && !BrowserUnitHelpers.SupportsFollowNewTab(bridge.Host.ExtensionVersion))
+        {
+            throw ActionErrors.Precondition(
+                "「跟随新标签页」需要浏览器扩展 1.6.3 或更新：设置 → 连接 → 浏览器连接 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+        }
+        parameters["follow"] = follow;
+
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "script.execute", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);
+
+        ctx.SetOutput("result", BrowserUnitHelpers.JsonValue(result?["value"]));
+        ctx.SetOutput("json", Value.FromText(BrowserUnitHelpers.Text(result, "json")));
+    }
+
     private const int MaxFullHeight = 20000;
 
-    public UnitSpec Spec { get; } = new()
-    {
-        Key = "browser.screenshot",
-        Name = "网页截图",
-        Category = "浏览器",
-        Icon = "camera",
-        Description = "截当前视口 / 指定元素 / 整页（滚动拼接）；保存为图片并输出路径",
-        Inputs = new[]
-        {
-            BrowserInputs.Session(),
-            BrowserInputs.Tab(),
-            new InputSpec("target", "截什么", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("visible"), Options: Targets,
-                Labels: new Dictionary<string, string>
-                {
-                    ["visible"] = "当前视口",
-                    ["element"] = "网页元素",
-                    ["full"] = "整页（滚动拼接）",
-                },
-                OptionParams: OptionMap.Of(
-                    ("visible", []),
-                    ("element", ["locator"]),
-                    ("full", []))),
-            new InputSpec("locator", "网页元素", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
-                Description: "target = element 时必填"),
-            new InputSpec("format", "格式", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("png"), Options: Formats,
-                Labels: new Dictionary<string, string>
-                {
-                    ["png"] = "PNG",
-                    ["jpeg"] = "JPEG",
-                }),
-            new InputSpec("quality", "JPEG 质量", ValueKind.number, InputEditor.number,
-                Default: Value.FromNumber(90), Advanced: true,
-                Description: "1–100，只对 jpeg 有效"),
-            new InputSpec("outputPath", "保存到", ValueKind.text, InputEditor.text,
-                Description: "留空 = 数据根 browser/shots/；填目录则自动命名，填文件名则直接用它",
-                SpecialValues: SpecialValueList.Of(("默认目录（自动命名）", "", null))),
-            BrowserInputs.Timeout(15000),
-        },
-        Outputs = new[]
-        {
-            new OutputSpec("path", "文件路径", ValueKind.text, "shotPath"),
-            new OutputSpec("width", "宽", ValueKind.number),
-            new OutputSpec("height", "高", ValueKind.number),
-            new OutputSpec("bytes", "字节数", ValueKind.number),
-            new OutputSpec("target", "截取方式", ValueKind.text),
-        },
-    };
-
-    public void Execute(StepContext ctx, StepArgs args)
+    private void ExecuteScreenshot(StepContext ctx, StepArgs args)
     {
         string target = (args.Text("target").Trim().Length == 0 ? "visible" : args.Text("target").Trim())
             .ToLowerInvariant();
-        if (Array.IndexOf(Targets, target) < 0)
+        if (target is not ("visible" or "element" or "full"))
             throw ActionErrors.Precondition("截图方式只支持 visible / element / full");
 
         string format = args.Text("format").Trim().ToLowerInvariant();
         if (format.Length == 0) format = "png";
-        if (Array.IndexOf(Formats, format) < 0)
+        if (format is not ("png" or "jpeg"))
             throw ActionErrors.Precondition("截图格式只支持 png / jpeg");
         int quality = Math.Clamp((int)Math.Round(args.Number("quality")), 1, 100);
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
@@ -106,11 +88,11 @@ public sealed class BrowserScreenshotUnit : IStepUnit
             {
                 string data = BrowserUnitHelpers.Text(
                     BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
-                image = Decode(data);
+                image = DecodeScreenshot(data);
             }
 
-            string path = ResolvePath(args.Text("outputPath"), format);
-            Save(path, image, format, quality);
+            string path = ResolveShotPath(args.Text("outputPath"), format);
+            SaveScreenshot(path, image, format, quality);
             ctx.SetOutput("path", Value.FromText(path));
             ctx.SetOutput("width", Value.FromNumber(image.Width));
             ctx.SetOutput("height", Value.FromNumber(image.Height));
@@ -158,7 +140,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
 
         string data = BrowserUnitHelpers.Text(
             BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
-        Mat full = Decode(data);
+        Mat full = DecodeScreenshot(data);
         try
         {
             int x = (int)Math.Round(BrowserUnitHelpers.Number(rect, "x") * dpr);
@@ -224,7 +206,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
 
                 string data = BrowserUnitHelpers.Text(
                     BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
-                Mat frame = Decode(data);
+                Mat frame = DecodeScreenshot(data);
                 try
                 {
                     int offset = (int)Math.Round((y - actual) * dpr);
@@ -310,7 +292,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
                 if (!BrowserUnitHelpers.Bool(piece, "available"))
                     throw ActionErrors.Precondition("调试协议截图中途不可用，请检查是否打开了开发者工具");
 
-                Mat frame = Decode(BrowserUnitHelpers.Text(piece, "data"));
+                Mat frame = DecodeScreenshot(BrowserUnitHelpers.Text(piece, "data"));
                 try
                 {
                     if (stitched == null)
@@ -361,7 +343,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         return region;
     }
 
-    private static Mat Decode(string base64)
+    private static Mat DecodeScreenshot(string base64)
     {
         if (string.IsNullOrWhiteSpace(base64))
             throw ActionErrors.Precondition("截图没有返回数据");
@@ -378,7 +360,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         return image;
     }
 
-    private static string ResolvePath(string requested, string format)
+    private static string ResolveShotPath(string requested, string format)
     {
         string extension = format == "jpeg" ? ".jpg" : ".png";
         string dir = AppPaths.BrowserShotsDir;
@@ -405,7 +387,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         return full;
     }
 
-    private static void Save(string path, Mat image, string format, int quality)
+    private static void SaveScreenshot(string path, Mat image, string format, int quality)
     {
         bool ok;
         try
@@ -419,5 +401,195 @@ public sealed class BrowserScreenshotUnit : IStepUnit
             throw ActionErrors.Precondition("截图写入失败：" + path + "（" + ex.Message + "）", ex);
         }
         if (!ok) throw ActionErrors.Precondition("截图写入失败：" + path);
+    }
+
+    private void ExecutePick(StepContext ctx, StepArgs args)
+    {
+        int timeout = BrowserUnitHelpers.Timeout(args, 60000);
+        // -1 = 一直等：页面里的拾取器不设超时；停止热键会通过 cancel 帧让它立刻收尾。
+        var parameters = new JsonObject { ["timeoutMs"] = timeout < 0 ? 0 : timeout };
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "element.pick", parameters, timeout < 0 ? 600_000 : timeout, ctx.Token);
+
+        ctx.SetOutput("locator", Value.FromText(BrowserUnitHelpers.Text(result, "locator")));
+        ctx.SetOutput("css", Value.FromText(BrowserUnitHelpers.Text(result, "css")));
+        ctx.SetOutput("matches", Value.FromNumber(BrowserUnitHelpers.Number(result, "matches")));
+        ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));
+        ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));
+        ctx.SetOutput("id", Value.FromText(BrowserUnitHelpers.Text(result, "id")));
+        ctx.SetOutput("className", Value.FromText(BrowserUnitHelpers.Text(result, "className")));
+        ctx.SetOutput("candidates", BrowserUnitHelpers.JsonValue(result?["candidates"], Value.FromList()));
+    }
+
+    private void ExecuteGetCookies(StepContext ctx, StepArgs args)
+    {
+        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        var parameters = new JsonObject();
+        string url = args.Text("url").Trim();
+        if (url.Length > 0) parameters["url"] = url;
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "cookies.get", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
+
+        ctx.SetOutput("cookies", BrowserUnitHelpers.JsonValue(result?["cookies"], Value.FromList()));
+        ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));
+        ctx.SetOutput("url", Value.FromText(BrowserUnitHelpers.Text(result, "url")));
+    }
+
+    private void ExecuteSetCookie(StepContext ctx, StepArgs args)
+    {
+        string name = args.Text("name").Trim();
+        if (name.Length == 0) throw ActionErrors.Precondition("Cookie 名为空");
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        var parameters = new JsonObject
+        {
+            ["name"] = name,
+            ["value"] = args.Text("value"),
+            ["path"] = args.Text("path"),
+            ["sameSite"] = args.Text("sameSite"),
+            ["secure"] = args.Bool("secure"),
+            ["httpOnly"] = args.Bool("httpOnly"),
+            ["expirationDays"] = args.Number("expirationDays"),
+        };
+
+        string url = args.Text("url").Trim();
+        if (url.Length > 0) parameters["url"] = url;
+        string domain = args.Text("domain").Trim();
+        if (domain.Length > 0) parameters["domain"] = domain;
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "cookies.set", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
+
+        ctx.SetOutput("cookie", BrowserUnitHelpers.JsonValue(result?["cookie"]));
+        ctx.SetOutput("name", Value.FromText(BrowserUnitHelpers.Text(result?["cookie"], "name")));
+    }
+
+    private void ExecuteDeleteCookies(StepContext ctx, StepArgs args)
+    {
+        string name = args.Text("name").Trim();
+        if (name.Length == 0) throw ActionErrors.Precondition("Cookie 名为空");
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        var parameters = new JsonObject { ["name"] = name };
+        string url = args.Text("url").Trim();
+        if (url.Length > 0) parameters["url"] = url;
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "cookies.delete", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
+
+        ctx.SetOutput("removed", Value.FromBool(BrowserUnitHelpers.Bool(result, "removed")));
+        ctx.SetOutput("name", Value.FromText(BrowserUnitHelpers.Text(result, "name")));
+    }
+
+    private void ExecuteExtractList(StepContext ctx, StepArgs args)
+    {
+        BrowserLocator locator = BrowserLocator.Parse(args.Text("itemLocator"));
+        string fieldsText = args.Text("fields").Trim();
+        if (fieldsText.Length == 0) throw ActionErrors.Precondition("字段映射为空");
+
+        JsonNode? fields;
+        try
+        {
+            fields = JsonNode.Parse(fieldsText);
+        }
+        catch (JsonException ex)
+        {
+            throw ActionErrors.Precondition("字段映射不是合法 JSON：" + ex.Message, ex);
+        }
+
+        if (fields is not JsonObject)
+            throw ActionErrors.Precondition("字段映射要写成 JSON 对象，如 {\"标题\":\".title\"}");
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int limit = Math.Clamp((int)Math.Round(args.Number("limit")), 1, 5000);
+        var parameters = new JsonObject
+        {
+            ["itemLocator"] = locator.ToString(),
+            ["fields"] = fields.DeepClone(),
+            ["limit"] = limit,
+        };
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "element.extractList", parameters, timeout <= 0 ? 30_000 : Math.Max(timeout, 30_000),
+            ctx.Token);
+
+        ctx.SetOutput("items", BrowserUnitHelpers.JsonValue(result?["items"], Value.FromList()));
+        ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));
+        ctx.SetOutput("total", Value.FromNumber(BrowserUnitHelpers.Number(result, "total")));
+    }
+
+    private void ExecuteFillForm(StepContext ctx, StepArgs args)
+    {
+        string fieldsText = args.Text("fields").Trim();
+        if (fieldsText.Length == 0) throw ActionErrors.Precondition("字段映射为空");
+
+        JsonNode? fields;
+        try
+        {
+            fields = JsonNode.Parse(fieldsText);
+        }
+        catch (JsonException ex)
+        {
+            throw ActionErrors.Precondition("字段映射不是合法 JSON：" + ex.Message, ex);
+        }
+
+        if (fields is not JsonObject)
+            throw ActionErrors.Precondition("字段映射要写成 JSON 对象，如 {\"#name\":\"张三\"}");
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        var parameters = new JsonObject { ["fields"] = fields.DeepClone() };
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        JsonNode? result = BrowserUnitHelpers.CallGated(
+            bridge, InputKind.Text, "element.fillForm", parameters,
+            timeout <= 0 ? 60_000 : Math.Max(timeout, 30_000), ctx.Token);
+
+        int count = (int)BrowserUnitHelpers.Number(result, "count");
+        ctx.SetOutput("filled", BrowserUnitHelpers.JsonValue(result?["filled"], Value.FromList()));
+        ctx.SetOutput("missing", BrowserUnitHelpers.JsonValue(result?["missing"], Value.FromList()));
+        ctx.SetOutput("count", Value.FromNumber(count));
+
+        if (count == 0)
+        {
+            JsonArray missing = result?["missing"] is JsonArray array ? array : new JsonArray();
+            throw ActionErrors.Precondition(DescribeFillFailure(missing));
+        }
+    }
+
+    /// <summary>全失败时的报错：列出缺失字段键（有界前 5 条），别只取第一条。</summary>
+    internal static string DescribeFillFailure(JsonArray missing)
+    {
+        int total = missing.Count;
+        if (total == 0) return "表单一个字段都没填上：没有匹配到字段";
+
+        var parts = new List<string>();
+        for (int i = 0; i < total && i < 5; i++)
+        {
+            JsonNode? item = missing[i];
+            if (item is JsonObject obj)
+            {
+                string key = obj["locator"]?.GetValue<string>() ?? "";
+                string error = obj["error"]?.GetValue<string>() ?? "";
+                parts.Add(key.Length > 0
+                    ? key + (error.Length > 0 ? "（" + error + "）" : "")
+                    : error);
+            }
+            else if (item is JsonValue value && value.TryGetValue<string>(out string? text) &&
+                     !string.IsNullOrWhiteSpace(text))
+            {
+                parts.Add(text.Trim());
+            }
+        }
+
+        string detail = parts.Count > 0 ? string.Join("；", parts) : "没有匹配到字段";
+        if (total > parts.Count) detail += $"；…等 {total} 个";
+        return $"表单一个字段都没填上（{total} 个）：{detail}";
     }
 }

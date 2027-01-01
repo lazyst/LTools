@@ -3,7 +3,7 @@
 
 # 字段：网页定位器
 
-> `browser.*` 的 `locator` 同一套；每步重新定位，不缓存元素。
+> `browser` 模块的 `locator` 同一套；每步重新定位，不缓存元素。
 
 ## 写法
 
@@ -28,11 +28,11 @@ css=.row >> nth=2              # 第 2 个（从 1 开始）
 1. `ltools_browser_inspect()`：每个元素带 `candidates` 与各自 `matches`。
 2. `ltools_browser_inspect(locator)`：详情；0 命中给 `near` 与 `hiddenMatches`。
 3. `ltools_browser_inspect(locator, fields)`：批量取字段（`{"链接":"a@href"}`，**JSON 对象**）。
-4. `browser.extractList` 的 `fields` 是 **JSON 文本**。
+4. `browser` 的 extractList 操作，其 `fields` 是 **JSON 文本**。
 
 ## 常见坑
 
 - 拾取器过滤易变 id（`:r1:`、`mui-123`）；`candidates` 优先 role / testid / label。
 - `a@href` 可能相对；绝对地址用 `new URL(href, location.href).href`。
-- 内容后出现：用 `browser.wait` / `getText(timeoutMs)`，别 `flow.delay`。
-- `browser.pick` 要人点；真跑 `needs_human`。
+- 内容后出现：用 `browser` 的 wait 操作 / getText（timeoutMs），别 `flow.delay`。
+- `browser` 的 pick 操作要人点；真跑 `needs_human`。

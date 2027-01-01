@@ -59,11 +59,9 @@ internal static class FailureMatrix
     {
         string key = spec.Key;
 
-        if (key is "window.wait" or "screen.waitChange" or "browser.wait")
+        if (key is "window.wait" or "screen.waitChange")
             return Set(ActionErrorKind.timeout, ActionErrorKind.notFound, ActionErrorKind.precondition);
         if (key is "screen.findText" or "screen.findImage")
-            return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
-        if (key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("web.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);

@@ -245,8 +245,8 @@ internal static class ContractSuite
     {
         foreach (string key in new[]
                  {
-                     "window.wait", "clipboard", "browser.wait", "screen.waitChange",
-                     "ui.confirm", "ui.select", "browser.waitResponse",
+                     "window.wait", "clipboard", "browser", "screen.waitChange",
+                     "ui.confirm", "ui.select",
                  })
         {
             UnitSpec spec = StepRegistry.Default.Get(key).Spec;

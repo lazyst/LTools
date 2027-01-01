@@ -211,7 +211,7 @@ internal static class AppPaths
     public static string BrowserHostsDir => Path.Combine(BrowserDir, "hosts");
 
     /// <summary>网页截图 / 下载等临时产物。</summary>
-    /// <summary>网页截图（browser.screenshot）。</summary>
+    /// <summary>网页截图（browser 的 screenshot 操作）。</summary>
     public static string BrowserShotsDir => Path.Combine(BrowserDir, "shots");
 
     /// <summary>

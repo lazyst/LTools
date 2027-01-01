@@ -9,7 +9,8 @@
 - 只有这个离线工具按映射表读旧格式；转换产物是标准新格式（`unit` + `operation` + 新参数键 / 新输出键）。
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
 - 分批落地：P1 已落地工具骨架、首批 25 个旧单元（`ltools.note` / `file` / `path`）映射、fixtures 与端到端测试；
-  P2 批 A 已补齐 text / data / state / crypto / web 23 个旧单元，批 B 补齐 input / clipboard 15 个旧单元（共 63 项）映射与冲突改名；
+  P2 批 A 已补齐 text / data / state / crypto / web 23 个旧单元，批 B 补齐 input / clipboard 15 个旧单元，批 C 补齐
+  browser 35 个旧单元（共 98 项）映射与冲突改名；
   其余批次继续补到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
 
 ## 2. 入口与 CLI 契约
@@ -61,7 +62,7 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "130-unit-p2-b",
+  "targetVersion": "96-unit-p2-c",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -140,7 +141,10 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   `tap/keyDown/keyUp`；`text.clipboard` / `clipboard.image` / `clipboard.files` / `clipboard.history` 的
   `read/write/list/delete/restore` 分别改成 `readText/writeText`、`readImage/writeImage`、`readFiles/writeFiles`、
   `historyList/historyDelete/historyRestore`；`input.waitClipboard` 归 `clipboard#waitChange`，`text.selection` /
-  `text.send` 归 `input#selection` / `input#sendText`。
+  `text.send` 归 `input#selection` / `input#sendText`。批 C 的 browser 35 个旧单元与 `browser` 模块的 35 个操作
+  一一同名对应，共享参数（`session` / `tab` / `locator` / `timeoutMs` 等）与输出键保持原名，不设 `operationMap`
+  也不改名；`browser.wait` 的 `condition` 只是普通参数，静态透传（不是驱动参数）；转换后 `browser` 步骤按新模块
+  语法校验必填（`url` / `locator` / `value`）与操作可见性。
 - **重名不变**：目标单元的 `Inputs` / `Outputs` 标签与默认值不拷贝进动作；旧动作只改 `unit` / `in` / `out`
   键，不补默认参数（运行时用新声明默认值）。
 - **已转换的步骤跳过**：`unit` 不在映射表且已在当前注册表的步骤 `unchanged`；未知旧 key / 自定义单元
@@ -219,12 +223,13 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 ## 8. 与测试 / 门禁的关系
 
 - 工具端到端测试在 `tools/unit-conversion/tests/`（独立 .NET 10 控制台工程，不进主程序构建）：
-  内置映射表 63 项自检、fixture 旧动作（82 步）dry-run 报告与零写盘、63 个旧键转换 / 参数冲突 / `oldOperationParam` /
+  内置映射表 98 项自检、fixture 旧动作（117 步）dry-run 报告与零写盘、98 个旧键转换 / 参数冲突 / `oldOperationParam` /
   outputMap、
   包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
-  备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2、custom mapping 的
+  备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2（含 browser 未知参数 issue）、custom mapping 的
   `defaults / coerce / manual / unconvertible`、多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1。
-  批 B 后实测 622 条断言全绿。运行方式见 `AGENTS.md` 第 3 节。
+  批 C 后实测 952 条断言全绿。运行方式见 `AGENTS.md` 第 3 节。
 - 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
-  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作的元数据 / 行为等价，以及 63 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
+  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作 + 批 C browser 35 个操作
+  的元数据 / 行为等价，以及 98 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
 - 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

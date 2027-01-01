@@ -19,7 +19,7 @@ internal static partial class AiToolHandlers
             "有参数、返回值、菜单，或手册未列的 lt 成员", "script.action"),
         new("Python / PowerShell / AHK / dotnet / 文件", "skills/runtimes", "用解释器或文件脚本",
             "script.python / powershell / ahk / dotnet"),
-        new("网页 / 浏览器", "skills/browser", "多步、登录态、定位器不稳", "browser.*"),
+        new("网页 / 浏览器", "skills/browser", "多步、登录态、定位器不稳", "browser / status / open"),
         new("界面 / ui.xaml", "skills/ui", "有事件、组件、预览", "ui.xaml"),
         new("桌面 / 窗口 / 控件 / 屏幕 / 截图 / 坐标", "skills/desktop", "坐标换算、UIA 策略、等待",
             "window.* / ui.uia / screen.*"),

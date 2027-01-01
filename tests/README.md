@@ -1025,14 +1025,15 @@ tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitCon
   tools\unit-conversion\fixtures
 ```
 
-独立 fixture 端到端测试（622 条断言）：`fixtures/convertible` 覆盖 63 个旧单元、动作 / 公共子动作 /
+独立 fixture 端到端测试（952 条断言）：`fixtures/convertible` 覆盖 98 个旧单元、动作 / 公共子动作 /
 动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
 （`glob/subfolders`、`sortBy`、`isFolder` 等）、批 A 操作改名（数字换算的 `round→roundNumber`、
 列表操作的 `add→append`）、批 B 冲突改名（鼠标 `down/up→mouseDown/mouseUp`、键盘 `action` 驱动与
-`down/up→tap/keyDown/keyUp`、剪贴板文字 / 图片 / 文件 / 历史的读写操作改名）、63 个旧 key 清零、
+`down/up→tap/keyDown/keyUp`、剪贴板文字 / 图片 / 文件 / 历史的读写操作改名）、
+批 C browser 35 个旧单元到 `browser` 模块操作的一一映射（共享参数 / 输出透传）、98 个旧 key 清零、
 转换后 `ProgramText` / `StepText` 往返与
 `ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
-验证变量驱动 `operation` / `action`（含批 A / 批 B 动态操作）/ 未知旧 key / 未知参数进报告且退出码 2；
+验证变量驱动 `operation` / `action`（含批 A / 批 B 动态操作）/ 未知旧 key / 未知参数（含批 C `browser`）进报告且退出码 2；
 `fixtures/custom-mapping.json` + `custom-root` 验证 `defaults` / `coerce` / `manual` / `unconvertible`；
 多对一输出合并与 `oldOperationParam` 不在旧快照被映射表自检拒绝并退出码 1。工具用法与映射字段见
 [docs/unit-conversion.md](../docs/unit-conversion.md)。

@@ -30,7 +30,7 @@
       <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- browser.screenshot 用 OpenCvSharp 解码 / 裁剪 / 拼接；native 不随 HintPath 自动复制。 -->
+    <!-- browser 的 screenshot 操作用 OpenCvSharp 解码 / 裁剪 / 拼接；native 不随 HintPath 自动复制。 -->
     <None Include="..\..\bin\Debug\net10.0-windows10.0.19041.0\runtimes\win-x64\native\OpenCvSharpExtern.dll">
       <Link>OpenCvSharpExtern.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

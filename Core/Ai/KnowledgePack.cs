@@ -55,7 +55,7 @@ internal static class KnowledgePack
         ("script", "脚本动作（整个动作是一段 C#）", "新建脚本动作 / Main 参数 / 返回 / 动作菜单"),
         ("runtimes", "运行时与文件脚本", "Python / PowerShell / AHK / dotnet / 文件脚本"),
         ("edit", "改用户已有动作", "复制正式动作 → 草稿 → 最小改动 → 回归"),
-        ("browser", "网页自动化", "browser.* / 定位器 / 会话 / 白名单"),
+        ("browser", "网页自动化", "browser / 定位器 / 会话 / 白名单"),
         ("ui", "用户界面（ui.xaml）", "卡片 / 列表 / 预览 / 事件"),
         ("desktop", "桌面取参与操作", "窗口 / 控件 / 截图 / 取字 / 坐标"),
         ("flows", "条件、循环与并行", "when / 循环体 / 并行分支 / 跨动作"),
@@ -727,7 +727,8 @@ internal static class KnowledgePack
         if (!payload.TryGetValue("operations", out object? value) ||
             value is not List<Dictionary<string, object?>> rows) return;
 
-        // 先去掉标记，只留 key / label；仍超预算时截掉尾部操作（完整清单在操作卡）。
+        // 先去掉标记，只留 key / label；再按需去掉尾部操作的 label（仍保留 key，完整标签在操作卡），
+        // 最后才截掉尾部操作（完整清单在操作卡）。
         foreach (Dictionary<string, object?> row in rows)
         {
             row.Remove("kind");
@@ -737,7 +738,11 @@ internal static class KnowledgePack
             if (CardChars(payload) <= CardBudget) return;
         }
 
-        // 仍超预算：丢掉非关键输出 / 操作输入以外的输入已经在上一步做；最后才截操作列表。
+        for (int i = rows.Count - 1; i >= 0 && CardChars(payload) > CardBudget; i--)
+            rows[i].Remove("label");
+        if (CardChars(payload) <= CardBudget) return;
+
+        // 仍超预算：丢掉尾部操作行。
         while (rows.Count > 1 && CardChars(payload) > CardBudget)
             rows.RemoveAt(rows.Count - 1);
     }
@@ -986,9 +991,14 @@ internal static class KnowledgePack
             input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase));
         if (timeout != null)
         {
-            pitfalls.Add(spec.Key is "window.wait" or "browser.wait" or "screen.waitChange" or "clipboard"
-                ? "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。"
-                : "超时是失败（timeout）；命中类找不到是 notFound，只有 retryOn 匹配时才会重试。");
+            pitfalls.Add(spec.Key switch
+            {
+                "window.wait" or "screen.waitChange" or "clipboard" =>
+                    "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。",
+                "browser" =>
+                    "等待类操作（wait）等到上限是正常返回（done = false），其余操作超时多为 timeout；要失败就自己 flow.if + flow.stop。",
+                _ => "超时是失败（timeout）；命中类找不到是 notFound，只有 retryOn 匹配时才会重试。",
+            });
         }
 
         if (spec.Body == BodyKind.body)
@@ -1017,7 +1027,7 @@ internal static class KnowledgePack
     private static IReadOnlyList<string> AutoRefs(UnitSpec spec)
     {
         string reference =
-            spec.Key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase) ? "skills/browser" :
+            spec.Key == "browser" ? "skills/browser" :
             spec.Key.StartsWith("ui.", StringComparison.OrdinalIgnoreCase)
                 ? (spec.Key == "ui.form" ? "skills/forms" : "skills/ui") :
             spec.Key.StartsWith("window.", StringComparison.OrdinalIgnoreCase) ||
@@ -1042,7 +1052,7 @@ internal static class KnowledgePack
             "skills/author";
 
         var refs = new List<string> { reference };
-        if (spec.Key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
+        if (spec.Key == "browser")
             refs.Add("fields/browser-locators");
         if (spec.Key == "web" || spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key == "server.http")

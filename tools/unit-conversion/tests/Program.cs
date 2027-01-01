@@ -67,7 +67,7 @@ internal static class Program
         string mappingPath = Path.Combine(_fixtures, "..", "mapping.json");
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
-        Check(units.Count == 63, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个旧单元");
+        Check(units.Count == 98, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个旧单元");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -88,6 +88,18 @@ internal static class Program
             Old("text.", "selection"), Old("text.", "send"), Old("text.", "clipboard"),
             Old("clipboard.", "image"), Old("clipboard.", "files"), Old("clipboard.", "history"),
             Old("clipboard.", "clear"),
+            Old("browser.", "status"), Old("browser.", "attach"), Old("browser.", "open"),
+            Old("browser.", "newWindow"), Old("browser.", "close"), Old("browser.", "closeTab"),
+            Old("browser.", "listTabs"), Old("browser.", "activateTab"), Old("browser.", "reload"),
+            Old("browser.", "back"), Old("browser.", "click"), Old("browser.", "hover"),
+            Old("browser.", "focus"), Old("browser.", "type"), Old("browser.", "press"),
+            Old("browser.", "select"), Old("browser.", "check"), Old("browser.", "scroll"),
+            Old("browser.", "upload"), Old("browser.", "download"), Old("browser.", "wait"),
+            Old("browser.", "waitResponse"), Old("browser.", "getText"), Old("browser.", "getValue"),
+            Old("browser.", "getAttribute"), Old("browser.", "getCount"), Old("browser.", "getHtml"),
+            Old("browser.", "script"), Old("browser.", "screenshot"), Old("browser.", "pick"),
+            Old("browser.", "getCookies"), Old("browser.", "setCookie"), Old("browser.", "deleteCookies"),
+            Old("browser.", "extractList"), Old("browser.", "fillForm"),
         };
         foreach (string key in oldKeys)
             Check(units.ContainsKey(key), "映射表包含旧 key：" + key);
@@ -135,6 +147,25 @@ internal static class Program
             "剪贴板文件旧单元 write -> writeFiles");
         Check(units[Old("clipboard.", "history")]!["operationMap"]!["restore"]!.GetValue<string>() == "historyRestore",
             "剪贴板历史旧单元 restore -> historyRestore");
+
+        // 批 C：browser 35 个旧单元一对一映射到 browser 模块操作。
+        foreach (string op in new[]
+                 {
+                     "status", "attach", "open", "newWindow", "close", "closeTab", "listTabs", "activateTab",
+                     "reload", "back", "click", "hover", "focus", "type", "press", "select", "check", "scroll",
+                     "upload", "download", "wait", "waitResponse", "getText", "getValue", "getAttribute",
+                     "getCount", "getHtml", "script", "screenshot", "pick", "getCookies", "setCookie",
+                     "deleteCookies", "extractList", "fillForm",
+                 })
+        {
+            Check(units[Old("browser.", op)]!["to"]!["unit"]!.GetValue<string>() == "browser" &&
+                  units[Old("browser.", op)]!["to"]!["operation"]!.GetValue<string>() == op,
+                "浏览器旧单元 -> browser#" + op);
+        }
+        Check(units[Old("browser.", "wait")]!["inputs"]!.AsArray().Any(i => i!.GetValue<string>() == "condition"),
+            "wait 旧输入快照含非驱动条件 condition");
+        Check(units[Old("browser.", "screenshot")]!["outputs"]!.AsArray().Any(o => o!.GetValue<string>() == "target"),
+            "screenshot 旧输出快照保留 target");
         Check(units[Old("input.", "waitClipboard")]!["to"]!["unit"]!.GetValue<string>() == "clipboard" &&
               units[Old("input.", "waitClipboard")]!["to"]!["operation"]!.GetValue<string>() == "waitChange",
             "等待剪贴板旧单元 -> clipboard#waitChange");
@@ -198,6 +229,9 @@ internal static class Program
         }
     }
 
+    private static bool HasFillFields(Step step) =>
+        step.In.ContainsKey("fields") && step.In["fields"].Literal.AsText().Contains("#name", StringComparison.Ordinal);
+
     private static void TestDryRun()
     {
         string root = CopyFixture("convertible");
@@ -206,8 +240,8 @@ internal static class Program
         Check(run.ExitCode == 0, "dry-run 全部可转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
-        Check(report["scanned"]!.GetValue<int>() == 82, "dry-run scanned=82");
-        Check(report["converted"]!.GetValue<int>() == 82, "dry-run converted=82");
+        Check(report["scanned"]!.GetValue<int>() == 117, "dry-run scanned=82");
+        Check(report["converted"]!.GetValue<int>() == 117, "dry-run converted=117");
         Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
@@ -248,6 +282,10 @@ internal static class Program
             "dry-run 报告剪贴板历史旧单元 restore -> historyRestore");
         Check(steps.Contains(Old("text.", "selection") + "->input#selection"), "dry-run 报告选中文本旧单元");
         Check(steps.Contains(Old("text.", "send") + "->input#sendText"), "dry-run 报告发送文本旧单元");
+        Check(steps.Contains(Old("browser.", "open") + "->browser#open"), "dry-run 报告 browser.open");
+        Check(steps.Contains(Old("browser.", "wait") + "->browser#wait"), "dry-run 报告 browser.wait");
+        Check(steps.Contains(Old("browser.", "screenshot") + "->browser#screenshot"), "dry-run 报告 browser.screenshot");
+        Check(steps.Contains(Old("browser.", "fillForm") + "->browser#fillForm"), "dry-run 报告 browser.fillForm");
         Check(report["files"]!.AsArray().Any(f =>
             f!["file"]!.GetValue<string>() == "packages/action.ltact" &&
             f["status"]!.GetValue<string>() == "would-convert"), "dry-run 覆盖 .ltact");
@@ -270,7 +308,7 @@ internal static class Program
         ToolRun run = RunTool($"--root \"{root}\" --dry-run --include-samples --report \"{Path.Combine(root, "..", "samples-report.json")}\"");
         Check(run.ExitCode == 0, "--include-samples 退出码 0");
         JsonNode report = ParseReport(run.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 84, "--include-samples 多扫 2 个样例步骤");
+        Check(report["scanned"]!.GetValue<int>() == 119, "--include-samples 多扫 2 个样例步骤");
         Check(File.Exists(Path.Combine(root, "..", "samples-report.json")), "--report 写出报告文件");
     }
 
@@ -283,7 +321,7 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 82, "真实转换 converted=82");
+        Check(report["converted"]!.GetValue<int>() == 117, "真实转换 converted=117");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -310,7 +348,19 @@ internal static class Program
             Old("input.", "clickImage"), Old("input.", "clickText"), Old("input.", "cursor"), Old("input.", "keyState"),
             Old("input.", "mouse"), Old("input.", "sendKeys"), Old("input.", "waitKey"), Old("input.", "waitClipboard"),
             Old("text.", "selection"), Old("text.", "send"), Old("text.", "clipboard"),
-            Old("clipboard.", "image"), Old("clipboard.", "files"), Old("clipboard.", "history"), Old("clipboard.", "clear") };
+            Old("clipboard.", "image"), Old("clipboard.", "files"), Old("clipboard.", "history"), Old("clipboard.", "clear"),
+            Old("browser.", "status"), Old("browser.", "attach"), Old("browser.", "open"),
+            Old("browser.", "newWindow"), Old("browser.", "close"), Old("browser.", "closeTab"),
+            Old("browser.", "listTabs"), Old("browser.", "activateTab"), Old("browser.", "reload"),
+            Old("browser.", "back"), Old("browser.", "click"), Old("browser.", "hover"),
+            Old("browser.", "focus"), Old("browser.", "type"), Old("browser.", "press"),
+            Old("browser.", "select"), Old("browser.", "check"), Old("browser.", "scroll"),
+            Old("browser.", "upload"), Old("browser.", "download"), Old("browser.", "wait"),
+            Old("browser.", "waitResponse"), Old("browser.", "getText"), Old("browser.", "getValue"),
+            Old("browser.", "getAttribute"), Old("browser.", "getCount"), Old("browser.", "getHtml"),
+            Old("browser.", "script"), Old("browser.", "screenshot"), Old("browser.", "pick"),
+            Old("browser.", "getCookies"), Old("browser.", "setCookie"), Old("browser.", "deleteCookies"),
+            Old("browser.", "extractList"), Old("browser.", "fillForm") };
         foreach (string old in oldKeys)
             Check(!actionText.Contains("\"" + old + "\"", StringComparison.Ordinal), "转换后无旧 key：" + old);
         Step listStep = action.Program!.Steps[14];
@@ -484,6 +534,55 @@ internal static class Program
               action.Program.SubActions[0].Steps[0].In["operation"].Literal.AsText() == "read",
             "动作内子动作一并转换");
 
+        // 批 C：35 个旧浏览器单元全部转换；共享参数名 / 输出保持，操作值落到 operation。
+        string[] browserOps =
+        {
+            "status", "attach", "open", "newWindow", "close", "closeTab", "listTabs", "activateTab",
+            "reload", "back", "click", "hover", "focus", "type", "press", "select", "check", "scroll",
+            "upload", "download", "wait", "waitResponse", "getText", "getValue", "getAttribute", "getCount",
+            "getHtml", "script", "screenshot", "pick", "getCookies", "setCookie", "deleteCookies",
+            "extractList", "fillForm",
+        };
+        for (int i = 0; i < browserOps.Length; i++)
+        {
+            Step step = action.Program.Steps[73 + i];
+            Check(step.Unit == "browser" && step.In["operation"].Literal.AsText() == browserOps[i],
+                "浏览器旧单元 -> browser#" + browserOps[i]);
+        }
+        Step openStep = action.Program.Steps[75];
+        Check(openStep.In["url"].Literal.AsText() == "https://example.com" &&
+              openStep.In["newTab"].Literal.AsBool() && openStep.Out["tab"] == "brTab",
+            "browser.open 参数与输出保留");
+        Step clickStep = action.Program.Steps[83];
+        Check(clickStep.In["locator"].Literal.AsText() == "css=#go" &&
+              clickStep.In["index"].Literal.AsNumber() == 0 &&
+              clickStep.In["follow"].Literal.AsBool() == false &&
+              clickStep.Out.ContainsKey("found"), "browser.click 共享参数与输出保留");
+        Step selectStep = action.Program.Steps[88];
+        Check(selectStep.In["locator"].Literal.AsText() == "css=#city" &&
+              selectStep.In["value"].Literal.AsText() == "sh" &&
+              selectStep.Out.ContainsKey("index"), "browser.select 必填 value 与输出 index 保留");
+        Step waitStep = action.Program.Steps[93];
+        Check(waitStep.In["condition"].Literal.AsText() == "visible" &&
+              waitStep.In["locator"].Literal.AsText() == "css=.result" &&
+              waitStep.In.ContainsKey("value") && waitStep.Out.ContainsKey("lastReason"),
+            "browser.wait condition 仍是非驱动普通参数，输出 lastReason 保留");
+        Step scriptStep = action.Program.Steps[100];
+        Check(scriptStep.In["code"].Literal.AsText() == "document.title" &&
+              scriptStep.In["world"].Literal.AsText() == "MAIN" &&
+              scriptStep.In["awaitPromise"].Literal.AsBool() && scriptStep.Out.ContainsKey("result"),
+            "browser.script 参数与输出保留");
+        Step pickStep = action.Program.Steps[102];
+        Check(pickStep.In["timeoutMs"].Literal.AsNumber() == 60000 &&
+              pickStep.Out.ContainsKey("locator") && pickStep.Out.ContainsKey("css"),
+            "browser.pick 参数与输出保留");
+        Step setCookieStep = action.Program.Steps[104];
+        Check(setCookieStep.In["name"].Literal.AsText() == "sid" &&
+              setCookieStep.In["path"].Literal.AsText() == "/" &&
+              setCookieStep.Out.ContainsKey("cookie"), "browser.setCookie 参数与输出保留");
+        Step fillStep = action.Program.Steps[107];
+        Check(HasFillFields(fillStep) && fillStep.Out.ContainsKey("missing"), "browser.fillForm JSON 字段与输出保留");
+
         // 重新计算 ProgramText 往返与校验。
         string text = ProgramText.Write(action.Program);
         Check(ProgramText.TryParse(text, out ActionProgram roundtrip, out string? parseError),
@@ -549,7 +648,7 @@ internal static class Program
         Check(again.ExitCode == 0, "二次运行退出码 0");
         JsonNode reportAgain = ParseReport(again.Stdout);
         Check(reportAgain["converted"]!.GetValue<int>() == 0, "二次运行 converted=0");
-        Check(reportAgain["unchanged"]!.GetValue<int>() == 82, "二次运行 unchanged=82");
+        Check(reportAgain["unchanged"]!.GetValue<int>() == 117, "二次运行 unchanged=117");
         Check(reportAgain["backupDir"] == null, "二次运行不产生新备份");
         Check(Directory.GetDirectories(Path.Combine(root, "backups", "unit-conversion")).Length == 1,
             "二次运行备份目录仍为 1 个");
@@ -568,8 +667,8 @@ internal static class Program
         ToolRun dry = RunTool($"--root \"{root}\" --dry-run --report \"{reportPath}\"");
         Check(dry.ExitCode == 2, "unconvertible dry-run 退出码 2");
         JsonNode report = ParseReport(dry.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 6, "unconvertible scanned=6");
-        Check(report["converted"]!.GetValue<int>() == 2, "unconvertible converted=2");
+        Check(report["scanned"]!.GetValue<int>() == 7, "unconvertible scanned=7");
+        Check(report["converted"]!.GetValue<int>() == 3, "unconvertible converted=3");
         Check(report["unchanged"]!.GetValue<int>() == 4, "unconvertible unchanged=4");
         Check(ListCount(report, "manual") == 3 &&
               report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("file.", "operation") &&
@@ -581,9 +680,12 @@ internal static class Program
             "动态 operation / action 进 manual（pilot + 批 A + 批 B）");
         Check(ListCount(report, "skipped") == 1 &&
               report["skipped"]![0]!["unit"]!.GetValue<string>() == "my.custom", "未知旧 key 进 skipped");
-        Check(ListCount(report, "issues") == 1 &&
-              report["issues"]![0]!["kind"]!.GetValue<string>() == "unknown_param" &&
-              report["issues"]![0]!["path"]!.GetValue<string>() == "steps/2/in/bogus", "未知参数进 issues");
+        Check(ListCount(report, "issues") == 2 &&
+              report["issues"]!.AsArray().Any(i => i!["kind"]!.GetValue<string>() == "unknown_param" &&
+                                                     i["path"]!.GetValue<string>() == "steps/2/in/bogus") &&
+              report["issues"]!.AsArray().Any(i => i!["kind"]!.GetValue<string>() == "unknown_param" &&
+                                                     i["path"]!.GetValue<string>() == "steps/6/in/bogus"),
+            "未知参数进 issues（pilot + 批 C browser）");
         Check(File.Exists(reportPath), "dry-run --report 写出外部报告");
         Check(!Directory.Exists(Path.Combine(root, "backups")), "dry-run 不建备份");
 
@@ -600,6 +702,9 @@ internal static class Program
               actionText.Contains(Old("data.", "calc"), StringComparison.Ordinal) &&
               actionText.Contains(Old("input.", "sendKeys"), StringComparison.Ordinal),
             "动态 operation / action 步骤保留待人工");
+        Check(!actionText.Contains("\"" + Old("browser.", "click") + "\"", StringComparison.Ordinal) &&
+              actionText.Contains("\"browser\"", StringComparison.Ordinal),
+            "browser 步骤照常转换（未知参数记 issues 不挡转换）");
         Check(actionText.Contains("my.custom", StringComparison.Ordinal), "未知旧 key 步骤保留");
     }
 

@@ -8,79 +8,1260 @@
     "icon": "test",
     "description": "P2 转换工具 fixture：覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个旧单元",
     "steps": [
-      { "unit": "ltools.noteRead", "in": { "category": "工作", "filter": "会议" }, "out": { "text": "noteText", "found": "noteFound" } },
-      { "unit": "ltools.noteList", "in": { "category": "工作", "keyword": "记录", "limit": 10 }, "out": { "list": "noteList", "count": "noteCount" } },
-      { "unit": "ltools.noteGet", "in": { "target": "门面冒烟", "category": "工作" }, "out": { "text": "gotText" } },
-      { "unit": "ltools.noteWrite", "in": { "body": "正文", "mode": "append", "title": "标题", "target": "门面冒烟", "category": "工作", "stamp": false, "images": ["a.png"] }, "out": { "path": "notePath" } },
-      { "unit": "ltools.noteMove", "in": { "target": "门面冒烟", "title": "新标题", "category": "归档" } },
-      { "unit": "ltools.noteReplace", "in": { "target": "门面冒烟", "body": "替换正文" } },
-      { "unit": "ltools.noteDelete", "in": { "target": "门面冒烟" } },
-      { "unit": "ltools.noteOpen", "in": { "target": "门面冒烟", "category": "工作" } },
-      { "unit": "file.openFile", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "target": "openedFile" } },
-      { "unit": "file.explorer", "in": { "path": "a.txt" }, "out": { "ok": "shown" } },
-      { "unit": "file.explorer", "in": { "operation": "open", "path": "C:\\" }, "out": { "path": "openedFolder" } },
-      { "unit": "file.explorerPath", "in": {}, "out": { "path": "currentFolder" } },
-      { "unit": "file.read", "in": { "path": "a.txt", "encoding": "utf8", "workdir": "C:\\" }, "out": { "text": "fileText" } },
-      { "unit": "file.write", "in": { "path": "a.txt", "text": "hello", "append": true, "encoding": "utf8", "workdir": "C:\\" }, "out": { "path": "writtenPath" } },
-      { "unit": "file.list", "in": { "path": "C:\\", "pattern": "*.txt", "include": "files", "recursive": false, "limit": 20, "workdir": "C:\\", "sort": "size", "descending": true }, "out": { "list": "filesList" } },
-      { "unit": "file.search", "in": { "path": "C:\\", "pattern": "needle", "glob": "*.txt", "ignoreCase": true, "maxResults": 5, "recursive": true, "workdir": "C:\\" }, "out": { "list": "hits" } },
-      { "unit": "file.hash", "in": { "path": "a.txt", "algorithm": "sha256", "workdir": "C:\\" }, "out": { "hash": "fileHash" } },
-      { "unit": "file.select", "in": { "kind": "openFile", "title": "选文件", "filter": "文本|*.txt", "initialDir": "C:\\" }, "out": { "path": "selectedPath" } },
-      { "unit": "file.selection", "in": { "useClipboardFallback": false, "waitMs": 200, "sort": "name", "descending": true }, "out": { "list": "selectedFiles" } },
-      { "unit": "file.info", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "isDirectory": "isDir", "modified": "mtime" } },
-      { "unit": "file.exists", "in": { "path": "a.txt", "workdir": "C:\\" }, "out": { "createTime": "createdAt", "isReadOnly": "ro", "isHidden": "hiddenFlag", "fileCount": "countFiles" } },
-      { "unit": "file.operation", "in": { "path": "a.txt", "target": "b.txt", "overwrite": true, "workdir": "C:\\" }, "out": { "ok": "copied" } },
-      { "unit": "file.operation", "in": { "operation": "rename", "path": "a.txt", "target": "b.txt", "overwrite": false, "workdir": "C:\\" }, "out": { "path": "renamed" } },
-      { "unit": "file.zip", "in": { "operation": "unzip", "path": "a.zip", "target": "C:\\out", "overwrite": false }, "out": { "path": "unzipped", "count": "unzipCount" } },
-      { "unit": "path.parts", "in": { "operation": "combine", "dir": "C:\\", "name": "a.txt" }, "out": { "text": "combined", "ext": "ext" } },
-      { "unit": "file.folderPath", "in": { "folder": "desktop" }, "out": { "path": "desktopPath" } },
-      { "unit": "file.tempPath", "in": { "ext": ".txt" }, "out": { "path": "tempPath" } },
-      { "unit": "text.process", "in": { "text": "  hi  " }, "out": { "text": "txt1" } },
-      { "unit": "text.process", "in": { "operation": "replace", "text": "cat", "find": "a", "replace": "o", "ignoreCase": true, "wholeWord": false }, "out": { "text": "txt2" } },
-      { "unit": "text.regex", "in": { "text": "a1b22", "pattern": "\\d+", "group": 0 }, "out": { "list": "m", "count": "mc", "text": "m1", "found": "mf", "result": "mr" } },
-      { "unit": "text.initials", "in": { "text": "计算器" }, "out": { "initials": "ini" } },
-      { "unit": "text.translate", "in": { "text": "hello", "target": "auto" }, "out": { "text": "tr" } },
-      { "unit": "text.hash", "in": { "text": "abc", "algorithm": "sha256", "hmacKey": "key", "encoding": "hex" }, "out": { "hash": "h", "text": "ht", "algorithm": "ha" } },
-      { "unit": "text.encode", "in": { "text": "abc" }, "out": { "text": "b64", "size": "b64size" } },
-      { "unit": "text.encode", "in": { "operation": "url", "text": "a b" }, "out": { "text": "es" } },
-      { "unit": "data.calc", "in": { "a": 2, "b": 3 }, "out": { "number": "sum", "text": "sumText" } },
-      { "unit": "data.calc", "in": { "operation": "round", "a": 2.567, "digits": 2 }, "out": { "number": "rn" } },
-      { "unit": "data.number", "in": { "operation": "round", "value": "2.567", "digits": 2, "rounding": "round45" }, "out": { "number": "rnum", "text": "rtext", "hex": "rhex", "binary": "rbin" } },
-      { "unit": "data.number", "in": { "operation": "toBase", "value": "255", "base": "16" }, "out": { "number": "n2", "text": "ntext2" } },
-      { "unit": "data.random", "in": { "operation": "pick", "list": ["a", "b"] }, "out": { "text": "rpick", "number": "rpickIndex" } },
-      { "unit": "data.random", "in": { "operation": "guid" }, "out": { "text": "guid" } },
-      { "unit": "data.time", "in": { "operation": "parse", "text": "2026-12-13 10:20:30", "format": "yyyy-MM-dd HH:mm:ss" }, "out": { "text": "tp", "timestamp": "ts", "date": "td", "clock": "tc", "year": "ty", "month": "tm", "day": "tday", "hour": "th", "minute": "tmin", "second": "tsec" } },
-      { "unit": "data.time", "in": { "operation": "diff", "from": "2026-12-13 10:00:00", "to": "2026-12-13 11:00:00", "format": "yyyy-MM-dd HH:mm:ss" }, "out": { "diffMs": "dm", "diff": "dtxt" } },
-      { "unit": "data.color", "in": { "color": "#FF8800" }, "out": { "hex": "ch", "r": "cr", "g": "cg", "b": "cb", "h": "chh", "s": "cs", "l": "cl", "alpha": "ca" } },
-      { "unit": "data.json", "in": { "text": "{\"a\":1}", "path": "a" }, "out": { "value": "jv", "text": "jt", "list": "jl", "count": "jc", "type": "jtype", "found": "jf" } },
-      { "unit": "data.jsonEncode", "in": { "value": { "a": 1 }, "indented": true }, "out": { "text": "je" } },
-      { "unit": "data.dict", "in": { "text": "a=1\nb=2" }, "out": { "value": "dv", "count": "dc" } },
-      { "unit": "data.list", "in": { "operation": "add", "list": ["a"], "value": "b" }, "out": { "list": "l1", "number": "ln1", "found": "lf1" } },
-      { "unit": "data.list", "in": { "operation": "sum", "list": [1, 2, 3] }, "out": { "number": "lsum", "text": "lsumText", "list": "lsumList", "found": "lsumFound" } },
-      { "unit": "data.list", "in": { "operation": "group", "list": ["a", "a", "b"], "key": "" }, "out": { "lists": "lgl", "keys": "lgk", "number": "lgn", "found": "lgf" } },
-      { "unit": "state.set", "in": { "key": "counter", "value": 1 }, "out": { "value": "svalue", "replaced": "sreplaced" } },
-      { "unit": "state.get", "in": { "key": "counter", "defaultValue": 0 }, "out": { "value": "gvalue", "found": "gfound" } },
-      { "unit": "crypto.encrypt", "in": { "text": "hello", "algorithm": "aes", "key": "0123456789abcdef", "iv": "abcdef0123456789", "keyEncoding": "utf8" }, "out": { "text": "cenc", "hex": "cencHex", "found": "cencFound" } },
-      { "unit": "crypto.decrypt", "in": { "text": "aGVsbG8=", "algorithm": "aes", "key": "0123456789abcdef", "iv": "abcdef0123456789", "keyEncoding": "utf8" }, "out": { "text": "cdec", "found": "cdecFound" } },
-      { "unit": "web.open", "in": { "url": "https://example.com" }, "out": { "url": "wurl" } },
-      { "unit": "web.request", "in": { "url": "https://example.com", "method": "get", "headers": "X-A: 1", "cookies": "a=1", "charset": "auto", "timeoutMs": 30000 }, "out": { "text": "wtext", "status": "wstatus", "ok": "wok", "json": "wjson", "file": "wfile", "size": "wsize", "setCookies": "wcookies" } },
-      { "unit": "web.download", "in": { "url": "https://example.com/a.bin", "savePath": "downloads", "saveName": "a.bin", "headers": "X-A: 1", "cookie": "a=1", "autoRename": true, "timeoutMs": 60000 }, "out": { "file": "wfile2", "size": "wsize2", "md5": "wmd5", "etag": "wetag", "found": "wfound" } },
-      { "unit": "web.html", "in": { "html": "<p>hi</p>", "xpath": "//p", "attribute": "" }, "out": { "value": "hv", "list": "hl", "count": "hc", "text": "htext", "found": "hfound" } },
-      { "unit": "input.clickImage", "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 }, "out": { "x": "ciX", "y": "ciY", "score": "ciScore", "value": "ciValue" } },
-      { "unit": "input.clickText", "in": { "text": "确定", "region": "foreground", "match": "exact", "mouseAction": "click" }, "out": { "x": "ctX", "y": "ctY", "value": "ctValue" } },
-      { "unit": "input.cursor", "in": {}, "out": { "x": "curX", "y": "curY", "value": "curValue" } },
-      { "unit": "input.keyState", "in": { "key": "a" }, "out": { "down": "aDown" } },
-      { "unit": "input.mouse", "in": { "operation": "down", "button": "left" }, "out": { "x": "mDownX", "y": "mDownY", "value": "mDownValue" } },
-      { "unit": "input.sendKeys", "in": { "key": "a", "action": "down", "mods": "ctrl" } },
-      { "unit": "input.waitKey", "in": { "keys": "esc", "swallow": true, "timeoutMs": 5000 }, "out": { "key": "wkKey", "found": "wkFound" } },
-      { "unit": "input.waitClipboard", "in": { "timeoutMs": 1000, "intervalMs": 100 }, "out": { "changed": "wcChanged", "text": "wcText", "elapsed": "wcElapsed", "found": "wcFound" } },
-      { "unit": "text.selection", "in": { "timeoutMs": 300 }, "out": { "text": "selText", "found": "selFound" } },
-      { "unit": "text.send", "in": { "text": "hello", "mode": "auto", "appendEnter": false }, "out": {} },
-      { "unit": "text.clipboard", "in": { "operation": "write", "format": "text", "text": "hi" }, "out": { "text": "clipText", "ok": "clipOk", "value": "clipValue" } },
-      { "unit": "clipboard.image", "in": { "operation": "read" }, "out": { "path": "imgPath", "width": "imgW", "height": "imgH", "found": "imgFound" } },
-      { "unit": "clipboard.files", "in": { "operation": "write", "list": ["a.txt"], "cut": true }, "out": { "list": "cfList", "count": "cfCount", "first": "cfFirst", "names": "cfNames", "text": "cfText", "cut": "cfCut", "found": "cfFound" } },
-      { "unit": "clipboard.history", "in": { "operation": "restore", "index": 0 }, "out": { "items": "hItems", "texts": "hTexts", "ids": "hIds", "count": "hCount", "first": "hFirst", "text": "hText", "deleted": "hDeleted", "found": "hFound" } },
-      { "unit": "clipboard.clear", "in": { "includeHistory": true }, "out": { "cleared": "clCleared", "count": "clCount" } }
+      {
+        "unit": "ltools.noteRead",
+        "in": {
+          "category": "工作",
+          "filter": "会议"
+        },
+        "out": {
+          "text": "noteText",
+          "found": "noteFound"
+        }
+      },
+      {
+        "unit": "ltools.noteList",
+        "in": {
+          "category": "工作",
+          "keyword": "记录",
+          "limit": 10
+        },
+        "out": {
+          "list": "noteList",
+          "count": "noteCount"
+        }
+      },
+      {
+        "unit": "ltools.noteGet",
+        "in": {
+          "target": "门面冒烟",
+          "category": "工作"
+        },
+        "out": {
+          "text": "gotText"
+        }
+      },
+      {
+        "unit": "ltools.noteWrite",
+        "in": {
+          "body": "正文",
+          "mode": "append",
+          "title": "标题",
+          "target": "门面冒烟",
+          "category": "工作",
+          "stamp": false,
+          "images": [
+            "a.png"
+          ]
+        },
+        "out": {
+          "path": "notePath"
+        }
+      },
+      {
+        "unit": "ltools.noteMove",
+        "in": {
+          "target": "门面冒烟",
+          "title": "新标题",
+          "category": "归档"
+        }
+      },
+      {
+        "unit": "ltools.noteReplace",
+        "in": {
+          "target": "门面冒烟",
+          "body": "替换正文"
+        }
+      },
+      {
+        "unit": "ltools.noteDelete",
+        "in": {
+          "target": "门面冒烟"
+        }
+      },
+      {
+        "unit": "ltools.noteOpen",
+        "in": {
+          "target": "门面冒烟",
+          "category": "工作"
+        }
+      },
+      {
+        "unit": "file.openFile",
+        "in": {
+          "path": "a.txt",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "target": "openedFile"
+        }
+      },
+      {
+        "unit": "file.explorer",
+        "in": {
+          "path": "a.txt"
+        },
+        "out": {
+          "ok": "shown"
+        }
+      },
+      {
+        "unit": "file.explorer",
+        "in": {
+          "operation": "open",
+          "path": "C:\\"
+        },
+        "out": {
+          "path": "openedFolder"
+        }
+      },
+      {
+        "unit": "file.explorerPath",
+        "in": {},
+        "out": {
+          "path": "currentFolder"
+        }
+      },
+      {
+        "unit": "file.read",
+        "in": {
+          "path": "a.txt",
+          "encoding": "utf8",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "text": "fileText"
+        }
+      },
+      {
+        "unit": "file.write",
+        "in": {
+          "path": "a.txt",
+          "text": "hello",
+          "append": true,
+          "encoding": "utf8",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "path": "writtenPath"
+        }
+      },
+      {
+        "unit": "file.list",
+        "in": {
+          "path": "C:\\",
+          "pattern": "*.txt",
+          "include": "files",
+          "recursive": false,
+          "limit": 20,
+          "workdir": "C:\\",
+          "sort": "size",
+          "descending": true
+        },
+        "out": {
+          "list": "filesList"
+        }
+      },
+      {
+        "unit": "file.search",
+        "in": {
+          "path": "C:\\",
+          "pattern": "needle",
+          "glob": "*.txt",
+          "ignoreCase": true,
+          "maxResults": 5,
+          "recursive": true,
+          "workdir": "C:\\"
+        },
+        "out": {
+          "list": "hits"
+        }
+      },
+      {
+        "unit": "file.hash",
+        "in": {
+          "path": "a.txt",
+          "algorithm": "sha256",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "hash": "fileHash"
+        }
+      },
+      {
+        "unit": "file.select",
+        "in": {
+          "kind": "openFile",
+          "title": "选文件",
+          "filter": "文本|*.txt",
+          "initialDir": "C:\\"
+        },
+        "out": {
+          "path": "selectedPath"
+        }
+      },
+      {
+        "unit": "file.selection",
+        "in": {
+          "useClipboardFallback": false,
+          "waitMs": 200,
+          "sort": "name",
+          "descending": true
+        },
+        "out": {
+          "list": "selectedFiles"
+        }
+      },
+      {
+        "unit": "file.info",
+        "in": {
+          "path": "a.txt",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "isDirectory": "isDir",
+          "modified": "mtime"
+        }
+      },
+      {
+        "unit": "file.exists",
+        "in": {
+          "path": "a.txt",
+          "workdir": "C:\\"
+        },
+        "out": {
+          "createTime": "createdAt",
+          "isReadOnly": "ro",
+          "isHidden": "hiddenFlag",
+          "fileCount": "countFiles"
+        }
+      },
+      {
+        "unit": "file.operation",
+        "in": {
+          "path": "a.txt",
+          "target": "b.txt",
+          "overwrite": true,
+          "workdir": "C:\\"
+        },
+        "out": {
+          "ok": "copied"
+        }
+      },
+      {
+        "unit": "file.operation",
+        "in": {
+          "operation": "rename",
+          "path": "a.txt",
+          "target": "b.txt",
+          "overwrite": false,
+          "workdir": "C:\\"
+        },
+        "out": {
+          "path": "renamed"
+        }
+      },
+      {
+        "unit": "file.zip",
+        "in": {
+          "operation": "unzip",
+          "path": "a.zip",
+          "target": "C:\\out",
+          "overwrite": false
+        },
+        "out": {
+          "path": "unzipped",
+          "count": "unzipCount"
+        }
+      },
+      {
+        "unit": "path.parts",
+        "in": {
+          "operation": "combine",
+          "dir": "C:\\",
+          "name": "a.txt"
+        },
+        "out": {
+          "text": "combined",
+          "ext": "ext"
+        }
+      },
+      {
+        "unit": "file.folderPath",
+        "in": {
+          "folder": "desktop"
+        },
+        "out": {
+          "path": "desktopPath"
+        }
+      },
+      {
+        "unit": "file.tempPath",
+        "in": {
+          "ext": ".txt"
+        },
+        "out": {
+          "path": "tempPath"
+        }
+      },
+      {
+        "unit": "text.process",
+        "in": {
+          "text": "  hi  "
+        },
+        "out": {
+          "text": "txt1"
+        }
+      },
+      {
+        "unit": "text.process",
+        "in": {
+          "operation": "replace",
+          "text": "cat",
+          "find": "a",
+          "replace": "o",
+          "ignoreCase": true,
+          "wholeWord": false
+        },
+        "out": {
+          "text": "txt2"
+        }
+      },
+      {
+        "unit": "text.regex",
+        "in": {
+          "text": "a1b22",
+          "pattern": "\\d+",
+          "group": 0
+        },
+        "out": {
+          "list": "m",
+          "count": "mc",
+          "text": "m1",
+          "found": "mf",
+          "result": "mr"
+        }
+      },
+      {
+        "unit": "text.initials",
+        "in": {
+          "text": "计算器"
+        },
+        "out": {
+          "initials": "ini"
+        }
+      },
+      {
+        "unit": "text.translate",
+        "in": {
+          "text": "hello",
+          "target": "auto"
+        },
+        "out": {
+          "text": "tr"
+        }
+      },
+      {
+        "unit": "text.hash",
+        "in": {
+          "text": "abc",
+          "algorithm": "sha256",
+          "hmacKey": "key",
+          "encoding": "hex"
+        },
+        "out": {
+          "hash": "h",
+          "text": "ht",
+          "algorithm": "ha"
+        }
+      },
+      {
+        "unit": "text.encode",
+        "in": {
+          "text": "abc"
+        },
+        "out": {
+          "text": "b64",
+          "size": "b64size"
+        }
+      },
+      {
+        "unit": "text.encode",
+        "in": {
+          "operation": "url",
+          "text": "a b"
+        },
+        "out": {
+          "text": "es"
+        }
+      },
+      {
+        "unit": "data.calc",
+        "in": {
+          "a": 2,
+          "b": 3
+        },
+        "out": {
+          "number": "sum",
+          "text": "sumText"
+        }
+      },
+      {
+        "unit": "data.calc",
+        "in": {
+          "operation": "round",
+          "a": 2.567,
+          "digits": 2
+        },
+        "out": {
+          "number": "rn"
+        }
+      },
+      {
+        "unit": "data.number",
+        "in": {
+          "operation": "round",
+          "value": "2.567",
+          "digits": 2,
+          "rounding": "round45"
+        },
+        "out": {
+          "number": "rnum",
+          "text": "rtext",
+          "hex": "rhex",
+          "binary": "rbin"
+        }
+      },
+      {
+        "unit": "data.number",
+        "in": {
+          "operation": "toBase",
+          "value": "255",
+          "base": "16"
+        },
+        "out": {
+          "number": "n2",
+          "text": "ntext2"
+        }
+      },
+      {
+        "unit": "data.random",
+        "in": {
+          "operation": "pick",
+          "list": [
+            "a",
+            "b"
+          ]
+        },
+        "out": {
+          "text": "rpick",
+          "number": "rpickIndex"
+        }
+      },
+      {
+        "unit": "data.random",
+        "in": {
+          "operation": "guid"
+        },
+        "out": {
+          "text": "guid"
+        }
+      },
+      {
+        "unit": "data.time",
+        "in": {
+          "operation": "parse",
+          "text": "2026-12-13 10:20:30",
+          "format": "yyyy-MM-dd HH:mm:ss"
+        },
+        "out": {
+          "text": "tp",
+          "timestamp": "ts",
+          "date": "td",
+          "clock": "tc",
+          "year": "ty",
+          "month": "tm",
+          "day": "tday",
+          "hour": "th",
+          "minute": "tmin",
+          "second": "tsec"
+        }
+      },
+      {
+        "unit": "data.time",
+        "in": {
+          "operation": "diff",
+          "from": "2026-12-13 10:00:00",
+          "to": "2026-12-13 11:00:00",
+          "format": "yyyy-MM-dd HH:mm:ss"
+        },
+        "out": {
+          "diffMs": "dm",
+          "diff": "dtxt"
+        }
+      },
+      {
+        "unit": "data.color",
+        "in": {
+          "color": "#FF8800"
+        },
+        "out": {
+          "hex": "ch",
+          "r": "cr",
+          "g": "cg",
+          "b": "cb",
+          "h": "chh",
+          "s": "cs",
+          "l": "cl",
+          "alpha": "ca"
+        }
+      },
+      {
+        "unit": "data.json",
+        "in": {
+          "text": "{\"a\":1}",
+          "path": "a"
+        },
+        "out": {
+          "value": "jv",
+          "text": "jt",
+          "list": "jl",
+          "count": "jc",
+          "type": "jtype",
+          "found": "jf"
+        }
+      },
+      {
+        "unit": "data.jsonEncode",
+        "in": {
+          "value": {
+            "a": 1
+          },
+          "indented": true
+        },
+        "out": {
+          "text": "je"
+        }
+      },
+      {
+        "unit": "data.dict",
+        "in": {
+          "text": "a=1\nb=2"
+        },
+        "out": {
+          "value": "dv",
+          "count": "dc"
+        }
+      },
+      {
+        "unit": "data.list",
+        "in": {
+          "operation": "add",
+          "list": [
+            "a"
+          ],
+          "value": "b"
+        },
+        "out": {
+          "list": "l1",
+          "number": "ln1",
+          "found": "lf1"
+        }
+      },
+      {
+        "unit": "data.list",
+        "in": {
+          "operation": "sum",
+          "list": [
+            1,
+            2,
+            3
+          ]
+        },
+        "out": {
+          "number": "lsum",
+          "text": "lsumText",
+          "list": "lsumList",
+          "found": "lsumFound"
+        }
+      },
+      {
+        "unit": "data.list",
+        "in": {
+          "operation": "group",
+          "list": [
+            "a",
+            "a",
+            "b"
+          ],
+          "key": ""
+        },
+        "out": {
+          "lists": "lgl",
+          "keys": "lgk",
+          "number": "lgn",
+          "found": "lgf"
+        }
+      },
+      {
+        "unit": "state.set",
+        "in": {
+          "key": "counter",
+          "value": 1
+        },
+        "out": {
+          "value": "svalue",
+          "replaced": "sreplaced"
+        }
+      },
+      {
+        "unit": "state.get",
+        "in": {
+          "key": "counter",
+          "defaultValue": 0
+        },
+        "out": {
+          "value": "gvalue",
+          "found": "gfound"
+        }
+      },
+      {
+        "unit": "crypto.encrypt",
+        "in": {
+          "text": "hello",
+          "algorithm": "aes",
+          "key": "0123456789abcdef",
+          "iv": "abcdef0123456789",
+          "keyEncoding": "utf8"
+        },
+        "out": {
+          "text": "cenc",
+          "hex": "cencHex",
+          "found": "cencFound"
+        }
+      },
+      {
+        "unit": "crypto.decrypt",
+        "in": {
+          "text": "aGVsbG8=",
+          "algorithm": "aes",
+          "key": "0123456789abcdef",
+          "iv": "abcdef0123456789",
+          "keyEncoding": "utf8"
+        },
+        "out": {
+          "text": "cdec",
+          "found": "cdecFound"
+        }
+      },
+      {
+        "unit": "web.open",
+        "in": {
+          "url": "https://example.com"
+        },
+        "out": {
+          "url": "wurl"
+        }
+      },
+      {
+        "unit": "web.request",
+        "in": {
+          "url": "https://example.com",
+          "method": "get",
+          "headers": "X-A: 1",
+          "cookies": "a=1",
+          "charset": "auto",
+          "timeoutMs": 30000
+        },
+        "out": {
+          "text": "wtext",
+          "status": "wstatus",
+          "ok": "wok",
+          "json": "wjson",
+          "file": "wfile",
+          "size": "wsize",
+          "setCookies": "wcookies"
+        }
+      },
+      {
+        "unit": "web.download",
+        "in": {
+          "url": "https://example.com/a.bin",
+          "savePath": "downloads",
+          "saveName": "a.bin",
+          "headers": "X-A: 1",
+          "cookie": "a=1",
+          "autoRename": true,
+          "timeoutMs": 60000
+        },
+        "out": {
+          "file": "wfile2",
+          "size": "wsize2",
+          "md5": "wmd5",
+          "etag": "wetag",
+          "found": "wfound"
+        }
+      },
+      {
+        "unit": "web.html",
+        "in": {
+          "html": "<p>hi</p>",
+          "xpath": "//p",
+          "attribute": ""
+        },
+        "out": {
+          "value": "hv",
+          "list": "hl",
+          "count": "hc",
+          "text": "htext",
+          "found": "hfound"
+        }
+      },
+      {
+        "unit": "input.clickImage",
+        "in": {
+          "image": "files/button.png",
+          "region": "screen",
+          "minScore": 0.9
+        },
+        "out": {
+          "x": "ciX",
+          "y": "ciY",
+          "score": "ciScore",
+          "value": "ciValue"
+        }
+      },
+      {
+        "unit": "input.clickText",
+        "in": {
+          "text": "确定",
+          "region": "foreground",
+          "match": "exact",
+          "mouseAction": "click"
+        },
+        "out": {
+          "x": "ctX",
+          "y": "ctY",
+          "value": "ctValue"
+        }
+      },
+      {
+        "unit": "input.cursor",
+        "in": {},
+        "out": {
+          "x": "curX",
+          "y": "curY",
+          "value": "curValue"
+        }
+      },
+      {
+        "unit": "input.keyState",
+        "in": {
+          "key": "a"
+        },
+        "out": {
+          "down": "aDown"
+        }
+      },
+      {
+        "unit": "input.mouse",
+        "in": {
+          "operation": "down",
+          "button": "left"
+        },
+        "out": {
+          "x": "mDownX",
+          "y": "mDownY",
+          "value": "mDownValue"
+        }
+      },
+      {
+        "unit": "input.sendKeys",
+        "in": {
+          "key": "a",
+          "action": "down",
+          "mods": "ctrl"
+        }
+      },
+      {
+        "unit": "input.waitKey",
+        "in": {
+          "keys": "esc",
+          "swallow": true,
+          "timeoutMs": 5000
+        },
+        "out": {
+          "key": "wkKey",
+          "found": "wkFound"
+        }
+      },
+      {
+        "unit": "input.waitClipboard",
+        "in": {
+          "timeoutMs": 1000,
+          "intervalMs": 100
+        },
+        "out": {
+          "changed": "wcChanged",
+          "text": "wcText",
+          "elapsed": "wcElapsed",
+          "found": "wcFound"
+        }
+      },
+      {
+        "unit": "text.selection",
+        "in": {
+          "timeoutMs": 300
+        },
+        "out": {
+          "text": "selText",
+          "found": "selFound"
+        }
+      },
+      {
+        "unit": "text.send",
+        "in": {
+          "text": "hello",
+          "mode": "auto",
+          "appendEnter": false
+        },
+        "out": {}
+      },
+      {
+        "unit": "text.clipboard",
+        "in": {
+          "operation": "write",
+          "format": "text",
+          "text": "hi"
+        },
+        "out": {
+          "text": "clipText",
+          "ok": "clipOk",
+          "value": "clipValue"
+        }
+      },
+      {
+        "unit": "clipboard.image",
+        "in": {
+          "operation": "read"
+        },
+        "out": {
+          "path": "imgPath",
+          "width": "imgW",
+          "height": "imgH",
+          "found": "imgFound"
+        }
+      },
+      {
+        "unit": "clipboard.files",
+        "in": {
+          "operation": "write",
+          "list": [
+            "a.txt"
+          ],
+          "cut": true
+        },
+        "out": {
+          "list": "cfList",
+          "count": "cfCount",
+          "first": "cfFirst",
+          "names": "cfNames",
+          "text": "cfText",
+          "cut": "cfCut",
+          "found": "cfFound"
+        }
+      },
+      {
+        "unit": "clipboard.history",
+        "in": {
+          "operation": "restore",
+          "index": 0
+        },
+        "out": {
+          "items": "hItems",
+          "texts": "hTexts",
+          "ids": "hIds",
+          "count": "hCount",
+          "first": "hFirst",
+          "text": "hText",
+          "deleted": "hDeleted",
+          "found": "hFound"
+        }
+      },
+      {
+        "unit": "clipboard.clear",
+        "in": {
+          "includeHistory": true
+        },
+        "out": {
+          "cleared": "clCleared",
+          "count": "clCount"
+        }
+      },
+      {
+        "unit": "browser.status",
+        "in": {},
+        "out": {
+          "browsers": "brBrowsers",
+          "count": "brCount"
+        }
+      },
+      {
+        "unit": "browser.attach",
+        "in": {
+          "browser": "chrome",
+          "profile": "Default"
+        },
+        "out": {
+          "session": "brSession"
+        }
+      },
+      {
+        "unit": "browser.open",
+        "in": {
+          "url": "https://example.com",
+          "newTab": true,
+          "active": "auto",
+          "waitLoad": true
+        },
+        "out": {
+          "tab": "brTab",
+          "url": "brUrl"
+        }
+      },
+      {
+        "unit": "browser.newWindow",
+        "in": {
+          "url": "https://example.com/win"
+        },
+        "out": {
+          "windowId": "brWin",
+          "tab": "brWinTab"
+        }
+      },
+      {
+        "unit": "browser.close",
+        "in": {
+          "session": "brSession"
+        },
+        "out": {
+          "closed": "brClosed"
+        }
+      },
+      {
+        "unit": "browser.closeTab",
+        "in": {
+          "tab": "brTab"
+        },
+        "out": {
+          "closed": "brTabClosed"
+        }
+      },
+      {
+        "unit": "browser.listTabs",
+        "in": {},
+        "out": {
+          "tabs": "brTabs",
+          "count": "brTabCount"
+        }
+      },
+      {
+        "unit": "browser.activateTab",
+        "in": {
+          "tab": "brTab"
+        },
+        "out": {
+          "url": "brTabUrl"
+        }
+      },
+      {
+        "unit": "browser.reload",
+        "in": {
+          "bypassCache": true
+        },
+        "out": {
+          "status": "brStatus"
+        }
+      },
+      {
+        "unit": "browser.back",
+        "in": {
+          "waitLoad": true
+        },
+        "out": {
+          "title": "brTitle"
+        }
+      },
+      {
+        "unit": "browser.click",
+        "in": {
+          "locator": "css=#go",
+          "index": 0,
+          "follow": false
+        },
+        "out": {
+          "found": "brFound",
+          "count": "brClickCount"
+        }
+      },
+      {
+        "unit": "browser.hover",
+        "in": {
+          "locator": "css=.menu"
+        },
+        "out": {
+          "found": "brHoverFound"
+        }
+      },
+      {
+        "unit": "browser.focus",
+        "in": {
+          "locator": "css=#user"
+        },
+        "out": {
+          "focused": "brFocused"
+        }
+      },
+      {
+        "unit": "browser.type",
+        "in": {
+          "locator": "css=#user",
+          "text": "demo",
+          "clearFirst": true
+        },
+        "out": {
+          "value": "brValue"
+        }
+      },
+      {
+        "unit": "browser.press",
+        "in": {
+          "key": "Enter",
+          "locator": "css=#user"
+        },
+        "out": {
+          "defaultPrevented": "brPrevented"
+        }
+      },
+      {
+        "unit": "browser.select",
+        "in": {
+          "locator": "css=#city",
+          "value": "sh"
+        },
+        "out": {
+          "value": "brSelValue",
+          "index": "brSelIndex"
+        }
+      },
+      {
+        "unit": "browser.check",
+        "in": {
+          "locator": "css=#agree",
+          "checked": true
+        },
+        "out": {
+          "checked": "brChecked"
+        }
+      },
+      {
+        "unit": "browser.scroll",
+        "in": {
+          "locator": "css=.item",
+          "to": "center"
+        },
+        "out": {
+          "scrolled": "brScrolled"
+        }
+      },
+      {
+        "unit": "browser.upload",
+        "in": {
+          "locator": "css=#file",
+          "paths": "a.txt"
+        },
+        "out": {
+          "count": "brUploadCount",
+          "names": "brUploadNames"
+        }
+      },
+      {
+        "unit": "browser.download",
+        "in": {
+          "locator": "css=a.export",
+          "index": 0
+        },
+        "out": {
+          "path": "brDownloadPath",
+          "id": "brDownloadId"
+        }
+      },
+      {
+        "unit": "browser.wait",
+        "in": {
+          "condition": "visible",
+          "locator": "css=.result",
+          "value": ""
+        },
+        "out": {
+          "done": "brWaitDone",
+          "lastReason": "brWaitReason"
+        }
+      },
+      {
+        "unit": "browser.waitResponse",
+        "in": {
+          "urlContains": "/api",
+          "status": 200
+        },
+        "out": {
+          "url": "brRespUrl",
+          "status": "brRespStatus"
+        }
+      },
+      {
+        "unit": "browser.getText",
+        "in": {
+          "locator": "css=.msg",
+          "index": 0
+        },
+        "out": {
+          "text": "brText",
+          "values": "brValues"
+        }
+      },
+      {
+        "unit": "browser.getValue",
+        "in": {
+          "locator": "css=#user"
+        },
+        "out": {
+          "value": "brReadValue"
+        }
+      },
+      {
+        "unit": "browser.getAttribute",
+        "in": {
+          "locator": "css=a",
+          "attribute": "href",
+          "property": false
+        },
+        "out": {
+          "value": "brAttrValue",
+          "values": "brAttrValues"
+        }
+      },
+      {
+        "unit": "browser.getCount",
+        "in": {
+          "locator": "css=.item"
+        },
+        "out": {
+          "count": "brItemCount",
+          "found": "brItemFound"
+        }
+      },
+      {
+        "unit": "browser.getHtml",
+        "in": {
+          "locator": "css=#app",
+          "outer": false,
+          "maxChars": 1000
+        },
+        "out": {
+          "html": "brHtml",
+          "truncated": "brTruncated"
+        }
+      },
+      {
+        "unit": "browser.script",
+        "in": {
+          "code": "document.title",
+          "world": "MAIN",
+          "awaitPromise": true
+        },
+        "out": {
+          "result": "brResult",
+          "json": "brJson"
+        }
+      },
+      {
+        "unit": "browser.screenshot",
+        "in": {
+          "target": "visible",
+          "format": "png",
+          "quality": 90
+        },
+        "out": {
+          "path": "brShotPath",
+          "width": "brShotW"
+        }
+      },
+      {
+        "unit": "browser.pick",
+        "in": {
+          "timeoutMs": 60000
+        },
+        "out": {
+          "locator": "brPickLocator",
+          "css": "brPickCss"
+        }
+      },
+      {
+        "unit": "browser.getCookies",
+        "in": {
+          "url": "https://example.com"
+        },
+        "out": {
+          "cookies": "brCookies",
+          "count": "brCookieCount"
+        }
+      },
+      {
+        "unit": "browser.setCookie",
+        "in": {
+          "name": "sid",
+          "value": "abc",
+          "url": "https://example.com",
+          "path": "/",
+          "sameSite": "lax"
+        },
+        "out": {
+          "cookie": "brCookie",
+          "name": "brCookieName"
+        }
+      },
+      {
+        "unit": "browser.deleteCookies",
+        "in": {
+          "name": "sid"
+        },
+        "out": {
+          "removed": "brRemoved"
+        }
+      },
+      {
+        "unit": "browser.extractList",
+        "in": {
+          "itemLocator": "css=.row",
+          "fields": "{\"title\":\".title\"}",
+          "limit": 10
+        },
+        "out": {
+          "items": "brItems",
+          "total": "brTotal"
+        }
+      },
+      {
+        "unit": "browser.fillForm",
+        "in": {
+          "fields": "{\"#name\":\"demo\"}"
+        },
+        "out": {
+          "filled": "brFilled",
+          "missing": "brMissing"
+        }
+      }
     ],
     "subActions": [
       {
@@ -88,7 +1269,15 @@
         "name": "本地旧步骤",
         "variables": [],
         "steps": [
-          { "unit": "file.read", "in": { "path": "a.txt" }, "out": { "text": "localText" } }
+          {
+            "unit": "file.read",
+            "in": {
+              "path": "a.txt"
+            },
+            "out": {
+              "text": "localText"
+            }
+          }
         ]
       }
     ]
