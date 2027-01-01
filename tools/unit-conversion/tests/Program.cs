@@ -67,7 +67,7 @@ internal static class Program
         string mappingPath = Path.Combine(_fixtures, "..", "mapping.json");
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
-        Check(units.Count == 25, "pilot 映射表正好 25 个旧单元");
+        Check(units.Count == 48, "映射表覆盖 P1 25 个 + 批 A 23 个旧单元");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -76,9 +76,36 @@ internal static class Program
             Old("file.", "list"), Old("file.", "search"), Old("file.", "hash"), Old("file.", "select"), Old("file.", "selection"),
             Old("file.", "info"), Old("file.", "exists"), Old("file.", "operation"), Old("file.", "zip"), Old("path.", "parts"),
             Old("file.", "folderPath"), Old("file.", "tempPath"),
+            Old("text.", "process"), Old("text.", "regex"), Old("text.", "initials"), Old("text.", "translate"),
+            Old("text.", "hash"), Old("text.", "encode"),
+            Old("data.", "calc"), Old("data.", "number"), Old("data.", "random"), Old("data.", "time"),
+            Old("data.", "color"), Old("data.", "json"), Old("data.", "jsonEncode"), Old("data.", "dict"),
+            Old("data.", "list"), Old("state.", "set"), Old("state.", "get"),
+            Old("crypto.", "encrypt"), Old("crypto.", "decrypt"),
+            Old("web.", "open"), Old("web.", "request"), Old("web.", "download"), Old("web.", "html"),
         };
         foreach (string key in oldKeys)
-            Check(units.ContainsKey(key), "pilot 映射表包含旧 key：" + key);
+            Check(units.ContainsKey(key), "映射表包含旧 key：" + key);
+
+        // 批 A 操作改名冲突与默认操作。
+        Check(units[Old("data.number", "")]!["operationMap"]!["round"]!.GetValue<string>() == "roundNumber",
+            "data.number round -> roundNumber");
+        Check(units[Old("data.", "list")]!["operationMap"]!["add"]!.GetValue<string>() == "append",
+            "data.list add -> append");
+        Check(units[Old("data.", "calc")]!["operationMap"]!["round"]!.GetValue<string>() == "round",
+            "data.calc round 保持 round");
+        Check(units[Old("data.", "calc")]!["oldDefaultOperation"]!.GetValue<string>() == "add",
+            "data.calc 缺省 add");
+        Check(units[Old("text.", "process")]!["oldDefaultOperation"]!.GetValue<string>() == "trim",
+            "text.process 缺省 trim");
+        Check(units[Old("text.", "encode")]!["oldDefaultOperation"]!.GetValue<string>() == "base64",
+            "text.encode 缺省 base64");
+        Check(units[Old("data.", "time")]!["oldDefaultOperation"]!.GetValue<string>() == "now",
+            "data.time 缺省 now");
+        Check(units[Old("data.", "list")]!["oldDefaultOperation"]!.GetValue<string>() == "count",
+            "data.list 缺省 count");
+        Check(units[Old("data.", "color")]!["to"]!["operation"]!.GetValue<string>() == "colorConvert",
+            "data.color -> colorConvert");
 
         CheckMappingKeys(units[Old("file.", "list")]!.AsObject(), ["pattern", "recursive"], ["glob", "subfolders"]);
         CheckMappingKeys(units[Old("file.", "selection")]!.AsObject(), ["sort"], ["sortBy"]);
@@ -138,8 +165,8 @@ internal static class Program
         Check(run.ExitCode == 0, "dry-run 全部可转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
-        Check(report["scanned"]!.GetValue<int>() == 36, "dry-run scanned=36");
-        Check(report["converted"]!.GetValue<int>() == 36, "dry-run converted=36");
+        Check(report["scanned"]!.GetValue<int>() == 67, "dry-run scanned=67");
+        Check(report["converted"]!.GetValue<int>() == 67, "dry-run converted=67");
         Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
@@ -161,6 +188,16 @@ internal static class Program
         Check(steps.Contains(Old("file.", "operation") + "->file#rename"), "dry-run 报告 rename 映射");
         Check(steps.Contains(Old("file.", "zip") + "->file#unzip"), "dry-run 报告 unzip 映射");
         Check(steps.Contains(Old("path.", "parts") + "->path#combine"), "dry-run 报告 combine 映射");
+        Check(steps.Contains(Old("text.", "process") + "->text#trim"), "dry-run 报告 text.process 默认 trim");
+        Check(steps.Contains(Old("text.", "encode") + "->text#base64"), "dry-run 报告 text.encode 默认 base64");
+        Check(steps.Contains(Old("data.", "number") + "->data#roundNumber"), "dry-run 报告 data.number round -> roundNumber");
+        Check(steps.Contains(Old("data.", "list") + "->data#append"), "dry-run 报告 data.list add -> append");
+        Check(steps.Contains(Old("data.", "calc") + "->data#round"), "dry-run 报告 data.calc round");
+        Check(steps.Contains(Old("data.", "time") + "->data#parse"), "dry-run 报告 data.time parse");
+        Check(steps.Contains(Old("state.", "set") + "->state#set"), "dry-run 报告 state.set");
+        Check(steps.Contains(Old("crypto.", "encrypt") + "->crypto#encrypt"), "dry-run 报告 crypto.encrypt");
+        Check(steps.Contains(Old("web.", "request") + "->web#request"), "dry-run 报告 web.request");
+        Check(steps.Contains(Old("web.", "html") + "->web#html"), "dry-run 报告 web.html");
         Check(report["files"]!.AsArray().Any(f =>
             f!["file"]!.GetValue<string>() == "packages/action.ltact" &&
             f["status"]!.GetValue<string>() == "would-convert"), "dry-run 覆盖 .ltact");
@@ -183,7 +220,7 @@ internal static class Program
         ToolRun run = RunTool($"--root \"{root}\" --dry-run --include-samples --report \"{Path.Combine(root, "..", "samples-report.json")}\"");
         Check(run.ExitCode == 0, "--include-samples 退出码 0");
         JsonNode report = ParseReport(run.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 38, "--include-samples 多扫 2 个样例步骤");
+        Check(report["scanned"]!.GetValue<int>() == 69, "--include-samples 多扫 2 个样例步骤");
         Check(File.Exists(Path.Combine(root, "..", "samples-report.json")), "--report 写出报告文件");
     }
 
@@ -196,7 +233,7 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 36, "真实转换 converted=36");
+        Check(report["converted"]!.GetValue<int>() == 67, "真实转换 converted=67");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -243,6 +280,92 @@ internal static class Program
             "folderPath -> path#folder");
         Check(action.Program.Steps[26].Unit == "path" && action.Program.Steps[26].In["operation"].Literal.AsText() == "tempPath",
             "tempPath -> path#tempPath");
+
+        // 批 A：23 个旧单元全部转换；冲突操作改名生效，参数与输出保持。
+        Step step27 = action.Program!.Steps[27];
+        Check(step27.Unit == "text" && step27.In["operation"].Literal.AsText() == "trim",
+            "text.process 默认 -> text#trim");
+        Step step28 = action.Program!.Steps[28];
+        Check(step28.Unit == "text" && step28.In["operation"].Literal.AsText() == "replace" &&
+              step28.In.ContainsKey("find") && step28.In.ContainsKey("replace") &&
+              step28.In.ContainsKey("ignoreCase") && step28.In.ContainsKey("wholeWord"),
+            "text.process replace 参数保留");
+        Step step29 = action.Program!.Steps[29];
+        Check(step29.Unit == "text" && step29.In["operation"].Literal.AsText() == "regex" &&
+              step29.Out.ContainsKey("list") && step29.Out.ContainsKey("result"),
+            "text.regex -> text#regex 输出保留");
+        Check(action.Program.Steps[30].Unit == "text" &&
+              action.Program.Steps[30].In["operation"].Literal.AsText() == "initials", "text.initials -> text#initials");
+        Check(action.Program.Steps[31].Unit == "text" &&
+              action.Program.Steps[31].In["operation"].Literal.AsText() == "translate", "text.translate -> text#translate");
+        Check(action.Program.Steps[32].Unit == "text" &&
+              action.Program.Steps[32].In["operation"].Literal.AsText() == "hash" &&
+              action.Program.Steps[32].In.ContainsKey("hmacKey"), "text.hash 参数保留");
+        Check(action.Program.Steps[33].Unit == "text" &&
+              action.Program.Steps[33].In["operation"].Literal.AsText() == "base64", "text.encode 默认 -> base64");
+        Check(action.Program.Steps[34].Unit == "text" &&
+              action.Program.Steps[34].In["operation"].Literal.AsText() == "url", "text.encode url");
+        Check(action.Program.Steps[35].Unit == "data" &&
+              action.Program.Steps[35].In["operation"].Literal.AsText() == "add", "data.calc 默认 -> data#add");
+        Check(action.Program.Steps[36].Unit == "data" &&
+              action.Program.Steps[36].In["operation"].Literal.AsText() == "round", "data.calc round -> data#round");
+        Check(action.Program.Steps[37].Unit == "data" &&
+              action.Program.Steps[37].In["operation"].Literal.AsText() == "roundNumber" &&
+              action.Program.Steps[37].In.ContainsKey("rounding"), "data.number round -> roundNumber");
+        Check(action.Program.Steps[38].Unit == "data" &&
+              action.Program.Steps[38].In["operation"].Literal.AsText() == "toBase" &&
+              action.Program.Steps[38].In.ContainsKey("base"), "data.number toBase");
+        Check(action.Program.Steps[39].Unit == "data" &&
+              action.Program.Steps[39].In["operation"].Literal.AsText() == "pick", "data.random pick");
+        Check(action.Program.Steps[40].Unit == "data" &&
+              action.Program.Steps[40].In["operation"].Literal.AsText() == "guid", "data.random guid");
+        Check(action.Program.Steps[41].Unit == "data" &&
+              action.Program.Steps[41].In["operation"].Literal.AsText() == "parse" &&
+              action.Program.Steps[41].Out.ContainsKey("year"), "data.time parse");
+        Check(action.Program.Steps[42].Unit == "data" &&
+              action.Program.Steps[42].In["operation"].Literal.AsText() == "diff" &&
+              action.Program.Steps[42].Out.ContainsKey("diffMs"), "data.time diff");
+        Check(action.Program.Steps[43].Unit == "data" &&
+              action.Program.Steps[43].In["operation"].Literal.AsText() == "colorConvert" &&
+              action.Program.Steps[43].Out.ContainsKey("alpha"), "data.color -> colorConvert");
+        Check(action.Program.Steps[44].Unit == "data" &&
+              action.Program.Steps[44].In["operation"].Literal.AsText() == "json" &&
+              action.Program.Steps[44].Out.ContainsKey("found"), "data.json -> data#json");
+        Check(action.Program.Steps[45].Unit == "data" &&
+              action.Program.Steps[45].In["operation"].Literal.AsText() == "jsonEncode" &&
+              action.Program.Steps[45].In.ContainsKey("indented"), "data.jsonEncode");
+        Check(action.Program.Steps[46].Unit == "data" &&
+              action.Program.Steps[46].In["operation"].Literal.AsText() == "dict", "data.dict");
+        Check(action.Program.Steps[47].Unit == "data" &&
+              action.Program.Steps[47].In["operation"].Literal.AsText() == "append" &&
+              action.Program.Steps[47].Out.ContainsKey("list"), "data.list add -> append");
+        Check(action.Program.Steps[48].Unit == "data" &&
+              action.Program.Steps[48].In["operation"].Literal.AsText() == "sum", "data.list sum");
+        Check(action.Program.Steps[49].Unit == "data" &&
+              action.Program.Steps[49].In["operation"].Literal.AsText() == "group" &&
+              action.Program.Steps[49].Out.ContainsKey("lists"), "data.list group");
+        Check(action.Program.Steps[50].Unit == "state" &&
+              action.Program.Steps[50].In["operation"].Literal.AsText() == "set", "state.set -> state#set");
+        Check(action.Program.Steps[51].Unit == "state" &&
+              action.Program.Steps[51].In["operation"].Literal.AsText() == "get", "state.get -> state#get");
+        Check(action.Program.Steps[52].Unit == "crypto" &&
+              action.Program.Steps[52].In["operation"].Literal.AsText() == "encrypt" &&
+              action.Program.Steps[52].In.ContainsKey("iv"), "crypto.encrypt");
+        Check(action.Program.Steps[53].Unit == "crypto" &&
+              action.Program.Steps[53].In["operation"].Literal.AsText() == "decrypt", "crypto.decrypt");
+        Check(action.Program.Steps[54].Unit == "web" &&
+              action.Program.Steps[54].In["operation"].Literal.AsText() == "open", "web.open -> web#open");
+        Check(action.Program.Steps[55].Unit == "web" &&
+              action.Program.Steps[55].In["operation"].Literal.AsText() == "request" &&
+              action.Program.Steps[55].In.ContainsKey("cookies") &&
+              action.Program.Steps[55].Out.ContainsKey("setCookies"), "web.request 参数与输出保留");
+        Check(action.Program.Steps[56].Unit == "web" &&
+              action.Program.Steps[56].In["operation"].Literal.AsText() == "download" &&
+              action.Program.Steps[56].In.ContainsKey("savePath") &&
+              action.Program.Steps[56].Out.ContainsKey("md5"), "web.download 参数与输出保留");
+        Check(action.Program.Steps[57].Unit == "web" &&
+              action.Program.Steps[57].In["operation"].Literal.AsText() == "html" &&
+              action.Program.Steps[57].Out.ContainsKey("found"), "web.html -> web#html");
         Check(action.Program.SubActions[0].Steps[0].Unit == "file" &&
               action.Program.SubActions[0].Steps[0].In["operation"].Literal.AsText() == "read",
             "动作内子动作一并转换");
@@ -312,7 +435,7 @@ internal static class Program
         Check(again.ExitCode == 0, "二次运行退出码 0");
         JsonNode reportAgain = ParseReport(again.Stdout);
         Check(reportAgain["converted"]!.GetValue<int>() == 0, "二次运行 converted=0");
-        Check(reportAgain["unchanged"]!.GetValue<int>() == 36, "二次运行 unchanged=36");
+        Check(reportAgain["unchanged"]!.GetValue<int>() == 67, "二次运行 unchanged=67");
         Check(reportAgain["backupDir"] == null, "二次运行不产生新备份");
         Check(Directory.GetDirectories(Path.Combine(root, "backups", "unit-conversion")).Length == 1,
             "二次运行备份目录仍为 1 个");
@@ -331,12 +454,15 @@ internal static class Program
         ToolRun dry = RunTool($"--root \"{root}\" --dry-run --report \"{reportPath}\"");
         Check(dry.ExitCode == 2, "unconvertible dry-run 退出码 2");
         JsonNode report = ParseReport(dry.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 4, "unconvertible scanned=4");
+        Check(report["scanned"]!.GetValue<int>() == 5, "unconvertible scanned=5");
         Check(report["converted"]!.GetValue<int>() == 2, "unconvertible converted=2");
-        Check(report["unchanged"]!.GetValue<int>() == 2, "unconvertible unchanged=2");
-        Check(ListCount(report, "manual") == 1 &&
-              report["manual"]![0]!["unit"]!.GetValue<string>() == Old("file.", "operation") &&
-              report["manual"]![0]!["path"]!.GetValue<string>() == "steps/0", "动态 operation 进 manual");
+        Check(report["unchanged"]!.GetValue<int>() == 3, "unconvertible unchanged=3");
+        Check(ListCount(report, "manual") == 2 &&
+              report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("file.", "operation") &&
+                                                    m!["path"]!.GetValue<string>() == "steps/0") &&
+              report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("data.", "calc") &&
+                                                    m!["path"]!.GetValue<string>() == "steps/4"),
+            "动态 operation 进 manual（pilot + 批 A）");
         Check(ListCount(report, "skipped") == 1 &&
               report["skipped"]![0]!["unit"]!.GetValue<string>() == "my.custom", "未知旧 key 进 skipped");
         Check(ListCount(report, "issues") == 1 &&
@@ -354,7 +480,8 @@ internal static class Program
             Path.Combine(root, "actions", "01JMANUALACTION00000000001", "action.json"), Encoding.UTF8);
         Check(actionText.Contains("\"unit\": \"ltools.note\"", StringComparison.Ordinal) ||
               actionText.Contains("\"unit\":\"ltools.note\"", StringComparison.Ordinal), "可转换步骤照常转换");
-        Check(actionText.Contains(Old("file.", "operation"), StringComparison.Ordinal), "动态 operation 步骤保留待人工");
+        Check(actionText.Contains(Old("file.", "operation"), StringComparison.Ordinal) &&
+              actionText.Contains(Old("data.", "calc"), StringComparison.Ordinal), "动态 operation 步骤保留待人工");
         Check(actionText.Contains("my.custom", StringComparison.Ordinal), "未知旧 key 步骤保留");
     }
 
@@ -424,6 +551,30 @@ internal static class Program
         ToolRun invalid = RunTool($"--root \"{CopyFixture("convertible")}\" --mapping \"{invalidMapping}\" --dry-run");
         Check(invalid.ExitCode == 1, "映射表目标操作不存在退出码 1");
         File.Delete(invalidMapping);
+
+        // 多对一输出合并必须被映射表自检拒绝（不允许把两个旧输出并进同一个新输出）。
+        string mergeMapping = Path.Combine(Path.GetTempPath(), "ltools-merge-mapping-" + Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllText(mergeMapping, """
+        {
+          "schemaVersion": 1,
+          "sourceVersion": "invalid",
+          "targetVersion": "143",
+          "units": {
+            "legacy.merge": {
+              "to": { "unit": "path", "operation": "parse" },
+              "inputs": ["path"],
+              "outputs": ["dir", "name"],
+              "paramMap": {},
+              "outputMap": { "dir": "text", "name": "text" },
+              "defaults": {}
+            }
+          }
+        }
+        """, new UTF8Encoding(false));
+        ToolRun merge = RunTool($"--root \"{CopyFixture("convertible")}\" --mapping \"{mergeMapping}\" --dry-run");
+        Check(merge.ExitCode == 1 && merge.Stderr.Contains("多对一", StringComparison.Ordinal),
+            "输出多对一合并被拒绝（退出码 1）");
+        File.Delete(mergeMapping);
     }
 
     private sealed record ToolRun(int ExitCode, string Stdout, string Stderr);

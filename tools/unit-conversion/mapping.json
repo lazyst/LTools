@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceVersion": "183-unit-pilot",
-  "targetVersion": "161-unit-pilot",
+  "sourceVersion": "183-unit",
+  "targetVersion": "143-unit-p2-a",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -285,6 +285,204 @@
       "manual": "",
       "unconvertible": "",
       "notes": "临时文件路径并入 path 模块"
+    },
+    "text.process": {
+      "to": { "unit": "text", "operation": "trim" },
+      "operationMap": { "trim": "trim", "upper": "upper", "lower": "lower", "length": "length", "stats": "stats", "substring": "substring", "replace": "replace", "split": "split", "join": "join", "contains": "contains", "indexOf": "indexOf", "startsWith": "startsWith", "endsWith": "endsWith" },
+      "oldDefaultOperation": "trim",
+      "inputs": ["operation", "text", "list", "find", "replace", "ignoreCase", "wholeWord", "separator", "start", "count"],
+      "outputs": ["text", "list", "number", "lines", "nonEmptyLines", "words", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "13 个同名操作并入 text 模块的文本处理操作；旧 operation 按同名映射，缺省 trim"
+    },
+    "text.regex": {
+      "to": { "unit": "text", "operation": "regex" },
+      "inputs": ["text", "pattern", "replace", "group", "ignoreCase"],
+      "outputs": ["list", "count", "text", "found", "result"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "正则提取 / 替换并入 text 模块的 regex 操作"
+    },
+    "text.initials": {
+      "to": { "unit": "text", "operation": "initials" },
+      "inputs": ["text"],
+      "outputs": ["initials"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "拼音首字母并入 text 模块的 initials 操作"
+    },
+    "text.translate": {
+      "to": { "unit": "text", "operation": "translate" },
+      "inputs": ["text", "target"],
+      "outputs": ["text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "翻译服务配置仍读设置页，动作只带文本与目标语言"
+    },
+    "text.hash": {
+      "to": { "unit": "text", "operation": "hash" },
+      "inputs": ["text", "algorithm", "hmacKey", "encoding"],
+      "outputs": ["hash", "text", "algorithm"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "文本哈希并入 text 模块的 hash 操作"
+    },
+    "text.encode": {
+      "to": { "unit": "text", "operation": "base64" },
+      "operationMap": { "base64": "base64", "unbase64": "unbase64", "url": "url", "unurl": "unurl", "html": "html", "unhtml": "unhtml" },
+      "oldDefaultOperation": "base64",
+      "inputs": ["operation", "text", "file", "charset"],
+      "outputs": ["text", "file", "size"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "6 个编解码操作并入 text 模块；旧 operation 同名映射，缺省 base64"
+    },
+    "data.calc": {
+      "to": { "unit": "data", "operation": "add" },
+      "operationMap": { "add": "add", "subtract": "subtract", "multiply": "multiply", "divide": "divide", "modulo": "modulo", "power": "power", "min": "min", "max": "max", "abs": "abs", "round": "round" },
+      "oldDefaultOperation": "add",
+      "inputs": ["operation", "a", "b", "digits"],
+      "outputs": ["number", "text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "计算 10 个操作并入 data 模块；round 保留计算语义，数字格式化的四舍五入在新模块叫 roundNumber"
+    },
+    "data.number": {
+      "to": { "unit": "data", "operation": "toBase" },
+      "operationMap": { "toBase": "toBase", "fromBase": "fromBase", "round": "roundNumber", "ceil": "ceil", "floor": "floor", "thousands": "thousands", "percent": "percent" },
+      "oldDefaultOperation": "toBase",
+      "inputs": ["operation", "value", "base", "digits", "rounding"],
+      "outputs": ["number", "text", "hex", "binary"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "数字换算并入 data 模块；旧 operation=round 改名 roundNumber 以避开计算的 round"
+    },
+    "data.random": {
+      "to": { "unit": "data", "operation": "number" },
+      "operationMap": { "number": "number", "text": "text", "guid": "guid", "pick": "pick" },
+      "oldDefaultOperation": "number",
+      "inputs": ["operation", "min", "max", "length", "charset", "list"],
+      "outputs": ["text", "number"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "随机 4 个操作并入 data 模块，缺省 number"
+    },
+    "data.time": {
+      "to": { "unit": "data", "operation": "now" },
+      "operationMap": { "now": "now", "parse": "parse", "diff": "diff" },
+      "oldDefaultOperation": "now",
+      "inputs": ["operation", "format", "offsetMs", "text", "from", "to"],
+      "outputs": ["text", "timestamp", "date", "clock", "year", "month", "day", "hour", "minute", "second", "diffMs", "diff"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "时间 3 个操作并入 data 模块；now / parse / diff 输出按目标操作收窄"
+    },
+    "data.color": {
+      "to": { "unit": "data", "operation": "colorConvert" },
+      "inputs": ["color"],
+      "outputs": ["hex", "r", "g", "b", "h", "s", "l", "alpha"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "颜色换算在 data 模块叫 colorConvert"
+    },
+    "data.json": {
+      "to": { "unit": "data", "operation": "json" },
+      "inputs": ["text", "path"],
+      "outputs": ["value", "text", "list", "count", "type", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "读取 JSON 并入 data 模块的 json 操作"
+    },
+    "data.jsonEncode": {
+      "to": { "unit": "data", "operation": "jsonEncode" },
+      "inputs": ["value", "indented"],
+      "outputs": ["text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "JSON 序列化并入 data 模块的 jsonEncode 操作"
+    },
+    "data.dict": {
+      "to": { "unit": "data", "operation": "dict" },
+      "inputs": ["text"],
+      "outputs": ["value", "count"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "构造对象并入 data 模块的 dict 操作"
+    },
+    "data.list": {
+      "to": { "unit": "data", "operation": "count" },
+      "operationMap": { "count": "count", "sum": "sum", "avg": "avg", "get": "get", "join": "join", "split": "split", "indexOf": "indexOf", "contains": "contains", "sort": "sort", "unique": "unique", "reverse": "reverse", "add": "append", "removeAt": "removeAt", "group": "group", "chunk": "chunk" },
+      "oldDefaultOperation": "count",
+      "inputs": ["operation", "list", "index", "value", "separator", "key", "size"],
+      "outputs": ["list", "text", "number", "lists", "keys", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "列表 15 个操作并入 data 模块；旧 operation=add 改名 append，避免和计算的 add 冲突"
+    },
+    "state.set": {
+      "to": { "unit": "state", "operation": "set" },
+      "inputs": ["key", "value"],
+      "outputs": ["value", "replaced"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "存状态并入 state 模块的 set 操作"
+    },
+    "state.get": {
+      "to": { "unit": "state", "operation": "get" },
+      "inputs": ["key", "defaultValue"],
+      "outputs": ["value", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "读状态并入 state 模块的 get 操作"
+    },
+    "crypto.encrypt": {
+      "to": { "unit": "crypto", "operation": "encrypt" },
+      "inputs": ["text", "algorithm", "key", "iv", "keyEncoding"],
+      "outputs": ["text", "hex", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "加密并入 crypto 模块的 encrypt 操作；RSA 不需要 iv，新操作按算法隐藏"
+    },
+    "crypto.decrypt": {
+      "to": { "unit": "crypto", "operation": "decrypt" },
+      "inputs": ["text", "algorithm", "key", "iv", "keyEncoding"],
+      "outputs": ["text", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "解密并入 crypto 模块的 decrypt 操作"
+    },
+    "web.open": {
+      "to": { "unit": "web", "operation": "open" },
+      "inputs": ["url"],
+      "outputs": ["url"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "打开网址并入 web 模块的 open 操作"
+    },
+    "web.request": {
+      "to": { "unit": "web", "operation": "request" },
+      "inputs": ["url", "method", "body", "contentType", "headers", "cookies", "saveTo", "charset", "timeoutMs"],
+      "outputs": ["text", "status", "ok", "json", "file", "size", "setCookies"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "HTTP 请求并入 web 模块的 request 操作；默认超时 30000 ms 由新操作运行时提供"
+    },
+    "web.download": {
+      "to": { "unit": "web", "operation": "download" },
+      "inputs": ["url", "savePath", "saveName", "headers", "cookie", "autoRename", "timeoutMs"],
+      "outputs": ["file", "size", "md5", "etag", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "下载文件并入 web 模块的 download 操作；默认超时 60000 ms 由新操作运行时提供"
+    },
+    "web.html": {
+      "to": { "unit": "web", "operation": "html" },
+      "inputs": ["html", "xpath", "attribute"],
+      "outputs": ["value", "list", "count", "text", "found"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "HTML 提取并入 web 模块的 html 操作"
     }
   }
 }

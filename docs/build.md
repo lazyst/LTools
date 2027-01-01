@@ -97,7 +97,7 @@ self-contained 解压约 474 MiB（`publish/app/` 实测约 497 MB，另加根�
 | `Cronos` 0.13.0 | Cron 解析 |
 | `Microsoft.CodeAnalysis.CSharp.Scripting` 5.9.0 | `script.csharp` / `LTools.ScriptHost.exe`（按需引用，支持 `#r` 与显式 DLL） |
 | `ZXing.Net` 0.16.11 | 二维码 |
-| `HtmlAgilityPack` 1.13.1 | `web.html` |
+| `HtmlAgilityPack` 1.13.1 | `web#html` |
 | `AvalonEdit` 6.3.1.120 | 速记 Markdown 源码编辑器；动作编辑器的长文本框 / 文本编辑器高亮 |
 | `Markdig` 1.6.0 | 速记预览（只取 AST，FlowDocument 自己映射） |
 

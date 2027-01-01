@@ -588,19 +588,24 @@ internal static class ActionValidator
         // —— 当前操作不支持的参数 ——
         // 编辑器保存时会按可见性丢掉这些行，但 AI 写的 / 手改的 / 导入的动作可能带着。
         // 引擎现在也不再读它们（ResolveArgs 只解析可见参数），所以这里只提醒，不算错误。
+        // 未知 operation 已经单独报 error，受管参数按收起处理，不再逐条刷「不会生效」。
+        spec.ResolveOperation(step.In, out _, out _, out bool operationKnown);
         string optionContext = OptionContext(spec, step.In);
-        foreach (var input in spec.Inputs)
+        if (!spec.DeclaresOperations || operationKnown)
         {
-            if (!step.In.ContainsKey(input.Key)) continue;
-            if (VisibleWhen.IsVisible(input, step.In, spec)) continue;
+            foreach (var input in spec.Inputs)
+            {
+                if (!step.In.ContainsKey(input.Key)) continue;
+                if (VisibleWhen.IsVisible(input, step.In, spec)) continue;
 
-            // 被选项收起 vs 被自己的 VisibleWhen 收起：前者能说清「操作 = 单击」，后者只能说「当前组合」。
-            string where = IsGoverned(input, spec) && optionContext.Length > 0
-                ? optionContext
-                : "当前参数组合下";
-            issues.Add(new ActionIssue($"{path}/in/{input.Key}", label, step.Unit, input.Key,
-                $"「{input.Label}」在{where}不会生效；这里写的值会被忽略（运行按默认值）",
-                IssueSeverity.warning));
+                // 被选项收起 vs 被自己的 VisibleWhen 收起：前者能说清「操作 = 单击」，后者只能说「当前组合」。
+                string where = IsGoverned(input, spec) && optionContext.Length > 0
+                    ? optionContext
+                    : "当前参数组合下";
+                issues.Add(new ActionIssue($"{path}/in/{input.Key}", label, step.Unit, input.Key,
+                    $"「{input.Label}」在{where}不会生效；这里写的值会被忽略（运行按默认值）",
+                    IssueSeverity.warning));
+            }
         }
 
         // —— 必填 / 类型 / 枚举 ——

@@ -5,7 +5,7 @@ using LTools.Core.Actions;
 namespace LTools.Features.Units.Data;
 
 /// <summary>
-/// <c>crypto.encrypt</c> / <c>crypto.decrypt</c> 共用的纯计算（不碰 WPF / 配置 / 键鼠）。
+/// <c>crypto</c> 的 encrypt / decrypt 共用纯计算（不碰 WPF / 配置 / 键鼠）。
 /// 对称算法要求精确字节长度的密钥与 IV；RSA 的 <c>key</c> 填 PEM 公钥 / 私钥。
 /// </summary>
 internal static class CryptoAlgorithms

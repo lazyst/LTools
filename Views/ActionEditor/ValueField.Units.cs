@@ -29,14 +29,14 @@ public partial class ValueField
     /// </summary>
     private static readonly string[] PreferredDefaults =
     {
-        "text.selection", "data.time", "input.cursor", "screen.findImage",
+        "text.selection", "data#now", "input.cursor", "screen.findImage",
     };
 
     /// <summary>默认取值项（含 operation）：模块单元按操作级 Kind 选 pure 操作，旧式单元回落单元级 Kind。</summary>
     private static UnitCatalogEntry? FirstPureEntry() =>
-        UnitCatalog.FirstPureEntry(PreferredDefaults) ?? UnitCatalog.ResolveToken("text.process");
+        UnitCatalog.FirstPureEntry(PreferredDefaults) ?? UnitCatalog.ResolveToken("text#trim");
 
-    private static string FirstPureUnit() => FirstPureEntry()?.Spec.Key ?? "text.process";
+    private static string FirstPureUnit() => FirstPureEntry()?.Spec.Key ?? "text";
 
     /// <summary>默认取值步骤：模块单元带默认 / 选中的 operation 字面量，旧式单元带默认参数。</summary>
     private static Step? FirstPureStep() =>

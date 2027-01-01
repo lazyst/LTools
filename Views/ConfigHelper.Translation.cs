@@ -19,7 +19,7 @@ namespace LTools.Views;
 /// <para>
 /// 端点类配置**只有这一处入口**：识别结果窗的翻译条只留一句「在设置里配置」+ 跳转按钮。
 /// 读写全在 <see cref="TranslationStore"/>（<c>configs/settings.json</c> 的 <c>Translation</c> 段），
-/// 与识别结果窗、<c>text.translate</c> 动作单元共用同一份值。
+/// 与识别结果窗、<c>text#translate</c> 动作单元共用同一份值。
 /// </para>
 /// <para>
 /// 文本框失焦 / 回车落盘，下拉与勾选当场落盘——与设置页其它卡片一致，没有「保存」按钮。
@@ -128,7 +128,7 @@ public partial class ConfigHelperWindow
                 "还没配翻译服务：选择「" + TranslationProviders.Get(TranslationProviders.OpenAi).Label +
                 "」并填上「服务端点」与「模型」，或切换到「" +
                 TranslationProviders.Get(TranslationProviders.MicrosoftFree).Label +
-                "」。识别结果窗的翻译与动作步骤 text.translate 都用这一份。";
+                "」。识别结果窗的翻译与动作步骤 text#translate 都用这一份。";
             return;
         }
 

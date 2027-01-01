@@ -81,16 +81,16 @@ internal sealed class HostScriptServices : IScriptServices
 
     public bool TryGetState(string key, out Value value)
     {
-        ScriptMessage response = _connection.RequestState("state.get", key, null);
+        ScriptMessage response = _connection.RequestState("stateStore.get", key, null);
         value = response.value ?? Value.Empty;
         return response.found == true;
     }
 
     public void SetState(string key, Value value) =>
-        _connection.RequestState("state.set", key, value);
+        _connection.RequestState("stateStore.set", key, value);
 
     public bool RemoveState(string key) =>
-        _connection.RequestState("state.remove", key, null).found == true;
+        _connection.RequestState("stateStore.remove", key, null).found == true;
 
     public void Log(string level, string message) =>
         _connection.Send(new ScriptMessage

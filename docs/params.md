@@ -19,7 +19,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - **模块单元的参数表只有一个来源**：`UnitSpec.Operations`（`OperationSpec` 声明表）派生唯一的 `operation`
   输入（`enumList`、必填、`Default = DefaultOperation`、`Options = 操作键顺序`、`Labels` = 中文标签、
   `OptionParams` = 每个操作 `Inputs` 里的专属参数）。手写 `Inputs` 里不得再写 `operation`，各操作共享的
-  参数（如 `data.calc` 的 `a` / `b` / `digits`）定义在 `UnitSpec.Inputs`，可见性由操作 `Inputs` 自动收窄；
+  参数（如 `data` 的 `a` / `b` / `digits`）定义在 `UnitSpec.Inputs`，可见性由操作 `Inputs` 自动收窄；
   操作专属输出是 `UnitSpec.Outputs` 的子集。旧式单元（`Operations` 为空）沿用手写 `Inputs` / `OptionParams`。
 - 校验按当前 `operation`：未知操作字面量报 **error**，并收起受管参数避免连锁报必填缺失；输出键按该操作声明的
   `Outputs` 集合校验；`operation` 是变量时按单元级全集回落。运行时 `operation` 缺省取 `DefaultOperation`。

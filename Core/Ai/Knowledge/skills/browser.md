@@ -7,7 +7,7 @@
 
 - 用：操作真实 Chrome / Edge 页面（已登录、已装扩展、已开的标签）。
 - 用：抓列表、填表、点按钮、等元素、读文本或属性。
-- 不用：只要发请求 / 下载 → `web.request` / `web.download`。
+- 不用：只要发请求 / 下载 → `web#request` / `web#download`。
 - 不用：为看一眼页面建临时动作；用 `browser_open` + `browser_inspect`。
 
 ## 开工

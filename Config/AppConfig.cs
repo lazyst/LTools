@@ -215,7 +215,7 @@ public sealed class AppConfig
     public List<string>? RecentActionIds { get; set; }
 
     /// <summary>
-    /// 动作编辑器左栏「收藏」的动作单元键（<c>UnitSpec.Key</c>，如 <c>text.process</c>）。
+    /// 动作编辑器左栏「收藏」的动作单元键（<c>UnitSpec.Key</c>，如 <c>text</c>#trim）。
     /// 收藏的分组固定排在最上面，全局生效（不属于某个动作）。
     /// </summary>
     public List<string> FavoriteUnits { get; set; } = new();

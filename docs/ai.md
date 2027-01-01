@@ -197,7 +197,7 @@
   可交互元素 / 标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数）；带 `locator` 看元素详情；
   再带 `fields` 批量取文本 / 属性。不点击、不滚动、不等待。
 - `ltools_probe` 直接执行一个只读动作单元（`units(key)` 里 `probeable=true`）：给 agent 在写步骤前验证
-  `file` 的 `read` 操作 / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
+  `file` 的 `read` 操作 / `data` 的纯操作 / `text#regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
 - `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / 文件数 / manifest）、浏览器会话；
   不重复工具目录（工具名单只在 `tools/list`），也不报预算数字。
@@ -253,8 +253,8 @@ units/cards.json     103 张手写卡；只由 units 工具现取，不进上下
 | `fields/macro-data.md` | 键鼠录制数据的形状与边界 | 要搬录制数据时按节读 |
 | `fields/special-values.md` | `0` / `-1` / 留空的语义 | 参数取值存疑时按节读 |
 | `fields/failures.md` | 失败性质、等待类与命中类、`retryOn`、动作级默认与步骤覆盖 | 失败归因或重试时按节读 |
-| `fields/http.md` | `web.request` / `web.download` 的参数与安全 | 写 HTTP 步骤时按节读 |
-| `fields/json-path.md` | `data.json` 路径 | 整页读（无小节） |
+| `fields/http.md` | `web#request` / `web#download` 的参数与安全 | 写 HTTP 步骤时按节读 |
+| `fields/json-path.md` | `data#json` 路径 | 整页读（无小节） |
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
 | `api.md` | 17 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
 | `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |

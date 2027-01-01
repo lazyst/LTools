@@ -595,7 +595,7 @@ internal sealed class ScriptHostClient : IDisposable
                 CurrentServices()?.Log(message.level ?? "info", message.message ?? "");
                 break;
 
-            case "state.get":
+            case "stateStore.get":
                 AnswerState(message, () =>
                 {
                     Value stateValue = Value.Empty;
@@ -605,7 +605,7 @@ internal sealed class ScriptHostClient : IDisposable
                 });
                 break;
 
-            case "state.set":
+            case "stateStore.set":
                 // 写失败也要回 state.result（带 error），否则脚本会一直等到它的 15 秒超时。
                 AnswerState(message, () =>
                 {
@@ -614,7 +614,7 @@ internal sealed class ScriptHostClient : IDisposable
                 });
                 break;
 
-            case "state.remove":
+            case "stateStore.remove":
                 AnswerState(message, () =>
                 {
                     IScriptServices? services = CurrentServices();

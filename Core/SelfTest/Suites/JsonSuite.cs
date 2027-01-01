@@ -5,10 +5,10 @@ using LTools.Features.Units.Data;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// <c>data.jsonEncode</c>（值 → JSON 文本）：纯函数向量 + 往返 + 声明。
+/// <c>data</c> 的 jsonEncode 操作（值 → JSON 文本）：纯函数向量 + 往返 + 声明。
 /// </summary>
 /// <remarks>
-/// 这个单元是 <c>data.json</c>（JSON 文本 → 值）的反方向。断言盯住三件容易改坏的事：
+/// 这个操作是 <c>data#json</c>（JSON 文本 → 值）的反方向。断言盯住三件容易改坏的事：
 /// 文本要带引号（这是 JSON 语义）、中文不转成 <c>\uXXXX</c>、
 /// 序列化结果再解析回来是同一个值（与 <c>ValueJsonConverter</c> 严格互逆）。
 /// </remarks>
@@ -16,8 +16,8 @@ internal static class JsonSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("json", "data.jsonEncode 值与 JSON 文本互转", Vectors));
-        cases.Add(new("json", "data.jsonEncode 声明与缩进开关", Declaration));
+        cases.Add(new("json", "data#jsonEncode 值与 JSON 文本互转", Vectors));
+        cases.Add(new("json", "data#jsonEncode 声明与缩进开关", Declaration));
     }
 
     private static void Vectors()
@@ -36,7 +36,7 @@ internal static class JsonSuite
         Check.Equal("\"中文\"", Encode(Value.FromText("中文")), "中文不转义成 \\uXXXX");
         Check.Equal("\"a\\\"b\\nc\"", Encode(Value.FromText("a\"b\nc")), "引号与换行按 JSON 转义");
 
-        // 往返：序列化 → 解析 → 再序列化，文本必须一致（与 data.json 共用的 ValueJsonConverter）
+        // 往返：序列化 → 解析 → 再序列化，文本必须一致（与 data#json 共用的 ValueJsonConverter）
         Value nested = Value.Object(
             ("list", Value.FromList([Value.FromNumber(1), Value.FromBool(false)])),
             ("text", Value.FromText("x\ty")),
@@ -48,16 +48,26 @@ internal static class JsonSuite
 
     private static void Declaration()
     {
-        UnitSpec spec = StepRegistry.Default.Get("data.jsonEncode").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("data").Spec;
         spec.Validate();
 
-        Check.Equal("data.jsonEncode", spec.Key, "单元键");
-        Check.Equal(UnitKind.pure, spec.Kind, "是取值单元");
+        Check.Equal("data", spec.Key, "单元键");
+        Check.Equal(UnitKind.pure, spec.Kind, "是取值模块");
+        Check.Equal(UnitKind.pure, spec.Operation("jsonEncode")!.Kind, "jsonEncode 是 pure 操作");
+        Check.Equal("text", string.Join(",", spec.Operation("jsonEncode")!.Outputs), "jsonEncode 只写 text");
 
         InputSpec value = spec.Inputs.Single(i => i.Key == "value");
         Check.True(value.Type is null, "值不限类型（列表 / 对象原样进来）");
-        Check.True(value.Required, "值必填（空值序列化成 \"\" 会误导）");
         Check.Contains(value.Description, "${列表}", "说明里写清整串变量保留类型");
+
+        // 值必填由模块校验器按操作判定（value 与列表操作共享，不能写成全局必填）。
+        ActionValidationResult missing = ActionValidator.Validate(new ActionProgram
+        {
+            Steps = { Step.Of("data").WithText("operation", "jsonEncode") },
+        });
+        Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/in/value", StringComparison.Ordinal)),
+            "jsonEncode 缺 value 应报必填错误");
 
         InputSpec indented = spec.Inputs.Single(i => i.Key == "indented");
         Check.Equal(ValueKind.@bool, indented.Type, "缩进是开关");
@@ -66,16 +76,16 @@ internal static class JsonSuite
 
         OutputSpec text = spec.Outputs.Single(o => o.Key == "text");
         Check.Equal(ValueKind.text, text.Type, "输出是文本");
-        Check.Equal("json", OutputNaming.Suggest(spec.Key, text), "默认变量名 = json");
+        Check.Equal("text", OutputNaming.Suggest(spec.Key, text), "默认变量名 = text（模块共用）");
 
         // 缩进只影响排版，不影响语义
-        string pretty = JsonEncodeUnit.Encode(Value.FromList([Value.FromNumber(1)]), indented: true);
+        string pretty = DataModuleUnit.EncodeJson(Value.FromList([Value.FromNumber(1)]), indented: true);
         Check.Contains(pretty, "\n", "缩进版有换行");
         Check.False(Encode(Value.FromList([Value.FromNumber(1)])).Contains('\n'), "紧凑版不换行");
         Check.Equal(Encode(Decode(pretty)), Encode(Value.FromList([Value.FromNumber(1)])), "缩进版解析回同一个值");
     }
 
-    private static string Encode(Value value) => JsonEncodeUnit.Encode(value, indented: false);
+    private static string Encode(Value value) => DataModuleUnit.EncodeJson(value, indented: false);
 
     private static Value Decode(string json)
     {

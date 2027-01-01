@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Features.Units.Data;
 
 namespace LTools.Core.SelfTest;
 
@@ -38,6 +40,14 @@ internal static class PilotModulesSuite
         "file." + "list", "file." + "search", "file." + "hash", "file." + "select", "file." + "selection",
         "file." + "info", "file." + "exists", "file." + "operation", "file." + "zip", "path." + "parts",
         "file." + "folderPath", "file." + "tempPath",
+        // P2 批 A：text / data / state / crypto / web 23 个旧单元。
+        "text." + "process", "text." + "regex", "text." + "initials", "text." + "translate",
+        "text." + "hash", "text." + "encode",
+        "data." + "calc", "data." + "number", "data." + "random", "data." + "time", "data." + "color",
+        "data." + "json", "data." + "jsonEncode", "data." + "dict", "data." + "list",
+        "state." + "set", "state." + "get",
+        "crypto." + "encrypt", "crypto." + "decrypt",
+        "web." + "open", "web." + "request", "web." + "download", "web." + "html",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -46,7 +56,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot file 19 操作行为等价与失败语义", FileBehaviors));
         cases.Add(new("pilot", "pilot path 4 操作行为等价与失败语义", PathBehaviors));
         cases.Add(new("pilot", "pilot ltools.note 8 操作行为等价与 target 校验", NoteBehaviors));
-        cases.Add(new("pilot", "防旧 key 回流：25 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 A：5 模块元数据 / 示例 / 必填可见性 / 冲突命名 / probe", BatchAModules));
+        cases.Add(new("pilot", "防旧 key 回流：48 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -523,6 +534,189 @@ internal static class PilotModulesSuite
         return ActionValidator.Validate(program);
     }
 
+    // ============ 批 A 模块 ============
+
+    private static void BatchAModules()
+    {
+        (string Unit, string Default, string[] Ops)[] modules =
+        {
+            ("text", "trim", new[]
+            {
+                "trim", "upper", "lower", "length", "stats", "substring", "replace", "split", "join",
+                "contains", "indexOf", "startsWith", "endsWith", "regex", "initials", "translate",
+                "hash", "base64", "unbase64", "url", "unurl", "html", "unhtml",
+            }),
+            ("data", "now", new[]
+            {
+                "add", "subtract", "multiply", "divide", "modulo", "power", "min", "max", "abs", "round",
+                "toBase", "fromBase", "roundNumber", "ceil", "floor", "thousands", "percent",
+                "number", "text", "guid", "pick", "now", "parse", "diff",
+                "colorConvert", "json", "jsonEncode", "dict",
+                "count", "sum", "avg", "get", "join", "split", "indexOf", "contains", "sort", "unique",
+                "reverse", "append", "removeAt", "group", "chunk",
+            }),
+            ("state", "get", new[] { "set", "get" }),
+            ("crypto", "encrypt", new[] { "encrypt", "decrypt" }),
+            ("web", "html", new[] { "open", "request", "download", "html" }),
+        };
+
+        var actionOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "text#translate", "state#set", "web#open", "web#request", "web#download",
+        };
+        var noProbe = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "text#translate", "text#unbase64", "state#set", "web#open", "web#request", "web#download",
+        };
+        var timeoutOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "text#translate", "web#request", "web#download",
+        };
+
+        int checkedOps = 0;
+        foreach ((string unitKey, string defaultOp, string[] expectedOps) in modules)
+        {
+            UnitSpec spec = StepRegistry.Default.Get(unitKey).Spec;
+            spec.Validate();
+            Check.Equal(string.Join(",", expectedOps), string.Join(",", spec.Operations.Select(o => o.Key)),
+                $"{unitKey} 操作清单");
+            Check.Equal(expectedOps.Length, spec.Operations.Count, $"{unitKey} 操作数量");
+            Check.Equal(defaultOp, spec.DefaultOperation, $"{unitKey} 默认操作");
+
+            foreach (OperationSpec op in spec.Operations)
+            {
+                checkedOps++;
+                string full = $"{unitKey}#{op.Key}";
+                Check.Equal(actionOps.Contains(full) ? UnitKind.action : UnitKind.pure, op.Kind,
+                    $"{full} Kind");
+                Check.Equal(!noProbe.Contains(full), op.Probeable, $"{full} Probeable");
+                Check.Equal(op.Probeable, AiProbe.IsProbeable(unitKey, op.Key), $"{full} AiProbe 一致");
+                Check.False(op.RequiresHuman, $"{full} 不等人");
+                Check.True(!string.IsNullOrWhiteSpace(op.Description), $"{full} 有说明");
+                Check.True(op.Keywords.Count > 0, $"{full} 有关键词");
+                Check.True(op.Failures.Contains(ActionErrorKind.unknown), $"{full} 失败性质含 unknown");
+                Check.True(op.Failures.Contains(ActionErrorKind.precondition), $"{full} 失败性质含 precondition");
+                Check.Equal(timeoutOps.Contains(full), op.Failures.Contains(ActionErrorKind.timeout),
+                    $"{full} timeout 失败性质");
+                Check.True(op.Example != null && op.Example.Trim().Length > 0, $"{full} 有示例");
+
+                var visible = spec.VisibleInputsFor(op).Select(i => i.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (string input in op.Inputs)
+                {
+                    Check.True(spec.Inputs.Any(i => i.Key == input), $"{full} 参数 {input} 在单元输入表");
+                    Check.True(visible.Contains(input), $"{full} 参数 {input} 在该操作下可见");
+                }
+                foreach (string output in op.Outputs)
+                    Check.True(spec.Outputs.Any(o => o.Key == output), $"{full} 输出 {output} 在单元输出表");
+
+                ActionProgram? program = null;
+                try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+                catch (JsonException ex) { Check.Fail($"{full} 示例 JSON", ex.Message); }
+                Check.True(program != null, $"{full} 示例可解析");
+                if (program != null)
+                {
+                    ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                    foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                        Check.Fail($"{full} 示例校验", issue.Message);
+
+                    // 纯操作示例直接跑一遍（crypto#decrypt 的示例密文不对应示例密钥，单独在下面做 encrypt→decrypt）。
+                    if (op.Kind == UnitKind.pure && !full.Equals("crypto#decrypt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ActionRunResult run = new ActionEngine(TestRegistry.Create(StepRegistry.Default.Get(unitKey)))
+                            .Run(program);
+                        Check.True(run.Ok, $"{full} 示例可执行：{run.Error}");
+                    }
+                }
+            }
+        }
+        Check.Equal(74, checkedOps, "批 A 5 模块共 74 个操作");
+
+        // 冲突命名：计算保留 round，数字换算改名 roundNumber；列表追加叫 append。
+        UnitSpec data = StepRegistry.Default.Get("data").Spec;
+        Check.True(data.Operation("round") != null && data.Operation("roundNumber") != null, "round / roundNumber 并存");
+        Check.True(data.Operation("add") != null && data.Operation("append") != null, "add / append 并存");
+        Check.True(data.Operation("colorConvert") != null, "颜色换算是 colorConvert");
+        Check.Equal("a,b", string.Join(",", data.VisibleInputsFor(data.Operation("add")!)
+            .Select(i => i.Key).Where(k => k is "a" or "b")), "data#add 只暴露 a / b");
+        Check.False(data.VisibleInputsFor(data.Operation("add")!).Any(i => i.Key == "color"), "data#add 不暴露 color");
+
+        // 必填 / 可见性：共享参数由 IValidatingUnit 按操作补校验。
+        foreach ((string unitKey, string op, (string Key, string Value)[] args, string expectedPath) in new[]
+                 {
+                     ("text", "regex", new[] { ("pattern", "\\d+") }, "/in/text"),
+                     ("text", "hash", new[] { ("algorithm", "sha256") }, "/in/text"),
+                     ("data", "toBase", new[] { ("base", "16") }, "/in/value"),
+                     ("data", "json", new[] { ("path", "a.b") }, "/in/text"),
+                     ("data", "dict", Array.Empty<(string, string)>(), "/in/text"),
+                     ("data", "jsonEncode", new[] { ("indented", "true") }, "/in/value"),
+                     ("web", "request", new[] { ("method", "get") }, "/in/url"),
+                     ("web", "download", new[] { ("url", "https://example.com") }, "/in/savePath"),
+                     ("web", "html", new[] { ("html", "<p>hi</p>") }, "/in/xpath"),
+                     ("crypto", "encrypt", new[] { ("algorithm", "aes") }, "/in/key"),
+                 })
+        {
+            Step missingStep = Step.Of(unitKey).WithText("operation", op);
+            foreach ((string key, string value) in args) missingStep.WithText(key, value);
+            ActionValidationResult missing = ActionValidator.Validate(
+                new ActionProgram { Name = "batch-a-required", Steps = { missingStep } });
+            Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                               i.Path.EndsWith(expectedPath, StringComparison.Ordinal)),
+                $"{unitKey}#{op} 缺 {expectedPath} 应报必填");
+        }
+
+        // RSA 下 iv 隐藏且不算必填。
+        Step rsa = Step.Of("crypto").WithText("operation", "encrypt")
+            .WithText("text", "x").WithText("algorithm", "rsa").WithText("key", "pem");
+        ActionValidationResult rsaResult = ActionValidator.Validate(
+            new ActionProgram { Name = "batch-a-rsa", Steps = { rsa } });
+        Check.False(rsaResult.Issues.Any(i => i.Path.EndsWith("/in/iv", StringComparison.Ordinal)),
+            "crypto RSA 不要求 / 不提示 iv：" + string.Join(" | ", rsaResult.Issues.Select(i => i.Message)));
+
+        // crypto 同一单元 encrypt → decrypt 往返；state set → get 往返（唯一键，用完清理）。
+        ActionRunResult encrypted = Run("crypto",
+            ("operation", StepArg.FromText("encrypt")),
+            ("text", StepArg.FromText("hello 批A")),
+            ("algorithm", StepArg.FromText("aes")),
+            ("key", StepArg.FromText("0123456789abcdef")),
+            ("iv", StepArg.FromText("abcdef0123456789")));
+        Check.True(encrypted.Ok, "crypto#encrypt 可执行：" + encrypted.Error);
+        if (encrypted.Ok)
+        {
+            ActionRunResult decrypted = Run("crypto",
+                ("operation", StepArg.FromText("decrypt")),
+                ("text", StepArg.FromText(encrypted.Variables["text"].AsText())),
+                ("algorithm", StepArg.FromText("aes")),
+                ("key", StepArg.FromText("0123456789abcdef")),
+                ("iv", StepArg.FromText("abcdef0123456789")));
+            Check.True(decrypted.Ok && decrypted.Variables["text"].AsText() == "hello 批A",
+                "crypto#decrypt 往返：" + decrypted.Error);
+        }
+
+        string stateKey = "selftest.batchA." + Guid.NewGuid().ToString("N");
+        try
+        {
+            ActionRunResult set = Run("state",
+                ("operation", StepArg.FromText("set")),
+                ("key", StepArg.FromText(stateKey)),
+                ("value", StepArg.FromNumber(7)));
+            Check.True(set.Ok && set.Variables["value"].AsNumber() == 7 && !set.Variables["replaced"].AsBool(),
+                "state#set 写入：" + set.Error);
+            ActionRunResult get = Run("state",
+                ("operation", StepArg.FromText("get")),
+                ("key", StepArg.FromText(stateKey)));
+            Check.True(get.Ok && get.Variables["found"].AsBool() && get.Variables["value"].AsNumber() == 7,
+                "state#get 读回：" + get.Error);
+            ActionRunResult replaced = Run("state",
+                ("operation", StepArg.FromText("set")),
+                ("key", StepArg.FromText(stateKey)),
+                ("value", StepArg.FromNumber(8)));
+            Check.True(replaced.Ok && replaced.Variables["replaced"].AsBool(), "state#set 覆盖标记");
+        }
+        finally
+        {
+            ActionStateStore.Remove(stateKey);
+        }
+    }
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -534,10 +728,15 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(161, StepRegistry.Default.Units.Count, "P1 后注册单元 161");
+        Check.Equal(143, StepRegistry.Default.Units.Count, "P2 批 A 后注册单元 143");
+        Check.Equal(9, new[] { "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input.mouse" }
+                .Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "9 个模块单元存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
-        Check.Note("25 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "5 个批 A 模块存在");
+        Check.Note("48 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

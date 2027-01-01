@@ -1,12 +1,12 @@
 # 本机 HTTP 服务（server.http）
 
 > 读法：整篇 ≤1,400 字符；读完再动手，中途只查被指向那一节。
-> 适用：server.http / 路由 / 口令 / 子动作 ｜ 不适用：单次请求 → `web.request`；公网 → 不支持。
+> 适用：server.http / 路由 / 口令 / 子动作 ｜ 不适用：单次请求 → `web#request`；公网 → 不支持。
 
 ## 何时用 / 不用
 
 - 用：同机页面 / 别的程序点一下就回到动作；给手机 / 局域网看页面（`scope=lan`）。
-- 不用：只发请求 / 下载 → `web.request` / `web.download`。
+- 不用：只发请求 / 下载 → `web#request` / `web#download`。
 
 ## 形态 {#shape}
 

@@ -77,8 +77,8 @@ internal static class StepTextSuite
                 ("delayMs", StepArg.FromNumber(120))),
             S("screen.info", ("index", StepArg.FromNumber(1))),
             S("window.style", ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromText("on"))),
-            S("text.initials", ("text", StepArg.FromText("计算器"))),
-            S("data.dict", ("text", StepArg.FromText("a=1\nb=2"))),
+            S("text", ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText("计算器"))),
+            S("data", ("operation", StepArg.FromText("dict")), ("text", StepArg.FromText("a=1\nb=2"))),
             S("system.playSound", ("sound", StepArg.FromText("beep"))),
         };
         steps[0].Out["path"] = "shot";
@@ -88,14 +88,14 @@ internal static class StepTextSuite
 
         string text = StepText.Write(steps);
         foreach (string key in new[] { "screen.captureWindow", "screen.info", "window.style",
-                     "text.initials", "data.dict", "system.playSound" })
+                     "text", "data", "system.playSound" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
         Check.Equal(text, StepText.Write(back), "新单元读回再写出应一字不差");
         Check.Equal(6, back.Count, "六个新单元都读回");
         Check.Equal("C:\\temp\\shot.png", back[0].In["target"].Literal.AsText(), "路径原样");
-        Check.Equal("a=1\nb=2", back[4].In["text"].Literal.AsText(), "data.dict 的多行文本原样");
+        Check.Equal("a=1\nb=2", back[4].In["text"].Literal.AsText(), "data#dict 的多行文本原样");
         Check.Equal("object", back[4].Out["value"], "输出映射原样");
     }
 
@@ -106,37 +106,37 @@ internal static class StepTextSuite
     {
         var steps = new List<Step>
         {
-            // text.regex：省略「替换为」= 只提取
-            Step.Of("text.regex").WithText("text", "a1b22").WithText("pattern", @"\d+"),
-            // text.regex：显式替换 + 忽略大小写
-            Step.Of("text.regex").WithText("text", "A1").WithText("pattern", @"(\d)")
+            // text#regex：省略「替换为」= 只提取
+            Step.Of("text").WithText("operation", "regex").WithText("text", "a1b22").WithText("pattern", @"\d+"),
+            // text#regex：显式替换 + 忽略大小写
+            Step.Of("text").WithText("operation", "regex").WithText("text", "A1").WithText("pattern", @"(\d)")
                 .WithText("replace", "[$1]").With("ignoreCase", StepArg.FromBool(true)),
-            // text.process：统计（省略两个替换开关）
-            Step.Of("text.process").WithText("operation", "stats").WithText("text", "a\n\nb"),
-            // text.process：替换 + 两个开关都开
-            Step.Of("text.process").WithText("operation", "replace").WithText("text", "Cat cat")
+            // text：统计（省略两个替换开关）
+            Step.Of("text").WithText("operation", "stats").WithText("text", "a\n\nb"),
+            // text：替换 + 两个开关都开
+            Step.Of("text").WithText("operation", "replace").WithText("text", "Cat cat")
                 .WithText("find", "cat").WithText("replace", "dog")
                 .With("ignoreCase", StepArg.FromBool(true)).With("wholeWord", StepArg.FromBool(true)),
-            // data.time：省略 operation = 现在
-            Step.Of("data.time").WithText("format", "yyyy"),
-            // data.time：解析
-            Step.Of("data.time").WithText("operation", "parse").WithText("text", "2026-12-13 10:00:00"),
-            // data.time：求差（带时区格式）
-            Step.Of("data.time").WithText("operation", "diff")
+            // data：省略 operation = 默认 now
+            Step.Of("data").WithText("format", "yyyy"),
+            // data：解析
+            Step.Of("data").WithText("operation", "parse").WithText("text", "2026-12-13 10:00:00"),
+            // data：求差（带时区格式）
+            Step.Of("data").WithText("operation", "diff")
                 .WithText("format", "yyyy-MM-dd HH:mm:ss zzz")
                 .WithText("from", "2026-12-13 10:00:00 +08:00")
                 .WithText("to", "2026-12-13 11:00:00 +08:00"),
-            // data.list：分组（省略分组字段 = 按整项文本）
-            Step.Of("data.list").WithText("operation", "group"),
-            // data.list：分块
-            Step.Of("data.list").WithText("operation", "chunk").With("size", StepArg.FromNumber(2)),
+            // data：分组（省略分组字段 = 按整项文本）
+            Step.Of("data").WithText("operation", "group"),
+            // data：分块
+            Step.Of("data").WithText("operation", "chunk").With("size", StepArg.FromNumber(2)),
             // clipboard.history：还原第 1 条
             Step.Of("clipboard.history").WithText("operation", "restore")
                 .With("index", StepArg.FromNumber(1)),
-            // web.request：省略 Cookie
-            Step.Of("web.request").WithText("url", "https://example.com"),
-            // web.request：显式 Cookie
-            Step.Of("web.request").WithText("url", "https://example.com")
+            // web#request：省略 Cookie
+            Step.Of("web").WithText("operation", "request").WithText("url", "https://example.com"),
+            // web#request：显式 Cookie
+            Step.Of("web").WithText("operation", "request").WithText("url", "https://example.com")
                 .WithText("cookies", "a=1; b=2"),
             // file 的 list 操作：省略排序参数（默认按名称升序）
             Step.Of("file").WithText("operation", "list").WithText("path", @"C:\temp"),
@@ -151,8 +151,8 @@ internal static class StepTextSuite
         steps[8].Out["lists"] = "groups";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "text.regex", "text.process", "data.time", "data.list",
-                     "clipboard.history", "web.request", "file" })
+        foreach (string key in new[] { "text", "data",
+                     "clipboard.history", "web", "file" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -160,11 +160,11 @@ internal static class StepTextSuite
         Check.Equal(steps.Count, back.Count, "每一步都读回");
 
         // 省略新参数的步骤里不该凭空多出参数。
-        Check.False(back[0].In.ContainsKey("replace"), "text.regex 省略「替换为」时不写它");
-        Check.False(back[2].In.ContainsKey("ignoreCase"), "text.process 没给开关时不写它");
-        Check.False(back[4].In.ContainsKey("operation"), "data.time 省略 operation 时不写它");
-        Check.False(back[7].In.ContainsKey("key"), "data.list 省略分组字段时不写它");
-        Check.False(back[10].In.ContainsKey("cookies"), "web.request 省略 Cookie 时不写它");
+        Check.False(back[0].In.ContainsKey("replace"), "text#regex 省略「替换为」时不写它");
+        Check.False(back[2].In.ContainsKey("ignoreCase"), "text 替换没给开关时不写它");
+        Check.False(back[4].In.ContainsKey("operation"), "data 省略 operation 时不写它");
+        Check.False(back[7].In.ContainsKey("key"), "data 省略分组字段时不写它");
+        Check.False(back[10].In.ContainsKey("cookies"), "web#request 省略 Cookie 时不写它");
         Check.False(back[12].In.ContainsKey("sort"), "file#list 省略排序时不写它");
 
         // 显式给的值原样读回。
@@ -178,7 +178,7 @@ internal static class StepTextSuite
         Check.Equal("size", back[13].In["sort"].Literal.AsText(), "排序字段读回");
         Check.True(back[13].In["descending"].Literal.AsBool(), "降序读回 true");
         Check.Equal("replaced", back[0].Out["result"], "新输出映射原样");
-        Check.Equal("year", back[5].Out["year"], "data.time 的年输出映射原样");
+        Check.Equal("year", back[5].Out["year"], "data#parse 的年输出映射原样");
     }
 
     /// <summary>
@@ -204,15 +204,15 @@ internal static class StepTextSuite
                 .With("x", StepArg.FromNumber(10)).With("y", StepArg.FromNumber(20))
                 .With("width", StepArg.FromNumber(64)).With("height", StepArg.FromNumber(32))
                 .With("step", StepArg.FromNumber(4)),
-            // data.color：只给颜色
-            Step.Of("data.color").WithText("color", "rgb(255,136,0)"),
+            // data#colorConvert：只给颜色
+            Step.Of("data").WithText("operation", "colorConvert").WithText("color", "rgb(255,136,0)"),
         };
         steps[0].Out["modified"] = "mtime";
         steps[1].Out["count"] = "hits";
         steps[4].Out["count"] = "sampleCount";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "file", "screen.findColor", "data.color" })
+        foreach (string key in new[] { "file", "screen.findColor", "data" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);

@@ -150,7 +150,7 @@ internal static class KnowledgeSuite
                     $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
             }
         }
-        Check.True(declaredOperations >= 68, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.True(declaredOperations >= 117, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
         Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
             "操作卡数量应等于全部模块声明操作数");
 
@@ -685,7 +685,7 @@ internal static class KnowledgeSuite
 
         string many = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(null, null,
-                new[] { "text.clipboard", "text.process", "data.list", "data.json", "ui.toast" },
+                new[] { "text.clipboard", "text", "data", "ui.toast", "window.find" },
                 null, null, 30));
         Check.True(many.Length <= 5000, $"units keys 五张超过 5,000 字符（{many.Length}）");
         Check.Note($"units 五张 {many.Length} 字符 / 5000");
@@ -1192,7 +1192,7 @@ internal static class KnowledgeSuite
                 var clean: text = ""
                 [steps]
                 text.clipboard operation="read" -> text=raw
-                text.process operation="trim" text=${raw} -> text=clean
+                text operation="trim" text=${raw} -> text=clean
                 """;
             Dictionary<string, object?> createdPayload = AiToolHandlers.StagingCreate("单表示", "text", null,
                 text: text, check: true);

@@ -633,7 +633,7 @@ internal static class ScriptActionSuite
                         bad = ex.Kind + "｜" + ex.Message;
                     }
 
-                    var unit = lt.Actions.RunStep("data.calc", new { operation = "add", a = 1, b = 2 });
+                    var unit = lt.Actions.RunStep("data", new { operation = "add", a = 1, b = 2 });
                     return bad + "｜" + unit["number"].AsText();
                 }
                 """)

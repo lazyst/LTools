@@ -77,9 +77,9 @@
                 "out": { "name": "文件名" }
               },
               {
-                "unit": "data.list",
+                "unit": "data",
                 "in": {
-                  "operation": "add",
+                  "operation": "append",
                   "list": { "var": "图片" },
                   "value": { "var": "选择路径" }
                 },

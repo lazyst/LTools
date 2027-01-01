@@ -15,8 +15,8 @@ internal static class S2Suite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("s2", "text.hash 声明与标准向量", HashVectors));
-        cases.Add(new("s2", "crypto 声明：OptionParams 收起 iv", CryptoDeclarations));
+        cases.Add(new("s2", "text#hash 声明与标准向量", HashVectors));
+        cases.Add(new("s2", "crypto 声明：iv 按算法可见", CryptoDeclarations));
         cases.Add(new("s2", "AES / DES 加解密往返", SymmetricRoundTrip));
         cases.Add(new("s2", "RSA 加解密往返", RsaRoundTrip));
         cases.Add(new("s2", "密钥 / 初始向量不对按前置条件报错", CryptoPreconditions));
@@ -27,46 +27,61 @@ internal static class S2Suite
     {
         // RFC 1321 / FIPS 180 的标准向量（"abc"）。
         Check.Equal("900150983cd24fb0d6963f7d28e17f72",
-            HashUnit.Compute("abc", "md5", "", "hex"), "MD5(abc)");
+            TextModuleUnit.ComputeHash("abc", "md5", "", "hex"), "MD5(abc)");
         Check.Equal("a9993e364706816aba3e25717850c26c9cd0d89d",
-            HashUnit.Compute("abc", "sha1", "", "hex"), "SHA1(abc)");
+            TextModuleUnit.ComputeHash("abc", "sha1", "", "hex"), "SHA1(abc)");
         Check.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            HashUnit.Compute("abc", "sha256", "", "hex"), "SHA256(abc)");
+            TextModuleUnit.ComputeHash("abc", "sha256", "", "hex"), "SHA256(abc)");
         Check.Equal(
             "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a" +
             "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
-            HashUnit.Compute("abc", "sha512", "", "hex"), "SHA512(abc)");
+            TextModuleUnit.ComputeHash("abc", "sha512", "", "hex"), "SHA512(abc)");
 
         string expectedBase64 = Convert.ToBase64String(
             Convert.FromHexString("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
         Check.Equal(expectedBase64,
-            HashUnit.Compute("abc", "sha256", "", "base64"), "Base64 输出格式");
+            TextModuleUnit.ComputeHash("abc", "sha256", "", "base64"), "Base64 输出格式");
 
-        string hmac = HashUnit.Compute("abc", "sha256", "key", "hex");
+        string hmac = TextModuleUnit.ComputeHash("abc", "sha256", "key", "hex");
         Check.Equal(64, hmac.Length, "HMAC-SHA256 十六进制长度");
-        Check.NotEqual(HashUnit.Compute("abc", "sha256", "", "hex"), hmac, "HMAC 与纯摘要不同");
+        Check.NotEqual(TextModuleUnit.ComputeHash("abc", "sha256", "", "hex"), hmac, "HMAC 与纯摘要不同");
 
-        UnitSpec spec = StepRegistry.Default.Get("text.hash").Spec;
-        Check.Equal(UnitKind.pure, spec.Kind, "text.hash 是纯动作单元");
+        UnitSpec spec = StepRegistry.Default.Get("text").Spec;
+        Check.Equal(UnitKind.pure, spec.KindFor(spec.Operation("hash")), "text#hash 是纯操作");
         spec.Validate();
     }
 
     private static void CryptoDeclarations()
     {
-        foreach (string key in new[] { "crypto.encrypt", "crypto.decrypt" })
+        UnitSpec spec = StepRegistry.Default.Get("crypto").Spec;
+        spec.Validate();
+        Check.Equal("crypto", spec.Key, "单段模块名 crypto");
+        Check.Equal("encrypt", spec.DefaultOperation, "默认操作 encrypt");
+        foreach (string op in new[] { "encrypt", "decrypt" })
         {
-            UnitSpec spec = StepRegistry.Default.Get(key).Spec;
-            spec.Validate();
+            OperationSpec? operation = spec.Operation(op);
+            Check.True(operation != null, $"crypto#{op} 已声明");
+            if (operation == null) continue;
+            Check.Equal(UnitKind.pure, operation.Kind, $"crypto#{op} 是 pure");
+            Check.True(operation.Probeable, $"crypto#{op} 可 probe");
+            Check.Equal("text,algorithm,key,iv,keyEncoding", string.Join(",", operation.Inputs),
+                $"crypto#{op} 声明参数");
+        }
 
-            InputSpec algorithm = spec.Inputs.Single(i => i.Key == "algorithm");
-            Check.True(algorithm.OptionParams != null, $"{key} 用 OptionParams 收起 iv");
-            Check.True(algorithm.OptionParams!["aes"].Contains("iv"), $"{key} AES 下显示 iv");
-            Check.True(algorithm.OptionParams!["des"].Contains("iv"), $"{key} DES 下显示 iv");
-            Check.False(algorithm.OptionParams!["rsa"].Contains("iv"), $"{key} RSA 下不显示 iv");
+        InputSpec algorithm = spec.Inputs.Single(i => i.Key == "algorithm");
+        foreach (string option in algorithm.Options!)
+            Check.False(string.Equals(OptionLabels.For(algorithm, option), option, StringComparison.Ordinal),
+                $"crypto 的「{option}」有中文名");
 
-            foreach (string option in algorithm.Options!)
-                Check.False(string.Equals(OptionLabels.For(algorithm, option), option, StringComparison.Ordinal),
-                    $"{key} 的「{option}」有中文名");
+        InputSpec iv = spec.Inputs.Single(i => i.Key == "iv");
+        foreach ((string name, bool visible) in new[] { ("aes", true), ("des", true), ("rsa", false) })
+        {
+            var args = new Dictionary<string, StepArg>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["operation"] = StepArg.FromText("encrypt"),
+                ["algorithm"] = StepArg.FromText(name),
+            };
+            Check.Equal(visible, VisibleWhen.IsVisible(iv, args, spec), $"crypto 在 {name} 下 iv 可见性");
         }
     }
 
@@ -124,7 +139,7 @@ internal static class S2Suite
         Check.Equal(ActionErrorKind.precondition, badCipher.Kind, "密文损坏标前置条件");
 
         Check.Throws<ActionException>(
-            () => HashUnit.Compute("x", "unknown", "", "hex"), "未知哈希算法应报错");
+            () => TextModuleUnit.ComputeHash("x", "unknown", "", "hex"), "未知哈希算法应报错");
     }
 
     private static void WaitClipboard()

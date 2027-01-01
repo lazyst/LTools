@@ -50,12 +50,7 @@ public static class BuiltInUnits
         registry.Register(new ClipboardClearUnit());
         registry.Register(new SelectionUnit());
         registry.Register(new SendTextUnit());
-        registry.Register(new ProcessTextUnit());
-        registry.Register(new RegexUnit());
-        registry.Register(new InitialsUnit());
-        registry.Register(new TranslateUnit());
-        registry.Register(new EncodeUnit());
-        registry.Register(new HashUnit());
+        registry.Register(new TextModuleUnit());
 
         // —— 文件 / 路径（P1 试点：模块单元 file / path） ——
         registry.Register(new FileModuleUnit());
@@ -120,29 +115,16 @@ public static class BuiltInUnits
         registry.Register(new QrCodeGenUnit());
         registry.Register(new QrCodeReadUnit());
 
-        // —— 数据 ——
-        registry.Register(new ListUnit());
-        registry.Register(new JsonUnit());
-        registry.Register(new JsonEncodeUnit());
-        registry.Register(new DictUnit());
-        registry.Register(new ColorUnit());
-        registry.Register(new CalcUnit());
-        registry.Register(new NumberUnit());
-        registry.Register(new CryptoEncryptUnit());
-        registry.Register(new CryptoDecryptUnit());
-        registry.Register(new TimeUnit());
-        registry.Register(new RandomUnit());
-        registry.Register(new StateSetUnit());
-        registry.Register(new StateGetUnit());
+        // —— 数据（P2 批 A：模块单元 text / data / state / crypto） ——
+        registry.Register(new DataModuleUnit());
+        registry.Register(new StateModuleUnit());
+        registry.Register(new CryptoModuleUnit());
         registry.Register(new LastErrorUnit());
         registry.Register(new LastErrorStepUnit());
 
-        // —— 网络 ——
-        registry.Register(new OpenUrlUnit());
-        registry.Register(new WebRequestUnit());
-        registry.Register(new WebDownloadUnit());
+        // —— 网络（P2 批 A：模块单元 web；server.http 例外保留） ——
+        registry.Register(new WebModuleUnit());
         registry.Register(new HttpServerUnit());
-        registry.Register(new HtmlUnit());
 
         // —— 浏览器 ——
         registry.Register(new BrowserStatusUnit());

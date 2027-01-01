@@ -73,7 +73,7 @@ public sealed class AiTools
         string? produces = null,
         string? consumes = null,
         int limit = 30,
-        [Description("可选：配合 key 取某个操作的规格卡（如 data.calc + add）")] string? operation = null) =>
+        [Description("可选：配合 key 取某个操作的规格卡（如 data + add）")] string? operation = null) =>
         AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(query, key, keys, produces, consumes, limit, operation));
 
@@ -173,14 +173,14 @@ public sealed class AiTools
         "不写文件、不注入、不发网络、不等人；inputs 按空变量作用域渲染（${x} 报未定义，$ 写 $$）；" +
         "draftId 只解析图片 files/ 相对路径。超时默认 20 秒；真跑期间 busy。")]
     public static string Probe(
-        [Description("动作单元键，如 data.calc / screen.ocr / file（模块单元另给 inputs.operation，如 read）")] string key,
+        [Description("动作单元键，如 data / screen.ocr / file（模块单元另给 inputs.operation，如 add / read）")] string key,
         [Description("可选：参数 JSON 对象，键见 units(key) 的 inputs")] JsonElement? inputs = null,
         [Description("可选：草稿 id（只影响图片相对路径）")] string? draftId = null,
         [Description("可选：超时毫秒，默认 20000，上限 120000")] int timeoutMs = 0) =>
         AiToolHandlers.Call("ltools_probe", draftId, () => AiToolHandlers.Probe(key, inputs, draftId, timeoutMs));
 
     [McpServerTool(Name = "ltools_http"), Description(
-        "发一次 HTTP 请求试探接口（需「允许 AI 真跑」）：回状态码 / 头 / 文本或 JSON，写 web.request / web.download 前确认登录态与形状。" +
+        "发一次 HTTP 请求试探接口（需「允许 AI 真跑」）：回状态码 / 头 / 文本或 JSON，写 web 的 request / download 前确认登录态与形状。" +
         "headers 是 JSON 对象；只允许 http/https；maxChars / maxBytes 控大小（默认 4000 字符 / 256 KB）。")]
     public static string Http(
         [Description("完整 http(s) 地址")] string url,

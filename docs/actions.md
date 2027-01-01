@@ -232,7 +232,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - **资源根按作用域切换**：动作内子动作继承调用方 `files/`；公共子动作进入自己的
   `subactions/<id>/files/`，返回后恢复调用方。相对路径永远按当前作用域的根解析，不会借用调用方素材。
 - **内置变量**：`__files` = 当前作用域的资源根（绝对路径），文件类单元需要读组件素材时先拼
-  `${__files}/data.json`；`__resources` = 用户资源目录 `resources/` 的绝对路径（跨动作共用素材）。
+  `${__files}/records.json`；`__resources` = 用户资源目录 `resources/` 的绝对路径（跨动作共用素材）。
   用户不能声明或赋值它们（见 `Core/Actions/ActionVariables.cs`）。
 - `flow.return` 在两种子动作里都合法；`break` / `continue` 不许穿透到调用方。
 - 试运行走 `SubActionRunner`，`ResourceRoot` 是子动作自己的 `files/`。
@@ -364,7 +364,7 @@ var raw: text = ""
 var clean: text = "" @label="干净文本"
 [steps]
 text.clipboard operation="read" -> text=raw
-text.process operation="trim" text=${raw} -> text=clean
+text operation="trim" text=${raw} -> text=clean
 [sub print] name="打印"
 [variables]
 var 张数: number = 1 @direction=input

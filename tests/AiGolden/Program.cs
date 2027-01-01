@@ -571,7 +571,7 @@ internal static class Program
                 var clean: text = ""
                 [steps]
                 text.clipboard operation="read" -> text=raw
-                text.process operation="trim" text=${raw} -> text=clean
+                text operation="trim" text=${raw} -> text=clean
                 """;
             JsonElement written = await Call("ltools_staging_write", new()
             {
@@ -966,7 +966,7 @@ internal static class Program
                 var y: number = 0
                 [steps]
                 flow.set name="x" value=1
-                data.calc operation="add" a=1 b=2 -> number=y
+                data operation="add" a=1 b=2 -> number=y
                 """;
             JsonElement written = await Call("ltools_staging_write", new()
             {
@@ -1279,7 +1279,7 @@ internal static class Program
             var clean: text = ""
             [steps]
             text.clipboard operation="read" -> text=raw
-            text.process operation="trim" text=${raw} -> text=clean
+            text operation="trim" text=${raw} -> text=clean
             text.clipboard operation="write" text=${clean}
             """);
 
@@ -1325,7 +1325,7 @@ internal static class Program
             var name: text = ""
             var found: bool = false
             [steps]
-            data.json text="{\"user\":{\"name\":\"demo\"}}" path="user.name" -> value=name found=found
+            data operation="json" text="{\"user\":{\"name\":\"demo\"}}" path="user.name" -> value=name found=found
             ui.toast text=${name}
             """);
 
@@ -1338,8 +1338,8 @@ internal static class Program
             var total: number = 0
             [steps]
             text.clipboard operation="read" -> text=raw
-            text.regex text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
-            data.list operation="sum" list=${nums} -> number=total
+            text operation="regex" text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
+            data operation="sum" list=${nums} -> number=total
             text.clipboard operation="write" text="合计 ${total}%"
             """);
 
@@ -1383,8 +1383,8 @@ internal static class Program
             var unique: list = []
             var sorted: list = []
             [steps]
-            data.list operation="unique" list=${raw} -> list=unique
-            data.list operation="sort" list=${unique} -> list=sorted
+            data operation="unique" list=${raw} -> list=unique
+            data operation="sort" list=${unique} -> list=sorted
             ui.textWindow mode="show" title="结果" text=${sorted} monospace=true
             """);
 

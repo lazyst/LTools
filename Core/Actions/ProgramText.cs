@@ -21,7 +21,7 @@ namespace LTools.Core.Actions;
 /// var clean: text = ""
 /// [steps]
 /// text.clipboard operation="read" -> text=raw
-/// text.process operation="trim" text=${raw} -> text=clean
+/// text operation="trim" text=${raw} -> text=clean
 /// [sub print] name="打印"
 /// [steps]
 ///   ui.toast text="打印完成"

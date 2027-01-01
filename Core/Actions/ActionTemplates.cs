@@ -42,7 +42,7 @@ internal static class ActionTemplates
             Build = () => new[]
             {
                 Step.Of("text.selection").Out("text", "selection"),
-                Step.Of("text.process")
+                Step.Of("text")
                     .In("operation", "trim")
                     .In("text", "${selection}")
                     .Out("text", "result"),

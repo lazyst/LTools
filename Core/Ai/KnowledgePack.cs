@@ -75,7 +75,7 @@ internal static class KnowledgePack
         ("special-values", "特殊值（0 / -1 / 留空）"),
         ("failures", "失败性质与重试"),
         ("http", "HTTP 请求与下载"),
-        ("json-path", "JSON 路径（data.json）"),
+        ("json-path", "JSON 路径（data 的 json 操作）"),
         ("screen-region", "屏幕区域（region）"),
     };
 
@@ -829,8 +829,11 @@ internal static class KnowledgePack
         yield return $"{spec.Key} 的「{operation.Label}」：只接受该操作列出的参数与输出，写错是 precondition。";
     }
 
-    /// <summary>单张卡片的字符预算：回执另加 <c>ok</c> 与括号，留 12 字符。</summary>
-    private const int CardBudget = 1288;
+    /// <summary>
+    /// 单张卡片的字符预算：工具回执还会加 <c>ok</c> 等包装（实测 +16 字符），
+    /// 因此内部收到 1272 以内，保证 <c>ltools_units</c> 实际回执 ≤1,288（页预算 1,300）。
+    /// </summary>
+    private const int CardBudget = 1272;
 
     private static int CardChars(Dictionary<string, object?> card) =>
         AiToolHandlers.RenderReceipt(card).Length;
@@ -1022,6 +1025,7 @@ internal static class KnowledgePack
             spec.Key.StartsWith("script.", StringComparison.OrdinalIgnoreCase)
                 ? (spec.Key is "script.python" or "script.powershell" or "script.ahk" or "script.dotnet"
                     or "script.assembly" ? "skills/runtimes" : "skills/script") :
+            spec.Key is "text" or "data" or "state" or "crypto" or "web" ||
             spec.Key.StartsWith("text.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("data.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase) ||
@@ -1035,10 +1039,13 @@ internal static class KnowledgePack
         var refs = new List<string> { reference };
         if (spec.Key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
             refs.Add("fields/browser-locators");
-        if (spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase) || spec.Key == "server.http")
+        if (spec.Key == "web" || spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase) ||
+            spec.Key == "server.http")
             refs.Add("fields/http");
-        if (spec.Key is "data.json" or "data.jsonEncode")
+        if (spec.Key == "data")
             refs.Add("fields/json-path");
+        if (spec.Key.StartsWith("state", StringComparison.OrdinalIgnoreCase))
+            refs.Add("skills/author");
         if (spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
             refs.Add("fields/screen-region");
         if (spec.Conditioned)

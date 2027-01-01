@@ -2302,19 +2302,19 @@ internal static partial class Program
         foreach (string key in new[] { "joined", "listJoined", "replaced" })
             program.Variables.Add(new VariableDef { Key = key, Type = ValueKind.text });
 
-        program.Steps.Add(Step.Of("text.process")
+        program.Steps.Add(Step.Of("text")
             .WithText("operation", "split").WithText("text", "a b c")
             .WithText("separator", ",").Output("list", "parts"));
-        program.Steps.Add(Step.Of("text.process")
+        program.Steps.Add(Step.Of("text")
             .WithText("operation", "join").WithVar("list", "parts")
             .WithText("separator", ",").Output("text", "joined"));
-        program.Steps.Add(Step.Of("data.list")
+        program.Steps.Add(Step.Of("data")
             .WithText("operation", "split").WithText("value", "x y z")
             .WithText("separator", ",").Output("list", "listParts"));
-        program.Steps.Add(Step.Of("data.list")
+        program.Steps.Add(Step.Of("data")
             .WithText("operation", "join").WithVar("list", "listParts")
             .WithText("separator", ",").Output("text", "listJoined"));
-        var replaceStep = Step.Of("text.process")
+        var replaceStep = Step.Of("text")
             .WithText("operation", "replace").WithText("text", "x a y")
             .WithText("find", "a").WithText("replace", "-").Output("text", "replaced");
         program.Steps.Add(replaceStep);
@@ -2536,7 +2536,8 @@ internal static partial class Program
         text.In["text"] = StepArg.FromText("第一行\n第二行");
         program.Steps.Add(text);
 
-        var json = new Step { Unit = "data.json" };
+        var json = new Step { Unit = "data" };
+        json.In["operation"] = StepArg.FromText("json");
         json.In["text"] = StepArg.FromText("{\"a\":1,\"b\":[2,3]}");
         program.Steps.Add(json);
 

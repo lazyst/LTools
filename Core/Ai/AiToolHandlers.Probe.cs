@@ -186,17 +186,17 @@ internal static partial class AiToolHandlers
             request.Content = payload;
         }
 
-        WebRequestUnit.ApplyHeaderMap(request, requestHeaders);
+        WebModuleUnit.ApplyHeaderMap(request, requestHeaders);
 
         using var cts = new CancellationTokenSource(timeoutMs);
         long started = Environment.TickCount64;
         try
         {
-            using HttpResponseMessage response = WebRequestUnit.Client.Send(
+            using HttpResponseMessage response = WebModuleUnit.Client.Send(
                 request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
 
             byte[] bytes = ReadAtMost(response, maxBytes, cts.Token, out bool more);
-            string text = WebRequestUnit.Decode(bytes, "auto", response);
+            string text = WebModuleUnit.Decode(bytes, "auto", response);
             bool truncated = more || text.Length > maxChars;
             if (text.Length > maxChars) text = text[..maxChars] + "…";
 

@@ -18,7 +18,7 @@
   `ui.xaml` / `ui.textWindow` / `ui.toast` / `ui.progress`，其中 `ui.select` 与 `ui.selectMany` 不合并）、
   `input.macro`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
-  合并为 3 个模块单元，注册总数 183 → 161；其余旧式单元（`Operations` 为空）继续按单元级
+  合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，注册总数 183 → 143；其余旧式单元（`Operations` 为空）继续按单元级
   `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并到 21 个模块单元（连同 37 个例外共 58 个）。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
@@ -72,7 +72,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 161 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 143 个；9 个模块单元共 117 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -85,23 +85,30 @@ UnitSpec
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、
   `flow.lastErrorStep` 上一次失败的步骤
-- **文本与数据**：`text.process` 文本处理（`stats` 统计行 / 非空行 / 词 / 字符，去掉首尾空白后再算；
-  `replace` 可开 `ignoreCase` 与 `wholeWord`，两个开关默认关 = 原来的字面替换）、
-  `text.regex` 正则（`replace` 留空 = 只提取，填了 = 按 `$1` 替换）、`text.initials` 拼音首字母、
-  `text.translate` 翻译文本（翻译服务 / 端点 / 模型 / 密钥 / 超时读设置 → 连接 → 翻译配置，可选微软免费翻译；
-  `target` 选「跟随设置」= 用设置里的目标语言；多行按行对齐，单次最多 4000 字，超了报 precondition）、
-  `text.hash` 文本哈希、`text.encode` 编解码、
-  `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、
-  `data.time` 时间（`now` 现在 / `parse` 按 `format` 解析文本 / `diff` 两个时间的间隔；
-  现在与解析输出 `text` / `timestamp` / `date` / `clock` 及单独的 `year` / `month` / `day` /
-  `hour` / `minute` / `second`（24 小时制，月 1–12、日 1–31、时 0–23、分秒 0–59），求差只输出 `diffMs` / `diff`）、
-  `data.json` 读取 JSON、
-  `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、
-  `data.list` 列表操作（`group` 按 `key` 分组、`chunk` 每 `size` 项一块，结果都在 `lists`）、
-  `data.color` 颜色换算（同一种颜色的 `hex` / `r` / `g` / `b` / `h` / `s` / `l` / `alpha`；
-  只换算表示，不混合、不调亮、不取反）、
-  `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
-  `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
+- **文本与数据**：
+  - `text` 模块（23 个操作，默认 `trim`，除 `translate` 为 action、`unbase64` 可写文件外均为 pure）：
+    `trim / upper / lower / length / stats / substring / replace / split / join / contains / indexOf /
+    startsWith / endsWith / regex / initials / translate / hash / base64 / unbase64 / url / unurl / html / unhtml`。
+    `stats` 统计行 / 非空行 / 词 / 字符（先去首尾空白）；`replace` 可开 `ignoreCase` / `wholeWord`；
+    `regex` 的 `replace` 留空 = 只提取（`group` 从 1 数、0 是整段），填了 = 按 `$1` 替换；
+    `translate` 读设置 → 连接 → 翻译配置（`target` 跟随设置，多行按行对齐，单次最多 4000 字，超了 precondition）；
+    `hash` 算 MD5 / SHA-1 / SHA-256 / SHA-512 / HMAC；`base64 / url / html` 四组编解码；`initials` 取拼音首字母。
+  - `data` 模块（43 个操作，全部 pure / 可只读 probe，默认 `now`）：
+    `add / subtract / multiply / divide / modulo / power / min / max / abs / round`（计算）、
+    `toBase / fromBase / roundNumber / ceil / floor / thousands / percent`（数字换算）、
+    `number / text / guid / pick`（随机）、`now / parse / diff`（时间：`now` / `parse` 输出 `text` /
+    `timestamp` / `date` / `clock` 及单独的 `year` / `month` / `day` / `hour` / `minute` / `second`，24 小时制，
+    `diff` 只输出 `diffMs` / `diff`）、`colorConvert`（同色换算 hex / RGB / HSL / alpha，不改颜色本身）、
+    `json`（按 `a.b[0]` 路径取值，不存在 `found=false`）、`jsonEncode`、`dict`（构造对象）、
+    `count / sum / avg / get / join / split / indexOf / contains / sort / unique / reverse / append / removeAt /
+    group / chunk`（列表：`group` 按 `key` 分组、`chunk` 每 `size` 项一块，结果都在 `lists`）。
+    **冲突命名**：计算 `round` 保留原名，数字格式化的四舍五入改名 `roundNumber`；列表 `add` 改名 `append`
+    （计算仍用 `add`）；颜色换算叫 `colorConvert`。`a` / `color` / `pattern` 等按操作可见，`data` 的 `value` /
+    `text` 由 `IValidatingUnit` 按操作补必填校验。
+  - `state` 模块（2 个操作，默认 `get`，均存 `state/values.json` 且保留类型）：`set`（action）、`get`（pure / 可 probe）。
+  - `crypto` 模块（2 个操作，默认 `encrypt`，均 pure / 可 probe）：`encrypt` / `decrypt`（AES / DES / RSA；
+    `iv` 用 `VisibleWhen` 只在 aes / des 显示，RSA 密钥填 PEM）。
+  - `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
   不是失败；等待类，每轮走执行器的等待，按停止热键可中断）、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
   `clipboard.history` 剪贴板历史（`list` 列出 / `delete` 删除 / `restore` 按 `index` 写回剪贴板）、
@@ -120,8 +127,8 @@ UnitSpec
   `parse` 拆解路径、`combine` 拼接路径、`folder` 系统文件夹、`tempPath` 临时文件路径。
 - **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
   `file` 的 `select` 操作的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
-- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求（`cookies` 直接给 Cookie 串，
-  响应的 `Set-Cookie` 收进 `setCookies`）、`web.download`、`web.html` HTML 提取、
+- **网络（`web` 模块，默认 `html`）**：`open` 用浏览器打开网址、`request` HTTP 请求（`cookies` 直接给 Cookie 串，
+  响应的 `Set-Cookie` 收进 `setCookies`）、`download` 下载文件、`html` HTML 提取（XPath）；`html` 可只读 probe，`request` / `download` 默认超时 30000 / 60000 ms。
   `server.http` 本机 HTTP 服务（路由到动作内子动作，默认 loopback + 口令）
 - **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
   `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、
@@ -203,8 +210,8 @@ UnitSpec
 不引入 ClearScript / V8（几十 MB 原生依赖）、Jint（生态与性能有限）或外部 Node（依赖用户安装），
 除非出现具体的高频需求再单独立项。
 
-P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `explorerOpen`；`web.open` 仍是
-P0 过渡期的独立旧式单元，P2 再按映射表并入 `web` 模块（不再为单个操作新建单元）。
+P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `explorerOpen`。P2 批 A 已把文本 / 数据 /
+状态 / 加解密 / 网络旧单元并入 `text` / `data` / `state` / `crypto` / `web` 模块（不再为单个操作新建单元）。
 
 ## 5. 取值器
 
@@ -259,4 +266,4 @@ P0 过渡期的独立旧式单元，P2 再按映射表并入 `web` 模块（不�
 9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数、规格卡与操作卡由 `ltools_units`
    现算（`ltools_units(key, operation=…)` 取某操作）；`unit#operation` 收藏 / 最近使用 token 由 `UnitCatalog` 统一。
 10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
-    P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；其余映射在 P2 分批补齐。
+    P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射。

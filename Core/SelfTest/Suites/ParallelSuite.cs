@@ -289,7 +289,7 @@ internal static class ParallelSuite
 
         // 这一支用 out 映射写过 a1：不警告。
         Step mapped = Parallel(Branch("A", "savedToken", "a1"));
-        mapped.Branches[0].Steps.Add(Step.Of("state.set").WithText("key", "k").Output("value", "a1"));
+        mapped.Branches[0].Steps.Add(Step.Of("state").WithText("operation", "set").WithText("key", "k").Output("value", "a1"));
         Check.False(HasWarning(mapped, "不是这一支写过的变量"), "out 映射写过就不警告");
 
         // 输出不可静态确定：脚本能按名字写任意变量，整支不判断。

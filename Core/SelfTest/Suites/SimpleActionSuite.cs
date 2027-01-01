@@ -20,7 +20,7 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "打开文件：一步 file（operation=open）+ 路径", OpenFile));
         cases.Add(new("simpleAction", "打开文件夹：一步 file（operation=explorerOpen）", OpenFolder));
         cases.Add(new("simpleAction", "启动程序：一步 app.launch + 参数", LaunchApp));
-        cases.Add(new("simpleAction", "打开网址：一步 web.open", OpenUrl));
+        cases.Add(new("simpleAction", "打开网址：一步 web（open 操作）", OpenUrl));
         cases.Add(new("simpleAction", "运行命令：窗口 / 后台两种方式", RunCommand));
         cases.Add(new("simpleAction", "键鼠回放：一步 input.macro（数据 + 回放参数）", ReplayMacro));
         cases.Add(new("simpleAction", "模拟按键：一步 input.sendKeys（短按 + 修饰键）", SendKeys));
@@ -92,7 +92,9 @@ internal static class SimpleActionSuite
     {
         Step step = BuildOne(SimpleActions.OpenUrl, Values(("url", "https://example.com/page")));
 
-        Check.Equal("web.open", step.Unit, "用「打开网址」");
+        Check.Equal("web", step.Unit, "用「打开网址」");
+        Check.Equal("open", step.In.TryGetValue("operation", out StepArg? op) ? op.Literal.AsText() : "",
+            "打开网址映射 web#open");
         Check.Equal("https://example.com/page", step.In["url"].Literal.AsText(), "url 原样");
     }
 

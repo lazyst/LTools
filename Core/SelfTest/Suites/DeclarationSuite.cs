@@ -93,9 +93,9 @@ internal static class DeclarationSuite
             }
         }
 
-        Check.True(modules >= 6 && operations >= 68,
-            $"应至少覆盖 6 个模块单元 / 68 个操作（实际 {modules} / {operations}）");
-        Check.Equal(161, StepRegistry.Default.Units.Count, "P1 试点后注册单元应为 161 个");
+        Check.True(modules >= 9 && operations >= 117,
+            $"应至少覆盖 9 个模块单元 / 117 个操作（实际 {modules} / {operations}）");
+        Check.Equal(143, StepRegistry.Default.Units.Count, "P2 批 A 后注册单元应为 143 个（161-23+5）");
         Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
@@ -347,13 +347,13 @@ internal static class DeclarationSuite
                     $"{where}：带 timeoutMs 却没声明 timeout");
         }
 
-        Check.True(units >= 160, $"应遍历全部单元（实际 {units}）");
+        Check.True(units >= 140, $"应遍历全部单元（实际 {units}）");
 
         // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
         foreach (string key in new[] { "screen.findText", "screen.findImage", "input.clickImage", "input.clickText" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
-        foreach (string key in new[] { "window.wait", "browser.wait", "input.waitClipboard", "web.request" })
+        foreach (string key in new[] { "window.wait", "browser.wait", "input.waitClipboard", "web" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
                 $"{key} 应标 timeout");
         foreach (string key in new[] { "window.find", "ui.uia", "file", "app.launch" })

@@ -16,8 +16,8 @@ internal static class McpSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("mcp", "只读白名单：单元存在 / pure / 无 body / 非 human", AllowListIsSafe));
-        cases.Add(new("mcp", "只读执行：data.calc", ProbeCalculates));
-        cases.Add(new("mcp", "只读执行：text.regex", ProbeRegex));
+        cases.Add(new("mcp", "只读执行：data#add", ProbeCalculates));
+        cases.Add(new("mcp", "只读执行：text#regex", ProbeRegex));
         cases.Add(new("mcp", "只读执行：file 的 read 操作读临时文件", ProbeReadsFile));
         cases.Add(new("mcp", "只读执行：非白名单单元被拒", ProbeRejectsWriteUnit));
         cases.Add(new("mcp", "只读执行：inputs 里的变量模板报未定义", ProbeRejectsTemplate));
@@ -37,7 +37,7 @@ internal static class McpSuite
 
     private static void AllowListIsSafe()
     {
-        Check.True(AiProbe.Keys.Count > 20, "白名单不该空着");
+        Check.True(AiProbe.Keys.Count > 5, "白名单不该空着");
 
         foreach (string key in AiProbe.Keys)
         {
@@ -64,33 +64,38 @@ internal static class McpSuite
 
         foreach (string key in new[]
                  {
-                     "app.runCommand", "app.process", "screen.capture", "text.encode", "text.send",
-                     "window.operate", "state.set", "text.selection",
-                     "text.clipboard", "clipboard.files", "image.transform", "web.download",
+                     "app.runCommand", "app.process", "screen.capture", "text.send",
+                     "window.operate", "text.selection",
+                     "text.clipboard", "clipboard.files", "image.transform",
                  })
             Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
 
         Check.False(AiProbe.IsProbeable("file", "selection"), "file 的 selection 操作有副作用，不能 probe");
         Check.False(AiProbe.IsProbeable("file", "zip"), "file 的 zip 操作有副作用，不能 probe");
         Check.True(AiProbe.IsProbeable("file", "read"), "file 的 read 操作可以 probe");
-        Check.False(AiProbe.IsProbeable("data.calc", "nosuch"), "模块单元未知操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("data", "nosuch"), "模块单元未知操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("state", "set"), "state#set 有副作用，不能 probe");
+        Check.False(AiProbe.IsProbeable("web", "download"), "web#download 有副作用，不能 probe");
+        Check.False(AiProbe.IsProbeable("web", "request"), "web#request 发网络，不能 probe");
+        Check.False(AiProbe.IsProbeable("text", "unbase64"), "text#unbase64 可写文件，不能 probe");
+        Check.True(AiProbe.IsProbeable("data", "add"), "data#add 可以 probe");
         Check.False(AiProbe.IsProbeable("input.mouse", "click"), "非只读模块操作不能进只读白名单");
     }
 
     private static void ProbeCalculates()
     {
-        Dictionary<string, object?> result = AiProbe.Run("data.calc", Args(
+        Dictionary<string, object?> result = AiProbe.Run("data", Args(
             ("operation", Text("add")), ("a", Number(2)), ("b", Number(3))), null, 5_000);
 
         var outputs = (Dictionary<string, object?>)result["outputs"]!;
         Check.True(Math.Abs(Convert.ToDouble(outputs["number"]) - 5) < 0.0001, "2 + 3 = 5");
-        Check.Equal("data.calc", (string?)result["unit"], "回执带回单元键");
+        Check.Equal("data", (string?)result["unit"], "回执带回单元键");
     }
 
     private static void ProbeRegex()
     {
-        Dictionary<string, object?> result = AiProbe.Run("text.regex", Args(
-            ("text", Text("a1b22")), ("pattern", Text(@"\d+"))), null, 5_000);
+        Dictionary<string, object?> result = AiProbe.Run("text", Args(
+            ("operation", Text("regex")), ("text", Text("a1b22")), ("pattern", Text(@"\d+"))), null, 5_000);
 
         var outputs = (Dictionary<string, object?>)result["outputs"]!;
         Check.True(Math.Abs(Convert.ToDouble(outputs["count"]) - 2) < 0.0001, "匹配到 2 段数字");
@@ -135,7 +140,7 @@ internal static class McpSuite
         bool threw = false;
         try
         {
-            AiProbe.Run("data.calc", Args(
+            AiProbe.Run("data", Args(
                 ("operation", Text("add")), ("a", Text("${x}")), ("b", Number(1))), null, 2_000);
         }
         catch (AiToolException ex)
@@ -202,7 +207,7 @@ internal static class McpSuite
 
     private static void UnitsGetProbeable()
     {
-        Check.Equal(true, CardOf("data.calc")["probeable"], "data.calc 可以只读执行");
+        Check.Equal(true, CardOf("data")["probeable"], "data 可以只读执行");
         Check.False(CardOf("app.runCommand").ContainsKey("probeable"),
             "app.runCommand 不可以（不输出 probeable）");
     }
@@ -213,7 +218,7 @@ internal static class McpSuite
         var timeout = inputs.First(input => (string?)input["key"] == "timeoutMs");
         Check.True(timeout.ContainsKey("default"), "浏览器超时给出非天然默认值");
 
-        var operation = InputsOf(CardOf("data.calc")).First(input => (string?)input["key"] == "operation");
+        var operation = InputsOf(CardOf("data")).First(input => (string?)input["key"] == "operation");
         Check.True(operation["options"] is IEnumerable<string> options && options.Any(),
             "枚举参数带 options");
     }

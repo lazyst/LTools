@@ -101,7 +101,7 @@ internal static class ValidatorSuite
     {
         ActionValidationResult result = Validate(Program(
             new[] { Var("items", ValueKind.list), Var("n", ValueKind.number) },
-            Step.Of("data.list").WithVar("list", "items").Output("list", "n")));
+            Step.Of("data").WithText("operation", "count").WithVar("list", "items").Output("list", "n")));
 
         Check.True(result.Ok, "列表写进数字变量只是提醒：" + Describe(result));
         Check.True(Has(result, IssueSeverity.warning, "/out/list"), "位置应指向输出映射：" + Describe(result));

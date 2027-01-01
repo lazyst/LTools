@@ -83,7 +83,7 @@ internal static class StepRowSuite
             "目标变量名不会被当成字符串加引号");
 
         // 最多 3 个参数（第 4 个不挤进行内容）。
-        Step web = Step.Of("web.request")
+        Step web = Step.Of("web").WithText("operation", "request")
             .WithText("url", "https://example.com/api")
             .WithText("method", "post")
             .WithText("body", "{\"a\":1}")

@@ -30,14 +30,14 @@ internal static class UnitBehaviorSuite
     {
         cases.Add(new("units", "B3 纯逻辑单元：真实执行并断言输出", PureUnits));
         cases.Add(new("units", "B3 宿主单元：没有宿主时明确 precondition", HostUnits));
-        cases.Add(new("units", "text.regex 替换 / text.process 统计与替换开关", TextParams));
-        cases.Add(new("units", "data.time 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
-        cases.Add(new("units", "web.request 的 Cookie 收发（假服务端）", RequestCookies));
-        cases.Add(new("units", "text.translate 的请求 / 解析 / 失败（假端点）", TranslateUnitFacts));
+        cases.Add(new("units", "text#regex 替换 / text 统计与替换开关", TextParams));
+        cases.Add(new("units", "data#parse / diff 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
+        cases.Add(new("units", "web#request 的 Cookie 收发（假服务端）", RequestCookies));
+        cases.Add(new("units", "text#translate 的请求 / 解析 / 失败（假端点）", TranslateUnitFacts));
         cases.Add(new("units", "file#list 的大小 / 修改时间与排序", FileListSorts));
         cases.Add(new("units", "file#info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file#search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
-        cases.Add(new("units", "data.color 的 hex / RGB / HSL 与透明通道", ColorConversion));
+        cases.Add(new("units", "data#colorConvert 的 hex / RGB / HSL 与透明通道", ColorConversion));
         cases.Add(new("units", "system.registry 读值与 input.keyState 按键状态", RegistryAndKeyState));
         cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
     }
@@ -59,23 +59,23 @@ internal static class UnitBehaviorSuite
         Check.True(waitKey.Ok, "input.waitKey 超时不该失败：" + waitKey.Error);
         Check.False(waitKey.Variables["found"].AsBool(), "input.waitKey 没按到 found=false");
 
-        ActionRunResult json = Run("data.json",
+        ActionRunResult json = Run("data", ("operation", StepArg.FromText("json")),
             ("text", StepArg.FromText("{\"a\":{\"b\":2}}")), ("path", StepArg.FromText("a.b")));
-        Check.True(json.Ok, "data.json 应成功：" + json.Error);
-        Check.Equal(2d, json.Variables["value"].AsNumber(), "data.json 取值");
+        Check.True(json.Ok, "data#json 应成功：" + json.Error);
+        Check.Equal(2d, json.Variables["value"].AsNumber(), "data#json 取值");
 
-        ActionRunResult random = Run("data.random",
+        ActionRunResult random = Run("data",
             ("operation", StepArg.FromText("number")), ("min", StepArg.FromNumber(1)),
             ("max", StepArg.FromNumber(2)));
-        Check.True(random.Ok, "data.random 应成功：" + random.Error);
+        Check.True(random.Ok, "data#number 应成功：" + random.Error);
 
-        ActionRunResult time = Run("data.time", ("format", StepArg.FromText("yyyy")));
-        Check.True(time.Ok, "data.time 应成功：" + time.Error);
-        Check.True(time.Variables["text"].AsText().Length == 4, "data.time 按格式输出");
+        ActionRunResult time = Run("data", ("operation", StepArg.FromText("now")), ("format", StepArg.FromText("yyyy")));
+        Check.True(time.Ok, "data#now 应成功：" + time.Error);
+        Check.True(time.Variables["text"].AsText().Length == 4, "data#now 按格式输出");
 
-        ActionRunResult state = Run("state.get", ("key", StepArg.FromText("selftest.missing." + Guid.NewGuid().ToString("N"))));
-        Check.True(state.Ok, "state.get 没命中不该失败：" + state.Error);
-        Check.False(state.Variables["found"].AsBool(), "state.get 没命中 found=false");
+        ActionRunResult state = Run("state", ("operation", StepArg.FromText("get")), ("key", StepArg.FromText("selftest.missing." + Guid.NewGuid().ToString("N"))));
+        Check.True(state.Ok, "state#get 没命中不该失败：" + state.Error);
+        Check.False(state.Variables["found"].AsBool(), "state#get 没命中 found=false");
 
         ActionRunResult clear = Run("clipboard.clear");
         Check.True(clear.Ok, "clipboard.clear 应成功：" + clear.Error);
@@ -119,25 +119,25 @@ internal static class UnitBehaviorSuite
         Check.True(parts.Ok, "path parse 应成功：" + parts.Error);
         Check.Equal("input", parts.Variables["stem"].AsText(), "path parse 去扩展名");
 
-        ActionRunResult initials = Run("text.initials",
+        ActionRunResult initials = Run("text", ("operation", StepArg.FromText("initials")),
             ("text", StepArg.FromText("中华人民共和国")));
-        Check.True(initials.Ok, "text.initials 应成功：" + initials.Error);
-        Check.Equal("zhrmghg", initials.Variables["initials"].AsText(), "text.initials 取汉字拼音首字母");
-        Check.Equal("jsq", Run("text.initials", ("text", StepArg.FromText("计算器")))
-            .Variables["initials"].AsText(), "text.initials：计算器 → jsq");
-        Check.Equal("dkChrome2", Run("text.initials", ("text", StepArg.FromText("打开 Chrome 2!")))
-            .Variables["initials"].AsText(), "text.initials：ASCII 与数字原样保留、标点丢弃");
+        Check.True(initials.Ok, "text#initials 应成功：" + initials.Error);
+        Check.Equal("zhrmghg", initials.Variables["initials"].AsText(), "text#initials 取汉字拼音首字母");
+        Check.Equal("jsq", Run("text", ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText("计算器")))
+            .Variables["initials"].AsText(), "text#initials：计算器 → jsq");
+        Check.Equal("dkChrome2", Run("text", ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText("打开 Chrome 2!")))
+            .Variables["initials"].AsText(), "text#initials：ASCII 与数字原样保留、标点丢弃");
 
-        ActionRunResult dict = Run("data.dict",
+        ActionRunResult dict = Run("data", ("operation", StepArg.FromText("dict")),
             ("text", StepArg.FromText("a=1\nname=表\nlink=x=y\n\n")));
-        Check.True(dict.Ok, "data.dict 应成功：" + dict.Error);
+        Check.True(dict.Ok, "data#dict 应成功：" + dict.Error);
         Value built = dict.Variables["value"];
-        Check.Equal(ValueKind.@object, built.Kind, "data.dict 输出对象");
-        Check.Equal("x=y", built.Members["link"].AsText(), "data.dict 值可以含 =");
-        Check.Equal(3d, dict.Variables["count"].AsNumber(), "data.dict 计数去重");
-        ActionRunResult encoded = Run("data.jsonEncode", ("value", StepArg.FromValue(built)));
+        Check.Equal(ValueKind.@object, built.Kind, "data#dict 输出对象");
+        Check.Equal("x=y", built.Members["link"].AsText(), "data#dict 值可以含 =");
+        Check.Equal(3d, dict.Variables["count"].AsNumber(), "data#dict 计数去重");
+        ActionRunResult encoded = Run("data", ("operation", StepArg.FromText("jsonEncode")), ("value", StepArg.FromValue(built)));
         Check.Equal("{\"a\":\"1\",\"name\":\"表\",\"link\":\"x=y\"}", encoded.Variables["text"].AsText(),
-            "data.dict 建出的对象能 JSON 序列化");
+            "data#dict 建出的对象能 JSON 序列化");
 
         ActionRunResult sound = Run("system.playSound",
             ("sound", StepArg.FromText(Path.Combine(root, "missing.wav"))));
@@ -231,10 +231,10 @@ internal static class UnitBehaviorSuite
         Check.False(print.Ok, "image.print 找不到打印机应失败");
         Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image.print 打印机不存在是 precondition");
 
-        Check.Note("B3 已真实执行：input.cursor / input.waitKey / data.json / data.random / data.time / " +
-                   "state.get / clipboard.clear / file#info / file#explorerPath / " +
+        Check.Note("B3 已真实执行：input.cursor / input.waitKey / data#json / data#number / data#now / " +
+                   "state#get / clipboard.clear / file#info / file#explorerPath / " +
                    "path#folder / file#hash / path#tempPath / file#write / path#parse / " +
-                   "text.initials / data.dict / system.playSound（缺文件）/ screen.captureWindow / " +
+                   "text#initials / data#dict / system.playSound（缺文件）/ screen.captureWindow / " +
                    "window.style / window.list / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
                    "ltools.backupNow / ui.select / ui.selectMany / image.print（无效打印机 → precondition）；" +
@@ -333,27 +333,27 @@ internal static class UnitBehaviorSuite
     /// <summary>正则替换（捕获组 / 无匹配 / 留空仍是提取）与文本统计、替换开关。</summary>
     private static void TextParams()
     {
-        ActionRunResult replace = Run("text.regex",
+        ActionRunResult replace = Run("text", ("operation", StepArg.FromText("regex")),
             ("text", StepArg.FromText("a1 b22")), ("pattern", StepArg.FromText(@"(\d+)")),
             ("replace", StepArg.FromText("[$1]")));
         Check.True(replace.Ok, "正则替换应成功：" + replace.Error);
         Check.Equal("a[1] b[22]", replace.Variables["result"].AsText(), "「替换为」里的 $1 引用捕获组");
         Check.Equal(2d, replace.Variables["count"].AsNumber(), "替换时命中个数照旧给出");
 
-        ActionRunResult none = Run("text.regex",
+        ActionRunResult none = Run("text", ("operation", StepArg.FromText("regex")),
             ("text", StepArg.FromText("abc")), ("pattern", StepArg.FromText(@"\d")),
             ("replace", StepArg.FromText("x")));
         Check.True(none.Ok, "没有命中不该失败：" + none.Error);
         Check.Equal("abc", none.Variables["result"].AsText(), "没有命中时原样返回");
         Check.False(none.Variables["found"].AsBool(), "没有命中 found=false");
 
-        ActionRunResult extract = Run("text.regex",
+        ActionRunResult extract = Run("text", ("operation", StepArg.FromText("regex")),
             ("text", StepArg.FromText("a1b22")), ("pattern", StepArg.FromText(@"\d+")));
         Check.Equal("1", extract.Variables["text"].AsText(), "「替换为」留空仍是提取第一个");
         Check.Equal("", extract.Variables["result"].AsText(), "不替换时替换结果为空");
 
         // 统计：首尾空白先去掉；空行算行不算非空行；中文按字符数。
-        ActionRunResult stats = Run("text.process",
+        ActionRunResult stats = Run("text",
             ("operation", StepArg.FromText("stats")),
             ("text", StepArg.FromText("  你好 世界\n\n 第二行 \n")));
         Check.True(stats.Ok, "统计应成功：" + stats.Error);
@@ -362,29 +362,29 @@ internal static class UnitBehaviorSuite
         Check.Equal(3d, stats.Variables["words"].AsNumber(), "按空白切出 3 个词");
         Check.Equal(11d, stats.Variables["number"].AsNumber(), "字符按字符数算（中文不是按字节）");
 
-        ActionRunResult empty = Run("text.process",
+        ActionRunResult empty = Run("text",
             ("operation", StepArg.FromText("stats")), ("text", StepArg.FromText("   ")));
         Check.Equal(0d, empty.Variables["lines"].AsNumber(), "全空白 = 0 行");
         Check.Equal(0d, empty.Variables["number"].AsNumber(), "全空白 = 0 字符");
 
         // 默认区分大小写：只换小写那个。
-        ActionRunResult sensitive = Run("text.process",
+        ActionRunResult sensitive = Run("text",
             ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("Alpha alpha")),
             ("find", StepArg.FromText("alpha")), ("replace", StepArg.FromText("X")));
         Check.Equal("Alpha X", sensitive.Variables["text"].AsText(), "关着「忽略大小写」时只换一模一样的那处");
 
-        ActionRunResult insensitive = Run("text.process",
+        ActionRunResult insensitive = Run("text",
             ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("Alpha alpha")),
             ("find", StepArg.FromText("alpha")), ("replace", StepArg.FromText("X")),
             ("ignoreCase", StepArg.FromBool(true)));
         Check.Equal("X X", insensitive.Variables["text"].AsText(), "开了「忽略大小写」两处都换");
 
-        ActionRunResult partWord = Run("text.process",
+        ActionRunResult partWord = Run("text",
             ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("cat scatter cat")),
             ("find", StepArg.FromText("cat")), ("replace", StepArg.FromText("dog")));
         Check.Equal("dog sdogter dog", partWord.Variables["text"].AsText(), "关着「整词匹配」时词中间的也换");
 
-        ActionRunResult wholeWord = Run("text.process",
+        ActionRunResult wholeWord = Run("text",
             ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("cat scatter cat")),
             ("find", StepArg.FromText("cat")), ("replace", StepArg.FromText("dog")),
             ("wholeWord", StepArg.FromBool(true)));
@@ -394,7 +394,7 @@ internal static class UnitBehaviorSuite
     /// <summary>时间解析与求差：跨天 / 跨月 / 带时区偏移；非法格式是 precondition。</summary>
     private static void TimeParseAndDiff()
     {
-        ActionRunResult parse = Run("data.time",
+        ActionRunResult parse = Run("data",
             ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026-12-13 10:00:00")));
         Check.True(parse.Ok, "解析时间应成功：" + parse.Error);
         Check.Equal("2026-12-13 10:00:00", parse.Variables["text"].AsText(), "解析后按同一格式输出");
@@ -411,7 +411,7 @@ internal static class UnitBehaviorSuite
         Check.Equal(0d, parse.Variables["second"].AsNumber(), "解析出秒");
 
         // 固定时间 10:20:30：六个数字输出逐一核对（24 小时制、月 / 日 / 时 / 分 / 秒范围）。
-        ActionRunResult fixedTime = Run("data.time",
+        ActionRunResult fixedTime = Run("data",
             ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026-12-13 10:20:30")));
         Check.True(fixedTime.Ok, "解析固定时间应成功：" + fixedTime.Error);
         Check.Equal("2026-12-13 10:20:30", fixedTime.Variables["text"].AsText(), "固定时间文本不变");
@@ -427,18 +427,20 @@ internal static class UnitBehaviorSuite
             Check.Equal(ValueKind.number, fixedTime.Variables[key].Kind, $"{key} 是数字类型");
 
         // 声明：新增六个数字输出，原有六个输出的键与顺序不变，默认变量名就是键名。
-        UnitSpec timeSpec = StepRegistry.Default.Get("data.time").Spec;
-        Check.Equal("text,timestamp,date,clock,year,month,day,hour,minute,second,diffMs,diff",
-            string.Join(",", timeSpec.Outputs.Select(output => output.Key)),
-            "data.time 输出声明顺序");
+        UnitSpec timeSpec = StepRegistry.Default.Get("data").Spec;
+        Check.Equal("text,timestamp,date,clock,year,month,day,hour,minute,second",
+            string.Join(",", timeSpec.Operation("now")!.Outputs),
+            "data#now 输出声明顺序");
+        Check.Equal("diffMs,diff", string.Join(",", timeSpec.Operation("diff")!.Outputs),
+            "data#diff 输出收窄为 diffMs / diff");
         foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
         {
             OutputSpec output = timeSpec.Outputs.Single(item => item.Key == key);
             Check.Equal(ValueKind.number, output.Type, $"{key} 声明为数字输出");
-            Check.Equal(key, OutputNaming.Suggest("data.time", output), $"{key} 默认变量名");
+            Check.Equal(key, OutputNaming.Suggest("data", output), $"{key} 默认变量名");
         }
 
-        ActionRunResult crossMonth = Run("data.time",
+        ActionRunResult crossMonth = Run("data",
             ("operation", StepArg.FromText("diff")),
             ("from", StepArg.FromText("2026-01-31 23:30:00")),
             ("to", StepArg.FromText("2026-02-01 00:30:00")));
@@ -448,7 +450,7 @@ internal static class UnitBehaviorSuite
         foreach (string key in new[] { "year", "month", "day", "hour", "minute", "second" })
             Check.Equal(0d, crossMonth.Variables[key].AsNumber(), $"求差不写 {key}（保持默认零值）");
 
-        ActionRunResult crossDay = Run("data.time",
+        ActionRunResult crossDay = Run("data",
             ("operation", StepArg.FromText("diff")),
             ("from", StepArg.FromText("2026-12-13 10:00:00")),
             ("to", StepArg.FromText("2026-12-15 12:34:05")));
@@ -458,7 +460,7 @@ internal static class UnitBehaviorSuite
             Check.Equal(0d, crossDay.Variables[key].AsNumber(), $"跨天求差不写 {key}（保持默认零值）");
 
         // 带时区偏移：+08:00 的 10:00 与 +01:00 的 03:00 是同一时刻。
-        ActionRunResult zoned = Run("data.time",
+        ActionRunResult zoned = Run("data",
             ("operation", StepArg.FromText("diff")),
             ("format", StepArg.FromText("yyyy-MM-dd HH:mm:ss zzz")),
             ("from", StepArg.FromText("2026-12-13 10:00:00 +08:00")),
@@ -467,13 +469,13 @@ internal static class UnitBehaviorSuite
         Check.Equal(0d, zoned.Variables["diffMs"].AsNumber(), "同一时刻求差 = 0");
         Check.Equal("0 秒", zoned.Variables["diff"].AsText(), "可读间隔写 0 秒");
 
-        ActionRunResult bad = Run("data.time",
+        ActionRunResult bad = Run("data",
             ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026/12/13")));
         Check.False(bad.Ok, "格式对不上应失败");
         Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "解析不了是 precondition");
 
-        // 省略 operation 仍是「现在」，与以前一致；六个数字输出都写出且范围合法。
-        ActionRunResult now = Run("data.time", ("format", StepArg.FromText("yyyy")));
+        // 省略 operation 时走 data 的默认操作「现在」；六个数字输出都写出且范围合法。
+        ActionRunResult now = Run("data", ("format", StepArg.FromText("yyyy")));
         Check.True(now.Ok, "省略操作仍是取当前时间：" + now.Error);
         Check.Equal(4, now.Variables["text"].AsText().Length, "按格式输出当前时间");
         foreach (string key in new[] { "timestamp", "year", "month", "day", "hour", "minute", "second" })
@@ -533,7 +535,7 @@ internal static class UnitBehaviorSuite
 
         try
         {
-            ActionRunResult result = Run("web.request",
+            ActionRunResult result = Run("web", ("operation", StepArg.FromText("request")),
                 ("url", StepArg.FromText($"http://127.0.0.1:{port}/hello")),
                 ("cookies", StepArg.FromText("a=1; b=2")));
             Check.True(result.Ok, "带 Cookie 的请求应成功：" + result.Error);
@@ -551,7 +553,7 @@ internal static class UnitBehaviorSuite
     }
 
     /// <summary>
-    /// <c>text.translate</c>：请求体带配置里的模型与目标语言、回包解析成 <c>text</c>，
+    /// <c>text#translate</c>：请求体带配置里的模型与目标语言、回包解析成 <c>text</c>，
     /// 以及未配置 / 超长 / 非 2xx / 解析不出 / 超时各自的失败性质。
     /// </summary>
     /// <remarks>
@@ -569,7 +571,7 @@ internal static class UnitBehaviorSuite
         {
             // ① 没配：precondition，提示去设置里配。
             ConfigStore.UsePathOnly("");
-            ActionRunResult unconfigured = Run("text.translate",
+            ActionRunResult unconfigured = Run("text", ("operation", StepArg.FromText("translate")),
                 ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
             Check.False(unconfigured.Ok, "没配端点时不能假装成功");
             Check.Equal(ActionErrorKind.precondition, unconfigured.ErrorKind, "没配端点是 precondition");
@@ -593,12 +595,12 @@ internal static class UnitBehaviorSuite
                 });
 
             Configure("http://127.0.0.1:9/v1", "zh-CN", 5000);
-            ActionRunResult tooLong = Run("text.translate",
-                ("text", StepArg.FromText(new string('长', TranslateUnit.MaxChars + 1))),
+            ActionRunResult tooLong = Run("text", ("operation", StepArg.FromText("translate")),
+                ("text", StepArg.FromText(new string('长', TextModuleUnit.MaxChars + 1))),
                 ("target", StepArg.FromText("auto")));
             Check.False(tooLong.Ok, "超过上限不静默截断");
             Check.Equal(ActionErrorKind.precondition, tooLong.ErrorKind, "超长是 precondition");
-            Check.Contains(tooLong.Error ?? "", TranslateUnit.MaxChars.ToString(), "超长的提示写明上限");
+            Check.Contains(tooLong.Error ?? "", TextModuleUnit.MaxChars.ToString(), "超长的提示写明上限");
 
             // ③ 真发一次：请求体带模型与目标语言，回包解析成 text（多行按行对齐）。
             var endpoint = new FakeHttpEndpoint(request => HttpReply(200, "OK",
@@ -608,7 +610,7 @@ internal static class UnitBehaviorSuite
             try
             {
                 Configure(endpoint.Url, "zh-CN", 5000);
-                ActionRunResult ok = Run("text.translate",
+                ActionRunResult ok = Run("text", ("operation", StepArg.FromText("translate")),
                     ("text", StepArg.FromText("Hello\r\nWorld")), ("target", StepArg.FromText("auto")));
                 Check.True(ok.Ok, "假端点回了译文就该成功：" + ok.Error);
                 Check.Equal("你好\n世界", ok.Variables["text"].AsText(), "两行逐行接回，用 \\n 连接");
@@ -620,7 +622,7 @@ internal static class UnitBehaviorSuite
 
                 // 单元自己的 target 覆盖设置里的目标语言。
                 Configure(endpoint.Url, "zh-CN", 5000);
-                ActionRunResult english = Run("text.translate",
+                ActionRunResult english = Run("text", ("operation", StepArg.FromText("translate")),
                     ("text", StepArg.FromText("苹果")), ("target", StepArg.FromText("en")));
                 Check.True(english.Ok, "指定目标语言也该成功：" + english.Error);
                 Check.Contains(endpoint.LastRequest, "English", "target=en 时请求体的目标语言是 English");
@@ -628,7 +630,7 @@ internal static class UnitBehaviorSuite
                 // ④ 非 2xx：失败，message 带状态码（不贴整段响应）。
                 endpoint.Respond = _ => HttpReply(401, "Unauthorized",
                     "{\"error\":{\"message\":\"invalid api key\"}}");
-                ActionRunResult denied = Run("text.translate",
+                ActionRunResult denied = Run("text", ("operation", StepArg.FromText("translate")),
                     ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
                 Check.False(denied.Ok, "401 不假装成功");
                 Check.Contains(denied.Error ?? "", "401", "失败原因带状态码");
@@ -636,7 +638,7 @@ internal static class UnitBehaviorSuite
 
                 // ⑤ 回包解析不出译文：失败，提示指向 choices。
                 endpoint.Respond = _ => HttpReply(200, "OK", "{\"choices\":[]}");
-                ActionRunResult empty = Run("text.translate",
+                ActionRunResult empty = Run("text", ("operation", StepArg.FromText("translate")),
                     ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
                 Check.False(empty.Ok, "没有正文时失败");
                 Check.Contains(empty.Error ?? "", "choices[0]", "解析失败的提示说清缺什么");
@@ -645,7 +647,7 @@ internal static class UnitBehaviorSuite
                 endpoint.Hang = true;
                 Configure(endpoint.Url, "zh-CN", 1000);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                ActionRunResult slow = Run("text.translate",
+                ActionRunResult slow = Run("text", ("operation", StepArg.FromText("translate")),
                     ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
                 watch.Stop();
                 Check.False(slow.Ok, "端点不回话时失败");
@@ -952,8 +954,8 @@ internal static class UnitBehaviorSuite
     /// <summary>#FF8800 ↔ rgb ↔ hsl 往返；8 位透明通道与非法写法。</summary>
     private static void ColorConversion()
     {
-        ActionRunResult hex = Run("data.color", ("color", StepArg.FromText("#FF8800")));
-        Check.True(hex.Ok, "data.color 应成功：" + hex.Error);
+        ActionRunResult hex = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("#FF8800")));
+        Check.True(hex.Ok, "data#colorConvert 应成功：" + hex.Error);
         Check.Equal("#FF8800", hex.Variables["hex"].AsText(), "hex 统一成 #RRGGBB");
         Check.Equal(255d, hex.Variables["r"].AsNumber(), "r");
         Check.Equal(136d, hex.Variables["g"].AsNumber(), "g");
@@ -968,24 +970,24 @@ internal static class UnitBehaviorSuite
         Check.True(Math.Abs(r - 255) <= 1 && Math.Abs(g - 136) <= 1 && Math.Abs(b - 0) <= 1,
             $"HSL 转回 RGB 允许 ±1（{r},{g},{b}）");
 
-        ActionRunResult rgb = Run("data.color", ("color", StepArg.FromText("rgb(255, 136, 0)")));
+        ActionRunResult rgb = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("rgb(255, 136, 0)")));
         Check.True(rgb.Ok && rgb.Variables["hex"].AsText() == "#FF8800", "rgb() 写法同一结果");
 
-        ActionRunResult alpha = Run("data.color", ("color", StepArg.FromText("#FF880080")));
+        ActionRunResult alpha = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("#FF880080")));
         Check.Equal("#FF8800", alpha.Variables["hex"].AsText(), "8 位 hex 的 RGB 部分");
         Check.Equal(128d, alpha.Variables["alpha"].AsNumber(), "8 位 hex 的 alpha=128");
 
-        ActionRunResult bare = Run("data.color", ("color", StepArg.FromText("FF8800")));
+        ActionRunResult bare = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("FF8800")));
         Check.Equal("#FF8800", bare.Variables["hex"].AsText(), "不带 # 也能读");
 
-        ActionRunResult bad = Run("data.color", ("color", StepArg.FromText("#GG0000")));
+        ActionRunResult bad = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("#GG0000")));
         Check.False(bad.Ok, "非法颜色应失败");
         Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "非法颜色是 precondition");
 
-        ActionRunResult badChannel = Run("data.color", ("color", StepArg.FromText("rgb(300,0,0)")));
+        ActionRunResult badChannel = Run("data", ("operation", StepArg.FromText("colorConvert")), ("color", StepArg.FromText("rgb(300,0,0)")));
         Check.False(badChannel.Ok, "rgb 通道越界应失败");
         Check.Equal(ActionErrorKind.precondition, badChannel.ErrorKind, "通道越界是 precondition");
-        Check.Note("data.color：#FF8800 / rgb() / 8 位 alpha / HSL 往返 / 非法写法");
+        Check.Note("data#colorConvert：#FF8800 / rgb() / 8 位 alpha / HSL 往返 / 非法写法");
     }
 
     /// <summary>测试侧的最小 HSL → RGB（只用来验证单元输出的 h / s / l 能还原）。</summary>

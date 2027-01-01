@@ -209,7 +209,7 @@ internal static class TranslationClient
     // ============ 网络入口 ============
 
     /// <summary>
-    /// 翻译一组行（非流式批量：动作 <c>text.translate</c> / 设置页测试按钮用）；取消（用户按取消 / 关窗）
+    /// 翻译一组行（非流式批量：动作 <c>text#translate</c> / 设置页测试按钮用）；取消（用户按取消 / 关窗）
     /// 返回 <c>Failed</c> 且原因写「已取消」。<paramref name="handler"/> 只给自测注入假 HTTP 用。
     /// </summary>
     public static Task<TranslationResult> TranslateAsync(TranslationConfig config,

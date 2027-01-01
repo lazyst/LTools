@@ -11,8 +11,8 @@
 | 性质 | 键 | 什么时候 | 典型单元 |
 | --- | --- | --- | --- |
 | 未找到 | `notFound` | 目标确实不存在：窗口 / 文字 / 模板图 / 文件 / 控件 / 网页元素 | `window.find`、`screen.findImage`、`ui.uia`、`browser.click` |
-| 超时 | `timeout` | 等到上限仍未满足（等待 / 轮询 / HTTP 超时） | `window.wait`、`web.request`、`web.download`、`browser.waitResponse` |
-| 前置条件 | `precondition` | 参数写错、缺依赖、系统不支持、状态不对 | 大多数单元的「参数非法」分支；`script.csharp` 的权限 / 线程组合、`web.download` 的非 404 状态码 |
+| 超时 | `timeout` | 等到上限仍未满足（等待 / 轮询 / HTTP 超时） | `window.wait`、`web#request`、`web#download`、`browser.waitResponse` |
+| 前置条件 | `precondition` | 参数写错、缺依赖、系统不支持、状态不对 | 大多数单元的「参数非法」分支；`script.csharp` 的权限 / 线程组合、`web#download` 的非 404 状态码 |
 | 未知 | `unknown` | 没分类的普通失败（默认） | 纯计算 / 未特别标注的运行错误 |
 
 停止（`aborted`）不是失败：停止热键 / 预算耗尽，永不重试，不进 `retryOn`。

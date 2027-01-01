@@ -17,8 +17,8 @@ namespace WindowScreenSmoke;
 /// <summary>
 /// 窗口与屏幕事实的真机冒烟：<c>screen.captureWindow</c>（被遮挡也能截）/ <c>window.list</c> /
 /// <c>window.style</c>（置顶 / 透明 / 穿透）/ <c>window.operate</c>（只挪位置 / 居中）/
-/// <c>window.find</c> 的矩形 / <c>screen.info</c> / <c>text.initials</c> / <c>system.playSound</c> /
-/// <c>data.dict</c>。
+/// <c>window.find</c> 的矩形 / <c>screen.info</c> / <c>text#initials</c> / <c>system.playSound</c> /
+/// <c>data#dict</c>。
 /// </summary>
 /// <remarks>
 /// 用真记事本窗口 + 一扇洋红 WPF 盖板：截图必须截到记事本（盖板颜色不能出现在图里），
@@ -516,22 +516,23 @@ internal static class Program
                     $"{item.Members["width"].AsText()}×{item.Members["height"].AsText()} @ {item.Members["dpi"].AsText()} DPI")));
             }
 
-            // —— text.initials ——
+            // —— text#initials ——
             CheckText("中华人民共和国", "zhrmghg");
             CheckText("计算器", "jsq");
             CheckText("打开 Chrome 2!", "dkChrome2");
 
-            // —— data.dict → data.jsonEncode ——
-            ActionRunResult dict = RunUnit("data.dict",
-                ("text", StepArg.FromText("a=1\nname=表\nlink=x=y\n")));
-            Check(dict.Ok, "data.dict 成功：" + dict.Error);
+            // —— data#dict → data#jsonEncode ——
+            ActionRunResult dict = RunUnit("data",
+                ("operation", StepArg.FromText("dict")), ("text", StepArg.FromText("a=1\nname=表\nlink=x=y\n")));
+            Check(dict.Ok, "data#dict 成功：" + dict.Error);
             if (dict.Ok)
             {
-                Check(dict.Variables["count"].AsNumber() == 3, "data.dict 计数 3");
-                ActionRunResult json = RunUnit("data.jsonEncode",
+                Check(dict.Variables["count"].AsNumber() == 3, "data#dict 计数 3");
+                ActionRunResult json = RunUnit("data",
+                    ("operation", StepArg.FromText("jsonEncode")),
                     ("value", StepArg.FromValue(dict.Variables["value"])));
                 Check(json.Ok && json.Variables["text"].AsText() == "{\"a\":\"1\",\"name\":\"表\",\"link\":\"x=y\"}",
-                    "data.dict → data.jsonEncode：" + (json.Ok ? json.Variables["text"].AsText() : json.Error));
+                    "data#dict → data#jsonEncode：" + (json.Ok ? json.Variables["text"].AsText() : json.Error));
             }
 
             // —— system.playSound ——
@@ -627,9 +628,10 @@ internal static class Program
 
     private static void CheckText(string text, string expected)
     {
-        ActionRunResult result = RunUnit("text.initials", ("text", StepArg.FromText(text)));
+        ActionRunResult result = RunUnit("text",
+            ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText(text)));
         string actual = result.Ok ? result.Variables["initials"].AsText() : "<失败：" + result.Error + ">";
-        Check(result.Ok && actual == expected, $"text.initials(\"{text}\") = {actual}（期望 {expected}）");
+        Check(result.Ok && actual == expected, $"text#initials(\"{text}\") = {actual}（期望 {expected}）");
     }
 
     private static ActionRunResult RunUnit(string key, params (string Key, StepArg Value)[] args)

@@ -19,9 +19,9 @@ internal static class ContractSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("contract", "data.list 的输出说明写清 operation", ListOutputDocs));
-        cases.Add(new("contract", "data.list 的 found 每步都写", ListFoundWritten));
-        cases.Add(new("contract", "text.process 的 found 每步都写", TextFoundWritten));
+        cases.Add(new("contract", "data 的输出说明写清 operation", ListOutputDocs));
+        cases.Add(new("contract", "data 的 found 每步都写", ListFoundWritten));
+        cases.Add(new("contract", "text 的 found 每步都写", TextFoundWritten));
         cases.Add(new("contract", "file 的 move 显示「移动」", FileOperationLabels));
         cases.Add(new("contract", "恒真的 found 说明了失败语义", AlwaysTrueFoundDocs));
         cases.Add(new("contract", "图片路径参数声明成文本", ImagePathTypes));
@@ -36,7 +36,7 @@ internal static class ContractSuite
 
     private static void ListOutputDocs()
     {
-        UnitSpec spec = StepRegistry.Default.Get("data.list").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("data").Spec;
 
         string list = Doc(spec, "list");
         Check.True(list.Contains("count") && list.Contains("removeAt"),
@@ -56,16 +56,16 @@ internal static class ContractSuite
 
     private static void ListFoundWritten()
     {
-        var registry = TestRegistry.Create(new ListUnit());
+        var registry = TestRegistry.Create(new DataModuleUnit());
         var program = new ActionProgram { Name = "列表 found" };
         program.Variables.Add(Var("l", ValueKind.list));
         program.Variables.Add(Var("hit", ValueKind.@bool));
-        program.Steps.Add(Step.Of("data.list")
+        program.Steps.Add(Step.Of("data")
             .WithText("operation", "split").WithText("value", "a,b").Output("list", "l"));
-        program.Steps.Add(Step.Of("data.list")
+        program.Steps.Add(Step.Of("data")
             .WithText("operation", "contains").WithVar("list", "l").WithText("value", "b")
             .Output("found", "hit"));
-        program.Steps.Add(Step.Of("data.list")
+        program.Steps.Add(Step.Of("data")
             .WithText("operation", "count").WithVar("list", "l").Output("found", "hit"));
 
         var outputs = new Dictionary<string, IReadOnlyDictionary<string, Value>>();
@@ -82,14 +82,14 @@ internal static class ContractSuite
 
     private static void TextFoundWritten()
     {
-        var registry = TestRegistry.Create(new ProcessTextUnit());
+        var registry = TestRegistry.Create(new TextModuleUnit());
         var program = new ActionProgram { Name = "文本 found" };
         program.Variables.Add(Var("hit", ValueKind.@bool));
         program.Variables.Add(Var("pos", ValueKind.number));
-        program.Steps.Add(Step.Of("text.process")
+        program.Steps.Add(Step.Of("text")
             .WithText("operation", "indexOf").WithText("text", "abc").WithText("find", "b")
             .Output("found", "hit").Output("number", "pos"));
-        program.Steps.Add(Step.Of("text.process")
+        program.Steps.Add(Step.Of("text")
             .WithText("operation", "trim").WithText("text", " x ").Output("found", "hit"));
 
         var outputs = new Dictionary<string, IReadOnlyDictionary<string, Value>>();
@@ -164,7 +164,7 @@ internal static class ContractSuite
     }
 
     private static void AlwaysTrueFoundDocs()    {
-        foreach (string key in new[] { "crypto.encrypt", "web.download", "ui.textWindow" })
+        foreach (string key in new[] { "crypto", "web", "ui.textWindow" })
         {
             string doc = Doc(StepRegistry.Default.Get(key).Spec, "found");
             Check.True(doc.Contains("报错") || doc.Contains("抛错"),
@@ -184,35 +184,35 @@ internal static class ContractSuite
 
     private static void OptionDispatch()
     {
-        UnitSpec listSpec = StepRegistry.Default.Get("data.list").Spec;
+        UnitSpec listSpec = StepRegistry.Default.Get("data").Spec;
         foreach (string option in listSpec.Inputs.Single(i => i.Key == "operation").Options!)
         {
             var program = new ActionProgram { Name = "列表派发" };
             program.Variables.Add(Var("l", ValueKind.list));
-            program.Steps.Add(Step.Of("data.list")
+            program.Steps.Add(Step.Of("data")
                 .WithText("operation", "split").WithText("value", "1,2").Output("list", "l"));
-            program.Steps.Add(Step.Of("data.list")
+            program.Steps.Add(Step.Of("data")
                 .WithText("operation", option).WithVar("list", "l")
                 .WithText("value", "1").With("index", StepArg.FromNumber(0)));
 
-            ActionRunResult result = new ActionEngine(TestRegistry.Create(new ListUnit())).Run(program);
+            ActionRunResult result = new ActionEngine(TestRegistry.Create(new DataModuleUnit())).Run(program);
             Check.False((result.Error ?? "").Contains("未知"),
-                $"data.list 的「{option}」是声明过的选项，必须能派发：" + result.Error);
+                $"data 的「{option}」是声明过的选项，必须能派发：" + result.Error);
         }
 
-        UnitSpec textSpec = StepRegistry.Default.Get("text.process").Spec;
+        UnitSpec textSpec = StepRegistry.Default.Get("text").Spec;
         foreach (string option in textSpec.Inputs.Single(i => i.Key == "operation").Options!)
         {
             var program = new ActionProgram { Name = "文本派发" };
-            program.Steps.Add(Step.Of("text.process")
+            program.Steps.Add(Step.Of("text")
                 .WithText("operation", option).WithText("text", "abc")
                 .WithText("find", "b").WithText("replace", "x").WithText("separator", ",")
                 .With("list", StepArg.FromValue(Value.FromList(
                     [Value.FromText("a"), Value.FromText("b")]))));
 
-            ActionRunResult result = new ActionEngine(TestRegistry.Create(new ProcessTextUnit())).Run(program);
+            ActionRunResult result = new ActionEngine(TestRegistry.Create(new TextModuleUnit())).Run(program);
             Check.False((result.Error ?? "").Contains("未知"),
-                $"text.process 的「{option}」是声明过的选项，必须能派发：" + result.Error);
+                $"text 的「{option}」是声明过的选项，必须能派发：" + result.Error);
         }
     }
 
@@ -326,10 +326,10 @@ internal static class ContractSuite
             .With("append", StepArg.FromBool(true)));
 
         // 同一个变量既当输入又当输出：输入解析在清空之前，列表不该丢。
-        program.Steps.Add(Step.Of("data.list").WithText("operation", "add")
+        program.Steps.Add(Step.Of("data").WithText("operation", "append")
             .WithVar("list", "l").WithText("value", "c").Output("list", "l"));
 
-        ActionRunResult result = new ActionEngine(TestRegistry.Create(new ListUnit())).Run(program);
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(new DataModuleUnit())).Run(program);
 
         Check.True(result.Ok, "两步都该成功：" + result.Error);
         Check.Equal("xx", result.Variables["a"].AsText(), "flow.set 追加仍读到旧值");

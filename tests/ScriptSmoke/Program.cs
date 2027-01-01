@@ -489,7 +489,7 @@ internal static class Program
             ("permission", "inherit"),
             ("timeoutMs", "30000"),
             ("code",
-                "var r = lt.Actions.RunStep(\"data.number\", new { operation = \"ceil\", value = \"4.2\" });"
+                "var r = lt.Actions.RunStep(\"data\", new { operation = \"ceil\", value = \"4.2\" });"
                 + " lt.Vars.SetNumber(\"value\", r[\"number\"].AsNumber());"
                 + " return r[\"text\"].AsText();")));
 
@@ -546,7 +546,7 @@ internal static class Program
         string name = WriteScriptFile("run-powershell.ps1", "Write-Output 'ps-file-ok'\n");
         var scope = new VariableScope();
         new PowerShellScriptUnit().Execute(Context(scope),
-            Args(("codeFile", name), ("workdir", ""), ("timeoutMs", "30000")));
+            Args(("codeFile", name), ("version", "auto"), ("workdir", ""), ("timeoutMs", "30000")));
         Check(TextOf(scope, "stdout").Contains("ps-file-ok", StringComparison.Ordinal),
             "文件版 PowerShell 脚本输出：" + TextOf(scope, "stdout"));
         Check(BoolOf(scope, "ok"), "文件版 PowerShell 脚本成功");

@@ -9,7 +9,7 @@ namespace LTools.Core.Ai;
 /// <remarks>
 /// <para>
 /// 白名单是**人工维护**的。`UnitKind.pure` 只表示「可以内联在参数 / 条件里」，并不等于无副作用：
-/// <c>app.process</c> 带 kill、<c>screen.capture</c> 写 png、<c>text.encode</c> 写文件、
+/// <c>app.process</c> 带 kill、<c>screen.capture</c> 写 png、<c>text</c> 的 unbase64 写文件、
 /// <c>file</c> 的 selection 会发 Ctrl+C。所以不能按 Kind 批量放行。
 /// </para>
 /// <para>
@@ -40,13 +40,8 @@ internal static class AiProbe
     /// </summary>
     internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "data.json", "data.jsonEncode",
-        "data.number", "data.random", "data.time",
-        "crypto.encrypt", "crypto.decrypt",
-        "text.hash", "text.process", "text.regex",
         "image.info", "image.qrcodeRead",
         "screen.ocr", "screen.findImage", "screen.findText", "screen.pixel", "screen.table",
-        "web.html",
         "window.find", "window.foreground",
         "input.cursor",
     };

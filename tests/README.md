@@ -481,7 +481,7 @@ dotnet run -- --label "P4 收口 实测"       # 15 条 golden task；先启动 
   全部工具的 JSON Schema（排查 `tools/list` 体积）。
   结果同时写 `tests/AiGolden/golden-results.md`（验收数字 + 每轮明细 + 前后对比）与
   `golden-results.json`（多轮按 label 保留，markdown 从它重算）。
-  每轮还会建一个 `flow.set + data.calc` 的无副作用草稿真跑一次（`staging_run(wait:true)`，需
+  每轮还会建一个 `flow.set + data#add` 的无副作用草稿真跑一次（`staging_run(wait:true)`，需
   「允许 AI 真跑」；断言 `state=ok`、`traceTotal≥2`、`outputs.y=3`），`AllowRealRun=false` 时跳过，
   真跑护栏仍由 `AiSmoke` 覆盖。
 
@@ -505,7 +505,7 @@ dotnet run                                # 93 条，约 15 秒
 `3-operate-move-only` / `4-operate-center`）。
 `screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
 不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen.info` 至少 1 块屏且主屏恰好 1 块、
-DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`system.playSound` 缺文件 → `notFound`、
+DPI > 0；`text#initials` 三组样例；`data#dict` → `data#jsonEncode`；`system.playSound` 缺文件 → `notFound`、
 存在的 wav / 系统声音名成功（听不听得到无法断言）。
 再开一扇 32×32 洋红色块，`screen.findColor` 在它的可见边界里找 `#FF00FF`：`step=1` 命中点数等于像素数、
 `step=4` 等于采样点数、第一个命中点落在色块内；找不到的颜色 → `notFound`。结束用 `WM_CLOSE` 关掉记事本。
@@ -1025,12 +1025,14 @@ tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitCon
   tools\unit-conversion\fixtures
 ```
 
-独立 fixture 端到端测试（291 条断言）：`fixtures/convertible` 覆盖 25 个旧单元、动作 / 公共子动作 /
+独立 fixture 端到端测试（480 条断言）：`fixtures/convertible` 覆盖 48 个旧单元、动作 / 公共子动作 /
 动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
-（`glob/subfolders`、`sortBy`、`isFolder` 等）、25 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
+（`glob/subfolders`、`sortBy`、`isFolder` 等）、批 A 操作改名（数字换算的 `round→roundNumber`、
+列表操作的 `add→append`）、48 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
 `ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
-验证变量驱动 `operation` / 未知旧 key / 未知参数进报告且退出码 2；`fixtures/custom-mapping.json` + `custom-root`
-验证 `defaults` / `coerce` / `manual` / `unconvertible`。工具用法与映射字段见
+验证变量驱动 `operation`（含批 A 动态 `operation`）/ 未知旧 key / 未知参数进报告且退出码 2；
+`fixtures/custom-mapping.json` + `custom-root` 验证 `defaults` / `coerce` / `manual` / `unconvertible`；
+多对一输出合并被映射表自检拒绝并退出码 1。工具用法与映射字段见
 [docs/unit-conversion.md](../docs/unit-conversion.md)。
 
 ### 写法约定

@@ -24,8 +24,8 @@ internal static class S3BSuite
         cases.Add(new("s3b", "二维码生成 → 识别往返（英文 / 中文）", QrRoundTrip));
         cases.Add(new("s3b", "二维码：空白图 / 纠错等级", QrEdges));
         cases.Add(new("s3b", "二维码两个单元的声明", QrDeclarations));
-        cases.Add(new("s3b", "web.html 提取向量（命中 / 未命中 / 属性 / 实体 / 语法错）", HtmlVectors));
-        cases.Add(new("s3b", "web.html 与 ui.uia 声明", WebAndUiaDeclarations));
+        cases.Add(new("s3b", "web#html 提取向量（命中 / 未命中 / 属性 / 实体 / 语法错）", HtmlVectors));
+        cases.Add(new("s3b", "web 与 ui.uia 声明", WebAndUiaDeclarations));
         cases.Add(new("s3b", "Pinyin 补字与无重复", PinyinCoverage));
     }
 
@@ -85,31 +85,33 @@ internal static class S3BSuite
 
     private static void HtmlVectors()
     {
-        var all = HtmlUnit.Extract(SampleHtml, "//a", "");
+        var all = WebModuleUnit.ExtractHtml(SampleHtml, "//a", "");
         Check.Equal(2, all.Count, "命中两个 a 节点");
         Check.Equal("Alpha & Beta", all[0], "HTML 实体被解码");
         Check.Equal("Gamma", all[1], "第二个命中");
 
-        Check.Equal("/a", HtmlUnit.Extract(SampleHtml, "//a", "href")[0], "按属性取值");
-        Check.Equal("x", HtmlUnit.Extract(SampleHtml, "//div", "class")[0], "div 的 class 属性");
-        Check.Equal(0, HtmlUnit.Extract(SampleHtml, "//h1", "").Count, "未命中返回空列表（不是报错）");
+        Check.Equal("/a", WebModuleUnit.ExtractHtml(SampleHtml, "//a", "href")[0], "按属性取值");
+        Check.Equal("x", WebModuleUnit.ExtractHtml(SampleHtml, "//div", "class")[0], "div 的 class 属性");
+        Check.Equal(0, WebModuleUnit.ExtractHtml(SampleHtml, "//h1", "").Count, "未命中返回空列表（不是报错）");
 
         Check.Throws<XPathException>(
-            () => HtmlUnit.Extract(SampleHtml, "//a[", ""), "非法 XPath 抛 XPathException");
+            () => WebModuleUnit.ExtractHtml(SampleHtml, "//a[", ""), "非法 XPath 抛 XPathException");
         ActionException empty = Check.Throws<ActionException>(
-            () => HtmlUnit.Extract(SampleHtml, "", ""), "空 XPath 抛前置条件");
+            () => WebModuleUnit.ExtractHtml(SampleHtml, "", ""), "空 XPath 抛前置条件");
         Check.Equal(ActionErrorKind.precondition, empty.Kind, "空 XPath 标前置条件");
     }
 
     private static void WebAndUiaDeclarations()
     {
-        UnitSpec html = StepRegistry.Default.Get("web.html").Spec;
-        html.Validate();
-        Check.Equal(UnitKind.pure, html.Kind, "HTML 提取是纯动作单元");
+        UnitSpec web = StepRegistry.Default.Get("web").Spec;
+        web.Validate();
+        OperationSpec html = web.Operation("html")!;
+        Check.Equal(UnitKind.pure, html.Kind, "web#html 是纯操作");
+        Check.Equal("html", web.DefaultOperation, "web 默认 html（只读安全）");
         foreach (string key in new[] { "value", "list", "count", "found" })
-            Check.True(html.Outputs.Any(o => o.Key == key), $"web.html 声明输出 {key}");
-        Check.True(StepRegistry.Default.Get("web.request").Spec.Inputs.All(i => i.Key != "operation"),
-            "web.request 仍是唯一 HTTP 出口，没加 operation");
+            Check.True(html.Outputs.Contains(key), $"web#html 声明输出 {key}");
+        Check.True(web.Operation("request") != null && web.Operation("download") != null,
+            "web 模块同时包含 request / download 操作");
 
         UnitSpec uia = StepRegistry.Default.Get("ui.uia").Spec;
         uia.Validate();

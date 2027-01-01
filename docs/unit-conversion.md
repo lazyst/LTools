@@ -9,7 +9,7 @@
 - 只有这个离线工具按映射表读旧格式；转换产物是标准新格式（`unit` + `operation` + 新参数键 / 新输出键）。
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
 - 分批落地：P1 已落地工具骨架、首批 25 个旧单元（`ltools.note` / `file` / `path`）映射、fixtures 与端到端测试；
-  P2 补齐其余旧单元到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
+  P2 批 A 已补齐 text / data / state / crypto / web 23 个旧单元（共 48 项）映射与冲突改名；其余批次继续补到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
 
 ## 2. 入口与 CLI 契约
 
@@ -128,7 +128,10 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   （`kind=unknown_param` / `duplicate_param` / `duplicate_output` 等，保留原键，等用户确认）。
 - **参数冲突**：同模块合并后的同键不同义（如 `data.calc` 的 `add` 与 `data.list` 的 `add`）不在映射表里
   猜；映射表按旧单元精确到操作，目标键以该操作的 `OperationSpec.Inputs` 为准。若旧参数在目标操作里没有
-  对应键且不能改名，进 `manual[]`。
+  对应键且不能改名，进 `manual[]`。批 A 的冲突命名已在映射表落定：`data.number` 的 `round` → `roundNumber`
+  （`data.calc` 的 `round` 保留），`data.list` 的 `add` → `append`，`data.color` → `colorConvert`；
+  `text.process` / `text.encode` / `data.calc` / `data.time` / `data.random` 等带旧 `operation` 的单元按
+  `operationMap` + `oldDefaultOperation` 映射，变量驱动的旧 `operation` 进 `manual[]`。
 - **重名不变**：目标单元的 `Inputs` / `Outputs` 标签与默认值不拷贝进动作；旧动作只改 `unit` / `in` / `out`
   键，不补默认参数（运行时用新声明默认值）。
 - **已转换的步骤跳过**：`unit` 不在映射表且已在当前注册表的步骤 `unchanged`；未知旧 key / 自定义单元
@@ -196,7 +199,7 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 | --- | --- | --- |
 | 输出键改名 / 合并 | 旧 `file.info` / `file.exists` 输出键改名（`isDirectory→isFolder`、`createTime→created`、`isReadOnly→readOnly`、`isHidden→hidden`）；多对一合并 | 可逐键改名用 `outputMap`；禁止多对一，映射级 `manual` / `unconvertible` 兜底 |
 | toggle 语义 | `ltools.shareToggle`（on/off 取反）→ `ltools.share` 只留 `start` / `stop` | `manual`：改成显式 start 或 stop |
-| 同键不同义需改名 | `data.calc` / `data.list` 的 `add`；`data.number` / `data.list` / `data.random` 的 `value`；`image.crop` 的 `image` | `paramMap` 明确改名；目标无对应键则 `manual` |
+| 同键不同义需改名 | `data.calc` / `data.list` 的 `add`（**批 A 已定**：计算保留 `add`，列表改名 `append`）；`data.number` 的 `round` → `roundNumber`；`image.crop` 的 `image` | `paramMap` 明确改名；目标无对应键则 `manual` |
 | 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作；`file.list` → `glob/subfolders` | 映射表逐 old key 精确映射（`paramMap` / `operationMap`），不猜合并 |
 | 输出键合并 / 顺序变化 | 旧操作输出多个键，新操作合并为列表 / 对象 | `manual` + 迁移后自检校验器提示 |
 | 动态参数名 / 变量驱动 operation | `operation` 由 `${x}` 或变量给出（如 `file.operation`） | `manual`：静态转换无法决定分支 |
@@ -207,10 +210,10 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 ## 8. 与测试 / 门禁的关系
 
 - 工具端到端测试在 `tools/unit-conversion/tests/`（独立 .NET 10 控制台工程，不进主程序构建）：
-  内置映射表 25 项自检、fixture 旧动作 dry-run 报告与零写盘、25 个旧键转换 / 参数冲突 / outputMap、
+  内置映射表 48 项自检、fixture 旧动作 dry-run 报告与零写盘、48 个旧键转换 / 参数冲突 / outputMap、
   包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
   备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2、custom mapping 的
-  `defaults / coerce / manual / unconvertible`、错误参数退出码 1。运行方式见 `AGENTS.md` 第 3 节。
+  `defaults / coerce / manual / unconvertible`、多对一输出合并被映射表自检拒绝、错误参数退出码 1。运行方式见 `AGENTS.md` 第 3 节。
 - 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
-  `PilotModulesSuite` 守 pilot 31 个操作的元数据 / 行为等价与 25 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
+  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作的元数据 / 行为等价，以及 48 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
 - 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

@@ -259,14 +259,14 @@ internal static partial class Program
     {
         AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
 
-        // 组合 C1：data.calc 2 + 3 → out（声明为输出）。
+        // 组合 C1：data#add 2 + 3 → out（声明为输出）。
         var combo = new ActionDto { Id = $"smoke-{Tag}-组合", Name = $"组合-{Tag}" };
         var comboProgram = new ActionProgram { Name = combo.Name };
         comboProgram.Variables.Add(new VariableDef
         {
             Key = "out", Type = ValueKind.text, Direction = VariableDirection.output,
         });
-        var calc = Step.Of("data.calc").WithText("operation", "add")
+        var calc = Step.Of("data").WithText("operation", "add")
             .With("a", StepArg.FromNumber(2)).With("b", StepArg.FromNumber(3));
         calc.Out["text"] = "out";
         comboProgram.Steps.Add(calc);

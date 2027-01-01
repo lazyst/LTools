@@ -114,21 +114,22 @@ internal static class PuritySuite
 
     private static void SummaryCap()
     {
-        // web.request（POST）同时可见 4 个非默认参数：url / method / body / headers。
-        Step step = Step.Of("web.request")
+        // web#request（POST）可见 4 个非默认参数：url / method / body / headers；摘要最多 3 段（含 operation 标签）。
+        Step step = Step.Of("web").WithText("operation", "request")
             .WithText("url", "https://example.com/api")
             .WithText("method", "post")
             .WithText("body", "{\"a\":1}")
             .WithText("headers", "Authorization: Bearer x");
 
         string summary = StepSummary.Describe(step);
-        Check.Contains(summary, "https://example.com/api", "摘要第一个参数是地址");
+        Check.Contains(summary, "HTTP 请求", "模块操作标签进摘要");
+        Check.Contains(summary, "https://example.com/api", "摘要第二个参数是地址");
         Check.Contains(summary, "POST 提交", "枚举参数按中文名进摘要");
-        Check.Contains(summary, "{\"a\":1}", "摘要第三个参数是请求体");
-        Check.NotContains(summary, "Authorization", "第 4 个参数被上限截掉");
+        Check.NotContains(summary, "{\"a\":1}", "第 3 个非操作参数被 3 段上限截掉");
+        Check.NotContains(summary, "Authorization", "第 4 个非操作参数被上限截掉");
 
         // GET 只剩 2 个可见参数：不该为了凑 3 个而带上不可见的请求体 / 请求头。
-        Step get = Step.Of("web.request").WithText("url", "https://example.com/api");
+        Step get = Step.Of("web").WithText("operation", "request").WithText("url", "https://example.com/api");
         string shortSummary = StepSummary.Describe(get);
         Check.Contains(shortSummary, "https://example.com/api", "GET 摘要带地址");
         Check.NotContains(shortSummary, "请求体", "不可见参数不进摘要");
@@ -155,7 +156,7 @@ internal static class PuritySuite
                 Description = "每天开盘前跑一次",
             };
             program.Variables.Add(new VariableDef { Key = "url", Type = ValueKind.text });
-            program.Steps.Add(Step.Of("web.request").WithText("url", "https://example.com/api"));
+            program.Steps.Add(Step.Of("web").WithText("operation", "request").WithText("url", "https://example.com/api"));
 
             Check.True(EditorAutosave.Write(id, program, root), "写入成功");
             Check.True(File.Exists(path), "文件落在 cache/editor/<id>.autosave.json");
@@ -167,7 +168,7 @@ internal static class PuritySuite
             Check.Equal("每天开盘前跑一次", back?.Description, "说明读回来了");
             Check.Equal(1, back?.Variables.Count ?? 0, "变量表读回来了");
             Check.Equal(1, back?.Steps.Count ?? 0, "步骤读回来了");
-            Check.Equal("web.request", back?.Steps[0].Unit, "步骤的动作单元读回来了");
+            Check.Equal("web", back?.Steps[0].Unit, "步骤的动作单元读回来了");
             Check.Equal("https://example.com/api", back?.Steps[0].In["url"].Literal.AsText(), "步骤参数读回来了");
 
             Check.True(EditorAutosave.TimeText(id, root).Length > 0, "能给出「它在什么时候存的」");

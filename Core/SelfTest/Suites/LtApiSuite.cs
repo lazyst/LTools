@@ -285,7 +285,7 @@ internal static class LtApiSuite
     private static void RetiredGlobals()
     {
         IReadOnlyList<LtIssue> issues = LtUsage.Check(
-            "ctx.RunUnit(\"data.calc\");\nvar v = vars.Text(\"a\");");
+            "ctx.RunUnit(\"data\");\nvar v = vars.Text(\"a\");");
         Check.Equal(2, issues.Count, "ctx. / vars. 应各报一条：" + issues.Count);
         if (issues.Count == 2)
         {
@@ -300,7 +300,7 @@ internal static class LtApiSuite
         }
 
         // 单看结构校验不应把退役词算进去（调用方会与 Roslyn 结果合并，避免重复）。
-        Check.Equal(0, LtUsage.CheckApi("ctx.RunUnit(\"data.calc\");").Count,
+        Check.Equal(0, LtUsage.CheckApi("ctx.RunUnit(\"data\");").Count,
             "CheckApi 只查 lt 成员");
 
         CSharpCheckResult check = CSharpRunner.Check("var x = 1;\nctx.Call(\"a\");");
@@ -368,7 +368,7 @@ internal static class LtApiSuite
         Check.True(runStep.Count == 1 && runStep[0].Message.Contains("lt.Actions.RunStep", StringComparison.Ordinal),
             "lt.Actions.RunStep 的未知键应报 error：" + string.Join("；", runStep.Select(issue => issue.Message)));
         Check.True(AiToolHandlers
-                .RunUnitIssues("lt.Actions.RunStep(\"data.calc\");", "/steps/0", "测试", "script.action")
+                .RunUnitIssues("lt.Actions.RunStep(\"data\");", "/steps/0", "测试", "script.action")
                 .Count() == 0,
             "lt.Actions.RunStep 的合法键不应报错");
 
@@ -378,7 +378,7 @@ internal static class LtApiSuite
             ("file", "operation = \"info\", path = \".\""),
             ("file", "operation = \"search\", path = \".\", pattern = \"x\", maxResults = 5"),
             ("screen.findColor", "color = \"#FFFFFF\", tolerance = 4"),
-            ("data.color", "color = \"#FFFFFF\""),
+            ("data", "operation = \"colorConvert\", color = \"#FFFFFF\""),
         };
         foreach ((string key, string input) in newUnits)
             Check.Equal(0, AiToolHandlers.RunUnitIssues(
@@ -401,7 +401,7 @@ internal static class LtApiSuite
 
         // 参数名与单元键一样在 check 期判：拼错报 error，行号指到脚本那一行。
         List<ActionIssue> misspelled = AiToolHandlers.RunUnitIssues(
-                "var a = 1;\nlt.Actions.RunStep(\"data.calc\", new { a = 1, operaton = \"add\" });",
+                "var a = 1;\nlt.Actions.RunStep(\"data\", new { a = 1, operaton = \"add\" });",
                 "/steps/0", "测试", "script.action")
             .ToList();
         Check.True(misspelled.Count == 1 && misspelled[0].Severity == IssueSeverity.error &&
@@ -412,7 +412,7 @@ internal static class LtApiSuite
 
         // 键或参数是变量 / 动态构造：认不出目标，跳过，不误报。
         Check.Equal(0, AiToolHandlers.RunUnitIssues(
-                "var k = \"data.calc\";\nvar args = new { a = 1, operaton = \"add\" };\nlt.Actions.RunStep(k, args);",
+                "var k = \"data\";\nvar args = new { a = 1, operaton = \"add\" };\nlt.Actions.RunStep(k, args);",
                 "/steps/0", "测试", "script.action").Count(),
             "变量键 / 变量参数应跳过");
 
@@ -453,7 +453,7 @@ internal static class LtApiSuite
             static string Script(string body) => "string Main()\n{\n" + body + "\n}";
 
             AiToolHandlers.StagingWrite(draftId, Script(
-                "    var r = lt.Actions.RunStep(\"data.calcc\", new { a = 1, b = 2 });\n" +
+                "    var r = lt.Actions.RunStep(\"datax\", new { a = 1, b = 2 });\n" +
                 "    return r[\"text\"].AsText();"));
             Dictionary<string, object?> badKey = AiToolHandlers.StagingCheck(draftId);
             Check.True(UnitRows(badKey).Any(row => row["severity"] is "error" &&
@@ -463,11 +463,11 @@ internal static class LtApiSuite
             Check.False((bool)badKey["ok"]!, "拼错的 RunStep 键应让 check.ok=false");
 
             AiToolHandlers.StagingWrite(draftId, Script(
-                "    var r = lt.Actions.RunStep(\"data.calc\", new { a = 1, b = 2, operationn = \"add\" });\n" +
+                "    var r = lt.Actions.RunStep(\"data\", new { a = 1, b = 2, operationn = \"add\" });\n" +
                 "    return r[\"text\"].AsText();"));
             Dictionary<string, object?> badParam = AiToolHandlers.StagingCheck(draftId);
             Check.True(UnitRows(badParam).Any(row => row["severity"] is "error" &&
-                        ((string)row["message"]!).Contains("「计算」没有参数「operationn」", StringComparison.Ordinal) &&
+                        ((string)row["message"]!).Contains("「数据」没有参数「operationn」", StringComparison.Ordinal) &&
                         Convert.ToInt32(row["line"]) == 3),
                 "拼错的 RunStep 参数名应在第 3 行报 error：" + Describe(badParam));
             Check.False((bool)badParam["ok"]!, "拼错的 RunStep 参数名应让 check.ok=false");
@@ -477,7 +477,7 @@ internal static class LtApiSuite
             Check.Note($"RunStep 错误 check 回执 {errorReceipt.Length}/1500");
 
             AiToolHandlers.StagingWrite(draftId, Script(
-                "    var key = \"data.calc\";\n" +
+                "    var key = \"data\";\n" +
                 "    var args = new { a = 1, b = 2, operationn = \"add\" };\n" +
                 "    var r = lt.Actions.RunStep(key, args);\n" +
                 "    return r[\"text\"].AsText();"));
@@ -568,11 +568,11 @@ internal static class LtApiSuite
     {
         (string Domain, string Member, string Unit, string? Operation)[] expected =
         {
-            ("Data", "Calc", "data.calc", null),
-            ("Data", "Json", "data.json", null),
-            ("Data", "JsonEncode", "data.jsonEncode", null),
-            ("Data", "Time", "data.time", null),
-            ("Text", "Encode", "text.encode", null),
+            ("Data", "Calc", "data", null),
+            ("Data", "Json", "data", "json"),
+            ("Data", "JsonEncode", "data", "jsonEncode"),
+            ("Data", "Time", "data", "now"),
+            ("Text", "Encode", "text", null),
             ("Files", "Hash", "file", "hash"),
             ("Files", "Info", "file", "info"),
             ("Files", "Search", "file", "search"),

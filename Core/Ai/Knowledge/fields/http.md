@@ -1,9 +1,9 @@
-> 检索别名：HTTP · web.request · web.download · server.http · headers · body · 超时 · 状态码
+> 检索别名：HTTP · web#request · web#download · server.http · headers · body · 超时 · 状态码
 > 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：HTTP 请求与下载
 
-## web.request
+## web#request
 
 | 参数 | 怎么填 |
 | --- | --- |
@@ -20,7 +20,7 @@
 - 非 2xx 不会自动失败：先看 `status`，要当失败就 `flow.if` + `flow.stop`。
 - 需要登录态 / Cookie 的站点优先用 `browser.*`（复用会话），不要手拼 Cookie。
 
-## web.download
+## web#download
 
 - `url` 404 → `notFound`；其它非 2xx → `precondition`；超时 → `timeout`。
 - `folder` 是保存目录；同名文件会自动改名，不覆盖。

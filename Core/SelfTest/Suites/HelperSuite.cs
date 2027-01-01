@@ -817,7 +817,7 @@ print("helper-ok", v.flush())
         Check.Equal(CodeCheckKind.powershell, CodeCheck.KindOf("script.powershell"), "PowerShell 单元用 PowerShell 的检查器");
         Check.Equal(CodeCheckKind.ahk, CodeCheck.KindOf("script.ahk"), "AHK 单元照旧");
         Check.Equal(CodeCheckKind.csharp, CodeCheck.KindOf("script.csharp"), "C# 单元照旧");
-        Check.Equal(CodeCheckKind.none, CodeCheck.KindOf("text.process"), "没有检查器的单元 = 不显示按钮");
+        Check.Equal(CodeCheckKind.none, CodeCheck.KindOf("text"), "没有检查器的单元 = 不显示按钮");
         Check.Equal(CodeCheckKind.none, CodeCheck.KindOf(null), "空键 = 不显示按钮");
 
         ScriptCheckResult ok = ScriptCheck.PowerShell("Write-Output 1\n");

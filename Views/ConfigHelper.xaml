@@ -2910,7 +2910,7 @@
                                                Text="目标语言" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="TranslationTargetCombo" MinHeight="32"
                                               SelectionChanged="TranslationLanguage_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language；动作步骤 text.translate 默认也用它"/>
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language；动作步骤 text#translate 默认也用它"/>
                                 </Grid>
 
                                 <Grid Margin="0,10,0,0">

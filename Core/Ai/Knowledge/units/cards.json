@@ -313,156 +313,90 @@
         ]
       }
     },
-    "text.process": {
-      "aliases": ["文本处理", "trim", "replace"],
-      "summary": "去空白 / 大小写 / 截取 / 替换 / 拆分 / 拼接 / 统计行列词。",
-      "pitfalls": ["split 输出列表，join 吃列表；别用 flow.set 的 append 当累加。",
-                   "stats 的四个数先去首尾空白再算；replace 的 ignoreCase / wholeWord 默认关。"],
-      "refs": ["skills/author"],
+    "text": {
+      "aliases": ["文本处理", "正则", "翻译", "哈希", "编码", "拼音首字母"],
+      "summary": "文本处理 / 正则 / 拼音首字母 / 翻译 / 哈希 / 编解码 / URL 与 HTML 转义。",
+      "pitfalls": [
+        "写 operation 选择操作（默认 trim）；只填该操作可见的参数。",
+        "正则 group 从 1 起、0 是整段；replace 留空只提取。",
+        "unbase64 写文件属 action，要给输出路径，不参与只读 probe。"
+      ],
+      "refs": ["skills/data"],
       "example": {
         "name": "去掉首尾空格",
         "variables": [ { "key": "out", "type": "text", "default": "" } ],
         "steps": [
-          { "unit": "text.process", "in": { "operation": "trim", "text": "  hello  " },
+          { "unit": "text", "in": { "operation": "trim", "text": "  hello  " },
             "out": { "text": "out" } }
         ]
       }
     },
-    "text.initials": {
-      "aliases": ["拼音首字母", "首字母", "initials"],
-      "summary": "取文本的拼音首字母；ASCII 字母与数字原样保留。",
-      "pitfalls": ["只认常用汉字区，生僻字可能取不到首字母。", "英文不取词首字母：字母原样保留，大小写不变。"],
-      "refs": ["skills/data"]
-    },
-    "text.translate": {
-      "aliases": ["翻译", "translate", "译成英文"],
-      "summary": "把一段文本译成目标语言；端点与密钥读设置 → 连接 → 翻译配置。",
-      "pitfalls": ["没配端点或模型时是 precondition，先去设置 → 连接 → 翻译配置里填。",
-                   "单次最多 4000 字，超了直接报错；多行按行对齐，空行保留。",
-                   "target 选「跟随设置」= 用设置里的目标语言；这一步不换第二目标语言。"],
-      "refs": ["skills/data"]
-    },
-    "text.regex": {
-      "aliases": ["正则", "regex", "提取数字"],
-      "summary": "正则提取文本；填了 replace 就整段替换（$1 引用分组）。",
-      "pitfalls": ["group 从 1 开始；group=0 是整段匹配。", "多段结果在 list，第一段在 text。",
-                   "replace 留空 = 只提取；替换后的整段在 result。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "提取文本里的数字",
-        "variables": [ { "key": "nums", "type": "list", "default": [] } ],
-        "steps": [
-          { "unit": "text.regex", "in": { "text": "a1b22", "pattern": "\\d+", "group": 0 },
-            "out": { "list": "nums" } }
-        ]
-      }
-    },
-    "data.json": {
-      "aliases": ["解析 JSON", "json parse"],
-      "summary": "JSON 文本 → 值，可按路径取值。",
-      "pitfalls": ["路径写 a.b[0]；取不到时 found=false，不报错。", "web.request 的 json 输出已经是对象，不用再 data.json。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "从 JSON 文本取用户名",
-        "variables": [
-          { "key": "value", "type": "text", "default": "" },
-          { "key": "found", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "data.json", "in": { "text": "{\"user\":{\"name\":\"demo\"}}", "path": "user.name" },
-            "out": { "value": "value", "found": "found" } }
-        ]
-      }
-    },
-    "data.jsonEncode": {
-      "aliases": ["JSON 序列化", "json encode", "对象转文本"],
-      "summary": "值 → JSON 文本。",
-      "pitfalls": ["对象 / 列表直接拼进文本会变成 {k=v}；要传接口先编码。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "把对象编码成 JSON",
-        "variables": [
-          { "key": "obj", "type": "object", "default": { "a": 1 } },
-          { "key": "text", "type": "text", "default": "" }
-        ],
-        "steps": [
-          { "unit": "data.jsonEncode", "in": { "value": { "var": "obj" }, "indented": true },
-            "out": { "text": "text" } }
-        ]
-      }
-    },
-    "data.dict": {
-      "aliases": ["构造对象", "键值对象", "dict"],
-      "summary": "把多行 key=value 建成一个对象值；重复键后者覆盖。",
-      "pitfalls": ["值可以含 =，只按第一个 = 切分。", "只构造对象；不解析 JSON、不做增删改键。"],
-      "refs": ["skills/data"]
-    },
-    "data.list": {
-      "aliases": ["列表操作", "sum", "排序去重"],
-      "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项 / 分组 / 分块。",
-      "pitfalls": ["列表不能直接喂数字参数；求和用 operation=sum。", "空列表 avg 是 0，用 count 判断。",
-                   "分组 / 分块的结果在 lists（组名在 keys），不写 list。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "列表求和",
-        "variables": [
-          { "key": "nums", "type": "list", "default": [1, 2, 3] },
-          { "key": "sum", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "data.list", "in": { "operation": "sum", "list": { "var": "nums" } },
-            "out": { "number": "sum" } }
-        ]
-      }
-    },
-    "data.calc": {
-      "aliases": ["计算", "加减乘除"],
-      "summary": "两个数的加减乘除 / 取模 / 幂 / 最值 / 四舍五入。",
-      "pitfalls": ["a / b 是数字类型，转不了会报类型错；先清洗货币符号。"],
+    "data": {
+      "aliases": ["数据", "计算", "列表", "JSON", "时间", "颜色换算", "随机", "数字换算"],
+      "summary": "计算 / 数字换算 / 随机 / 时间 / 颜色 / JSON / 键值对象 / 列表共 43 个操作。",
+      "pitfalls": [
+        "默认 now；四舍五入在 calc 叫 round、在 number 叫 roundNumber；列表追加叫 append。",
+        "列表不能喂数字参数；求和 / 平均用 operation=sum / avg，空列表为 0。",
+        "JSON 路径写 a.b[0]；取不到 found=false；分组 / 分块结果在 lists，键在 keys。"
+      ],
       "refs": ["skills/data"],
       "example": {
         "name": "加法",
         "variables": [ { "key": "sum", "type": "number", "default": 0 } ],
         "steps": [
-          { "unit": "data.calc", "in": { "operation": "add", "a": 2, "b": 3 },
+          { "unit": "data", "in": { "operation": "add", "a": 2, "b": 3 },
             "out": { "number": "sum" } }
         ]
       }
     },
-    "data.number": {
-      "aliases": ["数字格式化", "round", "千分位"],
-      "summary": "取整 / 千分位 / 百分比 / 进制转换。",
-      "pitfalls": ["value 是文本参数，数字也能绑定（会转文本）。"],
-      "refs": ["skills/data"],
-      "example": {
-        "name": "保留两位小数",
-        "variables": [ { "key": "text", "type": "text", "default": "" } ],
-        "steps": [
-          { "unit": "data.number", "in": { "value": "2.71828", "operation": "round", "digits": 2 },
-            "out": { "text": "text" } }
-        ]
-      }
-    },
-    "data.time": {
-      "aliases": ["时间", "取时间", "time", "当前时间"],
-      "summary": "取当前时间 / 按格式解析时间文本 / 求两个时间的间隔；现在与解析另输出年、月、日、时、分、秒。",
+    "state": {
+      "aliases": ["状态", "跨动作状态", "读写状态"],
+      "summary": "跨动作持久状态表（state/values.json）：存状态 / 读状态，保留类型，重启后还能读到。",
       "pitfalls": [
-        "now / parse 写出 text、timestamp、date、clock 与 year / month / day / hour / minute / second；diff 只写 diffMs / diff。",
-        "month 1–12、day 1–31、hour 0–23（24 小时制）、minute / second 0–59。",
-        "parse 按 format 解析，默认 yyyy-MM-dd HH:mm:ss；带 zzz 可解析时区偏移，解析不了是 precondition。"
+        "set 有副作用，不能 probe；get 是 pure，可 probe。",
+        "键不存在时 get 返回 found=false 并给默认值，不是失败。"
       ],
       "refs": ["skills/data"],
       "example": {
-        "name": "解析时间并取年月日",
-        "variables": [
-          { "key": "year", "type": "number", "default": 0 },
-          { "key": "month", "type": "number", "default": 0 },
-          { "key": "day", "type": "number", "default": 0 }
-        ],
+        "name": "读上次计数",
+        "variables": [ { "key": "value", "type": "text", "default": "" }, { "key": "found", "type": "bool", "default": false } ],
         "steps": [
-          { "unit": "data.time", "in": { "operation": "parse", "text": "2026-12-13 10:20:30" },
-            "out": { "year": "year", "month": "month", "day": "day" } },
-          { "unit": "ui.toast", "in": { "text": "${year}-${month}-${day}" } }
+          { "unit": "state", "in": { "operation": "get", "key": "counter" },
+            "out": { "value": "value", "found": "found" } }
+        ]
+      }
+    },
+    "crypto": {
+      "aliases": ["加密", "解密", "AES", "DES", "RSA"],
+      "summary": "AES / DES / RSA 加密与解密文本；对称算法需密钥与初始向量，RSA 密钥填 PEM 文本。",
+      "pitfalls": [
+        "algorithm 必填（默认 aes）；RSA 不需要 iv，切到 RSA 后 iv 自动隐藏。",
+        "AES 密钥 16/24/32 字节、iv 16 字节；DES 各 8 字节；keyEncoding 可写 hex / base64。"
+      ],
+      "refs": ["skills/data"],
+      "example": {
+        "name": "AES 加密",
+        "steps": [
+          { "unit": "crypto", "in": { "operation": "encrypt", "text": "hello", "algorithm": "aes",
+            "key": "0123456789abcdef", "iv": "abcdef0123456789" } }
+        ]
+      }
+    },
+    "web": {
+      "aliases": ["网络", "HTTP 请求", "下载", "打开网址", "HTML 提取"],
+      "summary": "用浏览器打开网址 / 发 HTTP 请求 / 下载文件 / 用 XPath 提取 HTML。",
+      "pitfalls": [
+        "默认 html（只读可 probe）；open / request / download 有副作用，不参与只读 probe。",
+        "request 默认超时 30000 ms、download 默认 60000 ms；url / savePath / html / xpath 按操作必填。",
+        "headers 是逐行「名字: 值」文本；Cookie 用 cookies；响应的 Set-Cookie 在 setCookies。"
+      ],
+      "refs": ["skills/data"],
+      "example": {
+        "name": "GET 一个接口",
+        "variables": [ { "key": "body", "type": "text", "default": "" }, { "key": "status", "type": "number", "default": 0 } ],
+        "steps": [
+          { "unit": "web", "in": { "operation": "request", "url": "https://example.com", "method": "get" },
+            "out": { "text": "body", "status": "status" } }
         ]
       }
     },
@@ -648,7 +582,7 @@
     "flow.set": {
       "aliases": ["设置变量", "赋值", "set variable"],
       "summary": "给变量赋值，可选追加到文本。",
-      "pitfalls": ["append 是文本拼接，不是数值累加；累加用 data.calc。"],
+      "pitfalls": ["append 是文本拼接，不是数值累加；累加用 data#add。"],
       "refs": ["skills/author"],
       "example": {
         "name": "设置一个变量",
@@ -763,38 +697,6 @@
         "name": "输入一行文字",
         "steps": [
           { "unit": "text.send", "in": { "text": "Hello from LTools", "appendEnter": true } }
-        ]
-      }
-    },
-    "web.request": {
-      "aliases": ["HTTP 请求", "接口", "api"],
-      "summary": "发 HTTP 请求，返回文本 / 状态 / JSON / Cookie。",
-      "pitfalls": ["headers 是逐行「名字: 值」文本，不是 JSON 对象。", "要在浏览器登录态里请求，先 browser.getCookies。",
-                   "Cookie 用 cookies 参数，别在 headers 里再写一遍；响应的 Set-Cookie 在 setCookies。"],
-      "refs": ["skills/author"],
-      "example": {
-        "name": "GET 一个接口",
-        "variables": [
-          { "key": "body", "type": "text", "default": "" },
-          { "key": "status", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "web.request", "in": { "url": "https://example.com", "method": "get" },
-            "out": { "text": "body", "status": "status" } }
-        ]
-      }
-    },
-    "web.html": {
-      "aliases": ["HTML 提取", "xpath"],
-      "summary": "用 XPath 从 HTML 文本里取值。",
-      "pitfalls": ["html 参数是 HTML 文本本身，不是网址。", "多结果在 list。"],
-      "refs": ["skills/author"],
-      "example": {
-        "name": "取第一个段落",
-        "variables": [ { "key": "paragraph", "type": "text", "default": "" } ],
-        "steps": [
-          { "unit": "web.html", "in": { "html": "<html><body><p>hi</p></body></html>", "xpath": "//p" },
-            "out": { "text": "paragraph" } }
         ]
       }
     },
@@ -1516,7 +1418,7 @@
     "file#search": {
       "aliases": ["内容搜索", "搜索文件内容", "grep 文本"],
       "summary": "按字面内容搜文本文件，返回文件 / 行号 / 该行。",
-      "pitfalls": ["只做字面包含；要正则用 text.regex。", "二进制与非法 UTF-8 记 skipped；递归默认开，maxResults=0 不限。", "目录不存在是 notFound；搜不到是空列表，不是失败。"],
+      "pitfalls": ["只做字面包含；要正则用 text#regex。", "二进制与非法 UTF-8 记 skipped；递归默认开，maxResults=0 不限。", "目录不存在是 notFound；搜不到是空列表，不是失败。"],
       "refs": ["skills/runtimes"]
     },
     "screen.findColor": {
@@ -1524,12 +1426,6 @@
       "summary": "在屏幕区域里按容差找一种颜色。",
       "pitfalls": ["找不到颜色是这一步失败（notFound），不是 found=false。", "坐标是物理像素；区域只填一部分会报前置条件，越界部分裁掉。"],
       "refs": ["skills/desktop", "fields/screen-region"]
-    },
-    "data.color": {
-      "aliases": ["颜色换算", "color convert", "hex 转 rgb"],
-      "summary": "一种颜色换算成 hex / RGB / HSL，不改颜色本身。",
-      "pitfalls": ["只做表示换算，不做混合 / 调亮 / 取反 / 调色板。", "输入不带透明通道时 alpha 给 255；h / s / l 是数字（度 / 百分比）。"],
-      "refs": ["skills/data"]
     }
   }
 }

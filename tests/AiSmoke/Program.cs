@@ -337,7 +337,7 @@ internal static class Program
             Ok(!ReceiptSaysUnknownTool(preview), "ui_preview 可调用（控制台没有 WPF Application 时回 ui_unavailable）");
 
             string probe = AiToolHandlers.Call("ltools_probe", tempId,
-                () => AiToolHandlers.Probe("data.calc",
+                () => AiToolHandlers.Probe("data",
                     JsonSerializer.SerializeToElement(new Dictionary<string, object?>
                     {
                         ["operation"] = "add", ["a"] = 1, ["b"] = 2,

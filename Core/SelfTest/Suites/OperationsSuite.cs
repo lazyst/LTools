@@ -13,7 +13,10 @@ namespace LTools.Core.SelfTest;
 /// </summary>
 internal static class OperationsSuite
 {
-    private static readonly string[] DeclaredModuleUnits = { "data.calc", "data.list", "input.mouse", "file", "path", "ltools.note" };
+    private static readonly string[] DeclaredModuleUnits =
+    {
+        "text", "data", "state", "crypto", "web", "input.mouse", "file", "path", "ltools.note",
+    };
 
     public static void Register(List<SelfTestCase> cases)
     {
@@ -71,9 +74,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(68, totalOperations,
-            "当前 6 个模块单元共声明 68 个操作（data.calc 10 + data.list 15 + input.mouse 12 + file 19 + path 4 + ltools.note 8）");
-        Check.Equal(161, StepRegistry.Default.Units.Count, "P1 试点后注册单元为 161 个（183-25+3）");
+        Check.Equal(117, totalOperations,
+            "当前 9 个模块单元共声明 117 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input.mouse 12 + file 19 + path 4 + ltools.note 8）");
+        Check.Equal(143, StepRegistry.Default.Units.Count, "P2 批 A 后注册单元为 143 个（161-23+5）");
     }
 
     private static void ValidationRules()
@@ -157,12 +160,12 @@ internal static class OperationsSuite
 
     private static void FailureKinds()
     {
-        UnitSpec calc = StepRegistry.Default.Get("data.calc").Spec;
-        OperationSpec round = calc.Operation("round")!;
-        IReadOnlyList<ActionErrorKind> roundFailures = FailureMatrix.Of(calc, round.Key);
-        Check.True(roundFailures.Contains(ActionErrorKind.precondition), "data.calc.round 失败性质含 precondition");
-        Check.True(roundFailures.Contains(ActionErrorKind.unknown), "data.calc.round 失败性质含 unknown");
-        Check.True(FailureMatrix.Of(calc, "ROUND").SequenceEqual(FailureMatrix.Of(calc, round.Key)),
+        UnitSpec data = StepRegistry.Default.Get("data").Spec;
+        OperationSpec round = data.Operation("round")!;
+        IReadOnlyList<ActionErrorKind> roundFailures = FailureMatrix.Of(data, round.Key);
+        Check.True(roundFailures.Contains(ActionErrorKind.precondition), "data#round 失败性质含 precondition");
+        Check.True(roundFailures.Contains(ActionErrorKind.unknown), "data#round 失败性质含 unknown");
+        Check.True(FailureMatrix.Of(data, "ROUND").SequenceEqual(FailureMatrix.Of(data, round.Key)),
             "按操作键大小写不敏感解析");
 
         UnitSpec synthetic = ModuleSpec(operations: new[]
@@ -191,7 +194,7 @@ internal static class OperationsSuite
 
     private static void ValidatorRules()
     {
-        ActionValidationResult unknown = Validate(Step.Of("data.calc").WithText("operation", "nosuch")
+        ActionValidationResult unknown = Validate(Step.Of("data").WithText("operation", "nosuch")
             .With("a", StepArg.FromNumber(1)));
         Check.False(unknown.Ok, "未知 operation 应让校验失败");
         ActionIssue? opIssue = unknown.Issues.FirstOrDefault(i =>
@@ -203,32 +206,34 @@ internal static class OperationsSuite
         Check.False(unknown.Issues.Any(i => i.Path.Contains("/in/a", StringComparison.Ordinal)),
             "未知 operation 不应连带报 a 缺失：" + Describe(unknown));
 
-        // 默认 add：缺 a 仍是必填错误。
-        ActionValidationResult missing = Validate(Step.Of("data.calc"));
-        Check.True(HasError(missing, "/in/a"), "data.calc 默认 add 缺必填 a：" + Describe(missing));
+        // 默认 now 无必填输入；显式 add 缺 a 仍是必填错误。
+        ActionValidationResult defaultNow = Validate(Step.Of("data").WithText("format", "yyyy"));
+        Check.True(defaultNow.Ok, "data 默认 now 无必填参数：" + Describe(defaultNow));
+        ActionValidationResult missing = Validate(Step.Of("data").WithText("operation", "add"));
+        Check.True(HasError(missing, "/in/a"), "data#add 缺必填 a：" + Describe(missing));
 
         // 输出按当前操作：join 只写 text / found，不允许映射 list。
         ActionProgram joinBad = Program("joinBad",
             new[] { Var("l", ValueKind.list) },
-            Step.Of("data.list").WithText("operation", "join").WithVar("list", "l").Output("list", "l"));
+            Step.Of("data").WithText("operation", "join").WithVar("list", "l").Output("list", "l"));
         ActionValidationResult joinResult = Validate(joinBad);
-        Check.True(HasError(joinResult, "/out/list"), "data.list(join) 不能写 list 输出：" + Describe(joinResult));
+        Check.True(HasError(joinResult, "/out/list"), "data#join 不能写 list 输出：" + Describe(joinResult));
 
         ActionProgram joinOk = Program("joinOk",
             new[] { Var("t", ValueKind.text) },
-            Step.Of("data.list").WithText("operation", "join").WithVar("list", "l2").Output("text", "t"));
+            Step.Of("data").WithText("operation", "join").WithVar("list", "l2").Output("text", "t"));
         // l2 未声明会另有变量 warning；只看 out 键本身无 error。
         Check.False(Validate(joinOk).Issues.Any(i => i.Severity == IssueSeverity.error &&
                                                      i.Path.Contains("/out/", StringComparison.Ordinal)),
-            "data.list(join) 写 text 输出应允许");
+            "data#join 写 text 输出应允许");
 
         // count 可以写 list；group 可以写 lists / keys。
         ActionProgram groupOk = Program("groupOk",
             new[] { Var("l", ValueKind.list), Var("g", ValueKind.list), Var("k", ValueKind.list) },
-            Step.Of("data.list").WithText("operation", "group").WithVar("list", "l")
+            Step.Of("data").WithText("operation", "group").WithVar("list", "l")
                 .Output("lists", "g").Output("keys", "k"));
         Check.False(Validate(groupOk).Issues.Any(i => i.Severity == IssueSeverity.error),
-            "data.list(group) 写 lists / keys 应通过：" + Describe(Validate(groupOk)));
+            "data#group 写 lists / keys 应通过：" + Describe(Validate(groupOk)));
 
         // 可见性按操作：mouse down 不显示 x，写 x 只 warning 且不要求 x/y 同时填。
         ActionValidationResult down = Validate(Step.Of("input.mouse").WithText("operation", "down")
@@ -238,11 +243,11 @@ internal static class OperationsSuite
         Check.False(down.Issues.Any(i => i.Severity == IssueSeverity.error), "mouse down 不误报错误");
 
         // round 才显示 digits；add 写 digits 是提醒。
-        ActionValidationResult addDigits = Validate(Step.Of("data.calc").WithText("operation", "add")
+        ActionValidationResult addDigits = Validate(Step.Of("data").WithText("operation", "add")
             .With("a", StepArg.FromNumber(1)).With("b", StepArg.FromNumber(2))
             .With("digits", StepArg.FromNumber(2)));
-        Check.True(addDigits.Ok, "data.calc add 写隐藏 digits 只是提醒：" + Describe(addDigits));
-        Check.True(HasWarning(addDigits, "/in/digits"), "data.calc add 的 digits 不可见提醒");
+        Check.True(addDigits.Ok, "data#add 写隐藏 digits 只是提醒：" + Describe(addDigits));
+        Check.True(HasWarning(addDigits, "/in/digits"), "data#add 的 digits 不可见提醒");
     }
 
     // ============ 人工判定 ============
@@ -308,11 +313,10 @@ internal static class OperationsSuite
 
     private static void SummaryShowsOperation()
     {
-        string defaultCalc = StepSummary.Describe(Step.Of("data.calc").With("a", StepArg.FromNumber(2))
-            .With("b", StepArg.FromNumber(3)));
-        Check.Contains(defaultCalc, "加法", "未显式写 operation 时摘要显示默认操作中文名");
+        string defaultNow = StepSummary.Describe(Step.Of("data").WithText("format", "yyyy"));
+        Check.Contains(defaultNow, "当前时间", "未显式写 operation 时摘要显示默认操作中文名");
 
-        string round = StepSummary.Describe(Step.Of("data.calc").WithText("operation", "round")
+        string round = StepSummary.Describe(Step.Of("data").WithText("operation", "round")
             .With("a", StepArg.FromNumber(2.5)));
         Check.Contains(round, "四舍五入", "显式 operation 显示中文名");
         Check.Contains(round, "A 2.5", "摘要继续显示非默认参数");
@@ -326,15 +330,15 @@ internal static class OperationsSuite
 
     private static void CatalogAndTokens()
     {
-        IReadOnlyList<UnitCatalogEntry> calc = UnitCatalog.EntriesFor(StepRegistry.Default.Get("data.calc").Spec).ToList();
-        Check.Equal(10, calc.Count, "data.calc 展开 10 个操作项");
-        Check.Equal("data.calc#add", calc[0].Token, "默认操作排第一");
-        Check.Equal("计算 · 加法", calc[0].Label, "操作项显示名带模块名与操作中文名");
+        IReadOnlyList<UnitCatalogEntry> dataCatalog = UnitCatalog.EntriesFor(StepRegistry.Default.Get("data").Spec).ToList();
+        Check.Equal(43, dataCatalog.Count, "data 展开 43 个操作项");
+        Check.Equal("data#now", dataCatalog[0].Token, "默认操作排第一");
+        Check.Equal("数据 · 当前时间", dataCatalog[0].Label, "操作项显示名带模块名与操作中文名");
 
-        UnitCatalogEntry add = calc.First(e => e.Operation?.Key == "add");
+        UnitCatalogEntry add = dataCatalog.First(e => e.Operation?.Key == "add");
         Check.True(UnitCatalog.Matches(add, "加法"), "搜索命中操作中文名");
         Check.True(UnitCatalog.Matches(add, "add"), "搜索命中操作键");
-        Check.True(UnitCatalog.Matches(add, "计算"), "搜索命中单元名");
+        Check.True(UnitCatalog.Matches(add, "数据"), "搜索命中单元名");
         Check.False(UnitCatalog.Matches(add, "绝不匹配词"), "不匹配词返回 false");
 
         UnitCatalogEntry dragTo = UnitCatalog.StepEntries()
@@ -342,21 +346,22 @@ internal static class OperationsSuite
         Check.True(UnitCatalog.Matches(dragTo, "拖动到"), "搜索命中 input.mouse 的 dragTo 标签");
 
         IReadOnlyList<UnitCatalogEntry> pure = UnitCatalog.PureEntries();
-        Check.True(pure.Any(e => e.Token == "data.calc#round"), "pure 内联含 data.calc#round");
-        Check.True(pure.Any(e => e.Token == "data.list#join"), "pure 内联含 data.list#join");
+        Check.True(pure.Any(e => e.Token == "data#roundNumber"), "pure 内联含 data#roundNumber");
+        Check.True(pure.Any(e => e.Token == "data#append"), "pure 内联含 data#append");
+        Check.True(pure.Any(e => e.Token == "text#trim"), "pure 内联含 text#trim");
         Check.False(pure.Any(e => e.Spec.Key == "input.mouse"), "pure 内联不含 action 模块 input.mouse");
         Check.True(pure.Any(e => e.Token == "text.selection"), "pure 内联保留旧式 pure 单元");
 
-        Check.Equal("data.calc#round", UnitCatalog.FirstPureEntry(new[] { "data.calc#round" })?.Token,
+        Check.Equal("data#roundNumber", UnitCatalog.FirstPureEntry(new[] { "data#roundNumber" })?.Token,
             "默认取值项可按 operation 偏好选中");
 
-        Step roundStep = UnitCatalog.BuildStep(UnitCatalog.ResolveToken("data.calc#round")!);
-        Check.Equal("data.calc", roundStep.Unit, "按项建步：单元键");
-        Check.Equal("round", ProgramWalker.LiteralText(roundStep, "operation"), "按项建步：写入选中 operation");
+        Step roundStep = UnitCatalog.BuildStep(UnitCatalog.ResolveToken("data#roundNumber")!);
+        Check.Equal("data", roundStep.Unit, "按项建步：单元键");
+        Check.Equal("roundNumber", ProgramWalker.LiteralText(roundStep, "operation"), "按项建步：写入选中 operation");
         Check.True(roundStep.In.ContainsKey("digits"), "按选中 operation 套该操作可见参数的默认值");
 
-        Step clickStep = UnitCatalog.BuildStep("data.calc", "add");
-        Check.False(clickStep.In.ContainsKey("digits"), "add 不带 round 专属默认参数");
+        Step clickStep = UnitCatalog.BuildStep("data", "add");
+        Check.False(clickStep.In.ContainsKey("digits"), "add 不带 roundNumber 专属默认参数");
 
         Step mouse = UnitCatalog.BuildStep(UnitCatalog.ResolveToken("input.mouse#down")!);
         Check.Equal("down", UnitCatalog.StepOperationKey(mouse), "StepOperationKey 取步骤操作");
@@ -366,7 +371,7 @@ internal static class OperationsSuite
         var parsed = UnitCatalog.ParseToken("input.mouse#dragTo");
         Check.Equal("input.mouse", parsed.UnitKey, "token 拆单元键");
         Check.Equal("dragTo", parsed.OperationKey, "token 拆操作键");
-        Check.Equal("data.calc#add", UnitCatalog.ResolveToken("data.calc")?.Token,
+        Check.Equal("data#now", UnitCatalog.ResolveToken("data")?.Token,
             "只写单元键的旧记录回落到默认操作");
         Check.True(UnitCatalog.ResolveToken("no.such") == null, "未知 token 解析为空");
     }
@@ -380,36 +385,48 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(68, declared, "当前已声明 operation 共 68 个");
+        Check.Equal(117, declared, "当前已声明 operation 共 117 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");
             Check.True(pair.Value.Pitfalls.Count > 0, $"操作卡「{pair.Key}」有坑");
         }
 
-        Dictionary<string, object?> roundCard = CardRow("data.calc", "round");
-        Check.Equal("round", (string?)roundCard["operation"], "操作卡回传 operation");
+        Dictionary<string, object?> roundCard = CardRow("data", "roundNumber");
+        Check.Equal("roundNumber", (string?)roundCard["operation"], "操作卡回传 operation");
         Check.Equal("pure", (string?)roundCard["kind"], "操作卡带 Kind");
 
-        Check.True(InputsOf(roundCard).Any(i => (string?)i["key"] == "digits"), "round 操作卡含 digits");
+        Check.True(InputsOf(roundCard).Any(i => (string?)i["key"] == "digits"), "roundNumber 操作卡含 digits");
         Check.False(InputsOf(roundCard).Any(i => (string?)i["key"] == "index"), "操作卡不含无关参数");
         Check.True(roundCard.TryGetValue("probeable", out object? roundProbe) && roundProbe is true,
-            "data.calc.round probeable");
+            "data#roundNumber probeable");
         Check.True(roundCard.TryGetValue("failures", out object? failureValue) &&
                    failureValue is List<string> failures &&
                    failures.Contains("precondition") && failures.Contains("unknown"),
             "操作卡带失败性质");
 
-        Dictionary<string, object?> addCard = CardRow("data.calc", "add");
-        Check.True(addCard.TryGetValue("default", out object? defaultFlag) && defaultFlag is true,
-            "默认操作卡标 default=true");
+        Dictionary<string, object?> nowCard = CardRow("data", "now");
+        Check.True(nowCard.TryGetValue("default", out object? defaultFlag) && defaultFlag is true,
+            "默认操作 now 卡标 default=true");
+        Dictionary<string, object?> addCard = CardRow("data", "add");
+        Check.False(addCard.TryGetValue("default", out object? addDefault) && addDefault is true,
+            "非默认操作 add 卡不标默认");
         Check.False(InputsOf(addCard).Any(i => (string?)i["key"] == "digits"), "add 操作卡不含 digits");
+        Check.True(InputsOf(addCard).Any(i => (string?)i["key"] == "a") &&
+                   InputsOf(addCard).Any(i => (string?)i["key"] == "b"), "add 操作卡含 a / b");
 
-        Dictionary<string, object?> joinCard = CardRow("data.list", "join");
+        Dictionary<string, object?> joinCard = CardRow("data", "join");
         Check.Equal(string.Join(",", new[] { "text", "found" }),
             string.Join(",", OutputsOf(joinCard).Select(o => (string)o["key"]!)),
             "join 操作卡只列 text / found 输出");
         Check.True(InputsOf(joinCard).Any(i => (string?)i["key"] == "separator"), "join 操作卡含 separator");
+
+        Dictionary<string, object?> appendCard = CardRow("data", "append");
+        Check.True(InputsOf(appendCard).Any(i => (string?)i["key"] == "value"), "data#append 操作卡含 value");
+
+        Dictionary<string, object?> regexCard = CardRow("text", "regex");
+        Check.True(InputsOf(regexCard).Any(i => (string?)i["key"] == "pattern"), "text#regex 操作卡含 pattern");
+        Check.Equal("text", (string?)regexCard["key"], "text#regex 操作卡回传单元键");
 
         Dictionary<string, object?> dragToCard = CardRow("input.mouse", "dragTo");
         Check.True(InputsOf(dragToCard).Any(i => (string?)i["key"] == "toX"), "dragTo 操作卡含 toX");
@@ -436,19 +453,19 @@ internal static class OperationsSuite
         Check.Note($"操作卡最大 {maxKey} {maxCard}/1300");
 
         // 索引：模块单元行带 operations / defaultOperation；query 能按操作中文名找到单元。
-        Dictionary<string, object?> index = AiToolHandlers.Units("计算", null, null, null, null, 30);
-        Dictionary<string, object?>? calcRow = ((IEnumerable<Dictionary<string, object?>>)index["units"]!)
-            .FirstOrDefault(r => (string?)r["key"] == "data.calc");
-        Check.True(calcRow != null && calcRow.TryGetValue("operations", out object? opsValue) &&
-                   opsValue is List<string> ops && ops.Contains("round"),
+        Dictionary<string, object?> index = AiToolHandlers.Units("加法", null, null, null, null, 30);
+        Dictionary<string, object?>? dataRow = ((IEnumerable<Dictionary<string, object?>>)index["units"]!)
+            .FirstOrDefault(r => (string?)r["key"] == "data");
+        Check.True(dataRow != null && dataRow.TryGetValue("operations", out object? opsValue) &&
+                   opsValue is List<string> ops && ops.Contains("add") && ops.Contains("roundNumber"),
             "索引行带 operations 列表");
-        Check.Equal("add", (string?)calcRow?["defaultOperation"], "索引行带 defaultOperation");
+        Check.Equal("now", (string?)dataRow?["defaultOperation"], "索引行带 defaultOperation");
         Dictionary<string, object?> search = AiToolHandlers.Units("加法", null, null, null, null, 30);
         Check.True(((IEnumerable<Dictionary<string, object?>>)search["units"]!)
-            .Any(r => (string?)r["key"] == "data.calc"), "query 按操作中文名命中模块单元");
+            .Any(r => (string?)r["key"] == "data"), "query 按操作中文名命中模块单元");
 
         AiToolException unknown = Check.Throws<AiToolException>(
-            () => AiToolHandlers.Units(null, "data.calc", null, null, null, 30, "nosuch"),
+            () => AiToolHandlers.Units(null, "data", null, null, null, 30, "nosuch"),
             "查询未知操作");
         Check.Equal("unknown_operation", unknown.Code, "未知操作卡片错误码");
     }
@@ -457,12 +474,14 @@ internal static class OperationsSuite
 
     private static void ProbeOperations()
     {
-        Check.True(AiProbe.IsProbeable("data.calc", "add"), "data.calc#add 可 probe");
-        Check.True(AiProbe.IsProbeable("data.calc", "round"), "data.calc#round 可 probe");
-        Check.False(AiProbe.IsProbeable("data.calc", "nosuch"), "未知操作不可 probe");
+        Check.True(AiProbe.IsProbeable("data", "add"), "data#add 可 probe");
+        Check.True(AiProbe.IsProbeable("data", "roundNumber"), "data#roundNumber 可 probe");
+        Check.False(AiProbe.IsProbeable("data", "nosuch"), "未知操作不可 probe");
         Check.False(AiProbe.IsProbeable("input.mouse", "click"), "input.mouse 操作不可 probe");
-        Check.True(AiProbe.IsProbeable("data.calc"), "索引级 probeable：有可 probe 操作");
-        Check.True(AiProbe.IsProbeable("data.json"), "旧式白名单仍生效");
+        Check.True(AiProbe.IsProbeable("data"), "索引级 probeable：有可 probe 操作");
+        Check.True(AiProbe.IsProbeable("web", "html") && !AiProbe.IsProbeable("web", "download"),
+            "web 的 html / download 操作级 probe 生效");
+        Check.True(AiProbe.IsProbeable("window.find"), "旧式白名单仍生效");
         Check.True(AiProbe.IsProbeable("file", "read") && AiProbe.IsProbeable("file", "list"),
             "file 的 read / list 操作级 probe 生效");
         Check.False(AiProbe.IsProbeable("file", "write") && AiProbe.IsProbeable("file", "select"),
@@ -480,21 +499,27 @@ internal static class OperationsSuite
             Check.Equal(BodyKind.none, spec.Body, $"{spec.Key} probeable 不能带子步骤");
         }
 
-        Dictionary<string, object?> calc = AiProbe.Run("data.calc",
+        Dictionary<string, object?> calc = AiProbe.Run("data",
             Args(("operation", Value.FromText("multiply")), ("a", Value.FromNumber(3)), ("b", Value.FromNumber(4))),
             null, 5_000);
         Check.Equal("multiply", (string?)calc["operation"], "probe 回执带回实际 operation");
         var outputs = (Dictionary<string, object?>)calc["outputs"]!;
         Check.True(Math.Abs(Convert.ToDouble(outputs["number"]) - 12) < 0.0001, "3 × 4 = 12");
 
-        Dictionary<string, object?> defaultOp = AiProbe.Run("data.calc",
-            Args(("a", Value.FromNumber(2)), ("b", Value.FromNumber(5))), null, 5_000);
-        Check.Equal("add", (string?)defaultOp["operation"], "不写 operation 用默认操作");
+        Dictionary<string, object?> defaultOp = AiProbe.Run("data",
+            Args(("format", Value.FromText("yyyy"))), null, 5_000);
+        Check.Equal("now", (string?)defaultOp["operation"], "不写 operation 用默认操作 now");
         var defaultOutputs = (Dictionary<string, object?>)defaultOp["outputs"]!;
-        Check.True(Math.Abs(Convert.ToDouble(defaultOutputs["number"]) - 7) < 0.0001, "默认 add：2 + 5 = 7");
+        Check.Equal(4, ((string?)defaultOutputs["text"] ?? "").Length, "默认 now：按格式输出四位年份");
+
+        Dictionary<string, object?> addOp = AiProbe.Run("data",
+            Args(("operation", Value.FromText("add")), ("a", Value.FromNumber(2)), ("b", Value.FromNumber(5))),
+            null, 5_000);
+        var addOutputs = (Dictionary<string, object?>)addOp["outputs"]!;
+        Check.True(Math.Abs(Convert.ToDouble(addOutputs["number"]) - 7) < 0.0001, "add：2 + 5 = 7");
 
         AiToolException unknown = Check.Throws<AiToolException>(
-            () => AiProbe.Run("data.calc", Args(("operation", Value.FromText("nosuch"))), null, 1_000),
+            () => AiProbe.Run("data", Args(("operation", Value.FromText("nosuch"))), null, 1_000),
             "probe 未知操作");
         Check.Equal("unknown_operation", unknown.Code, "probe 未知操作错误码");
 

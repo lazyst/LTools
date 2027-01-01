@@ -31,16 +31,16 @@ dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
 | # | 提示（用户原话） | 期望单元 | 说明 |
 |---|------------------|----------|------|
 | 1 | 等记事本窗口出现，然后提示我 | `window.wait` + `ui.toast` | 超时不报错，看 `done` |
-| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text.process` | 快乐路径基准（3 次调用）；引擎覆盖样例 |
+| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text#trim` | 快乐路径基准（3 次调用）；引擎覆盖样例 |
 | 3 | 截前台窗口，识别里面的文字并提示 | `screen.capture` + `screen.ocr` + `ui.toast` | 截图与识字是两步 |
 | 4 | 打开 example.com，读页面标题 | `browser.open` + `browser.getText` | 探索用 newTab |
 | 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
-| 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | 路径写 `user.name`；引擎覆盖样例 |
-| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | 求和用 `data.list(sum)`；引擎覆盖样例 |
+| 6 | 解析一段 JSON，把 user.name 提示出来 | `data#json` + `ui.toast` | 路径写 `user.name`；引擎覆盖样例 |
+| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text#regex` + `data#sum` | 求和用 `data` 的 `sum`；引擎覆盖样例 |
 | 8 | 选中一个文件后运行命令，把输出提示出来 | `file`（operation=selection）+ `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
-| 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |
+| 11 | 列表去重、排序后显示 | `data` + `ui.textWindow` | 两次 `data`（unique / sort）；引擎覆盖样例 |
 | 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `read` + `edit` + `check(detail)` | 只有正式动作时先复制；任务只改草稿、不写正式库；只换 `[action]` 那一行，`detail=true` 看 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, text=脚本体, check) |
 | 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units 索引 + 规格卡冷启动发现 |
@@ -63,7 +63,7 @@ dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
 - **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
 - **check / run_output 次数**：每任务单独记；`create(check=true)` 已检过就不再补 check；
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
-- **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
+- **真跑 / 轨迹视图**：额外建一个 `flow.set + data#add` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,600）、
   干净 / 错误 check、StepText 2 步往返、形态探针（默认脚本 / 组合步骤：guide `shape` 与 `shapeWhy`、create `shape` /

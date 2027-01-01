@@ -8,14 +8,14 @@ namespace LTools.Core.Actions;
 /// 内置变量：不用在变量表里声明、运行时由引擎按当前动作注入的只读值。
 /// </summary>
 /// <remarks>
-/// 只用绝对路径：步骤里拼 <c>${__files}/data.json</c>、<c>${__resources}/logo.png</c>，
+/// 只用绝对路径：步骤里拼 <c>${__files}/records.json</c>、<c>${__resources}/logo.png</c>，
 /// 换机器 / 换数据根都还能解析。内置变量不能声明成用户变量，校验器会报错。
 /// </remarks>
 internal static class ActionVariables
 {
     /// <summary>
     /// 当前动作的资源根（动作 / 草稿的 <c>files/</c>；子动作是自己的 <c>files/</c>）。
-    /// 文件类动作单元的参数可以拼绝对路径，例如 <c>${__files}/data.json</c>。
+    /// 文件类动作单元的参数可以拼绝对路径，例如 <c>${__files}/records.json</c>。
     /// </summary>
     public const string FilesDir = "__files";
 

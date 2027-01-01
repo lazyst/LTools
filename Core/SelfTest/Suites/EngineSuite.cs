@@ -736,9 +736,9 @@ internal static class EngineSuite
             {
                 Key = "files", Type = ValueKind.text, Direction = VariableDirection.output,
             });
-            inner.Steps.Add(Step.Of("text.process").WithText("operation", "upper")
+            inner.Steps.Add(Step.Of("text").WithText("operation", "upper")
                 .WithText("text", "行内").Output("text", "msg"));
-            inner.Steps.Add(Step.Of("text.process").WithText("operation", "trim")
+            inner.Steps.Add(Step.Of("text").WithText("operation", "trim")
                 .WithText("text", "${__files}").Output("text", "files"));
 
             var draft = new ActionProgram { Name = "自测内联草稿" };
@@ -756,7 +756,7 @@ internal static class EngineSuite
             DraftStore.WriteProgram(meta.Id, draft);
 
             var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
-                new LTools.Features.Units.Text.ProcessTextUnit());
+                new LTools.Features.Units.Text.TextModuleUnit());
             ActionRunResult result = Run(
                 Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
                 registry);
@@ -792,12 +792,12 @@ internal static class EngineSuite
             {
                 Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
             });
-            draft.Steps.Add(Step.Of("text.process").WithText("operation", "upper")
+            draft.Steps.Add(Step.Of("text").WithText("operation", "upper")
                 .WithText("text", "${who}").Output("text", "msg"));
             DraftStore.WriteProgram(meta.Id, draft);
 
             var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
-                new LTools.Features.Units.Text.ProcessTextUnit());
+                new LTools.Features.Units.Text.TextModuleUnit());
             ActionRunResult result = Run(
                 Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
                 registry);

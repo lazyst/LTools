@@ -12,7 +12,7 @@ internal readonly record struct RgbColor(byte R, byte G, byte B, byte A, bool Ha
 
 /// <summary>颜色文本的解析与换算：只认十六进制与 <c>rgb()</c> / <c>rgba()</c> 两种写法。</summary>
 /// <remarks>
-/// 两个单元共用：<c>screen.findColor</c> 只取 RGB 比较，<c>data.color</c> 还要 HSL 与透明通道。
+/// 两个单元共用：<c>screen.findColor</c> 只取 RGB 比较，<c>data</c> 的 colorConvert 还要 HSL 与透明通道。
 /// 写法只在这里定，别在单元里各写一套。
 /// </remarks>
 internal static class ColorText

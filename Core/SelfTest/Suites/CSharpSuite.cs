@@ -1183,7 +1183,7 @@ internal static class CSharpSuite
         StepContext ctx = Context(scope);
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "var r = lt.Actions.RunStep(\"data.number\", new { operation = \"ceil\", value = \"5.2\" }); " +
+            ("code", "var r = lt.Actions.RunStep(\"data\", new { operation = \"ceil\", value = \"5.2\" }); " +
                      "return r[\"number\"].AsNumber();")));
 
         Check.Equal("6", TextOf(scope, "value"), "lt.Actions.RunStep 返回输出");
