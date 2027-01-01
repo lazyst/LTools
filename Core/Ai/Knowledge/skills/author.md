@@ -71,7 +71,7 @@ clipboard operation="writeText" text=${clean}
 
 ## 可直接写的单元
 
-- 下列键直接写，不查卡、不重读目录：`text` `data` `state` `crypto` `web` `clipboard` `input` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.group` `flow.delay` `ui.toast` `ui.textWindow` `window` `screen` `image` `file` `path` `app` `system`。
+- 下列键直接写，不查卡、不重读目录：`text` `data` `state` `crypto` `web` `clipboard` `keyboard` `mouse` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.group` `flow.delay` `ui.toast` `ui.textWindow` `window` `screen` `image` `file` `path` `app` `system`。
 
 ## 最小改动 {#minimal}
 

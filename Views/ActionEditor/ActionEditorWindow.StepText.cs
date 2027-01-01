@@ -100,7 +100,7 @@ public partial class ActionEditorWindow
         {
             ConfirmDialog.Info(this, "粘贴步骤（文本）",
                 (error ?? "这段文本不是步骤") +
-                "\n\n格式：一行一步，形如 input operation=\"sendText\" text=\"你好\"；缩进表示子步骤，else 写在自己那一行。");
+                "\n\n格式：一行一步，形如 input.sendText text=\"你好\"；缩进表示子步骤，else 写在自己那一行。");
             return;
         }
 

@@ -19,7 +19,7 @@ namespace LTools.Core.Actions;
 /// screen operation="capture" mode="screen" -> file=shot  # 截图
 /// flow.if left=${count} op="greaterOrEqual" right=1 and left=${count} op="lessOrEqual" right=10   # 如果
 /// text operation="trim" text="  hello  "                     # 去空白
-/// input operation="sendText" text="hello"                     # 短按 / 发送文本
+/// input.sendText text="hello"                                 # 发送文本
 /// elif left=${mode} op="equals" right="retry" or left=${count} op="greater" right="99"
 ///   ui.toast text="重试"
 /// else

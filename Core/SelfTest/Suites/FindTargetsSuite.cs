@@ -196,7 +196,7 @@ internal static class FindTargetsSuite
         foreach ((string key, string? operation) in new[]
                  {
                      ("screen", (string?)"findImage"), ("screen", (string?)"findText"),
-                     ("input", "clickImage"), ("input", "clickText"),
+                     ("input.imageClick", (string?)null), ("input.textClick", (string?)null),
                  })
         {
             string label = operation == null ? key : $"{key}#{operation}";
@@ -225,10 +225,13 @@ internal static class FindTargetsSuite
         }
 
         // 点击类：默认点第一个，行为与以前一致
-        UnitSpec inputSpec = StepRegistry.Default.Get("input").Spec;
-        Check.Equal("1", inputSpec.Inputs.First(i => i.Key == "index").Default?.AsText(),
-            "图片 / 文字点击默认点第一个");
-        Check.Equal("contains", inputSpec.Inputs.First(i => i.Key == "match").Default?.AsText(),
+        UnitSpec imageClick = StepRegistry.Default.Get("input.imageClick").Spec;
+        UnitSpec textClick = StepRegistry.Default.Get("input.textClick").Spec;
+        Check.Equal("1", imageClick.Inputs.First(i => i.Key == "index").Default?.AsText(),
+            "图片点击默认点第一个");
+        Check.Equal("1", textClick.Inputs.First(i => i.Key == "index").Default?.AsText(),
+            "文字点击默认点第一个");
+        Check.Equal("contains", textClick.Inputs.First(i => i.Key == "match").Default?.AsText(),
             "文字点击默认包含匹配");
     }
 

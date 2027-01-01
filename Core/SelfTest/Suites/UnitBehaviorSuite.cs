@@ -38,7 +38,7 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "file#info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file#search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
         cases.Add(new("units", "data#colorConvert 的 hex / RGB / HSL 与透明通道", ColorConversion));
-        cases.Add(new("units", "system#registryRead 读值与 input#keyState 按键状态", RegistryAndKeyState));
+        cases.Add(new("units", "system#registryRead 读值与 keyboard#keyState 按键状态", RegistryAndKeyState));
         cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
     }
 
@@ -51,13 +51,13 @@ internal static class UnitBehaviorSuite
         string writeFile = Path.Combine(root, "write.txt");
         if (File.Exists(writeFile)) File.Delete(writeFile);
 
-        ActionRunResult cursor = Run("input", ("operation", StepArg.FromText("cursor")));
-        Check.True(cursor.Ok, "input#cursor 应能读光标：" + cursor.Error);
+        ActionRunResult cursor = Run("mouse", ("operation", StepArg.FromText("cursor")));
+        Check.True(cursor.Ok, "mouse#cursor 应能读光标：" + cursor.Error);
 
-        ActionRunResult waitKey = Run("input", ("operation", StepArg.FromText("waitKey")),
+        ActionRunResult waitKey = Run("keyboard", ("operation", StepArg.FromText("waitKey")),
             ("keys", StepArg.FromText("a")), ("timeoutMs", StepArg.FromNumber(1)));
-        Check.True(waitKey.Ok, "input#waitKey 超时不该失败：" + waitKey.Error);
-        Check.False(waitKey.Variables["found"].AsBool(), "input#waitKey 没按到 found=false");
+        Check.True(waitKey.Ok, "keyboard#waitKey 超时不该失败：" + waitKey.Error);
+        Check.False(waitKey.Variables["found"].AsBool(), "keyboard#waitKey 没按到 found=false");
 
         ActionRunResult json = Run("data", ("operation", StepArg.FromText("json")),
             ("text", StepArg.FromText("{\"a\":{\"b\":2}}")), ("path", StepArg.FromText("a.b")));
@@ -234,7 +234,7 @@ internal static class UnitBehaviorSuite
         Check.False(print.Ok, "image#print 找不到打印机应失败");
         Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image#print 打印机不存在是 precondition");
 
-        Check.Note("B3 已真实执行：input#cursor / input#waitKey / data#json / data#number / data#now / " +
+        Check.Note("B3 已真实执行：mouse#cursor / keyboard#waitKey / data#json / data#number / data#now / " +
                    "state#get / clipboard#clear / file#info / file#explorerPath / " +
                    "path#folder / file#hash / path#tempPath / file#write / path#parse / " +
                    "text#initials / data#dict / system#playSound（缺文件）/ screen#captureWindow / " +
@@ -1064,7 +1064,7 @@ internal static class UnitBehaviorSuite
 
     /// <summary>
     /// <c>system#registryRead</c>：读本机必有的 ProductName、临时键的五种类型、默认值、缺值 / 缺键的 notFound。
-    /// <c>input#keyState</c>：未按下是 false，按住期间是 true（结束时一定抬起）。
+    /// <c>keyboard#keyState</c>：未按下是 false，按住期间是 true（结束时一定抬起）。
     /// </summary>
     /// <remarks>
     /// 临时键建在 <c>HKCU\Software\LToolsSelftest</c>，跑完删掉；不碰用户数据根。
@@ -1155,8 +1155,8 @@ internal static class UnitBehaviorSuite
             catch { /* 清理失败不改变断言结果 */ }
         }
 
-        // —— input#keyState：F23 在普通键盘上不会被物理按住，按下 / 抬起都由这里控制 ——
-        ActionRunResult up = Run("input", ("operation", StepArg.FromText("keyState")),
+        // —— keyboard#keyState：F23 在普通键盘上不会被物理按住，按下 / 抬起都由这里控制 ——
+        ActionRunResult up = Run("keyboard", ("operation", StepArg.FromText("keyState")),
             ("key", StepArg.FromText("f23")));
         Check.True(up.Ok, "查未按下的 F23 应成功：" + up.Error);
         Check.False(up.Variables["down"].AsBool(), "未按下时 down=false");
@@ -1164,13 +1164,13 @@ internal static class UnitBehaviorSuite
         bool held = false;
         try
         {
-            ActionRunResult down = Run("input", ("operation", StepArg.FromText("keyDown")),
+            ActionRunResult down = Run("keyboard", ("operation", StepArg.FromText("keyDown")),
                 ("key", StepArg.FromText("f23")));
             Check.True(down.Ok, "按下 F23 应成功：" + down.Error);
             held = down.Ok;
             Thread.Sleep(30);
 
-            ActionRunResult state = Run("input", ("operation", StepArg.FromText("keyState")),
+            ActionRunResult state = Run("keyboard", ("operation", StepArg.FromText("keyState")),
                 ("key", StepArg.FromText("f23")));
             Check.True(state.Ok, "按住期间查 F23 应成功：" + state.Error);
             Check.True(state.Variables["down"].AsBool(), "按住期间 down=true");
@@ -1179,22 +1179,22 @@ internal static class UnitBehaviorSuite
         {
             if (held)
             {
-                ActionRunResult release = Run("input", ("operation", StepArg.FromText("keyUp")),
+                ActionRunResult release = Run("keyboard", ("operation", StepArg.FromText("keyUp")),
                     ("key", StepArg.FromText("f23")));
                 Check.True(release.Ok, "抬起 F23 应成功：" + release.Error);
             }
         }
 
-        ActionRunResult after = Run("input", ("operation", StepArg.FromText("keyState")),
+        ActionRunResult after = Run("keyboard", ("operation", StepArg.FromText("keyState")),
             ("key", StepArg.FromText("f23")));
         Check.False(after.Variables["down"].AsBool(), "抬起之后 down=false（不残留按键）");
 
-        ActionRunResult unknown = Run("input", ("operation", StepArg.FromText("keyState")),
+        ActionRunResult unknown = Run("keyboard", ("operation", StepArg.FromText("keyState")),
             ("key", StepArg.FromText("no-such-key")));
         Check.Equal(ActionErrorKind.precondition, unknown.ErrorKind, "未知按键是 precondition");
 
         Check.Note("system#registryRead：HKLM ProductName / 临时键 dword·qword·expand·multi·binary / 默认值 / " +
-                   "缺值·缺键 notFound；input#keyState：F23 未按下 false、按住 true、抬起后 false");
+                   "缺值·缺键 notFound；keyboard#keyState：F23 未按下 false、按住 true、抬起后 false");
     }
 
     private static void Write(string folder, string name, int bytes, DateTime modified)

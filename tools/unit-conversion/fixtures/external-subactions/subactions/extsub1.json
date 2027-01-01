@@ -1,0 +1,15 @@
+{
+  "id": "extsub1",
+  "name": "外部子动作一",
+  "icon": "",
+  "description": "",
+  "variables": [],
+  "steps": [
+    {
+      "unit": "sub.run",
+      "in": {
+        "subAction": "extsub2"
+      }
+    }
+  ]
+}

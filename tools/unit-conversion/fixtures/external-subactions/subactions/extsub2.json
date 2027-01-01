@@ -1,0 +1,18 @@
+{
+  "id": "extsub2",
+  "name": "外部子动作二",
+  "icon": "",
+  "description": "",
+  "variables": [
+    { "key": "flag", "type": "text", "direction": "output" }
+  ],
+  "steps": [
+    {
+      "unit": "flow.set",
+      "in": {
+        "name": "flag",
+        "value": "1"
+      }
+    }
+  ]
+}

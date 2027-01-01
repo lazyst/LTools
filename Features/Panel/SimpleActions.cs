@@ -54,7 +54,7 @@ internal static class SimpleActions
             "录制一段键盘 / 鼠标操作，点一下原样回放"),
         new(RunCommand, "运行命令", "terminal", "app",
             "在终端里运行一条命令（窗口 / 后台两种方式）", "runCommand"),
-        new(SendKeys, "模拟按键", "keyboard", "input",
+        new(SendKeys, "模拟按键", "keyboard", "keyboard",
             "发送一个按键或组合键，例如 Ctrl+S", "tap"),
     };
 

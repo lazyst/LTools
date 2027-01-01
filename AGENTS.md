@@ -81,8 +81,9 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 - **一个模块一个动作单元**：一个功能模块 = 一个 `IStepUnit`，模块内所有操作放在唯一的 `operation`
   枚举参数里（`OperationSpec` 声明表是唯一来源，派生 Options / Labels / OptionParams / Default）；
   新增能力 = 给所属模块加一个 operation，只有新模块才新增单元 + `BuiltInUnits.RegisterAll` 一行。
-  显式例外保持独立：流程 / 运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
-  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`server.http`。
+  显式例外保持独立（共 41 个）：流程 / 运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
+  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`input.sendText`、`input.selection`、
+  `input.imageClick`、`input.textClick`、`server.http`。
   模块内命中类与注入类用不同 operation 与操作级元数据区分，不合成一个含糊操作。
   规则全文见 `docs/action-units.md`；P0 过渡期旧式单元（未声明 `Operations`）按单元级字段回落。
 - **失败性质只在语义明确处标**（`ActionErrors.NotFound / Timeout / Precondition`），别按错误文本猜。

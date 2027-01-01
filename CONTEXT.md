@@ -509,7 +509,8 @@ _不要用_：执行后等待、延迟（那是步骤选项的 `DelayMs`）、�
 模块内所有操作放在唯一的 `operation` 枚举参数里，由 `UnitSpec.Operations`（`OperationSpec` 声明表）
 作为唯一来源派生；只有新模块才新增动作单元。流程 / 运行原语（`flow.*` / `run.*` / `sub.run`）、
 脚本运行时（`script.*`）、通用 UI 交互原语（`ui.*`，其中 `ui.select` 与 `ui.selectMany` 保持分离）、
-`input.macro`、`server.http` 是保持独立的显式例外。
+`input.macro`、`input.sendText`、`input.selection`、`input.imageClick`、`input.textClick`、`server.http`
+是保持独立的显式例外（共 41 个）。
 **不是动作**：动作是可运行的整体，动作单元只是它里面一行的实现。
 _不要用_：单元（单说时）、动作、功能、插件、组件、模块（功能模块在规则里统称「模块」，不是另一种单元）
 
@@ -517,7 +518,7 @@ _不要用_：单元（单说时）、动作、功能、插件、组件、模块
 模块单元内部的一个能力分支，即唯一 `operation` 参数的取值（`OperationSpec`）：有英文键、中文标签、
 专属可见输入 `Inputs`、输出子集 `Outputs`、`Kind`（pure / action）、`RequiresHuman` / 条件型 `HumanWhen`、
 失败性质 `Failures`、只读 `Probeable`（仅 pure / 不等人 / 无子步骤）、关键词 `Keywords` 与说明。`DefaultOperation`
-必须显式声明且优先只读 / 安全；未知操作在校验器里是 error。工具箱按 `unit#operation` token 搜索 / 收藏 / 最近使用。
+必须显式声明且优先只读 / 安全（用户指定的默认如 `keyboard#tap` / `mouse#click` 按指定值）；未知操作在校验器里是 error。工具箱按 `unit#operation` token 搜索 / 收藏 / 最近使用。
 _不要用_：动作、子步骤、模式、模式分支
 
 **声明式表单**：

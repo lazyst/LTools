@@ -93,9 +93,9 @@ internal static class DeclarationSuite
             }
         }
 
-        Check.True(modules >= 21 && operations >= 237,
-            $"应至少覆盖 21 个模块单元 / 237 个操作（实际 {modules} / {operations}）");
-        Check.Equal(58, StepRegistry.Default.Units.Count, "P2 批 F 后注册单元应为 58 个");
+        Check.Equal(22, modules, $"模块单元应为 22 个（实际 {modules}）");
+        Check.Equal(233, operations, $"模块操作应为 233 个（实际 {operations}）");
+        Check.Equal(63, StepRegistry.Default.Units.Count, "键鼠拆分后注册单元应为 63 个（41 例外 + 22 模块）");
         Check.Note($"模块单元 {modules} 个 / 操作 {operations} 个");
     }
 
@@ -108,7 +108,7 @@ internal static class DeclarationSuite
             if (!keys.Add(unit.Spec.Key)) duplicated++;
 
         Check.Equal(0, duplicated, "动作单元键不该重复（注册表会拦，这里兜一层）");
-        Check.True(keys.Count >= 58, $"已注册动作单元应 ≥ 58 个（实际 {keys.Count}）");
+        Check.True(keys.Count >= 63, $"已注册动作单元应 ≥ 63 个（实际 {keys.Count}）");
         Check.Note($"动作单元 {keys.Count} 个");
     }
 
@@ -352,13 +352,13 @@ internal static class DeclarationSuite
                     $"{where}：带 timeoutMs 却没声明 timeout");
         }
 
-        Check.True(units >= 58, $"应遍历全部单元（实际 {units}）");
+        Check.True(units >= 63, $"应遍历全部单元（实际 {units}）");
 
         // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
-        foreach (string key in new[] { "screen", "image", "input", "clipboard" })
+        foreach (string key in new[] { "screen", "image", "input.imageClick", "input.textClick", "clipboard" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
-        foreach (string key in new[] { "window", "browser", "clipboard", "input", "web" })
+        foreach (string key in new[] { "window", "browser", "clipboard", "keyboard", "input.selection", "web" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
                 $"{key} 应标 timeout");
         foreach (string key in new[] { "window", "app", "system", "file" })

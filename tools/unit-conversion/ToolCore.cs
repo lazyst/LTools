@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Config;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Features;
@@ -53,6 +54,79 @@ internal static class ToolCore
         public string FullPath { get; init; } = "";
         public byte[] OriginalBytes { get; init; } = Array.Empty<byte>();
         public byte[] NewBytes { get; init; } = Array.Empty<byte>();
+    }
+
+    /// <summary>
+    /// 让校验按目标数据根解析外部子动作（<c>sub.run</c> / <c>ui.xaml</c> 的 sub: 与 tickAction），
+    /// 而不是按工具进程自己的 <see cref="AppPaths.DataRoot"/>。子动作定义先只读复制到临时目录再交给
+    /// <see cref="SubActionStore"/>，避免它隔离坏文件时改写目标根（dry-run 必须零写盘）。
+    /// </summary>
+    private sealed class ValidationDataRootScope : IDisposable
+    {
+        private readonly IDisposable _dataRoot;
+        private readonly string _tempSubActions;
+        private IDisposable? _subActions;
+        private bool _disposed;
+
+        private ValidationDataRootScope(string dataRoot)
+        {
+            _dataRoot = AppPaths.UseDataRootForTests(dataRoot);
+            _tempSubActions = Path.Combine(Path.GetTempPath(), "ltools-unit-conversion-subactions-",
+                Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(_tempSubActions);
+                string source = Path.Combine(dataRoot, "subactions");
+                if (Directory.Exists(source))
+                {
+                    foreach (string file in Directory.EnumerateFiles(source, "*.json", SearchOption.TopDirectoryOnly))
+                        File.Copy(file, Path.Combine(_tempSubActions, Path.GetFileName(file)), overwrite: true);
+                }
+                _subActions = SubActionStore.UseDirectoryForTests(_tempSubActions);
+            }
+            catch
+            {
+                try { Directory.Delete(_tempSubActions, recursive: true); } catch { /* 清理失败不掩盖原异常 */ }
+                _dataRoot.Dispose();
+                throw;
+            }
+        }
+
+        public static ValidationDataRootScope? Enter(string root)
+        {
+            string? dataRoot = FindDataRoot(root);
+            return dataRoot == null ? null : new ValidationDataRootScope(dataRoot);
+        }
+
+        private static string? FindDataRoot(string root)
+        {
+            if (LooksLikeDataRoot(root)) return root;
+
+            // --root 是单个动作目录（<数据根>/actions/<id>）时，按目录结构回到真正的数据根。
+            string? actionsDir = Path.GetDirectoryName(root);
+            if (actionsDir != null &&
+                Path.GetFileName(actionsDir).Equals("actions", StringComparison.OrdinalIgnoreCase))
+            {
+                string? candidate = Path.GetDirectoryName(actionsDir);
+                if (!string.IsNullOrEmpty(candidate) && LooksLikeDataRoot(candidate))
+                    return candidate;
+            }
+            return null;
+        }
+
+        private static bool LooksLikeDataRoot(string dir) =>
+            Directory.Exists(Path.Combine(dir, "actions")) ||
+            Directory.Exists(Path.Combine(dir, "subactions")) ||
+            Directory.Exists(Path.Combine(dir, "staging"));
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _subActions?.Dispose();
+            _dataRoot.Dispose();
+            try { Directory.Delete(_tempSubActions, recursive: true); } catch { /* 临时目录清理失败忽略 */ }
+        }
     }
 
     private sealed class FileContext
@@ -135,6 +209,7 @@ internal static class ToolCore
         var pending = new Dictionary<string, PendingWrite>(StringComparer.OrdinalIgnoreCase);
         try
         {
+            using ValidationDataRootScope? validationScope = ValidationDataRootScope.Enter(root);
             List<ScanTarget> targets = CollectTargets(root, options.IncludeSamples);
             foreach (ScanTarget target in targets)
                 ConvertTarget(root, target, mapping, options.DryRun, report, pending);
@@ -790,6 +865,9 @@ internal static class ToolCore
             ctx.Total.Unchanged++;
             return false;
         }
+        string targetLabel = targetSpec.DeclaresOperations
+            ? $"{entry.To.Unit}#{targetOperation}"
+            : entry.To.Unit;
 
         var targetInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targetOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -830,7 +908,7 @@ internal static class ToolCore
             if (!targetInputs.Contains(mappedKey))
             {
                 ctx.AddIssue($"{path}/in/{key}", "unknown_param",
-                    $"目标操作 {entry.To.Unit}#{targetOperation} 没有参数 {mappedKey}");
+                    $"目标操作 {targetLabel} 没有参数 {mappedKey}");
                 newIn[key] = pair.Value.Clone();
                 hasIssue = true;
                 continue;
@@ -876,7 +954,7 @@ internal static class ToolCore
             if (!targetInputs.Contains(pair.Key))
             {
                 ctx.AddIssue($"{path}/in/{pair.Key}", "unknown_param",
-                    $"默认参数 {pair.Key} 不在目标操作 {entry.To.Unit}#{targetOperation} 的输入里");
+                    $"默认参数 {pair.Key} 不在目标操作 {targetLabel} 的输入里");
                 hasIssue = true;
                 continue;
             }
@@ -901,7 +979,7 @@ internal static class ToolCore
             if (!targetOutputs.Contains(mappedKey))
             {
                 ctx.AddIssue($"{path}/out/{key}", "unknown_output",
-                    $"目标操作 {entry.To.Unit}#{targetOperation} 没有输出 {mappedKey}");
+                    $"目标操作 {targetLabel} 没有输出 {mappedKey}");
                 newOut[key] = pair.Value;
                 hasIssue = true;
                 continue;
@@ -929,7 +1007,7 @@ internal static class ToolCore
         {
             Path = path,
             From = oldUnit,
-            To = $"{entry.To.Unit}#{targetOperation}",
+            To = targetLabel,
         });
         _ = hasIssue;
         return true;

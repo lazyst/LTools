@@ -150,7 +150,7 @@ internal static class KnowledgeSuite
                     $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
             }
         }
-        Check.True(declaredOperations >= 237, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.True(declaredOperations >= 233, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
         Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
             "操作卡数量应等于全部模块声明操作数");
 
@@ -2030,7 +2030,7 @@ internal static class KnowledgeSuite
         Check.True(HumanSteps.IsHuman(S("ui.form")), "声明式表单整步等人");
         Check.False(HumanSteps.IsHuman(S("ui.toast")), "提示不阻塞");
         Check.False(HumanSteps.IsHuman(S("ui.progress")), "进度窗不阻塞");
-        Check.True(HumanSteps.IsHuman(S("input", ("operation", StepArg.FromText("waitKey")))),
+        Check.True(HumanSteps.IsHuman(S("keyboard", ("operation", StepArg.FromText("waitKey")))),
             "等按键操作默认一直等用户按键");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("read")))),
             "文本编辑器「读取」会等用户点确定");
@@ -2235,7 +2235,7 @@ internal static class KnowledgeSuite
     private static void TypeTags()
     {
         List<Dictionary<string, object?>> rows = Rows(Units(null, null, null));
-        Check.True(rows.Count >= 58, $"索引应列出全部动作单元（实际 {rows.Count}）");
+        Check.True(rows.Count >= 63, $"索引应列出全部动作单元（实际 {rows.Count}）");
 
         foreach (Dictionary<string, object?> row in rows)
         {

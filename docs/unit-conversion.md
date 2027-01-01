@@ -8,8 +8,9 @@
   不写迁移器、不做双轨解析。规则见 [AGENTS.md](../AGENTS.md) §5。
 - 只有这个离线工具按映射表读旧格式；转换产物是标准新格式（`unit` + `operation` + 新参数键 / 新输出键）。
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
-- **P2 已完成收尾**：目标版本 `58-unit`（37 个例外单元 + 21 个模块单元、共 237 个操作），映射表覆盖全部
-  **146 个旧单元**（183 − 37 例外 = 146），没有待补批次：
+- **当前目标版本 `63-unit`**（41 个例外单元 + 22 个模块单元、共 233 个操作；在 P2 收尾的 58 单元 / 237 操作基础上拆出
+  `keyboard` / `mouse` 与 4 个键鼠例外，原 `input` 模块退役），映射表覆盖全部
+  **146 个旧单元**（183 个旧清单里 37 个原本就是例外），没有待补批次：
   - P1 25 个：`ltools.note`（8）、`file`（14）、`path`（3）；
   - 批 A 23 个：text（6）、data（9）、state（2）、crypto（2）、web（4）；
   - 批 B 15 个：input（9）、clipboard（6）；
@@ -45,6 +46,12 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 退出码：`0` = 全部可转换且已完成（或 dry-run 无未决项）；`1` = 参数 / IO / 映射表错误；
 `2` = 存在不可转换项或需人工处理（其余可转换项照常转换并写报告）。
 
+**校验时的数据根**：转换后的 `ActionValidator` 校验会把 `AppPaths` 数据根临时指向 `--root` 对应的目标数据根，
+因此外部子动作引用（`sub.run` 含嵌套调用、`ui.xaml` 的 `sub:` 与 `tickAction`）都按目标数据根里的
+`subactions/` 解析，而不是工具进程自己的数据根。`--root` 是 `<数据根>/actions/<id>` 单个动作目录时按目录结构
+回到父级数据根；普通单个动作 / 包目录不会被误当数据根。子动作定义只读复制到临时目录再交给 `SubActionStore`，
+即使目标根里有损坏子动作文件，`--dry-run` 也不会隔离 / 改写目标根任何文件。
+
 ### 推荐使用指引
 
 1. 先完整备份数据根（或用设置页「导出备份」）。
@@ -73,14 +80,14 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 
 ## 3. 映射表数据结构
 
-内置映射 `tools/unit-conversion/mapping.json`（`schemaVersion: 1`、`sourceVersion: "183-unit"`、`targetVersion: "58-unit"`），
+内置映射 `tools/unit-conversion/mapping.json`（`schemaVersion: 1`、`sourceVersion: "183-unit"`、`targetVersion: "63-unit"`），
 共 146 项，按旧单元键列出：
 
 ```json
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "58-unit",
+  "targetVersion": "63-unit",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -153,11 +160,14 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   - 批 A：`data.number` 的 `round` → `roundNumber`（`data.calc` 的 `round` 保留），`data.list` 的 `add` → `append`，
     `data.color` → `colorConvert`；`text.process` / `text.encode` / `data.calc` / `data.time` / `data.random` 等按
     `operationMap` + `oldDefaultOperation` 映射。
-  - 批 B：`input.mouse` 的 `down/up` → `mouseDown/mouseUp`（缺省 `click`）；`input.sendKeys` 旧 `action=tap/down/up`
-    → `tap/keyDown/keyUp`（缺省 `tap`）；`text.clipboard` / `clipboard.image` / `clipboard.files` / `clipboard.history`
-    的 `read/write/list/delete/restore` 分别改成 `readText/writeText`、`readImage/writeImage`、`readFiles/writeFiles`、
-    `historyList/historyDelete/historyRestore`；`input.waitClipboard` → `clipboard#waitChange`，`text.selection` /
-    `text.send` → `input#selection` / `input#sendText`。
+  - 批 B：`input.mouse` 的 `down/up` → `mouseDown/mouseUp`（缺省 `click`，目标 `mouse`）；`input.sendKeys` 旧
+    `action=tap/down/up` → `tap/keyDown/keyUp`（缺省 `tap`，目标 `keyboard`）；`input.cursor` → `mouse#cursor`；
+    `input.keyState` → `keyboard#keyState`；`input.waitKey` → `keyboard#waitKey`；`input.clickImage` → 例外
+    `input.imageClick`、`input.clickText` → 例外 `input.textClick`（无 `operation`）；`text.clipboard` /
+    `clipboard.image` / `clipboard.files` / `clipboard.history` 的 `read/write/list/delete/restore` 分别改成
+    `readText/writeText`、`readImage/writeImage`、`readFiles/writeFiles`、`historyList/historyDelete/historyRestore`；
+    `input.waitClipboard` → `clipboard#waitChange`，`text.selection` → 例外 `input.selection`、`text.send` → 例外
+    `input.sendText`（都无 `operation`）。9 条目标直接指向最终单元，不留 `input` 模块中间态。
   - 批 C：browser 35 个旧单元与 `browser` 的 35 个操作同名一一对应，共享参数与输出键保持原名，不设 `operationMap`
     也不改名；`browser.wait` 的 `condition` 是普通参数。
   - 批 D：`window.operate`（`activate/maximize/minimize/restore/resize/center`）与 `window.message`
@@ -259,12 +269,14 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
   备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2（含 `shareToggle` 变量 / `toggle` / 省略
   `mode` 与 browser 未知参数 issue）、custom mapping 的 `defaults / coerce / manual / unconvertible`、
-  多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1。
-  **批 F 收尾实测 1413 条断言全绿**；`--include-samples` 扫描 168 步（fixture 166 + 2 个样例步骤）。
+  多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1；`external-subactions` 夹具验证目标数据根的
+  `subactions/` 能为 `sub.run`（含嵌套）与 `ui.xaml` 的 `sub:` / `tickAction` 解析、单个动作目录按结构回到
+  父级数据根、缺失子动作仍报 `validation_error`，且 dry-run 不改目标根。
+  **外部子动作校验修复 + 键鼠拆分映射更新后实测 1437 条断言全绿**；`--include-samples` 扫描 168 步（fixture 166 + 2 个样例步骤）。
   运行方式见 `AGENTS.md` 第 3 节。
 - 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
-  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作 + 批 C browser 35 个操作 +
-  批 D window 15 / app 7 / system 2 个操作 + 批 E screen 12 / image 12 个操作 + 批 F ltools 5 模块 16 个操作
-  （共 237 个操作 / 58 个注册单元，21 个模块单元）的元数据 / 行为等价 / 脱敏与取消链路，
-  以及 **146 个旧 key 防回流**（注册表 / 知识卡 / 操作卡 / probe）。
+  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 3 模块 29 个操作 + 4 个键鼠例外 +
+  批 C browser 35 个操作 + 批 D window 15 / app 7 / system 2 个操作 + 批 E screen 12 / image 12 个操作 +
+  批 F ltools 5 模块 16 个操作（共 233 个操作 / 63 个注册单元，22 个模块单元）的元数据 / 行为等价 / 脱敏与取消链路，
+  以及 **146 个旧 key 防回流**（注册表 / 知识卡 / 操作卡 / probe；旧 `input` 模块也不在注册表）。
 - 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

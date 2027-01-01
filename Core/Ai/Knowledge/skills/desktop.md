@@ -1,13 +1,12 @@
 # 桌面取参与操作
 
-> 读法：整篇 ≤2,100 字符；读完再动手，中途只查被指向那一节。
+> 读法：整篇 ≤2,100 字符；中途只查被指向那一节。
 > 适用：窗口 / 控件 / 截图 / 取字 / 坐标 / 等待 ｜ 不适用：网页 → `skills/browser`。
 
 ## 何时用 / 不用
 
-- 用：按窗口标题操作、按控件名点击、截屏识字、找图、等窗口或文字。
-- 不用：网页元素 → `skills/browser`；只处理文本 / 文件 → `skills/data` / `skills/runtimes`。
-- 探索用只读工具，不建临时动作。
+- 用：按标题操作窗口、按控件名点击、截屏识字、找图、等窗口或文字。
+- 不用：网页 → `skills/browser`；文本 / 文件 → `skills/data` / `skills/runtimes`。
 
 ## 开工
 
@@ -18,9 +17,10 @@
 
 ## 写入参数 {#params}
 
-- 坐标一律物理像素：屏幕 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
-- 点控件优先 `window` 的 uia 操作（Name / AutomationId），其次 `input` 的 `click`（`bounds` 中心）。
-- 桌面注入前先激活目标：`input`（鼠标 / 按键 / `sendText`）的 `target` 填标题；window 的 uia 先 `activate`。
+- 坐标一律物理像素：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
+- 点控件优先 `window` 的 uia 操作（Name / AutomationId），其次 `mouse` 的 `click`（`bounds` 中心）。
+- 桌面注入前先激活目标：`mouse` / `keyboard` / `input.sendText` 的 `target` 填标题；window 的 uia 先 `activate`。
+- 找图 / 找字点击用 `input.imageClick` / `input.textClick`；选区用 `input.selection`。
 
 ## 写法
 
@@ -31,7 +31,7 @@ window operation="activate" title="记事本"
 window operation="uia" name="确定" action="click" timeoutMs=8000
 ```
 
-- 截图：`screen operation="capture" mode="foreground" -> file=shot`，再 `screen operation="ocr" image=${shot}`。
+- 截图：`screen capture mode=foreground -> file=shot`，再 `screen ocr image=${shot}`。
 - 等窗口用 window 的 wait 操作，看 `done` / `found`，不轮询 delay。
 - 列窗口 / 样式用 window 的 list + style；位置与居中用 resize / center 等操作。
 
@@ -45,8 +45,8 @@ window operation="uia" name="确定" action="click" timeoutMs=8000
 
 ## 试跑 {#run}
 
-- 看界面用 `ltools_screenshot(source="window", window=句柄)`（句柄来自 `ltools_windows_list`）；UWP / 硬件加速截白改 `source="region"` + 窗口 `bounds`，再不行 `source="foreground"`。
-- 坐标只从回执换算：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；不要用 PowerShell `CopyFromScreen` 另截一张来对。
+- 看界面用 `ltools_screenshot(source="window", window=句柄)`（句柄来自 `windows_list`）；UWP / 硬件加速截白改 `source="region"` + 窗口 `bounds`，再不行 `source="foreground"`。
+- 坐标只从回执换算：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；不要另截一张来对。
 - 保存后的动作截图：`screen` 的 captureWindow（title / exe / class）或 capture（mode=rect）。
 - 截图 / 识字 / 点控件都有副作用或等人：先 `stopBeforePath` 跑到它之前。
 

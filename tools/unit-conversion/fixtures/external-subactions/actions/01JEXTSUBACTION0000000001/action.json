@@ -1,0 +1,34 @@
+{
+  "Id": "01JEXTSUBACTION0000000001",
+  "Name": "external subaction fixture",
+  "Program": {
+    "id": "01JEXTSUBACTION0000000001",
+    "name": "external subaction fixture",
+    "steps": [
+      {
+        "unit": "file.read",
+        "in": {
+          "path": "a.txt"
+        },
+        "out": {
+          "text": "fileText"
+        }
+      },
+      {
+        "unit": "sub.run",
+        "in": {
+          "subAction": "extsub1"
+        }
+      },
+      {
+        "unit": "ui.xaml",
+        "in": {
+          "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\"><Button lt:Att.Action=\"sub:extsub1\"/></Window>",
+          "tickMs": 1000,
+          "tickAction": "extsub2",
+          "mode": "show"
+        }
+      }
+    ]
+  }
+}

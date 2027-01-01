@@ -92,9 +92,15 @@ internal static class McpSuite
         Check.False(AiProbe.IsProbeable("web", "request"), "web#request 发网络，不能 probe");
         Check.False(AiProbe.IsProbeable("text", "unbase64"), "text#unbase64 可写文件，不能 probe");
         Check.True(AiProbe.IsProbeable("data", "add"), "data#add 可以 probe");
-        Check.False(AiProbe.IsProbeable("input", "click"), "非只读模块操作不能进只读白名单");
-        Check.False(AiProbe.IsProbeable("input", "sendText"), "input#sendText 会注入，不能 probe");
-        Check.False(AiProbe.IsProbeable("input", "selection"), "input#selection 有注入副作用，不能 probe");
+        Check.False(AiProbe.IsProbeable("mouse", "click"), "mouse#click 非只读模块操作不能进只读白名单");
+        Check.False(AiProbe.IsProbeable("keyboard", "tap"), "keyboard#tap 会注入，不能 probe");
+        Check.True(AiProbe.IsProbeable("keyboard", "keyState"), "keyboard#keyState 只读可 probe");
+        Check.True(AiProbe.IsProbeable("mouse", "cursor"), "mouse#cursor 只读可 probe");
+        foreach (string exception in new[]
+                 {
+                     "input.sendText", "input.selection", "input.imageClick", "input.textClick",
+                 })
+            Check.False(AiProbe.IsProbeable(exception), $"{exception} 例外单元不在只读白名单，不能 probe");
         Check.False(AiProbe.IsProbeable("clipboard", "readText"), "clipboard#readText 不能 probe");
         Check.False(AiProbe.IsProbeable("clipboard", "waitChange"), "clipboard#waitChange 等待类不能 probe");
     }

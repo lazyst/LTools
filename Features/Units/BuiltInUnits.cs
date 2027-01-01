@@ -45,7 +45,6 @@ public static class BuiltInUnits
         registry.Register(new ProgressUnit());
         registry.Register(new SystemModuleUnit());
         registry.Register(new TextModuleUnit());
-        registry.Register(new InputModuleUnit());
         registry.Register(new ClipboardModuleUnit());
 
         // —— 文件 / 路径（P1 试点：模块单元 file / path） ——
@@ -64,7 +63,13 @@ public static class BuiltInUnits
         registry.Register(new PythonScriptUnit());
         registry.Register(new PowerShellScriptUnit());
 
-        // —— 输入（P2 批 B：模块单元 input；input.macro 例外保留） ——
+        // —— 键鼠与输入（keyboard / mouse 模块 + 5 个例外） ——
+        registry.Register(new KeyboardModuleUnit());
+        registry.Register(new MouseModuleUnit());
+        registry.Register(new SendTextUnit());
+        registry.Register(new SelectionUnit());
+        registry.Register(new ImageClickUnit());
+        registry.Register(new TextClickUnit());
         registry.Register(new MacroUnit());
 
         // —— 窗口（P2 批 D：模块单元 window；控件操作并入 uia） ——

@@ -41,12 +41,12 @@ internal static class ActionTemplates
             Hint = "读取当前选中的文字 → 去首尾空白 → 原样发回当前窗口",
             Build = () => new[]
             {
-                Step.Of("input").In("operation", "selection").Out("text", "selection"),
+                Step.Of("input.selection").Out("text", "selection"),
                 Step.Of("text")
                     .In("operation", "trim")
                     .In("text", "${selection}")
                     .Out("text", "result"),
-                Step.Of("input").In("operation", "sendText").In("text", "${result}"),
+                Step.Of("input.sendText").In("text", "${result}"),
             },
         },
 
@@ -65,7 +65,7 @@ internal static class ActionTemplates
                     .In("source", "image")
                     .In("image", "${shot}")
                     .Out("text", "text"),
-                Step.Of("input").In("operation", "sendText").In("text", "${text}"),
+                Step.Of("input.sendText").In("text", "${text}"),
             },
         },
 
@@ -107,7 +107,7 @@ internal static class ActionTemplates
                     .In("prompt", "请输入要发送的内容")
                     .In("title", "自动化")
                     .Out("text", "input"),
-                Step.Of("input").In("operation", "sendText").In("text", "${input}"),
+                Step.Of("input.sendText").In("text", "${input}"),
             },
         },
     };

@@ -111,7 +111,7 @@ internal static class ScriptParamsSync
             entry.Params.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
 
         // 与参数同名的 local / output 一并丢掉：留着就是一条会盖掉参数的重复变量。
-        // 源码里没有的旧 input 也丢掉（下面按签名重建）。
+        // 源码里没有的旧输入变量也丢掉（下面按签名重建）。
         var rest = program.Variables
             .Where(v => !parameterNames.Contains((v.Key ?? "").Trim()))
             .Where(v => v.Direction != VariableDirection.input)

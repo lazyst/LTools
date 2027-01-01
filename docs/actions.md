@@ -59,7 +59,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   全部运行都在等用户时，屏幕顶部的运行指示器自动收起。
 - **需要人操作**（模块单元看操作的 `OperationSpec.RequiresHuman` / `HumanWhen`，旧式单元回落 `UnitSpec.RequiresHuman`）：
   拾取 / 选文件 / 输入框 / 确认框 / 表单这类步骤会一直等人，MCP 真跑在开跑前拦住（`needs_human`），不替用户等；
-  `ui.xaml` / `screen#capture` / `ui.textWindow` 按 `mode` 判定，`input` 的 `waitKey` 与脚本里的 `lt.Ui.Ask` 这类调用也算，
+  `ui.xaml` / `screen#capture` / `ui.textWindow` 按 `mode` 判定，`keyboard` 的 `waitKey` 与脚本里的 `lt.Ui.Ask` 这类调用也算，
   见 [action-units.md](action-units.md#6-需要人操作)。
 - **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
 
@@ -178,7 +178,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - 性质只有 5 种：`unknown` / `timeout` / `notFound` / `precondition` / `aborted`，判定与文案只在 `ActionErrors` 一处。
 - 单元只在语义明确处抛 `ActionErrors.NotFound/Timeout/Precondition`，其余 `new ActionException`；**不按错误文本猜性质**。
-- 等待类（`window` 的 `wait`、`screen#waitChange`、`clipboard` 的 `waitChange`、`input` 的 `waitKey`、两个找单元）：**超时不是失败**，返回
+- 等待类（`window` 的 `wait`、`screen#waitChange`、`clipboard` 的 `waitChange`、`keyboard` 的 `waitKey`、两个找单元）：**超时不是失败**，返回
   `done = false` / `changed = false` / `found = false`；命中类点击（点图 / 点字）找不到 = 这一步失败。
 - `timeoutMs` 三个值：`0` 只做一次、`-1` 一直等到成功或停止、其余 1–600000。统一走 `Timeouts`，
   四个命中类另有「一直等（untilFound）」和「等它消失（gone）」开关。
@@ -404,8 +404,9 @@ ui.toast text="打印 ${张数} 份"
 - **一个模块一个动作单元**：一个功能模块 = 一个 `IStepUnit`，模块内的操作全部放在唯一 `operation` 枚举参数里；
   新增能力优先给模块单元加一个 operation，只有新模块才新增 `IStepUnit`。操作级元数据（可见参数 / 输出集合 /
   Kind / RequiresHuman / 失败性质 / 可 probe / 关键词 / 示例）由 `OperationSpec` 声明表作为唯一来源，不另写第二份。
-- 显式例外保持独立：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
-  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`server.http`。
+- 显式例外保持独立（共 41 个）：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
+  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`input.sendText`、`input.selection`、
+  `input.imageClick`、`input.textClick`、`server.http`。
 - 别往 `ActionExecutor` 加按类型分支；别在 UI 里另写「可变参数 / 输出类型 / 变量中文名」的第二份实现。
 - 校验按当前 operation：未知 operation 是 error；输出按该操作声明的输出集合校验；必填 / 可见性沿用同一份 `VisibilityModel`。
 - 旧式（未声明 `Operations`）单元在 P0 过渡期按单元级字段回落；P1/P2 合并模块时按映射表迁移，不保留运行期旧 key 别名。

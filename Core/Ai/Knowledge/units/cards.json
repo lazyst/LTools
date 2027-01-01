@@ -1,19 +1,100 @@
 {
   "cards": {
-    "input": {
-      "aliases": ["输入", "键鼠", "鼠标", "键盘", "按键", "点击", "选区", "wait key"],
-      "summary": "鼠标移动 / 点击 / 拖动 / 滚轮、键盘按键、发送文本、等待按键、按键状态、光标位置、读取选区与找图 / 找字点击共 22 个操作。",
+    "keyboard": {
+      "aliases": ["键盘", "按键", "短按", "按键状态", "等待按键", "组合键", "keyboard"],
+      "summary": "键盘：短按 / 按键状态 / 按下 / 抬起 / 等待按键共 5 个操作。",
       "pitfalls": [
-        "默认 cursor（只读、无必填参数、不产生输入副作用）；鼠标 / 键盘注入是 action，不参与只读 probe。",
-        "鼠标与键盘的按下 / 抬起分别是 mouseDown / mouseUp 与 keyDown / keyUp；tap 是键盘短按。",
-        "clickImage / clickText 找不到是 notFound；waitKey 超时是 found=false，不是失败。",
-        "keyState / cursor 可只读 probe；selection 会模拟 Ctrl+C 并还原剪贴板，不能 probe。"
+        "默认 tap（短按注入键）；keyState 只读可 probe，waitKey 整步等人。",
+        "tap / keyDown / keyUp 共用 key + mods（ctrl/shift/alt/win）与 target；waitKey 的 keys 写法同 tap。",
+        "waitKey 超时返回 found=false，不是失败；target 留空 = 当前前台。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "按 Ctrl+S",
+        "steps": [
+          { "unit": "keyboard", "in": { "operation": "tap", "key": "s", "mods": "ctrl" } }
+        ]
+      }
+    },
+    "mouse": {
+      "aliases": ["鼠标", "光标位置", "单击", "双击", "拖动", "滚轮", "mouse"],
+      "summary": "鼠标：点击 / 移动 / 拖动 / 滚轮 / 光标位置等共 13 个操作。",
+      "pitfalls": [
+        "默认 click（左键单击）；cursor 只读可 probe，其余是注入类 action。",
+        "x / y 是屏幕绝对坐标，要一起填或留空；按下 / 抬起不读坐标，只改 button。",
+        "drag / dragTo 失败或停止也会抬起按键；所有鼠标操作都可填 target 先激活窗口。"
       ],
       "refs": ["skills/desktop"],
       "example": {
         "name": "点击屏幕坐标",
         "steps": [
-          { "unit": "input", "in": { "operation": "click", "x": 100, "y": 100 } }
+          { "unit": "mouse", "in": { "operation": "click", "x": 100, "y": 100 } }
+        ]
+      }
+    },
+    "input.sendText": {
+      "aliases": ["发送文本", "send text", "粘贴文本"],
+      "summary": "把文本发到当前焦点窗口；单行注入、多行自动粘贴，可带回车。",
+      "pitfalls": [
+        "auto 单行注入、多行粘贴；type 受输入法影响，paste 总走剪贴板。",
+        "text 必填；appendEnter=true 末尾补回车；target 留空 = 当前前台。",
+        "不是物理按键注入，不受 keyboard 模块的 key 参数约束。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "发送一行文本",
+        "steps": [
+          { "unit": "input.sendText", "in": { "text": "Hello from LTools" } }
+        ]
+      }
+    },
+    "input.selection": {
+      "aliases": ["读取选中文本", "选区", "selection", "取词"],
+      "summary": "读取前台应用当前选中的文本；模拟一次复制并还原剪贴板，没选中为空。",
+      "pitfalls": [
+        "Kind=pure 可内联取值，但会模拟 Ctrl+C 并碰剪贴板，不在只读 probe 白名单。",
+        "timeoutMs 是整段等待预算；没选中 / 超时返回 found=false，不是失败。",
+        "运行后原剪贴板会还原；读取前不要自己清空剪贴板。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "读取选中文本",
+        "variables": [ { "key": "selection", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "input.selection", "out": { "text": "selection" } }
+        ]
+      }
+    },
+    "input.imageClick": {
+      "aliases": ["图片点击", "点图", "找图点击", "click image"],
+      "summary": "在区域里找模板图并点击命中位置；找不到整步失败。",
+      "pitfalls": [
+        "image 必填（草稿 files/ 的模板图）；region 默认 foreground，rect 只在 region=rect 时可见。",
+        "命中类：找不到是 notFound，超时是 timeout；intervalMs 缺省回退 200ms。",
+        "index 从 1 数；mouseAction 可选 click / doubleClick / rightClick / middleClick。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "点模板图",
+        "steps": [
+          { "unit": "input.imageClick", "in": { "image": "files/button.png", "region": "foreground" } }
+        ]
+      }
+    },
+    "input.textClick": {
+      "aliases": ["文字点击", "点字", "click text", "OCR 点击"],
+      "summary": "在区域里识别文字并点击命中位置；找不到整步失败。",
+      "pitfalls": [
+        "text 必填；match 默认 contains，exact 才只认完整词；region 默认 foreground。",
+        "命中类：找不到是 notFound，超时是 timeout；ocrEngine 跟随全局或固定一档。",
+        "index 从 1 数；mouseAction 可选 click / doubleClick / rightClick / middleClick。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "点「确定」按钮",
+        "steps": [
+          { "unit": "input.textClick",
+            "in": { "text": "确定", "region": "foreground", "match": "exact" } }
         ]
       }
     },

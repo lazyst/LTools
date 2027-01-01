@@ -812,7 +812,7 @@ dotnet run                                # 8 条，约 6 秒（首次加载 PP-
 
 开一扇真窗口，里面三个一模一样的图标 + 两个「确定」，把第一个图标**截成模板图**（与实际像素完全一致），
 断言：`ImageProbe.RunAll` 分出三个目标、按「上→下、左→右」排好（每个都落在对应图标的中心附近）/
-只框住第一个时 `input` 的 `clickImage`「点第 2 个」报「只找到 1 个」而不是退回去点第一个 /
+只框住第一个时 `input.imageClick`「点第 2 个」报「只找到 1 个」而不是退回去点第一个 /
 `TextLocator.LocateAll` 把两处「确定」各算一处。
 纯逻辑（重叠去重、词边界、排序）在 `--selftest --filter findTargets`；这里只验「屏幕上真有多个时真的能分开」。
 它用 `ProjectReference`（要 OpenCvSharp 的 native 与 PP-OCRv6 的模型），跑完关窗、删临时目录。

@@ -77,7 +77,7 @@ internal static class CategoryNavSuite
 
     /// <summary>
     /// 归位：几个看着「该在哪」容易再挪错的单元，钉住现在的归属。
-    /// 等待剪贴板变化随剪贴板模块归「剪贴板」，选区 / 发送文本随输入模块归「键鼠与输入」，
+    /// 等待剪贴板变化随剪贴板模块归「剪贴板」，键盘 / 鼠标与 4 个新例外归「键鼠与输入」，
     /// 「输出日志」是数据（不是流程控制），图片加工从「屏幕」里分出来单列一类。
     /// </summary>
     private static void Placements()
@@ -85,8 +85,14 @@ internal static class CategoryNavSuite
         StepRegistry registry = StepRegistry.Default;
         Check.Equal("剪贴板", registry.Get("clipboard").Spec.Category,
             "剪贴板模块归「剪贴板」");
-        Check.Equal("键鼠与输入", registry.Get("input").Spec.Category,
-            "输入模块（含选区 / 发送文本）归「键鼠与输入」");
+        foreach (string key in new[]
+                 {
+                     "keyboard", "mouse", "input.sendText", "input.selection", "input.imageClick",
+                     "input.textClick", "input.macro",
+                 })
+            Check.Equal("键鼠与输入", registry.Get(key).Spec.Category, $"{key} 归「键鼠与输入」");
+        Check.Equal(7, registry.Units.Count(u => u.Spec.Category == "键鼠与输入"),
+            "「键鼠与输入」分类下 7 个单元（2 模块 + 5 例外）");
         Check.Equal("窗口与程序", registry.Get("app").Spec.Category, "程序模块（含输出日志）归「窗口与程序」");
         Check.Equal("窗口与程序", registry.Get("window").Spec.Category, "窗口模块归「窗口与程序」");
         Check.Equal("窗口与程序", registry.Get("system").Spec.Category, "系统模块归「窗口与程序」");

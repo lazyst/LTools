@@ -46,6 +46,7 @@ internal static class Program
         {
             TestMappingCatalogue();
             TestDryRun();
+            TestExternalSubActions();
             TestSamplesFlag();
             TestConvertValidateIdempotentRollback();
             TestUnconvertible();
@@ -68,7 +69,8 @@ internal static class Program
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
         Check(units.Count == 146, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个 + 批 E 19 个 + 批 F 14 个旧单元");
-        Check(root["targetVersion"]!.GetValue<string>() == "58-unit", "targetVersion 更新为 58-unit");
+        Check(root["targetVersion"]!.GetValue<string>() == "63-unit", "targetVersion 更新为 63-unit");
+        Check(root["sourceVersion"]!.GetValue<string>() == "183-unit", "sourceVersion 保持 183-unit");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -189,15 +191,35 @@ internal static class Program
         Check(units[Old("input.", "waitClipboard")]!["to"]!["unit"]!.GetValue<string>() == "clipboard" &&
               units[Old("input.", "waitClipboard")]!["to"]!["operation"]!.GetValue<string>() == "waitChange",
             "等待剪贴板旧单元 -> clipboard#waitChange");
-        Check(units[Old("text.", "selection")]!["to"]!["unit"]!.GetValue<string>() == "input" &&
-              units[Old("text.", "selection")]!["to"]!["operation"]!.GetValue<string>() == "selection",
-            "选中文本旧单元 -> input#selection");
-        Check(units[Old("text.", "send")]!["to"]!["unit"]!.GetValue<string>() == "input" &&
-              units[Old("text.", "send")]!["to"]!["operation"]!.GetValue<string>() == "sendText",
-            "发送文本旧单元 -> input#sendText");
-        Check(units[Old("input.", "cursor")]!["to"]!["unit"]!.GetValue<string>() == "input" &&
+        Check(units[Old("input.", "clickImage")]!["to"]!["unit"]!.GetValue<string>() == "input.imageClick" &&
+              units[Old("input.", "clickImage")]!["to"]!["operation"]!.GetValue<string>() == "",
+            "图片点击旧单元 -> input.imageClick（无 operation）");
+        Check(units[Old("input.", "clickText")]!["to"]!["unit"]!.GetValue<string>() == "input.textClick" &&
+              units[Old("input.", "clickText")]!["to"]!["operation"]!.GetValue<string>() == "",
+            "文字点击旧单元 -> input.textClick（无 operation）");
+        Check(units[Old("input.", "cursor")]!["to"]!["unit"]!.GetValue<string>() == "mouse" &&
               units[Old("input.", "cursor")]!["to"]!["operation"]!.GetValue<string>() == "cursor",
-            "光标旧单元 -> input#cursor");
+            "光标旧单元 -> mouse#cursor");
+        Check(units[Old("input.", "keyState")]!["to"]!["unit"]!.GetValue<string>() == "keyboard" &&
+              units[Old("input.", "keyState")]!["to"]!["operation"]!.GetValue<string>() == "keyState",
+            "按键状态旧单元 -> keyboard#keyState");
+        Check(units[Old("input.", "mouse")]!["to"]!["unit"]!.GetValue<string>() == "mouse" &&
+              units[Old("input.", "mouse")]!["to"]!["operation"]!.GetValue<string>() == "click",
+            "鼠标旧单元 -> mouse#click");
+        Check(units[Old("input.", "sendKeys")]!["to"]!["unit"]!.GetValue<string>() == "keyboard" &&
+              units[Old("input.", "sendKeys")]!["to"]!["operation"]!.GetValue<string>() == "tap",
+            "模拟按键旧单元 -> keyboard#tap");
+        Check(units[Old("input.", "waitKey")]!["to"]!["unit"]!.GetValue<string>() == "keyboard" &&
+              units[Old("input.", "waitKey")]!["to"]!["operation"]!.GetValue<string>() == "waitKey",
+            "等待按键旧单元 -> keyboard#waitKey");
+        Check(units[Old("text.", "selection")]!["to"]!["unit"]!.GetValue<string>() == "input.selection" &&
+              units[Old("text.", "selection")]!["to"]!["operation"]!.GetValue<string>() == "",
+            "选中文本旧单元 -> input.selection（无 operation）");
+        Check(units[Old("text.", "send")]!["to"]!["unit"]!.GetValue<string>() == "input.sendText" &&
+              units[Old("text.", "send")]!["to"]!["operation"]!.GetValue<string>() == "",
+            "发送文本旧单元 -> input.sendText（无 operation）");
+        Check(!units.Any(pair => pair.Value!["to"]!["unit"]!.GetValue<string>() == "input"),
+            "映射目标不残留旧 input 模块");
 
         // 批 D：window / app / system 15 个旧单元映射、平铺操作与参数改名。
         foreach (string op in new[] { "find", "list", "wait", "foreground", "style" })
@@ -404,15 +426,19 @@ internal static class Program
         Check(steps.Contains(Old("crypto.", "encrypt") + "->crypto#encrypt"), "dry-run 报告 crypto.encrypt");
         Check(steps.Contains(Old("web.", "request") + "->web#request"), "dry-run 报告 web.request");
         Check(steps.Contains(Old("web.", "html") + "->web#html"), "dry-run 报告 web.html");
-        Check(steps.Contains(Old("input.", "mouse") + "->input#mouseDown"), "dry-run 报告鼠标旧单元 down -> mouseDown");
-        Check(steps.Contains(Old("input.", "sendKeys") + "->input#keyDown"),
+        Check(steps.Contains(Old("input.", "mouse") + "->mouse#mouseDown"), "dry-run 报告鼠标旧单元 down -> mouseDown");
+        Check(steps.Contains(Old("input.", "sendKeys") + "->keyboard#keyDown"),
             "dry-run 报告模拟按键旧单元 action=down -> keyDown");
         Check(steps.Contains(Old("input.", "waitClipboard") + "->clipboard#waitChange"),
             "dry-run 报告等待剪贴板旧单元 -> clipboard#waitChange");
         Check(steps.Contains(Old("clipboard.", "history") + "->clipboard#historyRestore"),
             "dry-run 报告剪贴板历史旧单元 restore -> historyRestore");
-        Check(steps.Contains(Old("text.", "selection") + "->input#selection"), "dry-run 报告选中文本旧单元");
-        Check(steps.Contains(Old("text.", "send") + "->input#sendText"), "dry-run 报告发送文本旧单元");
+        Check(steps.Contains(Old("text.", "selection") + "->input.selection"), "dry-run 报告选中文本旧单元");
+        Check(steps.Contains(Old("text.", "send") + "->input.sendText"), "dry-run 报告发送文本旧单元");
+        Check(steps.Contains(Old("input.", "clickImage") + "->input.imageClick"),
+            "dry-run 报告图片点击旧单元 -> input.imageClick");
+        Check(steps.Contains(Old("input.", "clickText") + "->input.textClick"),
+            "dry-run 报告文字点击旧单元 -> input.textClick");
         Check(steps.Contains(Old("browser.", "open") + "->browser#open"), "dry-run 报告 browser.open");
         Check(steps.Contains(Old("browser.", "wait") + "->browser#wait"), "dry-run 报告 browser.wait");
         Check(steps.Contains(Old("browser.", "screenshot") + "->browser#screenshot"), "dry-run 报告 browser.screenshot");
@@ -462,6 +488,57 @@ internal static class Program
         Check(report["files"]!.AsArray().All(f =>
             !f!["file"]!.GetValue<string>().StartsWith("docs/", StringComparison.Ordinal) &&
             f["file"]!.GetValue<string>() != "LTools.example.json"), "默认不扫描仓库样例");
+    }
+
+    private static void TestExternalSubActions()
+    {
+        const string actionRel = "actions/01JEXTSUBACTION0000000001/action.json";
+        string root = CopyFixture("external-subactions");
+        var before = Snapshot(root);
+        ToolRun dry = RunTool($"--root \"{root}\" --dry-run");
+        Check(dry.ExitCode == 0, "外部子动作 dry-run 退出码 0");
+        JsonNode report = ParseReport(dry.Stdout);
+        Check(ListCount(report, "issues") == 0, "外部子动作 dry-run 无 validation_error");
+        Check(ListCount(report, "manual") == 0, "外部子动作 dry-run 无 manual");
+        Check(EqualSnapshots(before, Snapshot(root)) && !Directory.Exists(Path.Combine(root, "backups")),
+            "外部子动作 dry-run 不写目标根");
+
+        // --root 指向单个动作目录时按 <数据根>/actions/<id> 结构回到数据根解析子动作。
+        string actionDir = Path.Combine(root, "actions", "01JEXTSUBACTION0000000001");
+        ToolRun actionDry = RunTool($"--root \"{actionDir}\" --dry-run");
+        Check(actionDry.ExitCode == 0 && ListCount(ParseReport(actionDry.Stdout), "issues") == 0,
+            "单个动作目录按父级数据根解析外部子动作");
+        Check(EqualSnapshots(before, Snapshot(root)), "单个动作目录 dry-run 不写目标根");
+
+        ToolRun real = RunTool($"--root \"{root}\" --yes");
+        Check(real.ExitCode == 0, "外部子动作真实转换退出码 0");
+        JsonNode realReport = ParseReport(real.Stdout);
+        Check(ListCount(realReport, "issues") == 0 && ListCount(realReport, "manual") == 0,
+            "外部子动作真实转换无 validation_error");
+        Check(realReport["converted"]!.GetValue<int>() == 1, "外部子动作夹具只转换 1 个旧步骤");
+        string actionText = File.ReadAllText(Path.Combine(root, actionRel), Encoding.UTF8);
+        Check(actionText.Contains("\"unit\": \"file\"", StringComparison.Ordinal) &&
+              actionText.Contains("\"operation\": \"read\"", StringComparison.Ordinal),
+            "外部子动作夹具转换后旧 file.read 变成 file#read");
+        string subText = File.ReadAllText(Path.Combine(root, "subactions", "extsub1.json"), Encoding.UTF8);
+        Check(subText.Contains("\"subAction\": \"extsub2\"", StringComparison.Ordinal),
+            "外部子动作定义保持不变");
+
+        // 反例：目标 root 确实没有该子动作时必须继续报错，不能把校验放水。
+        string missingRoot = CopyFixture("external-subactions");
+        File.Delete(Path.Combine(missingRoot, "subactions", "extsub1.json"));
+        var missingBefore = Snapshot(missingRoot);
+        ToolRun missing = RunTool($"--root \"{missingRoot}\" --dry-run");
+        Check(missing.ExitCode == 2, "缺外部子动作时 dry-run 退出码 2");
+        JsonNode missingReport = ParseReport(missing.Stdout);
+        Check(missingReport["issues"]!.AsArray().Any(i =>
+                  i!["kind"]!.GetValue<string>() == "validation_error" &&
+                  i["path"]!.GetValue<string>() == "steps/1/in/subAction" &&
+                  i["message"]!.GetValue<string>().Contains("找不到子动作：extsub1", StringComparison.Ordinal)),
+            "目标 root 缺少外部子动作仍报 validation_error");
+        Check(EqualSnapshots(missingBefore, Snapshot(missingRoot)) &&
+              !Directory.Exists(Path.Combine(missingRoot, "backups")),
+            "缺外部子动作 dry-run 也不写目标根");
     }
 
     private static void TestSamplesFlag()
@@ -654,43 +731,44 @@ internal static class Program
 
         // 批 B：15 个旧单元全部转换；冲突命名、旧驱动参数名与剪贴板改名生效。
         Step step58 = action.Program.Steps[58];
-        Check(step58.Unit == "input" && step58.In["operation"].Literal.AsText() == "clickImage" &&
+        Check(step58.Unit == "input.imageClick" && !step58.In.ContainsKey("operation") &&
               step58.In.ContainsKey("image") && step58.Out.ContainsKey("score") &&
-              step58.Out.ContainsKey("value"), "图片点击旧单元 -> input#clickImage");
+              step58.Out.ContainsKey("value"), "图片点击旧单元 -> input.imageClick（无 operation）");
         Step step59 = action.Program.Steps[59];
-        Check(step59.Unit == "input" && step59.In["operation"].Literal.AsText() == "clickText" &&
+        Check(step59.Unit == "input.textClick" && !step59.In.ContainsKey("operation") &&
               step59.In["match"].Literal.AsText() == "exact" && step59.Out.ContainsKey("x"),
-            "文字点击旧单元 -> input#clickText");
+            "文字点击旧单元 -> input.textClick（无 operation）");
         Step step60 = action.Program.Steps[60];
-        Check(step60.Unit == "input" && step60.In["operation"].Literal.AsText() == "cursor" &&
-              step60.In.Count == 1 && step60.Out.ContainsKey("value"), "光标旧单元 -> input#cursor");
+        Check(step60.Unit == "mouse" && step60.In["operation"].Literal.AsText() == "cursor" &&
+              step60.In.Count == 1 && step60.Out.ContainsKey("value"), "光标旧单元 -> mouse#cursor");
         Step step61 = action.Program.Steps[61];
-        Check(step61.Unit == "input" && step61.In["operation"].Literal.AsText() == "keyState" &&
+        Check(step61.Unit == "keyboard" && step61.In["operation"].Literal.AsText() == "keyState" &&
               step61.In["key"].Literal.AsText() == "a" && step61.Out.ContainsKey("down"),
-            "按键状态旧单元 -> input#keyState");
+            "按键状态旧单元 -> keyboard#keyState");
         Step step62 = action.Program.Steps[62];
-        Check(step62.Unit == "input" && step62.In["operation"].Literal.AsText() == "mouseDown" &&
+        Check(step62.Unit == "mouse" && step62.In["operation"].Literal.AsText() == "mouseDown" &&
               !step62.In.ContainsKey("down") && step62.In["button"].Literal.AsText() == "left",
-            "鼠标旧单元 operation=down -> input#mouseDown");
+            "鼠标旧单元 operation=down -> mouse#mouseDown");
         Step step63 = action.Program.Steps[63];
-        Check(step63.Unit == "input" && step63.In["operation"].Literal.AsText() == "keyDown" &&
+        Check(step63.Unit == "keyboard" && step63.In["operation"].Literal.AsText() == "keyDown" &&
               !step63.In.ContainsKey("action") && step63.In["key"].Literal.AsText() == "a" &&
-              step63.In["mods"].Literal.AsText() == "ctrl", "模拟按键旧单元 action=down -> input#keyDown");
+              step63.In["mods"].Literal.AsText() == "ctrl", "模拟按键旧单元 action=down -> keyboard#keyDown");
         Step step64 = action.Program.Steps[64];
-        Check(step64.Unit == "input" && step64.In["operation"].Literal.AsText() == "waitKey" &&
+        Check(step64.Unit == "keyboard" && step64.In["operation"].Literal.AsText() == "waitKey" &&
               step64.In["keys"].Literal.AsText() == "esc" && step64.Out.ContainsKey("key"),
-            "等待按键旧单元 -> input#waitKey");
+            "等待按键旧单元 -> keyboard#waitKey");
         Step step65 = action.Program.Steps[65];
         Check(step65.Unit == "clipboard" && step65.In["operation"].Literal.AsText() == "waitChange" &&
               step65.Out.ContainsKey("changed") && step65.Out.ContainsKey("elapsed") &&
               step65.Out.ContainsKey("found"), "等待剪贴板旧单元 -> clipboard#waitChange");
         Step step66 = action.Program.Steps[66];
-        Check(step66.Unit == "input" && step66.In["operation"].Literal.AsText() == "selection" &&
-              step66.In["timeoutMs"].Literal.AsNumber() == 300, "选中文本旧单元 -> input#selection");
+        Check(step66.Unit == "input.selection" && !step66.In.ContainsKey("operation") &&
+              step66.In["timeoutMs"].Literal.AsNumber() == 300,
+            "选中文本旧单元 -> input.selection（无 operation）");
         Step step67 = action.Program.Steps[67];
-        Check(step67.Unit == "input" && step67.In["operation"].Literal.AsText() == "sendText" &&
+        Check(step67.Unit == "input.sendText" && !step67.In.ContainsKey("operation") &&
               step67.In["text"].Literal.AsText() == "hello" && step67.In.ContainsKey("mode"),
-            "发送文本旧单元 -> input#sendText");
+            "发送文本旧单元 -> input.sendText（无 operation）");
         Step step68 = action.Program.Steps[68];
         Check(step68.Unit == "clipboard" && step68.In["operation"].Literal.AsText() == "writeText" &&
               step68.In["text"].Literal.AsText() == "hi" && step68.Out.ContainsKey("ok"),
@@ -1212,7 +1290,7 @@ internal static class Program
           "targetVersion": "130",
           "units": {
             "legacy.send": {
-              "to": { "unit": "input", "operation": "tap" },
+              "to": { "unit": "keyboard", "operation": "tap" },
               "operationMap": { "tap": "tap" },
               "oldDefaultOperation": "tap",
               "oldOperationParam": "action",

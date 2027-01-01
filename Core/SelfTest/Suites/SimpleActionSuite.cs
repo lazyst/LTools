@@ -23,7 +23,7 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "打开网址：一步 web（open 操作）", OpenUrl));
         cases.Add(new("simpleAction", "运行命令：窗口 / 后台两种方式", RunCommand));
         cases.Add(new("simpleAction", "键鼠回放：一步 input.macro（数据 + 回放参数）", ReplayMacro));
-        cases.Add(new("simpleAction", "模拟按键：一步 input 的 tap 操作（短按 + 修饰键）", SendKeys));
+        cases.Add(new("simpleAction", "模拟按键：一步 keyboard 的 tap 操作（短按 + 修饰键）", SendKeys));
         cases.Add(new("simpleAction", "每种预设建出来的步骤都通过校验", AllKindsValidate));
         cases.Add(new("simpleAction", "读回：Build → ValuesOf 往返一致", RoundTrip));
         cases.Add(new("simpleAction", "默认名称：文件名 / 文件夹 / 网址主机 / 命令首行 / 组合键", DefaultNames));
@@ -153,7 +153,7 @@ internal static class SimpleActionSuite
     {
         Step step = BuildOne(SimpleActions.SendKeys, Values(("key", "s"), ("mods", "ctrl+shift")));
 
-        Check.Equal("input", step.Unit, "用「模拟按键」（input 模块）");
+        Check.Equal("keyboard", step.Unit, "用「模拟按键」（keyboard 模块）");
         Check.Equal("tap", step.In["operation"].Literal.AsText(), "默认短按");
         Check.Equal("s", step.In["key"].Literal.AsText(), "主键");
         Check.Equal("ctrl+shift", step.In["mods"].Literal.AsText(), "修饰键");

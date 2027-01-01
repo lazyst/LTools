@@ -10,17 +10,20 @@
 - 每个操作声明：`Key`、中文 `Label`、`Inputs`（该操作专属可见参数）、`Outputs`（单元输出的子集）、
   `Kind`（pure / action）、`RequiresHuman`、`Failures`（含 `unknown`；非人工操作至少含 `precondition`）、
   `Probeable`（只允许 pure / 不等人 / 无子步骤）、`Keywords`、`Description`；可选 `Example` 与条件型人工
-  `HumanWhen`（参数值命中即等人）。`UnitSpec.DefaultOperation` 必须显式声明，优先只读 / 安全 / 最常用。
+  `HumanWhen`（参数值命中即等人）。`UnitSpec.DefaultOperation` 必须显式声明，优先只读 / 安全 / 最常用；
+  用户明确指定的默认（`keyboard` 默认 `tap`、`mouse` 默认 `click`）按指定值。
 - `UnitSpec.Validate` 注册时强制校验以上完整性；校验器对模块单元的未知 `operation` 按 **error** 拦截，
   输出按当前操作声明的子集校验；可见性、必填、摘要、知识包、probe、人工判定、失败性质都按当前 operation 工作。
-- **显式例外保持独立**（不合并成模块单元）：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时
-  （`script.*`）、通用 UI 交互原语（`ui.input` / `ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` /
+- **显式例外保持独立**（不合并成模块单元，共 41 个）：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、
+  脚本运行时（`script.*`）、通用 UI 交互原语（`ui.input` / `ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` /
   `ui.xaml` / `ui.textWindow` / `ui.toast` / `ui.progress`，其中 `ui.select` 与 `ui.selectMany` 不合并）、
-  `input.macro`、`server.http`。
+  `input.macro`、`input.sendText`、`input.selection`、`input.imageClick`、`input.textClick`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
   合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，批 B 把 input 9 个与
-  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），批 E 把 screen 12 个与 image 7 个旧单元合并为 `screen`（12 个操作）/ `image`（12 个操作），批 F 把共享 8 个、面板 / 暂存区 / 备份 / 贴图 6 个旧单元合并为 `ltools.share`（10 个操作）/ `ltools.panel`（2 个操作）/ `ltools.stash`（2 个操作）/ `ltools.backup`（1 个操作）/ `ltools.pins`（1 个操作）。
-  P2 已收尾：注册总数 183 → 143 → 130 → 96 → 84 → 67 → 58（37 个例外 + 21 个模块单元共 237 个操作），其余旧式单元均保持例外口径。
+  clipboard 6 个共 15 个旧单元合并为 `keyboard`（5 个操作）/ `mouse`（13 个操作）/ `clipboard`（11 个操作）与 4 个例外
+  （`input.sendText` / `input.selection` / `input.imageClick` / `input.textClick`），批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），批 E 把 screen 12 个与 image 7 个旧单元合并为 `screen`（12 个操作）/ `image`（12 个操作），批 F 把共享 8 个、面板 / 暂存区 / 备份 / 贴图 6 个旧单元合并为 `ltools.share`（10 个操作）/ `ltools.panel`（2 个操作）/ `ltools.stash`（2 个操作）/ `ltools.backup`（1 个操作）/ `ltools.pins`（1 个操作）。
+  键鼠二次优化把原 `input`（22 个操作）拆成 `keyboard` / `mouse` 与 4 个例外，`input` 模块退役。
+  当前注册总数 63（41 个例外 + 22 个模块单元共 233 个操作），其余旧式单元均保持例外口径。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
 ## 1. 契约
@@ -74,25 +77,30 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 58 个；21 个模块单元共 237 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 63 个 = 41 例外 + 22 模块；22 个模块单元共 233 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
-- **键鼠与输入（`input` 模块，默认 `cursor`）**：22 个操作——
-  - 鼠标 12 个：`move` / `relativeMove` / `click` / `doubleClick` / `rightClick` / `middleClick` /
-    `wheelUp` / `wheelDown` / `mouseDown` / `mouseUp` / `drag` / `dragTo`（旧鼠标的 `down` / `up`
-    改名 `mouseDown` / `mouseUp`；旧鼠标 12 个操作行为等价）。
-  - 键盘 3 个：`tap` / `keyDown` / `keyUp`（旧的「模拟按键」单元由 `action` 驱动，`down` / `up` 改名
-    `keyDown` / `keyUp`；`tap` 保留）。
-  - 独立操作：`waitKey` 等待按键（超时返回 `found=false` 不是失败；`RequiresHuman` 整步等人，默认一直等）、
-    `keyState` 按键状态（只读、可 probe；键名与键盘操作同一份）、`cursor` 光标位置（只读、可 probe，模块默认）、
-    `selection` 读取选中文本（模拟一次 `Ctrl+C` 并还原剪贴板；pure 但会注入 / 碰剪贴板，不可 probe）、
-    `sendText` 发送文本（旧「发送文本」单元）、`clickImage` 图片点击、`clickText` 文字点击
-    （找不到按 `notFound` 失败，不是 `found=false`）。
-  - **冲突命名**：鼠标与键盘原本都叫 `down` / `up`，合并时改成 `mouseDown` / `mouseUp` 与 `keyDown` / `keyUp`；
-    旧「模拟按键」的参数 `action` 升为模块统一的 `operation`，运行期不再保留 `action` 参数。
-    默认 `cursor` 只读、无必填参数、不产生输入副作用；`input.macro` 键鼠回放是显式例外，仍为独立单元。
-    旧「发送文本」与「读取选中文本」分类迁入「键鼠与输入」。`waitKey` / `selection` 共享 `timeoutMs`
-    （`selection` 未显式写时用选区默认超时），`clickImage` 未显式写 `intervalMs` 时回退图片匹配默认间隔。
+- **键鼠与输入（2 模块 + 5 例外，共 7 个单元）**：
+  - `keyboard` 模块（5 个操作，默认 `tap`）：`tap` 短按 / `keyState` 按键状态（只读、可 probe）/
+    `keyDown` 按下键 / `keyUp` 抬起键 / `waitKey` 等待按键（操作级 `RequiresHuman=true`，超时返回
+    `found=false` 不是失败）。`tap / keyDown / keyUp` 共用 `key` + `mods`（ctrl / shift / alt / win）+ `target`；
+    `waitKey` 用 `keys` / `swallow` / `timeoutMs`。
+  - `mouse` 模块（13 个操作，默认 `click`）：`click` 单击 / `cursor` 光标位置（只读、可 probe）/ `move` 移动到 /
+    `relativeMove` 相对移动 / `doubleClick` 双击 / `rightClick` 右键 / `middleClick` 中键单击 / `wheelUp` 向上滚 /
+    `wheelDown` 向下滚 / `mouseDown` 按下鼠标 / `mouseUp` 抬起鼠标 / `drag` 拖动 / `dragTo` 拖动到。
+    鼠标操作（除 `cursor`）的 `Op.Inputs` 都显式声明 `target`（实际读取的可选目标窗口）；
+    `steps` / `stepMs` 保留 `gradual == true || operation == 'drag' || operation == 'dragTo'` 可见条件。
+  - 例外单元（不声明 `Operations`，无 `operation` 参数）：`input.sendText` 发送文本（action）、
+    `input.selection` 读取选中文本（pure；模拟一次 `Ctrl+C` 并还原剪贴板，不可 probe；失败性质含 timeout）、
+    `input.imageClick` 图片点击（action；找不到 `notFound`、超时 `timeout`）、`input.textClick` 文字点击
+    （action；找不到 `notFound`、超时 `timeout`）、`input.macro` 键鼠回放（原样保留）。
+    `input.imageClick` 未显式写 `intervalMs` 时回退 200ms；`input.textClick` 回退 300ms；
+    `input.selection` 未显式写 `timeoutMs` 时用选区默认超时。
+  - **冲突命名**：旧鼠标 / 键盘的 `down` / `up` 分别改为 `mouseDown` / `mouseUp` 与 `keyDown` / `keyUp`；
+    旧「模拟按键」的参数 `action` 升为 `operation`，运行期不再保留 `action` 参数；旧 `input` 模块退役，
+    旧 key 由离线转换工具直接映射到 `keyboard` / `mouse` / `input.*` 最终单元。
+  - 旧「发送文本」与「读取选中文本」分类保留在「键鼠与输入」；`find` / 命中类点击是独立例外，
+    不混进 `mouse` 注入类模块。
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.group` 步骤组（默认可读分组，子步骤放 `body` 按顺序原样执行；`async=true` 时在子运行里后台执行、外层继续、动作收尾汇合，变量快照不回写）、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
@@ -252,8 +260,8 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 模块单元按操作声明：`OperationSpec.RequiresHuman = true` 表示该操作**整步**停下来等人；条件型人工操作写在
 `OperationSpec.HumanWhen`（参数键 → 触发等人的值，缺省取参数 Default；变量判不了按会等）。旧式单元继续用
 `UnitSpec.RequiresHuman`：`browser` 的 `pick` 操作 / `file` 的 `select` 操作 / `ui.input` / `ui.confirm` / `ui.select` /
-`ui.selectMany` / `ui.form` / `screen#pickPoint` / `screen#pickColor` 仍按原声明；`input` 的 `waitKey` 已改为操作级
-`RequiresHuman = true`（默认一直等用户按键，判定层同样算）。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
+`ui.selectMany` / `ui.form` / `screen#pickPoint` / `screen#pickColor` 仍按原声明；`keyboard` 的 `waitKey` 是操作级
+`RequiresHuman = true`（默认一直等用户按键，判定层同样算）；4 个键鼠例外与其余例外一样不等人。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
 
 旧式单元的条件型步骤继续由 `Core/Ai/HumanSteps` 按字面量判定：
@@ -273,7 +281,8 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 
 1. **先判断是不是新模块**：属于已有模块（文件 / 文本 / 浏览器 / 速记 / 共享…）就只加一个 `operation`，
    不新建 `IStepUnit`；只有新能力模块才在 `Features/Units/<领域>/` 新建一个文件并在
-   `BuiltInUnits.RegisterAll` 注册一行。流程 / 脚本 / UI 交互原语 / `input.macro` / `server.http` 属于例外，可独立成单元。
+   `BuiltInUnits.RegisterAll` 注册一行。流程 / 脚本 / UI 交互原语 / `input.macro` / `input.sendText` / `input.selection` /
+   `input.imageClick` / `input.textClick` / `server.http` 属于例外，可独立成单元。
 2. 写 `UnitSpec`：`Key`（模块用单段名，LTools 用 `ltools.<模块>`）、`Name`、`Category`、`Icon`、`Description`、
    `Kind`（与 Operations 一致）；模块单元写 `Operations` 与 `DefaultOperation`，**不要**再手写 `operation` 输入，
    它的 `Options` / `Labels` / `OptionParams` / `Default` 由 `OperationSpec` 表自动派生。旧式例外单元才写单元级
@@ -281,7 +290,7 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 3. 模块单元的每个 `OperationSpec` 写全：`Key`（英文小写开头）、中文 `Label`、`Description`、`Inputs`（专属可见参数）、
    `Outputs`（单元输出的子集）、`Kind`、`RequiresHuman`、`Failures`（至少 `unknown` + `precondition`，带 `timeoutMs` 加 `timeout`）、
    `Probeable`（仅 pure / 不等人 / 无子步骤）、`Keywords`；可选 `Example` / `HumanWhen`。`DefaultOperation` 显式声明，
-   **优先只读 / 安全 / 最常用**，不按数组第一项猜。
+   **优先只读 / 安全 / 最常用**（用户指定时按指定值，如 `keyboard` 的 `tap`、`mouse` 的 `click`），不按数组第一项猜。
 4. 输出写在 `Outputs`，并在 `Execute` 里每个操作分支都写掉（引擎只清零值，不替你补）；操作级 `Outputs` 用于校验 /
    知识包 / 编辑器提示，别让声明和实现漂移。
 5. 可选参数给 `Default`，读取时用安全取数（空文本不能直接 `args.Number`）。
@@ -292,7 +301,10 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
    现算（`ltools_units(key, operation=…)` 取某操作）；`unit#operation` 收藏 / 最近使用 token 由 `UnitCatalog` 统一。
 10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
     P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射；
-    P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；
+    P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；键鼠拆分后这 9 个
+    旧 key（`input.mouse` / `input.sendKeys` / `input.cursor` / `input.keyState` / `input.waitKey` / `input.clickImage` /
+    `input.clickText` / `text.selection` / `text.send`）直接指向最终单元 `keyboard` / `mouse` / `input.sendText` /
+    `input.selection` / `input.imageClick` / `input.textClick`，映射仍为 146 条，`targetVersion` 为 `63-unit`；
     P2 批 C 补齐 browser 35 个旧单元（共 98 个）；P2 批 D 补齐窗口 / 控件 / 程序 / 系统 15 个旧单元（共 113 个）；
     P2 批 E 补齐 screen 12 个与 image 7 个旧单元（共 132 个），旧归一化裁剪单元改名映射到 `image#cropRatio`（像素裁剪保留 `crop`）；
     P2 批 F 补齐共享 8 个、面板 / 暂存区 / 备份 / 贴图 6 个旧单元（共 146 个），`shareToggle` 的 `mode=on/off`

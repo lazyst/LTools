@@ -101,7 +101,7 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot path 4 操作行为等价与失败语义", PathBehaviors));
         cases.Add(new("pilot", "pilot ltools.note 8 操作行为等价与 target 校验", NoteBehaviors));
         cases.Add(new("pilot", "pilot 批 A：5 模块元数据 / 示例 / 必填可见性 / 冲突命名 / probe", BatchAModules));
-        cases.Add(new("pilot", "pilot 批 B：input / clipboard 元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
+        cases.Add(new("pilot", "pilot 批 B：keyboard / mouse / clipboard 与 4 例外元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
         cases.Add(new("pilot", "pilot 批 C：browser 35 操作元数据 / 默认 / 必填可见性 / 失败性质 / 人工 / 示例", BatchCModules));
         cases.Add(new("pilot", "pilot 批 D：window / app / system 24 操作元数据 / 默认 / 必填可见性 / 失败性质 / 示例 / 行为", BatchDModules));
         cases.Add(new("pilot", "pilot 批 E：screen / image 24 操作元数据 / 默认 / 人工 / 可见性 / 失败性质 / 行为 / probe / 内联", BatchEModules));
@@ -772,12 +772,11 @@ internal static class PilotModulesSuite
     {
         (string Unit, string Default, string[] Ops)[] modules =
         {
-            ("input", "cursor", new[]
+            ("keyboard", "tap", new[] { "tap", "keyState", "keyDown", "keyUp", "waitKey" }),
+            ("mouse", "click", new[]
             {
-                "move", "relativeMove", "click", "doubleClick", "rightClick", "middleClick", "wheelUp",
-                "wheelDown", "mouseDown", "mouseUp", "drag", "dragTo",
-                "tap", "keyDown", "keyUp",
-                "waitKey", "keyState", "cursor", "selection", "sendText", "clickImage", "clickText",
+                "click", "cursor", "move", "relativeMove", "doubleClick", "rightClick", "middleClick",
+                "wheelUp", "wheelDown", "mouseDown", "mouseUp", "drag", "dragTo",
             }),
             ("clipboard", "readText", new[]
             {
@@ -788,29 +787,28 @@ internal static class PilotModulesSuite
 
         var actionOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "input#move", "input#relativeMove", "input#click", "input#doubleClick", "input#rightClick",
-            "input#middleClick", "input#wheelUp", "input#wheelDown", "input#mouseDown", "input#mouseUp",
-            "input#drag", "input#dragTo", "input#tap", "input#keyDown", "input#keyUp", "input#waitKey",
-            "input#sendText", "input#clickImage", "input#clickText",
+            "keyboard#tap", "keyboard#keyDown", "keyboard#keyUp", "keyboard#waitKey",
+            "mouse#click", "mouse#move", "mouse#relativeMove", "mouse#doubleClick", "mouse#rightClick",
+            "mouse#middleClick", "mouse#wheelUp", "mouse#wheelDown", "mouse#mouseDown", "mouse#mouseUp",
+            "mouse#drag", "mouse#dragTo",
             "clipboard#readText", "clipboard#writeText", "clipboard#readImage", "clipboard#writeImage",
             "clipboard#readFiles", "clipboard#writeFiles", "clipboard#historyList", "clipboard#historyDelete",
             "clipboard#historyRestore", "clipboard#clear",
         };
         var probeOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "input#keyState", "input#cursor",
+            "keyboard#keyState", "mouse#cursor",
         };
         var humanOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "input#waitKey",
+            "keyboard#waitKey",
         };
         var timeoutOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "input#waitKey", "input#selection", "input#clickImage", "input#clickText", "clipboard#waitChange",
+            "keyboard#waitKey", "clipboard#waitChange",
         };
         var notFoundOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "input#clickImage", "input#clickText",
             "clipboard#readText", "clipboard#writeText", "clipboard#readImage", "clipboard#writeImage",
             "clipboard#readFiles", "clipboard#writeFiles", "clipboard#historyList",
             "clipboard#historyDelete", "clipboard#historyRestore", "clipboard#clear", "clipboard#waitChange",
@@ -869,9 +867,8 @@ internal static class PilotModulesSuite
                     foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
                         Check.Fail($"{full} 示例校验", issue.Message);
 
-                    // 纯操作示例直接跑一遍（selection 会注入 Ctrl+C，跳过实际执行）。
-                    if (op.Kind == UnitKind.pure &&
-                        !full.Equals("input#selection", StringComparison.OrdinalIgnoreCase))
+                    // 纯操作示例直接跑一遍。
+                    if (op.Kind == UnitKind.pure)
                     {
                         ActionRunResult run = new ActionEngine(TestRegistry.Create(StepRegistry.Default.Get(unitKey)))
                             .Run(program);
@@ -880,19 +877,91 @@ internal static class PilotModulesSuite
                 }
             }
         }
-        Check.Equal(33, checkedOps, "批 B 2 模块共 33 个操作");
+        Check.Equal(29, checkedOps, "批 B 3 模块共 29 个操作（keyboard 5 + mouse 13 + clipboard 11）");
 
-        UnitSpec inputModule = StepRegistry.Default.Get("input").Spec;
+        UnitSpec keyboardModule = StepRegistry.Default.Get("keyboard").Spec;
+        UnitSpec mouseModule = StepRegistry.Default.Get("mouse").Spec;
         UnitSpec clipboardModule = StepRegistry.Default.Get("clipboard").Spec;
-        CheckInputs(inputModule, "mouseDown", "button");
-        CheckInputs(inputModule, "mouseUp", "button");
-        CheckInputs(inputModule, "keyDown", "key", "mods", "focusDelayMs", "target");
-        CheckInputs(inputModule, "keyUp", "key", "mods", "focusDelayMs", "target");
-        CheckInputs(inputModule, "tap", "key", "mods", "holdMs", "repeat", "gapMs", "focusDelayMs", "target");
-        Check.False(inputModule.Operations.Any(op => op.Key is "down" or "up"), "鼠标 / 键盘按下抬起不再同名冲突");
-        Check.False(inputModule.Inputs.Any(i => i.Key == "action"), "不再保留旧 action 参数");
+        Check.Equal("tap", keyboardModule.DefaultOperation, "keyboard 默认操作 tap（用户指定）");
+        Check.Equal("click", mouseModule.DefaultOperation, "mouse 默认操作 click（用户指定）");
+        CheckInputs(keyboardModule, "tap", "key", "mods", "holdMs", "repeat", "gapMs", "focusDelayMs", "target");
+        CheckInputs(keyboardModule, "keyState", "key");
+        CheckInputs(keyboardModule, "keyDown", "key", "mods", "focusDelayMs", "target");
+        CheckInputs(keyboardModule, "keyUp", "key", "mods", "focusDelayMs", "target");
+        CheckInputs(keyboardModule, "waitKey", "keys", "swallow", "timeoutMs");
+        CheckInputs(mouseModule, "click", "x", "y", "target");
+        CheckInputs(mouseModule, "cursor");
+        CheckInputs(mouseModule, "move", "x", "y", "gradual", "steps", "stepMs", "target");
+        CheckInputs(mouseModule, "relativeMove", "x", "y", "dx", "dy", "gradual", "steps", "stepMs", "target");
+        CheckInputs(mouseModule, "doubleClick", "x", "y", "target");
+        CheckInputs(mouseModule, "rightClick", "x", "y", "target");
+        CheckInputs(mouseModule, "middleClick", "x", "y", "target");
+        CheckInputs(mouseModule, "wheelUp", "x", "y", "wheel", "wheelInterval", "target");
+        CheckInputs(mouseModule, "wheelDown", "x", "y", "wheel", "wheelInterval", "target");
+        CheckInputs(mouseModule, "mouseDown", "button", "target");
+        CheckInputs(mouseModule, "mouseUp", "button", "target");
+        CheckInputs(mouseModule, "drag", "x", "y", "dx", "dy", "button", "steps", "stepMs", "target");
+        CheckInputs(mouseModule, "dragTo", "x", "y", "toX", "toY", "button", "steps", "stepMs", "target");
+        foreach (OperationSpec op in mouseModule.Operations)
+            Check.Equal(op.Key != "cursor", op.Inputs.Contains("target"),
+                $"mouse#{op.Key} 的 target 声明与实际读取一致");
+        Check.False(keyboardModule.Operations.Any(op => op.Key is "down" or "up"),
+            "键盘按下抬起不再同名冲突（keyDown / keyUp）");
+        Check.False(keyboardModule.Inputs.Any(i => i.Key == "action"), "keyboard 不再保留旧 action 参数");
+        Check.False(mouseModule.Inputs.Any(i => i.Key == "action"), "mouse 不再保留旧 action 参数");
+        Check.False(keyboardModule.Operations.Any(op => op.Key is "move" or "click" or "cursor"),
+            "keyboard 不含鼠标 / 选区 / 发送文本 / 点击操作");
+        Check.False(mouseModule.Operations.Any(op => op.Key is "tap" or "keyState" or "waitKey"),
+            "mouse 不含键盘操作");
         Check.False(clipboardModule.Inputs.Any(i => i.Key == "action"), "clipboard 不再保留旧 action 参数");
         Check.Equal(1, clipboardModule.Inputs.Count(i => i.Key == "operation"), "clipboard 只有派生 operation 驱动");
+
+        // 4 个新例外单元（旧式单操作，不声明 Operations）。
+        UnitSpec sendTextSpec = StepRegistry.Default.Get("input.sendText").Spec;
+        UnitSpec selectionSpec = StepRegistry.Default.Get("input.selection").Spec;
+        UnitSpec imageClickSpec = StepRegistry.Default.Get("input.imageClick").Spec;
+        UnitSpec textClickSpec = StepRegistry.Default.Get("input.textClick").Spec;
+        foreach (UnitSpec exception in new[] { sendTextSpec, selectionSpec, imageClickSpec, textClickSpec })
+        {
+            Check.False(exception.DeclaresOperations, $"{exception.Key} 是不声明 Operations 的例外单元");
+            Check.False(exception.Inputs.Any(i => i.Key == "operation"), $"{exception.Key} 没有 operation 参数");
+            Check.Equal("键鼠与输入", exception.Category, $"{exception.Key} 分类保持键鼠与输入");
+            Check.False(exception.RequiresHuman, $"{exception.Key} 不整步等人");
+            Check.False(AiProbe.IsProbeable(exception.Key), $"{exception.Key} 不可只读 probe");
+            Check.False(HumanSteps.IsHuman(Step.Of(exception.Key)), $"{exception.Key} 人工判定为 false");
+        }
+        Check.Equal(UnitKind.action, sendTextSpec.Kind, "input.sendText action");
+        Check.Equal(UnitKind.pure, selectionSpec.Kind, "input.selection 保持 pure");
+        Check.Equal(UnitKind.action, imageClickSpec.Kind, "input.imageClick action");
+        Check.Equal(UnitKind.action, textClickSpec.Kind, "input.textClick action");
+        Check.Equal("text,mode,appendEnter,focusDelayMs,target",
+            string.Join(",", sendTextSpec.Inputs.Select(i => i.Key)), "input.sendText 参数不变");
+        Check.Equal("", string.Join(",", sendTextSpec.Outputs.Select(o => o.Key)), "input.sendText 无输出");
+        Check.Equal("timeoutMs", string.Join(",", selectionSpec.Inputs.Select(i => i.Key)),
+            "input.selection 参数");
+        Check.Equal("text,found", string.Join(",", selectionSpec.Outputs.Select(o => o.Key)),
+            "input.selection 输出");
+        Check.Equal("image,region,rect,index,minScore,untilFound,timeoutMs,intervalMs,mouseAction",
+            string.Join(",", imageClickSpec.Inputs.Select(i => i.Key)), "input.imageClick 参数");
+        Check.Equal("x,y,score,value", string.Join(",", imageClickSpec.Outputs.Select(o => o.Key)),
+            "input.imageClick 输出");
+        Check.Equal("text,region,rect,index,match,ocrEngine,untilFound,timeoutMs,intervalMs,mouseAction",
+            string.Join(",", textClickSpec.Inputs.Select(i => i.Key)), "input.textClick 参数");
+        Check.Equal("x,y,value", string.Join(",", textClickSpec.Outputs.Select(o => o.Key)),
+            "input.textClick 输出");
+        Check.True(sendTextSpec.Failures.Contains(ActionErrorKind.precondition) &&
+                   !sendTextSpec.Failures.Contains(ActionErrorKind.timeout) &&
+                   !sendTextSpec.Failures.Contains(ActionErrorKind.notFound),
+            "input.sendText 失败性质 = unknown / precondition");
+        Check.True(selectionSpec.Failures.Contains(ActionErrorKind.timeout) &&
+                   selectionSpec.Failures.Contains(ActionErrorKind.precondition) &&
+                   !selectionSpec.Failures.Contains(ActionErrorKind.notFound),
+            "input.selection 失败性质含 timeout，不含 notFound");
+        foreach (UnitSpec clickSpec in new[] { imageClickSpec, textClickSpec })
+            Check.True(clickSpec.Failures.Contains(ActionErrorKind.notFound) &&
+                       clickSpec.Failures.Contains(ActionErrorKind.timeout) &&
+                       clickSpec.Failures.Contains(ActionErrorKind.precondition),
+                $"{clickSpec.Key} 失败性质含 notFound / timeout / precondition");
 
         // 可见性：按操作收起无关参数（矩形区域、鼠标 / 键盘坐标、剪贴板格式 / 文本 / 路径等）。
         bool Visible(string unit, string op, string key, params (string Key, string Value)[] extra)
@@ -904,25 +973,49 @@ internal static class PilotModulesSuite
             return VisibleWhen.IsVisible(inputSpec, step.In, spec);
         }
 
-        Check.True(Visible("input", "tap", "key"), "tap 显示 key");
-        Check.False(Visible("input", "tap", "timeoutMs"), "tap 不显示 timeoutMs");
-        Check.False(Visible("input", "tap", "image"), "tap 不显示 image");
-        Check.True(Visible("input", "waitKey", "timeoutMs"), "waitKey 显示 timeoutMs");
-        Check.True(Visible("input", "waitKey", "swallow"), "waitKey 显示 swallow");
-        Check.True(Visible("input", "clickImage", "region"), "clickImage 显示 region");
-        Check.False(Visible("input", "clickImage", "rect"), "clickImage 默认不显示 rect");
-        Check.True(Visible("input", "clickImage", "rect", ("region", "rect")), "region=rect 显示 rect");
-        Check.True(Visible("input", "clickText", "mouseAction"), "clickText 显示 mouseAction");
-        Check.True(Visible("input", "clickImage", "minScore"), "clickImage 显示 minScore");
-        Check.False(Visible("input", "clickText", "minScore"), "clickText 不显示 minScore");
-        Check.False(Visible("input", "mouseDown", "x"), "mouseDown 不显示坐标 X");
-        Check.True(Visible("input", "mouseDown", "button"), "mouseDown 显示 button");
-        Check.True(Visible("input", "move", "gradual"), "move 显示 gradual");
-        Check.False(Visible("input", "move", "steps"), "move 默认不显示 steps");
-        Check.True(Visible("input", "move", "steps", ("gradual", "true")), "move gradual=true 显示 steps");
-        Check.True(Visible("input", "drag", "steps"), "drag 显示 steps");
-        Check.True(Visible("input", "dragTo", "toX"), "dragTo 显示 toX");
-        Check.False(Visible("input", "drag", "toX"), "drag 不显示 toX");
+        bool VisibleStep(UnitSpec spec, string key, params (string Key, string Value)[] extra)
+        {
+            var step = Step.Of(spec.Key);
+            foreach ((string k, string v) in extra) step.WithText(k, v);
+            InputSpec inputSpec = spec.Inputs.Single(i => i.Key == key);
+            return VisibleWhen.IsVisible(inputSpec, step.In, spec);
+        }
+
+        Check.True(Visible("keyboard", "tap", "key"), "tap 显示 key");
+        Check.True(Visible("keyboard", "tap", "target"), "tap 显示 target");
+        Check.False(Visible("keyboard", "tap", "timeoutMs"), "tap 不显示 timeoutMs");
+        Check.False(Visible("keyboard", "tap", "swallow"), "tap 不显示 swallow");
+        Check.True(Visible("keyboard", "waitKey", "timeoutMs"), "waitKey 显示 timeoutMs");
+        Check.True(Visible("keyboard", "waitKey", "swallow"), "waitKey 显示 swallow");
+        Check.False(Visible("keyboard", "waitKey", "key"), "waitKey 不显示 key");
+        Check.True(Visible("mouse", "mouseDown", "button"), "mouseDown 显示 button");
+        Check.True(Visible("mouse", "mouseDown", "target"), "mouseDown 显示 target");
+        Check.False(Visible("mouse", "mouseDown", "x"), "mouseDown 不显示坐标 X");
+        Check.True(Visible("mouse", "click", "x") && Visible("mouse", "click", "target"),
+            "click 显示 x / target");
+        Check.True(Visible("mouse", "move", "gradual"), "move 显示 gradual");
+        Check.False(Visible("mouse", "move", "steps"), "move 默认不显示 steps");
+        Check.True(Visible("mouse", "move", "steps", ("gradual", "true")), "move gradual=true 显示 steps");
+        Check.True(Visible("mouse", "drag", "steps"), "drag 显示 steps");
+        Check.True(Visible("mouse", "dragTo", "toX"), "dragTo 显示 toX");
+        Check.False(Visible("mouse", "drag", "toX"), "drag 不显示 toX");
+        Check.True(Visible("mouse", "wheelUp", "wheelInterval"), "wheelUp 显示 wheelInterval");
+        Check.False(Visible("mouse", "click", "wheel"), "click 不显示 wheel");
+        Check.True(VisibleStep(imageClickSpec, "region"), "input.imageClick 显示 region");
+        Check.True(VisibleStep(imageClickSpec, "minScore"), "input.imageClick 显示 minScore");
+        Check.False(VisibleStep(imageClickSpec, "rect"), "input.imageClick 默认不显示 rect");
+        Check.True(VisibleStep(imageClickSpec, "rect", ("region", "rect")),
+            "input.imageClick region=rect 显示 rect");
+        Check.True(VisibleStep(imageClickSpec, "timeoutMs"), "input.imageClick 默认显示 timeoutMs");
+        Check.False(VisibleStep(imageClickSpec, "timeoutMs", ("untilFound", "true")),
+            "input.imageClick 勾直到找到收起 timeoutMs");
+        Check.True(VisibleStep(textClickSpec, "mouseAction"), "input.textClick 显示 mouseAction");
+        Check.True(VisibleStep(textClickSpec, "ocrEngine"), "input.textClick 显示 ocrEngine");
+        Check.False(textClickSpec.Inputs.Any(i => i.Key == "minScore"),
+            "input.textClick 不声明 minScore");
+        Check.True(VisibleStep(selectionSpec, "timeoutMs"), "input.selection 显示 timeoutMs");
+        Check.True(VisibleStep(sendTextSpec, "text") && VisibleStep(sendTextSpec, "target"),
+            "input.sendText 显示 text / target");
         Check.True(Visible("clipboard", "readText", "format"), "readText 显示 format");
         Check.False(Visible("clipboard", "readText", "text"), "readText 不显示 text");
         Check.True(Visible("clipboard", "writeText", "text"), "writeText 显示 text");
@@ -939,16 +1032,14 @@ internal static class PilotModulesSuite
         Check.True(Visible("clipboard", "waitChange", "timeoutMs"), "waitChange 显示 timeoutMs");
         Check.True(Visible("clipboard", "waitChange", "intervalMs"), "waitChange 显示 intervalMs");
         Check.False(Visible("clipboard", "waitChange", "format"), "waitChange 不显示 format");
-        Check.False(Visible("input", "cursor", "key"), "cursor 不显示 key");
 
-        // 必填：共享 InputSpec 的必填按操作生效。
+        // 必填：共享 InputSpec 的必填按操作生效；例外单元按自己的必填参数。
         foreach ((string unitKey, string op, (string Key, string Value)[] args, string expectedPath) in new[]
                  {
-                     ("input", "tap", Array.Empty<(string, string)>(), "/in/key"),
-                     ("input", "keyState", Array.Empty<(string, string)>(), "/in/key"),
-                     ("input", "clickImage", Array.Empty<(string, string)>(), "/in/image"),
-                     ("input", "clickText", Array.Empty<(string, string)>(), "/in/text"),
-                     ("input", "sendText", Array.Empty<(string, string)>(), "/in/text"),
+                     ("keyboard", "tap", Array.Empty<(string, string)>(), "/in/key"),
+                     ("keyboard", "keyState", Array.Empty<(string, string)>(), "/in/key"),
+                     ("keyboard", "keyDown", Array.Empty<(string, string)>(), "/in/key"),
+                     ("keyboard", "keyUp", Array.Empty<(string, string)>(), "/in/key"),
                      ("clipboard", "writeImage", Array.Empty<(string, string)>(), "/in/path"),
                      ("clipboard", "writeFiles", Array.Empty<(string, string)>(), "/in/list"),
                  })
@@ -961,19 +1052,55 @@ internal static class PilotModulesSuite
                                                i.Path.EndsWith(expectedPath, StringComparison.Ordinal)),
                 $"{unitKey}#{op} 缺 {expectedPath} 应报必填");
         }
+        foreach ((string unitKey, string expectedPath) in new[]
+                 {
+                     ("input.imageClick", "/in/image"),
+                     ("input.textClick", "/in/text"),
+                     ("input.sendText", "/in/text"),
+                 })
+        {
+            Step missingStep = Step.Of(unitKey);
+            ActionValidationResult missing = ActionValidator.Validate(
+                new ActionProgram { Name = "batch-b-required", Steps = { missingStep } }, null, null, draftCheck: false);
+            Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                               i.Path.EndsWith(expectedPath, StringComparison.Ordinal)),
+                $"{unitKey} 缺 {expectedPath} 应报必填");
+        }
 
-        // 输出按操作收窄：cursor 不能写 score，readText 不能写 path。
+        // 输出按操作收窄：cursor 不能写 score，tap 不能写 key，selection 不能写 score，readText 不能写 path。
         ActionValidationResult cursorBad = ActionValidator.Validate(new ActionProgram
         {
             Name = "cursor-bad-out",
             Steps =
             {
-                Step.Of("input").WithText("operation", "cursor").Output("score", "score"),
+                Step.Of("mouse").WithText("operation", "cursor").Output("score", "score"),
             },
         }, null, null, draftCheck: false);
         Check.True(cursorBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
                                              i.Path.EndsWith("/out/score", StringComparison.Ordinal)),
-            "input#cursor 写 score 输出应报错");
+            "mouse#cursor 写 score 输出应报错");
+        ActionValidationResult tapBad = ActionValidator.Validate(new ActionProgram
+        {
+            Name = "tap-bad-out",
+            Steps =
+            {
+                Step.Of("keyboard").WithText("operation", "tap").WithText("key", "a").Output("key", "key"),
+            },
+        }, null, null, draftCheck: false);
+        Check.True(tapBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                          i.Path.EndsWith("/out/key", StringComparison.Ordinal)),
+            "keyboard#tap 写 key 输出应报错");
+        ActionValidationResult selectionBad = ActionValidator.Validate(new ActionProgram
+        {
+            Name = "selection-bad-out",
+            Steps =
+            {
+                Step.Of("input.selection").Output("score", "score"),
+            },
+        }, null, null, draftCheck: false);
+        Check.True(selectionBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                                i.Path.EndsWith("/out/score", StringComparison.Ordinal)),
+            "input.selection 写 score 输出应报错");
         ActionValidationResult readBad = ActionValidator.Validate(new ActionProgram
         {
             Name = "read-bad-out",
@@ -987,15 +1114,21 @@ internal static class PilotModulesSuite
             "clipboard#readText 写 path 输出应报错");
 
         // 行为正例：只运行无副作用 / 只读操作；鼠标与键盘注入由冒烟 / 契约覆盖。
-        ActionRunResult cursor = Run("input", ("operation", StepArg.FromText("cursor")));
+        ActionRunResult cursor = Run("mouse", ("operation", StepArg.FromText("cursor")));
         Check.True(cursor.Ok && cursor.Variables.ContainsKey("x") && cursor.Variables.ContainsKey("y"),
-            "input#cursor 读光标：" + cursor.Error);
-        ActionRunResult keyState = Run("input", ("operation", StepArg.FromText("keyState")),
+            "mouse#cursor 读光标：" + cursor.Error);
+        ActionRunResult keyState = Run("keyboard", ("operation", StepArg.FromText("keyState")),
             ("key", StepArg.FromText("f23")));
-        Check.True(keyState.Ok && !keyState.Variables["down"].AsBool(), "input#keyState F23 默认 false");
-        ActionRunResult waitKey = Run("input", ("operation", StepArg.FromText("waitKey")),
+        Check.True(keyState.Ok && !keyState.Variables["down"].AsBool(), "keyboard#keyState F23 默认 false");
+        ActionRunResult waitKey = Run("keyboard", ("operation", StepArg.FromText("waitKey")),
             ("keys", StepArg.FromText("a")), ("timeoutMs", StepArg.FromNumber(1)));
-        Check.True(waitKey.Ok && !waitKey.Variables["found"].AsBool(), "input#waitKey 超时 found=false");
+        Check.True(waitKey.Ok && !waitKey.Variables["found"].AsBool(), "keyboard#waitKey 超时 found=false");
+        ActionRunResult sendEmpty = Run("input.sendText", ("text", StepArg.FromText("")));
+        Check.False(sendEmpty.Ok, "input.sendText 空内容失败");
+        Check.Contains(sendEmpty.Error ?? "", "内容为空", "input.sendText 空内容失败说明");
+        ActionRunResult textClickEmpty = Run("input.textClick", ("text", StepArg.FromText(" ")));
+        Check.False(textClickEmpty.Ok, "input.textClick 空文字失败");
+        Check.Contains(textClickEmpty.Error ?? "", "还没有指定要点的文字", "input.textClick 空文字失败说明");
         ActionRunResult readText = Run("clipboard", ("operation", StepArg.FromText("readText")),
             ("format", StepArg.FromText("text")));
         Check.True(readText.Ok && readText.Variables.ContainsKey("ok") && readText.Variables.ContainsKey("text"),
@@ -2544,15 +2677,19 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(58, StepRegistry.Default.Units.Count, "P2 批 F 后注册单元 58");
-        Check.Equal(21, new[]
+        Check.Equal(63, StepRegistry.Default.Units.Count, "键鼠拆分后注册单元 63（41 例外 + 22 模块）");
+        Check.False(StepRegistry.Default.TryGet("input", out _), "旧输入模块 input 不再注册");
+        Check.False(KnowledgePack.Cards.ContainsKey("input"), "旧输入模块 input 不再有知识卡");
+        Check.False(KnowledgePack.OperationCards.Keys.Any(key => key.StartsWith("input#", StringComparison.OrdinalIgnoreCase)),
+            "旧输入模块 input# 操作卡不再存在");
+        Check.Equal(22, new[]
                 {
-                    "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
-                    "clipboard", "browser", "window", "app", "system", "screen", "image",
+                    "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "keyboard",
+                    "mouse", "clipboard", "browser", "window", "app", "system", "screen", "image",
                     "ltools.share", "ltools.panel", "ltools.stash", "ltools.backup", "ltools.pins",
                 }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "21 个模块单元存在");
+            "22 个模块单元存在");
         Check.Equal(5, new[] { "ltools.share", "ltools.panel", "ltools.stash", "ltools.backup", "ltools.pins" }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
             "5 个批 F 模块存在");
@@ -2560,8 +2697,12 @@ internal static class PilotModulesSuite
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "5 个批 A 模块存在");
-        Check.Equal(2, new[] { "input", "clipboard" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "2 个批 B 模块存在");
+        Check.Equal(3, new[] { "keyboard", "mouse", "clipboard" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "3 个批 B 模块存在（keyboard / mouse / clipboard）");
+        Check.Equal(4, new[] { "input.sendText", "input.selection", "input.imageClick", "input.textClick" }
+                .Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "4 个键鼠例外单元存在（+ input.macro 保留）");
+        Check.True(StepRegistry.Default.TryGet("input.macro", out _), "input.macro 例外保留");
         Check.Equal(1, new[] { "browser" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "1 个批 C 模块存在");
         Check.Equal(3, new[] { "window", "app", "system" }.Count(key => StepRegistry.Default.TryGet(key, out _)),

@@ -124,7 +124,7 @@ internal static class Program
         var program = new ActionProgram { Name = "拖动到冒烟" };
         program.Steps.Add(new Step
         {
-            Unit = "input",
+            Unit = "mouse",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),
@@ -163,7 +163,7 @@ internal static class Program
         var program = new ActionProgram { Name = "拖动位移冒烟" };
         program.Steps.Add(new Step
         {
-            Unit = "input",
+            Unit = "mouse",
             In =
             {
                 ["operation"] = StepArg.FromText("drag"),
@@ -193,7 +193,7 @@ internal static class Program
         var missing = new ActionProgram { Name = "拖动到缺目标" };
         missing.Steps.Add(new Step
         {
-            Unit = "input",
+            Unit = "mouse",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),
@@ -210,7 +210,7 @@ internal static class Program
         var same = new ActionProgram { Name = "拖动到原地" };
         same.Steps.Add(new Step
         {
-            Unit = "input",
+            Unit = "mouse",
             In =
             {
                 ["operation"] = StepArg.FromText("dragTo"),

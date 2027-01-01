@@ -209,7 +209,7 @@ internal static class Program
             var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
             plainProgram.Steps.Add(new Step
             {
-                Unit = "input",
+                Unit = "mouse",
                 In = { ["operation"] = StepArg.FromText("cursor") },
             });
             var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };

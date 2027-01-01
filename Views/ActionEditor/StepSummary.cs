@@ -130,7 +130,7 @@ internal static partial class StepSummary
             : ArgText(arg);
 
     internal static bool IsInputKeyStep(Step step) =>
-        string.Equals(step.Unit, "input", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(step.Unit, "keyboard", StringComparison.OrdinalIgnoreCase) &&
         LiteralOperation(step) is "tap" or "keydown" or "keyup";
 
     private static string LiteralOperation(Step step) =>

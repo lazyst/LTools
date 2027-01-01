@@ -260,9 +260,9 @@ internal static class StepTextSuite
             Step.Of("ltools.pins").WithText("operation", "pin").WithText("path", "shot.png")
                 .With("x", StepArg.FromNumber(120)).With("y", StepArg.FromNumber(80))
                 .With("scale", StepArg.FromNumber(1.5)),
-            // input#keyState：只给按键（必填），两次分别是字母与修饰键。
-            Step.Of("input").WithText("operation", "keyState").WithText("key", "a"),
-            Step.Of("input").WithText("operation", "keyState").WithText("key", "ctrl"),
+            // keyboard#keyState：只给按键（必填），两次分别是字母与修饰键。
+            Step.Of("keyboard").WithText("operation", "keyState").WithText("key", "a"),
+            Step.Of("keyboard").WithText("operation", "keyState").WithText("key", "ctrl"),
         };
         steps[2].Out["found"] = "picked";
         steps[3].Out["found"] = "picked";
@@ -274,7 +274,7 @@ internal static class StepTextSuite
         string text = StepText.Write(steps);
         foreach (string key in new[]
                  {
-                     "system", "pickColor", "ltools.pins", "input",
+                     "system", "pickColor", "ltools.pins", "keyboard",
                  })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
@@ -775,7 +775,7 @@ internal static class StepTextSuite
 
     private static void ProgramTextErrors()
     {
-        Check.False(ProgramText.TryParse("no header\ninput operation=\"sendText\" text=\"x\"",
+        Check.False(ProgramText.TryParse("no header\ninput.sendText text=\"x\"",
             out _, out string? missing),
             "没有节头应报错");
         Check.Contains(missing, "第 1 行", "错误带行号");
@@ -792,7 +792,7 @@ internal static class StepTextSuite
             "默认值不是 JSON 应报错");
         Check.Contains(value, "默认值", "默认值错误说明");
 
-        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ninput operation=\"sendText\" text=\"a\n",
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ninput.sendText text=\"a\n",
             out _, out string? step),
             "步骤错误应带行号");
         Check.Contains(step, "第 3 行", "步骤错误行号按整份文本算");
@@ -974,7 +974,7 @@ internal static class StepTextSuite
         branch.Else.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "2"));
 
         Step loop = Step.Of("flow.repeat").With("count", StepArg.FromNumber(3));
-        loop.Body.Add(Step.Of("input")
+        loop.Body.Add(Step.Of("mouse")
             .WithText("operation", "click")
             .With("x", StepArg.FromNumber(10))
             .With("y", StepArg.FromNumber(20)));

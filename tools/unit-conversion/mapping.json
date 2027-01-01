@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "58-unit",
+  "targetVersion": "63-unit",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -485,49 +485,49 @@
       "notes": "HTML 提取并入 web 模块的 html 操作"
     },
     "input.clickImage": {
-      "to": { "unit": "input", "operation": "clickImage" },
+      "to": { "unit": "input.imageClick", "operation": "" },
       "inputs": ["image", "region", "rect", "index", "minScore", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
       "outputs": ["x", "y", "score", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "图片点击并入 input 模块的 clickImage 操作"
+      "notes": "图片点击改为例外单元 input.imageClick（无 operation 参数）"
     },
     "input.clickText": {
-      "to": { "unit": "input", "operation": "clickText" },
+      "to": { "unit": "input.textClick", "operation": "" },
       "inputs": ["text", "region", "rect", "index", "match", "ocrEngine", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
       "outputs": ["x", "y", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "文字点击并入 input 模块的 clickText 操作"
+      "notes": "文字点击改为例外单元 input.textClick（无 operation 参数）"
     },
     "input.cursor": {
-      "to": { "unit": "input", "operation": "cursor" },
+      "to": { "unit": "mouse", "operation": "cursor" },
       "inputs": [],
       "outputs": ["x", "y", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "光标位置并入 input 模块的 cursor 操作（模块默认）"
+      "notes": "光标位置并入 mouse 模块的 cursor 操作"
     },
     "input.keyState": {
-      "to": { "unit": "input", "operation": "keyState" },
+      "to": { "unit": "keyboard", "operation": "keyState" },
       "inputs": ["key"],
       "outputs": ["down"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "按键状态并入 input 模块的 keyState 操作"
+      "notes": "按键状态并入 keyboard 模块的 keyState 操作"
     },
     "input.mouse": {
-      "to": { "unit": "input", "operation": "click" },
+      "to": { "unit": "mouse", "operation": "click" },
       "operationMap": { "move": "move", "relativeMove": "relativeMove", "click": "click", "doubleClick": "doubleClick", "rightClick": "rightClick", "middleClick": "middleClick", "wheelUp": "wheelUp", "wheelDown": "wheelDown", "down": "mouseDown", "up": "mouseUp", "drag": "drag", "dragTo": "dragTo" },
       "oldDefaultOperation": "click",
       "inputs": ["operation", "x", "y", "dx", "dy", "toX", "toY", "button", "gradual", "steps", "stepMs", "wheel", "wheelInterval", "target"],
       "outputs": ["x", "y", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "鼠标 12 个操作并入 input 模块；旧 operation=down / up 改名 mouseDown / mouseUp 以避开键盘同名冲突"
+      "notes": "鼠标 12 个操作并入 mouse 模块；旧 operation=down / up 改名 mouseDown / mouseUp 以避开键盘同名冲突"
     },
     "input.sendKeys": {
-      "to": { "unit": "input", "operation": "tap" },
+      "to": { "unit": "keyboard", "operation": "tap" },
       "operationMap": { "tap": "tap", "down": "keyDown", "up": "keyUp" },
       "oldDefaultOperation": "tap",
       "oldOperationParam": "action",
@@ -535,15 +535,15 @@
       "outputs": [],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "模拟按键并入 input 模块；旧 action 驱动值升为 operation，down / up 改名 keyDown / keyUp"
+      "notes": "模拟按键并入 keyboard 模块；旧 action 驱动值升为 operation，down / up 改名 keyDown / keyUp"
     },
     "input.waitKey": {
-      "to": { "unit": "input", "operation": "waitKey" },
+      "to": { "unit": "keyboard", "operation": "waitKey" },
       "inputs": ["keys", "swallow", "timeoutMs"],
       "outputs": ["key", "found"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "等待按键并入 input 模块的 waitKey 操作（仍按整步人工处理）"
+      "notes": "等待按键并入 keyboard 模块的 waitKey 操作（仍按整步人工处理）"
     },
     "input.waitClipboard": {
       "to": { "unit": "clipboard", "operation": "waitChange" },
@@ -554,20 +554,20 @@
       "notes": "等待剪贴板变化归 clipboard 模块的 waitChange 操作；超时 changed=false 不报错"
     },
     "text.selection": {
-      "to": { "unit": "input", "operation": "selection" },
+      "to": { "unit": "input.selection", "operation": "" },
       "inputs": ["timeoutMs"],
       "outputs": ["text", "found"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "读取选中文本迁入 input 模块的 selection 操作"
+      "notes": "读取选中文本改为例外单元 input.selection（无 operation 参数）"
     },
     "text.send": {
-      "to": { "unit": "input", "operation": "sendText" },
+      "to": { "unit": "input.sendText", "operation": "" },
       "inputs": ["text", "mode", "appendEnter", "focusDelayMs", "target"],
       "outputs": [],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "发送文本迁入 input 模块的 sendText 操作；mode 保留为非驱动参数"
+      "notes": "发送文本改为例外单元 input.sendText（无 operation 参数）；mode 保留为普通参数"
     },
     "text.clipboard": {
       "to": { "unit": "clipboard", "operation": "readText" },
