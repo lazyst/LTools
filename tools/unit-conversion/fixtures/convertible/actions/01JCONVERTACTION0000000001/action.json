@@ -6,7 +6,7 @@
     "id": "01JCONVERTACTION0000000001",
     "name": "old pilot action",
     "icon": "test",
-    "description": "P2 转换工具 fixture：覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个旧单元",
+    "description": "P2 转换工具 fixture：覆盖全部 146 个旧单元（P1 25 + 批 A 23 + 批 B 15 + 批 C 35 + 批 D 15 + 批 E 19 + 批 F 14）",
     "steps": [
       {
         "unit": "ltools.noteRead",
@@ -1431,6 +1431,79 @@
         "unit": "image.info",
         "in": { "path": "files/photo.png" },
         "out": { "width": "infoWidth", "height": "infoHeight", "format": "infoFormat", "orientation": "infoOrientation", "exifDate": "infoExifDate", "found": "infoFound" }
+      },
+      {
+        "unit": "ltools.shareStatus",
+        "in": {},
+        "out": { "running": "shareRunning", "port": "sharePort", "urls": "shareUrls", "url": "shareUrl", "token": "shareToken", "value": "shareValue" }
+      },
+      {
+        "unit": "ltools.shareToggle",
+        "in": { "mode": "on" },
+        "out": { "running": "shareStarted", "url": "shareStartedUrl" }
+      },
+      {
+        "unit": "ltools.shareToggle",
+        "in": { "mode": "off" },
+        "out": { "running": "shareStopped", "port": "shareStoppedPort" }
+      },
+      {
+        "unit": "ltools.shareSendFiles",
+        "in": { "paths": ["files/report.pdf"], "copy": true },
+        "out": { "list": "sharedFiles", "count": "sharedFileCount", "text": "sharedFileText" }
+      },
+      {
+        "unit": "ltools.shareSendText",
+        "in": { "text": "共享文本", "name": "note.txt" },
+        "out": { "list": "sharedTexts", "count": "sharedTextCount", "text": "sharedText" }
+      },
+      {
+        "unit": "ltools.shareList",
+        "in": { "side": "inbox" },
+        "out": { "list": "shareInbox", "count": "shareInboxCount", "text": "shareInboxText", "inboxDir": "shareInboxDir", "value": "shareInboxValue" }
+      },
+      {
+        "unit": "ltools.shareRemove",
+        "in": { "side": "items", "id": "abcd1234", "name": "" },
+        "out": { "removed": "shareRemoved" }
+      },
+      {
+        "unit": "ltools.shareWaitIncoming",
+        "in": { "keyword": ".png", "timeoutMs": 5000, "intervalMs": 500 },
+        "out": { "done": "shareDone", "name": "incomingName", "path": "incomingPath", "size": "incomingSize", "time": "incomingTime" }
+      },
+      {
+        "unit": "ltools.shareConfigure",
+        "in": { "inbound": "confirm", "port": 18767, "maxUploadBytes": 0, "requireToken": "on", "inboxDir": "D:\\接收", "resetToken": true },
+        "out": { "running": "configuredRunning", "port": "configuredPort", "urls": "configuredUrls", "inbound": "configuredInbound", "maxUploadBytes": "configuredLimit", "requireToken": "configuredTokenRequired", "token": "configuredToken", "inboxDir": "configuredInbox" }
+      },
+      {
+        "unit": "ltools.panelOpen",
+        "in": { "page": "stash" }
+      },
+      {
+        "unit": "ltools.panelClose",
+        "in": {}
+      },
+      {
+        "unit": "ltools.stashList",
+        "in": { "kind": "action" },
+        "out": { "list": "stashDrafts", "count": "stashCount", "value": "stashValue" }
+      },
+      {
+        "unit": "ltools.stashRun",
+        "in": { "target": "draft-id" },
+        "out": { "id": "stashId", "name": "stashName", "kind": "stashKind", "steps": "stashSteps", "outputs": "stashOutputs" }
+      },
+      {
+        "unit": "ltools.backupNow",
+        "in": { "path": "backups/manual.ltbak", "workdir": "", "items": "core,settings", "overwrite": true },
+        "out": { "path": "backupPath", "size": "backupSize", "text": "backupText", "time": "backupTime" }
+      },
+      {
+        "unit": "ltools.pinImage",
+        "in": { "path": "files/pin.png", "x": 100, "y": 200, "scale": 1.5 },
+        "out": { "shown": "pinShown", "x": "pinX", "y": "pinY", "w": "pinW", "h": "pinH" }
       }
     ],
     "subActions": [

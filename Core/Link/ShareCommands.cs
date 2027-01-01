@@ -12,6 +12,7 @@ internal static class ShareMethods
     public const string List = "share.list";
     public const string Remove = "share.remove";
     public const string Configure = "share.configure";
+    public const string CancelTransfer = "share.cancelTransfer";
 }
 
 /// <summary>共享命令的回执都带 Ok / Error（宿主把失败原因原样带回来）。</summary>
@@ -62,6 +63,15 @@ internal sealed record ShareSendReply(
 
 internal sealed record ShareRemoveReply(bool Ok, string? Error, bool Removed) : IShareReply;
 
+internal sealed record ShareCancelTransferReply(
+    bool Ok,
+    string? Error,
+    bool NotFound,
+    bool Accepted,
+    string? Id,
+    string? Name,
+    string? State) : IShareReply;
+
 internal sealed record ShareToggleRequest(bool Running);
 
 internal sealed record ShareSendFilesRequest(IReadOnlyList<string>? Paths, bool Copy);
@@ -71,6 +81,8 @@ internal sealed record ShareSendTextRequest(string? Text, string? Name);
 internal sealed record ShareListRequest(string? Side);
 
 internal sealed record ShareRemoveRequest(string? Side, string? Id, string? Name);
+
+internal sealed record ShareCancelTransferRequest(string? Id, string? Name);
 
 internal sealed record ShareConfigureRequest(
     string? Inbound,

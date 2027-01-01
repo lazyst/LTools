@@ -148,7 +148,7 @@ trash/<时间戳>/      删除的动作 / 操作指南 / 孤儿文件 / 速记�
 ai/                  AI 接入配置（偏好属于备份项「AI 接入偏好」，默认勾选；令牌 / 审计 / 知识包不进备份）
 api/                 本地接口配置（偏好属于备份项「本地接口偏好」，默认勾选；令牌 / 审计不进备份）
 share/               共享清单 items.json + received.json、files/、inbox/（不进备份）
-backups/            ltools.backupNow 默认导出目录（backups/LTools-backup-*.ltbak）+ 导入旧数据组（backups/import/<时间戳-短id>/<域>；不进备份，设置页可管理）
+backups/            ltools.backup#export 默认导出目录（backups/LTools-backup-*.ltbak）+ 导入旧数据组（backups/import/<时间戳-短id>/<域>；不进备份，设置页可管理）
 ui-host/            intent.txt
 ocr-models/         需下载的 OCR 模型
 ```

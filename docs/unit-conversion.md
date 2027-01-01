@@ -2,16 +2,22 @@
 
 一句话：**运行期只认新格式、不留旧 key 别名；旧动作由用户显式运行的离线一次性工具按映射表转换，先备份、可 dry-run、逐条报告不可转换项。**
 
-## 1. 边界
+## 1. 边界与完成状态
 
 - 本工具**不是运行期兼容**：`LTools.exe` 启动 / 读动作 / 跑动作 / MCP / 导入导出都不查旧 key、
   不写迁移器、不做双轨解析。规则见 [AGENTS.md](../AGENTS.md) §5。
 - 只有这个离线工具按映射表读旧格式；转换产物是标准新格式（`unit` + `operation` + 新参数键 / 新输出键）。
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
-- 分批落地：P1 已落地工具骨架、首批 25 个旧单元（`ltools.note` / `file` / `path`）映射、fixtures 与端到端测试；
-  P2 批 A 已补齐 text / data / state / crypto / web 23 个旧单元，批 B 补齐 input / clipboard 15 个旧单元，批 C 补齐
-  browser 35 个旧单元，批 D 补齐 window / ui.uia / app / system 15 个旧单元，批 E 补齐 screen 12 个与 image 7 个旧单元
-  （共 132 项）映射与冲突改名；其余批次继续补到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
+- **P2 已完成收尾**：目标版本 `58-unit`（37 个例外单元 + 21 个模块单元、共 237 个操作），映射表覆盖全部
+  **146 个旧单元**（183 − 37 例外 = 146），没有待补批次：
+  - P1 25 个：`ltools.note`（8）、`file`（14）、`path`（3）；
+  - 批 A 23 个：text（6）、data（9）、state（2）、crypto（2）、web（4）；
+  - 批 B 15 个：input（9）、clipboard（6）；
+  - 批 C 35 个：browser；
+  - 批 D 15 个：window（8，含 `ui.uia`）、app（5）、system（2）；
+  - 批 E 19 个：screen（12）、image（7）；
+  - 批 F 14 个：`ltools.share`（8）、`ltools.panel`（2）、`ltools.stash`（2）、`ltools.backup`（1）、`ltools.pins`（1）。
+- 映射表与 fixtures 是唯一允许保留旧 unit key 字面量的代码/数据位置（另一个是历史 `CHANGELOG.md`）。
 
 ## 2. 入口与 CLI 契约
 
@@ -39,6 +45,16 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 退出码：`0` = 全部可转换且已完成（或 dry-run 无未决项）；`1` = 参数 / IO / 映射表错误；
 `2` = 存在不可转换项或需人工处理（其余可转换项照常转换并写报告）。
 
+### 推荐使用指引
+
+1. 先完整备份数据根（或用设置页「导出备份」）。
+2. 对数据根跑 dry-run，先看报告里的 `manual` / `skipped` / `issues`：
+   `LTools.UnitConversion.exe --root <数据根> --dry-run --report conversion-report.json`。
+3. 确认可转换项与人工清单后真实转换：`LTools.UnitConversion.exe --root <数据根> --yes`。
+4. 按报告手工处理 `manual[]` 项（报告只给文件、步骤路径、旧 key、原因与建议的新写法，不打印整份动作）；
+   未知第三方单元在 `skipped[]`，原样保留。
+5. 用新版 LTools 打开动作核对 / 试运行；确需回退时用报告里的 `backupDir` 执行 `--rollback`。
+
 ### 覆盖范围（固定顺序）
 
 1. `actions/<id>/action.json`（正式动作）
@@ -46,54 +62,53 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 3. `staging/<id>/program.json`（`draft.json` 是宿主状态不改；revision 由内容重算）+ 重新生成 `ProgramText`
 4. `configs/actiongroups.json` 只引用动作 Id、不含动作本体，不转换
 5. `.ltact`（单个动作包，根 `action.json` + `subactions/<key>/subaction.json`）/
-   `.ltag`（动作组包，`actions/<key>/action.json` + `subactions/<key>/subaction.json`）：
-   解包 → 转其中动作 / 子动作 → 重新打包，保留原文件名与包内 manifest / 图标 / 素材
+   `.ltag`（动作组包，`actions/<key>/action.json` + `subactions/<key>/subaction.json`）：解包 → 转其中动作 / 子动作 → 重新打包，
+   保留原文件名与包内 manifest / 图标 / 素材
 6. `configs/backups/` 下的历史备份**不转**（作为回滚资产保留）；`backups/`、`cache/`、`logs/` 等目录不扫包
 7. `docs/samples/`、`LTools.example.json` 仅在 `--include-samples` 时转（仓库内样例随代码一次性提交）
 
 转换整份动作 JSON 后，按新数据重算文本（`ProgramText` / 子动作 `StepText`）并往返校验，再跑
-`ActionValidator` / `ValidateSubAction`；有 manual / issue 的文件跳过校验（保留原样待人工），**不直接改 DSL 文本**，避免两种真相。
+`ActionValidator` / `ValidateSubAction`；有 manual / issue 的文件跳过校验（保留原样待人工），**不直接改 DSL 文本**，
+避免两种真相。
 
 ## 3. 映射表数据结构
 
-内置映射 `tools/unit-conversion/mapping.json`（带 `schemaVersion` 与 `sourceVersion`），按旧单元键列出：
+内置映射 `tools/unit-conversion/mapping.json`（`schemaVersion: 1`、`sourceVersion: "183-unit"`、`targetVersion: "58-unit"`），
+共 146 项，按旧单元键列出：
 
 ```json
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "67-unit-p2-e",
+  "targetVersion": "58-unit",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
-      "paramMap": {},
-      "outputMap": {},
-      "notes": "同名参数直接透传；默认 operation 为 read"
+      "inputs": ["category", "filter"],
+      "outputs": ["text", "snippet", "title", "time", "path", "found", "count", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "同名参数直接透传；读速记默认 operation=read"
     },
     "ltools.shareToggle": {
       "to": { "unit": "ltools.share", "operation": "start" },
-      "paramMap": { "port": "port" },
-      "outputMap": { "urls": "urls" },
-      "manual": "toggle 语义要拆成 start / stop 两步；旧动作按当前状态取反，转换器只改 key + operation=start 并记 warning",
-      "notes": "P3"
+      "oldOperationParam": "mode",
+      "operationMap": { "on": "start", "off": "stop" },
+      "oldDefaultOperation": "toggle",
+      "inputs": ["mode"],
+      "outputs": ["running", "port", "urls", "url"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "mode=on/off 分别平铺到 start/stop；变量 / toggle / 省略 mode 进 manual"
     },
     "file.list": {
       "to": { "unit": "file", "operation": "list" },
       "inputs": ["path", "pattern", "include", "recursive", "limit", "workdir", "sort", "descending"],
       "outputs": ["list", "count", "text", "truncated", "folder", "sizes", "times"],
       "paramMap": { "pattern": "glob", "recursive": "subfolders" },
-      "outputMap": {},
-      "defaults": {},
+      "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
       "notes": "list 保留 sort；参数冲突按 pilot 方案改名为 glob/subfolders"
-    },
-    "file.info": {
-      "to": { "unit": "file", "operation": "info" },
-      "inputs": ["path", "workdir"],
-      "outputs": ["exists", "isDirectory", "size", "created", "modified", "accessed", "readOnly", "hidden"],
-      "paramMap": {},
-      "outputMap": { "isDirectory": "isFolder" },
-      "defaults": {},
-      "notes": "路径详情并入 file.info；isDirectory 输出改名 isFolder"
     }
   }
 }
@@ -103,12 +118,15 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 
 - `to.unit` / `to.operation`：目标模块单元与操作键（必须是当前注册表里存在的 `OperationSpec`）。
 - `inputs` / `outputs`：旧单元声明快照，供加载时自检 `paramMap` / `outputMap` 源键；不在目标动作里读写。
-- `operationMap` / `oldDefaultOperation`：旧单元自带驱动参数 `operation` 时按旧值映射到目标操作（如 `file.explorer`
-  的 `show/open` → `explorerShow/explorerOpen`、`file.operation` → 同名文件操作、`file.zip` → `zip/unzip`、
-  `path.parts` → `parse/combine`）；缺省旧操作按 `oldDefaultOperation` 映射。`operation` 是变量 / `${}` 模板时无法静态决定，进 `manual[]`。
-- `oldOperationParam`：旧单元的驱动参数键名，默认 `operation`；`input.sendKeys` 的驱动参数叫 `action`，映射写
-  `"action"`。该键必须出现在旧 `inputs` 快照里，且只与 `operationMap` 搭配；转换时把旧驱动值映射成目标 `operation`
-  并消费旧键（不再写进 `in`）。批 B 的 `input.sendKeys`（`action=tap/down/up` → `tap/keyDown/keyUp`）用它。
+- `operationMap` / `oldDefaultOperation`：旧单元自带驱动参数时按旧值映射到目标操作（如 `file.explorer` 的
+  `show/open` → `explorerShow/explorerOpen`、`file.operation` → 同名文件操作、`file.zip` → `zip/unzip`、
+  `path.parts` → `parse/combine`、`ltools.shareToggle` 的 `on/off` → `start/stop`）；缺省旧操作按
+  `oldDefaultOperation` 映射。`oldDefaultOperation` 也可以是不在 `operationMap` 里的值（如 `shareToggle` 的旧默认
+  `toggle`）：省略旧驱动参数时无法静态映射，该步骤进 `manual[]`。`operation` / 驱动参数是变量或 `${}` 模板时同样进
+  `manual[]`。
+- `oldOperationParam`：旧单元的驱动参数键名，默认 `operation`；`input.sendKeys` 的驱动参数叫 `action`、
+  `ltools.shareToggle` 的驱动参数叫 `mode`。该键必须出现在旧 `inputs` 快照里，且只与 `operationMap` 搭配；
+  转换时把旧驱动值映射成目标 `operation` 并消费旧键（不再写进 `in`）。
 - `paramMap`：旧参数键 → 新参数键（只写不同的；同名不写）。值可以是字符串（直接改名）或对象
   `{ "key": "newKey", "coerce": "text|number|boolean|list|json" }`。
 - `outputMap`：旧输出键 → 新输出键（同上）。**禁止把多个旧输出合并成一个新输出**（如两个布尔 → `flags`）：
@@ -120,41 +138,43 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 结构约束（映射表加载时自检，失败退出码 1）：`to.unit` 与 `to.operation` 必须存在于当前代码注册表；
 `paramMap` / `outputMap` 的源键必须出现在旧单元（映射表自身记录旧 `inputs` / `outputs` 快照）的声明里；
 目标键必须存在于目标单元 / 操作的声明里；旧单元键不得同时出现在两条映射里；已经声明 `Operations` 的
-旧单元不能再作为 `from`。
+旧单元不能再作为 `from`；`oldOperationParam` 必须在旧 inputs 快照内。
 
 ## 4. 转换规则
 
 - **整份动作结构**：递归处理 `Program.Steps`、`Then` / `Elif` / `Else`、`Body`、`Branches[].Steps`、
   动作内 `SubActions[]` 与公共子动作；`When` / `Out` / 失败策略 / 延迟 / 重试 / 备注 / 禁用原样保留。
-- **步骤**：`unit` 改 `to.unit`；`in.operation` 写目标操作（有 `operationMap` 时按旧字面 `operation` 选，
-  缺省用 `oldDefaultOperation`）；按 `paramMap` 改键（保留原 `StepArg`，字面量与变量引用都不求值；`coerce`
-  仅对字面量转 `text/number/boolean/list/json`）；按 `defaults` 补缺省常量；按 `outputMap` 改 `out` 键；
-  目标声明里不存在的键 / 多对一输出 / 重名参数、重复输出**不静默丢弃**，写入 `issues`
-  （`kind=unknown_param` / `duplicate_param` / `duplicate_output` 等，保留原键，等用户确认）。
-- **参数冲突**：同模块合并后的同键不同义（如 `data.calc` 的 `add` 与 `data.list` 的 `add`）不在映射表里
-  猜；映射表按旧单元精确到操作，目标键以该操作的 `OperationSpec.Inputs` 为准。若旧参数在目标操作里没有
-  对应键且不能改名，进 `manual[]`。批 A 的冲突命名已在映射表落定：`data.number` 的 `round` → `roundNumber`
-  （`data.calc` 的 `round` 保留），`data.list` 的 `add` → `append`，`data.color` → `colorConvert`；
-  `text.process` / `text.encode` / `data.calc` / `data.time` / `data.random` 等带旧 `operation` 的单元按
-  `operationMap` + `oldDefaultOperation` 映射，变量驱动的旧 `operation` 进 `manual[]`。批 B 的冲突命名同样落定：
-  `input.mouse` 的 `down` / `up` → `mouseDown` / `mouseUp`；`input.sendKeys` 的旧 `action` 驱动值 `tap/down/up` →
-  `tap/keyDown/keyUp`；`text.clipboard` / `clipboard.image` / `clipboard.files` / `clipboard.history` 的
-  `read/write/list/delete/restore` 分别改成 `readText/writeText`、`readImage/writeImage`、`readFiles/writeFiles`、
-  `historyList/historyDelete/historyRestore`；`input.waitClipboard` 归 `clipboard#waitChange`，`text.selection` /
-  `text.send` 归 `input#selection` / `input#sendText`。批 C 的 browser 35 个旧单元与 `browser` 模块的 35 个操作
-  一一同名对应，共享参数（`session` / `tab` / `locator` / `timeoutMs` 等）与输出键保持原名，不设 `operationMap`
-  也不改名；`browser.wait` 的 `condition` 只是普通参数，静态透传（不是驱动参数）；转换后 `browser` 步骤按新模块
-  语法校验必填（`url` / `locator` / `value`）与操作可见性。批 D 的 window / app / system 落定：`window.operate` 的
-  旧 `operation` `activate/maximize/minimize/restore/resize/center` 与 `window.message` 的 `send/post/close`
-  分别平铺到同名窗口操作与 `messageSend/Post/Close`（缺省 `activate` / `send`）；`ui.uia` 归 `window#uia`，
-  `className` → `class`、`limit` → `maxElements`，`action` 仍是控件操作参数；`app.process` 的
-  `count/exists/list/kill` 平铺到同名 `app` 操作（缺省 `count`），`app.processList` 归 `app#list`（宽列表模式），
-  `app.log` 从文本与数据迁入 `app#log`（同名参数）；`system.registry` 归 `system#registryRead`，
-  `system.playSound` 归 `system#playSound`。批 E 的 screen 12 个旧单元与 `screen` 模块 12 个操作同名一一对应；
-  `image.transform` 的旧 `operation` `crop/resize/rotate/grayscale/flip/convert` 平铺到 `image` 模块同名操作
-  （缺省 `crop`）；旧 `image.crop`（归一化裁剪，参数 `crop`）因与像素裁剪 `crop` 重名，改名映射到
-  `image#cropRatio`，其余 `image.compose/print/qrcodeGen/qrcodeRead/info` 归 `image` 同名操作（`image.info`
-  从文件类迁入图片模块）；旧输出键全部保留原名。
+- **步骤**：`unit` 改 `to.unit`；`in.operation` 写目标操作（有 `operationMap` 时按旧字面驱动值选，
+  缺省用 `oldDefaultOperation`；驱动值是无法映射的旧默认值 / 变量时进 `manual[]`）；按 `paramMap` 改键（保留原
+  `StepArg`，字面量与变量引用都不求值；`coerce` 仅对字面量转 `text/number/boolean/list/json`）；按 `defaults`
+  补缺省常量；按 `outputMap` 改 `out` 键；目标声明里不存在的键 / 多对一输出 / 重名参数、重复输出**不静默丢弃**，
+  写入 `issues`（`kind=unknown_param` / `duplicate_param` / `duplicate_output` 等，保留原键，等用户确认）。
+- **参数冲突与改名**：
+  - 批 A：`data.number` 的 `round` → `roundNumber`（`data.calc` 的 `round` 保留），`data.list` 的 `add` → `append`，
+    `data.color` → `colorConvert`；`text.process` / `text.encode` / `data.calc` / `data.time` / `data.random` 等按
+    `operationMap` + `oldDefaultOperation` 映射。
+  - 批 B：`input.mouse` 的 `down/up` → `mouseDown/mouseUp`（缺省 `click`）；`input.sendKeys` 旧 `action=tap/down/up`
+    → `tap/keyDown/keyUp`（缺省 `tap`）；`text.clipboard` / `clipboard.image` / `clipboard.files` / `clipboard.history`
+    的 `read/write/list/delete/restore` 分别改成 `readText/writeText`、`readImage/writeImage`、`readFiles/writeFiles`、
+    `historyList/historyDelete/historyRestore`；`input.waitClipboard` → `clipboard#waitChange`，`text.selection` /
+    `text.send` → `input#selection` / `input#sendText`。
+  - 批 C：browser 35 个旧单元与 `browser` 的 35 个操作同名一一对应，共享参数与输出键保持原名，不设 `operationMap`
+    也不改名；`browser.wait` 的 `condition` 是普通参数。
+  - 批 D：`window.operate`（`activate/maximize/minimize/restore/resize/center`）与 `window.message`
+    （`send/post/close`）平铺到同名窗口操作与 `messageSend/messagePost/messageClose`（缺省 `activate` / `send`）；
+    `ui.uia` → `window#uia`（`className` → `class`、`limit` → `maxElements`）；`app.process`
+    （`count/exists/list/kill`，缺省 `count`）平铺到 `app` 操作；`app.processList` → `app#list`；`app.log` → `app#log`；
+    `system.registry` → `system#registryRead`；`system.playSound` → `system#playSound`。
+  - 批 E：screen 12 个旧单元与 `screen` 12 个操作同名对应；`image.transform` 的旧操作
+    `crop/resize/rotate/grayscale/flip/convert` 平铺到 `image` 同名操作（缺省 `crop`）；旧 `image.crop`（归一化裁剪，
+    参数 `crop`）改名映射到 `image#cropRatio`，其余 `image.compose/print/qrcodeGen/qrcodeRead/info` 归同名操作。
+  - 批 F：`ltools.shareStatus` → `ltools.share#status`；`ltools.shareToggle` 的 `mode` 是旧驱动参数：
+    字面量 `on` → `start`、`off` → `stop`（消费 `mode` 键），`mode` 省略（旧默认 `toggle`）/ `toggle` / 变量都进
+    `manual[]`；`shareSendFiles/SendText/List/Remove/WaitIncoming/Configure` → `ltools.share` 同名操作
+    （`side` / `kind` / `page` 等非驱动参数保留原名）；`ltools.panelOpen` → `ltools.panel#open`、
+    `ltools.panelClose` → `ltools.panel#close`；`ltools.stashList` → `ltools.stash#list`（`kind` 保留）、
+    `ltools.stashRun` → `ltools.stash#run`；`ltools.backupNow` → `ltools.backup#export`；
+    `ltools.pinImage` → `ltools.pins#pin`。参数与输出键全部同名透传。
 - **重名不变**：目标单元的 `Inputs` / `Outputs` 标签与默认值不拷贝进动作；旧动作只改 `unit` / `in` / `out`
   键，不补默认参数（运行时用新声明默认值）。
 - **已转换的步骤跳过**：`unit` 不在映射表且已在当前注册表的步骤 `unchanged`；未知旧 key / 自定义单元
@@ -191,8 +211,8 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
       "file": "actions/01J…/action.json",
       "path": "steps/2",
       "unit": "ltools.shareToggle",
-      "issue": "toggle 语义需拆成 start / stop",
-      "suggestion": "改为 ltools.share operation=start 或 stop"
+      "issue": "operation 由变量给出，静态转换无法决定目标操作",
+      "suggestion": "手工改为 ltools.share 的固定 operation"
     }
   ],
   "skipped": [
@@ -216,32 +236,35 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   旧单元 key、原因、建议的新写法。**不打印整份动作内容**，只给定位与局部片段。
 - 报告不含变量值、密钥、动作名称以外的业务文本（动作名称可省，只留文件路径）。
 
-## 7. 不可自动转换项清单（P1 起逐项登记）
+## 7. 不可自动转换项清单（最终）
 
 | 类别 | 例子 | 处理 |
 | --- | --- | --- |
-| 输出键改名 / 合并 | 旧 `file.info` / `file.exists` 输出键改名（`isDirectory→isFolder`、`createTime→created`、`isReadOnly→readOnly`、`isHidden→hidden`）；多对一合并 | 可逐键改名用 `outputMap`；禁止多对一，映射级 `manual` / `unconvertible` 兜底 |
-| toggle 语义 | `ltools.shareToggle`（on/off 取反）→ `ltools.share` 只留 `start` / `stop` | `manual`：改成显式 start 或 stop |
-| 同键不同义需改名 | `data.calc` / `data.list` 的 `add`（**批 A 已定**：计算保留 `add`，列表改名 `append`）；`data.number` 的 `round` → `roundNumber`；`image.crop` 归一化裁剪 → `image#cropRatio`（批 E 已定，像素裁剪保留 `crop`）；`input.mouse` 的 `down/up` → `mouseDown/mouseUp`；`input.sendKeys` 的 `down/up` → `keyDown/keyUp` | `paramMap` / `operationMap` 明确改名；目标无对应键则 `manual` |
+| toggle / 变量驱动旧操作 | `ltools.shareToggle` 的 `mode` 是变量 / `${}`、字面量 `toggle`，或省略 `mode`（旧默认 `toggle`） | `manual[]`：手工改成显式 `ltools.share` 的 `start` 或 `stop`；字面量 `on` / `off` 可自动映射 |
+| 动态参数名 / 变量驱动 operation | `file.operation`、`data.calc`、`input.sendKeys.action` 等由 `${x}` 或变量给出 | `manual[]`：静态转换无法决定分支 |
+| 输出键改名 / 合并 | 旧 `file.info` / `file.exists` 的输出键改名（`isDirectory→isFolder`、`createTime→created`、`isReadOnly→readOnly`、`isHidden→hidden`）；多对一合并 | 可逐键改名用 `outputMap`；禁止多对一，映射级 `manual` / `unconvertible` 兜底 |
+| 同键不同义需改名 | `data.list` 的 `add` → `append`；`data.number` 的 `round` → `roundNumber`；`image.crop` 归一化裁剪 → `image#cropRatio`；`input.mouse` 的 `down/up` → `mouseDown/mouseUp`；`input.sendKeys.action` 的 `down/up` → `keyDown/keyUp` | `paramMap` / `operationMap` 明确改名；目标无对应键则 `manual` |
 | 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作；`file.list` → `glob/subfolders`；`ui.uia` → `window#uia`（`className` → `class`、`limit` → `maxElements`）；`app.processList` → `app#list` | 映射表逐 old key 精确映射（`paramMap` / `operationMap`），不猜合并 |
-| 旧驱动参数平铺到操作 | `window.operate` / `window.message` / `app.process` 的旧 `operation` 值拆成模块操作 | `operationMap` + `oldDefaultOperation` 映射，变量驱动的旧 `operation` 进 `manual[]` |
+| 旧驱动参数平铺到操作 | `window.operate` / `window.message` / `app.process` / `ltools.shareToggle.mode` | `operationMap` + `oldOperationParam` / `oldDefaultOperation`；变量 / 不可映射默认值进 `manual[]` |
 | 输出键合并 / 顺序变化 | 旧操作输出多个键，新操作合并为列表 / 对象 | `manual` + 迁移后自检校验器提示 |
-| 动态参数名 / 变量驱动 operation | `operation` / `input.sendKeys` 的 `action` 由 `${x}` 或变量给出（如 `file.operation`） | `manual`：静态转换无法决定分支 |
-| 旧单元改名后不在目标表 | 自定义 / 第三方单元、已退役 key | `skipped`（不失败），列原因 |
+| 旧单元改名后不在目标表 | 自定义 / 第三方单元、已退役 key | `skipped[]`（不失败），列原因 |
 | 包内动作引用 | `.ltag` 内 `run.start` 引用动作 Id | 只转包内动作内容，Id 不重映射；包名 / 组名原样 |
 | 模板 / 预设 / 内置简单动作 | `SimpleKind` 与 `ActionTemplates` 里的 key 由代码同步，不进用户目录转换 | 仓库内一次性改源码，不靠工具 |
 
 ## 8. 与测试 / 门禁的关系
 
 - 工具端到端测试在 `tools/unit-conversion/tests/`（独立 .NET 10 控制台工程，不进主程序构建）：
-  内置映射表 132 项自检、fixture 旧动作（151 步）dry-run 报告与零写盘、132 个旧键转换 / 参数冲突 / `oldOperationParam` /
-  outputMap、
+  内置映射表 **146 项**自检、fixture 旧动作（**166 步**）dry-run 报告与零写盘、146 个旧键转换 / 参数冲突 /
+  `oldOperationParam` / `oldDefaultOperation` 不可映射进 manual / outputMap、
   包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
-  备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2（含 browser 未知参数 issue）、custom mapping 的
-  `defaults / coerce / manual / unconvertible`、多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1。
-  批 E 后实测 1277 条断言全绿。运行方式见 `AGENTS.md` 第 3 节。
+  备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2（含 `shareToggle` 变量 / `toggle` / 省略
+  `mode` 与 browser 未知参数 issue）、custom mapping 的 `defaults / coerce / manual / unconvertible`、
+  多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1。
+  **批 F 收尾实测 1413 条断言全绿**；`--include-samples` 扫描 168 步（fixture 166 + 2 个样例步骤）。
+  运行方式见 `AGENTS.md` 第 3 节。
 - 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
   `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作 + 批 C browser 35 个操作 +
-  批 D window 15 / app 7 / system 2 个操作 + 批 E screen 12 / image 12 个操作
-  的元数据 / 行为等价，以及 132 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
+  批 D window 15 / app 7 / system 2 个操作 + 批 E screen 12 / image 12 个操作 + 批 F ltools 5 模块 16 个操作
+  （共 237 个操作 / 58 个注册单元，21 个模块单元）的元数据 / 行为等价 / 脱敏与取消链路，
+  以及 **146 个旧 key 防回流**（注册表 / 知识卡 / 操作卡 / probe）。
 - 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

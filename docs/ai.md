@@ -411,7 +411,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - `staging_delete` 可删任意草稿（agent / 用户、未保存 / 已保存 / 已采纳），可选 `expectedRevision` CAS 与 `requestId`；
   仍被其他草稿调用的子动作草稿拒删 `referenced_draft`（回 `referencing:[{draftId,title}]`）；已采纳的正式库不受影响。
 - 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_read` 看 revision 再决定是否重试；不盲重试。
-- 动作单元 `ltools.stashRun` 能把一份草稿**内联**跑进正在运行的动作（不另起运行、不抢互斥，
+- 动作单元 `ltools.stash` 的 `run` 操作能把一份草稿**内联**跑进正在运行的动作（不另起运行、不抢互斥，
   `ActionEngine.RunProgramInline`）；它与 `staging_run`（独立试运行）是两条路，别混。
 - 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
   子动作的素材根是 `subactions/<id>/files/`；文件类单元要读它用保留变量 `__files` 拼绝对路径。

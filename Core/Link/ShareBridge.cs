@@ -34,6 +34,34 @@ internal static class ShareBridge
                                           System.Threading.CancellationToken token) =>
         Call<ShareRemoveReply>(ShareMethods.Remove, request, 15_000, token);
 
+    public static ShareCancelTransferReply CancelTransfer(ShareCancelTransferRequest request,
+                                                          System.Threading.CancellationToken token)
+    {
+        if (!LinkWorker.IsConnected)
+            throw ActionErrors.Precondition("局域网共享操作需要界面宿主在运行（托盘 / 设置里可检查宿主状态）");
+
+        LinkMessage reply;
+        try
+        {
+            reply = LinkWorker.RequestAsync(ShareMethods.CancelTransfer, request, 15_000, token)
+                .GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            throw new ActionAbortedException("已停止", userCancelled: true);
+        }
+        catch (Exception ex)
+        {
+            throw new ActionException($"局域网共享请求失败：{ex.Message}");
+        }
+
+        if (!reply.Ok) throw new ActionException($"宿主没能处理共享请求：{reply.Error}");
+        ShareCancelTransferReply result = reply.Read<ShareCancelTransferReply>()
+            ?? throw new ActionException("宿主没有回共享结果");
+        if (!result.Ok && !result.NotFound) throw new ActionException(result.Error ?? "共享操作失败");
+        return result;
+    }
+
     private static T Call<T>(string method, object payload, int timeoutMs,
                              System.Threading.CancellationToken token) where T : class, IShareReply
     {

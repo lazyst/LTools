@@ -150,7 +150,7 @@ internal static class KnowledgeSuite
                     $"模块「{unit.Spec.Key}」缺操作卡 {operation.Key}");
             }
         }
-        Check.True(declaredOperations >= 221, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
+        Check.True(declaredOperations >= 237, $"模块操作卡应覆盖全部声明操作（实际 {declaredOperations}）");
         Check.Equal(declaredOperations, KnowledgePack.OperationCards.Count,
             "操作卡数量应等于全部模块声明操作数");
 
@@ -2235,7 +2235,7 @@ internal static class KnowledgeSuite
     private static void TypeTags()
     {
         List<Dictionary<string, object?>> rows = Rows(Units(null, null, null));
-        Check.True(rows.Count >= 67, $"索引应列出全部动作单元（实际 {rows.Count}）");
+        Check.True(rows.Count >= 58, $"索引应列出全部动作单元（实际 {rows.Count}）");
 
         foreach (Dictionary<string, object?> row in rows)
         {

@@ -19,8 +19,8 @@
   `input.macro`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
   合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，批 B 把 input 9 个与
-  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），批 E 把 screen 12 个与 image 7 个旧单元合并为 `screen`（12 个操作）/ `image`（12 个操作），注册总数 183 → 143 → 130 → 96 → 84 → 67（16 个模块单元共 221 个操作）；其余旧式单元（`Operations` 为空）继续按单元级
-  `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并旧式单元（连同例外共 58 个目标）。
+  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），批 E 把 screen 12 个与 image 7 个旧单元合并为 `screen`（12 个操作）/ `image`（12 个操作），批 F 把共享 8 个、面板 / 暂存区 / 备份 / 贴图 6 个旧单元合并为 `ltools.share`（10 个操作）/ `ltools.panel`（2 个操作）/ `ltools.stash`（2 个操作）/ `ltools.backup`（1 个操作）/ `ltools.pins`（1 个操作）。
+  P2 已收尾：注册总数 183 → 143 → 130 → 96 → 84 → 67 → 58（37 个例外 + 21 个模块单元共 237 个操作），其余旧式单元均保持例外口径。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
 ## 1. 契约
@@ -73,7 +73,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 67 个；16 个模块单元共 221 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 58 个；21 个模块单元共 237 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入（`input` 模块，默认 `cursor`）**：22 个操作——
@@ -206,10 +206,12 @@ UnitSpec
 - **LTools 功能**：LTools 自身的能力做成步骤——速记模块 `ltools.note`（默认 `read`；8 个操作：
   `read` 读最近 / `list` 列出 / `get` 按标题或路径精确读 / `write` 新建或 `mode=append` 追加 / `move` 改标题换分类 /
   `replace` 整篇换正文 / `delete` 硬删 / `open` 打开速记窗口；`get/move/replace/delete` 的 `target` 必填，
-  `open/write` 可选）；局域网共享 `ltools.shareStatus` / `shareToggle` /
-  `shareSendFiles` / `shareSendText` / `shareList` / `shareRemove` / `shareWaitIncoming` / `shareConfigure`；
-  面板 `ltools.panelOpen` / `panelClose`、暂存区 `ltools.stashList` / `stashRun`；备份 `ltools.backupNow`；
-  贴图 `ltools.pinImage`（把一张图片贴到屏幕上，窗口在宿主建；输出窗口的实际屏幕矩形）。
+  `open/write` 可选）；局域网共享模块 `ltools.share`（默认 `status`；10 个操作：`status` 只读且令牌脱敏 /
+  `start` / `stop` / `sendFiles` / `sendText` / `list`（`side` 普通参数）/ `remove` / `waitIncoming` 超时 `done=false` /
+  `configure` / `cancelTransfer` 取消或清理一项传输）；面板模块 `ltools.panel`（默认 `open`：`open` 带 `page` /
+  `close`）；暂存区模块 `ltools.stash`（默认 `list`：`list` 按 `kind` 列草稿 / `run` 内联运行草稿）；备份模块
+  `ltools.backup`（默认 `export` 导出 `.ltbak`）；贴图模块 `ltools.pins`（默认 `pin` 把一张图片贴到屏幕上，
+  窗口在宿主建；输出窗口的实际屏幕矩形）。
   速记窗口 / 写者与共享服务都在宿主，跨进程的单元走链路（见 [quicknote.md](quicknote.md)、[share.md](share.md)、
   [panel.md](panel.md)、[storage.md](storage.md)）
 
@@ -291,4 +293,7 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
     P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射；
     P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；
     P2 批 C 补齐 browser 35 个旧单元（共 98 个）；P2 批 D 补齐窗口 / 控件 / 程序 / 系统 15 个旧单元（共 113 个）；
-    P2 批 E 补齐 screen 12 个与 image 7 个旧单元（共 132 个），旧归一化裁剪单元改名映射到 `image#cropRatio`（像素裁剪保留 `crop`）。
+    P2 批 E 补齐 screen 12 个与 image 7 个旧单元（共 132 个），旧归一化裁剪单元改名映射到 `image#cropRatio`（像素裁剪保留 `crop`）；
+    P2 批 F 补齐共享 8 个、面板 / 暂存区 / 备份 / 贴图 6 个旧单元（共 146 个），`shareToggle` 的 `mode=on/off`
+    字面量分别映射到 `ltools.share#start` / `stop`，变量、`toggle` 或省略 `mode` 进报告 `manual[]`。
+    P2 映射与 fixtures 已收尾；运行期仍只认新格式。

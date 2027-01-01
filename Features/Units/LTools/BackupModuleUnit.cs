@@ -6,20 +6,37 @@ using LTools.Features.Units.Files;
 
 namespace LTools.Features.Units.Tools;
 
-/// <summary>立即导出完整备份（按备份项勾选；留空 = 默认项）。</summary>
-public sealed class BackupNowUnit : IStepUnit
+/// <summary>备份模块（<c>ltools.backup</c>）：按备份项导出完整备份。</summary>
+public sealed class BackupModuleUnit : IStepUnit
 {
     private const string FilePrefix = "LTools-backup-";
     private const string FileExtension = ".ltbak";
     private const string TimeFormat = "yyyy-MM-dd HH:mm:ss";
 
+    private static readonly ActionErrorKind[] Failures =
+    {
+        ActionErrorKind.unknown, ActionErrorKind.precondition,
+    };
+
     public UnitSpec Spec { get; } = new()
     {
-        Key = "ltools.backupNow",
-        Name = "立即备份",
+        Key = "ltools.backup",
+        Name = "备份",
         Category = "LTools 功能",
         Icon = "backup",
         Description = "按设置页「导出备份」同一份实现导出 .ltbak；默认写到 <数据根>/backups/，同名文件不覆盖",
+        Kind = UnitKind.action,
+        DefaultOperation = "export",
+        Operations = new[]
+        {
+            new OperationSpec("export", "立即备份", new[] { "path", "workdir", "items", "overwrite" },
+                new[] { "path", "size", "text", "time" },
+                UnitKind.action, false, Failures, false,
+                new[] { "立即备份", "backup export", "backupNow", "导出备份" },
+                "按备份项导出 .ltbak（与设置页「导出备份」同一份实现）；items 留空 = 默认项，未知项为 precondition；" +
+                "默认写到 <数据根>/backups/，同名不覆盖（勾 overwrite 才替换）",
+                "{\"name\":\"导出默认备份\",\"steps\":[{\"unit\":\"ltools.backup\",\"in\":{\"operation\":\"export\"}}]}"),
+        },
         Inputs = new[]
         {
             new InputSpec("path", "保存到", ValueKind.text,
@@ -44,6 +61,14 @@ public sealed class BackupNowUnit : IStepUnit
     };
 
     public void Execute(StepContext ctx, StepArgs args)
+    {
+        string raw = args.Text("operation").Trim();
+        string op = raw.Length == 0 ? Spec.DefaultOperation ?? "" : Spec.Operation(raw)?.Key ?? raw;
+        if (op != "export") throw new ActionException($"未知备份操作：{raw}");
+        ExecuteExport(ctx, args);
+    }
+
+    private static void ExecuteExport(StepContext ctx, StepArgs args)
     {
         string items = args.Text("items").Trim();
         if (!BackupSelection.TryParseCsv(items, out BackupSelection selection, out string? error))

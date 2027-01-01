@@ -254,10 +254,10 @@ internal static class StepTextSuite
             // screen#pickColor：没有输入参数，只有输出（取到色 / 取消）。
             Step.Of("screen").WithText("operation", "pickColor"),
             Step.Of("screen").WithText("operation", "pickColor"),
-            // ltools.pinImage：只给图片（落点与缩放都留空）。
-            Step.Of("ltools.pinImage").WithText("path", "files/shot.png"),
-            // ltools.pinImage：落点与缩放都显式给。
-            Step.Of("ltools.pinImage").WithText("path", "shot.png")
+            // ltools.pins#pin：只给图片（落点与缩放都留空）。
+            Step.Of("ltools.pins").WithText("operation", "pin").WithText("path", "files/shot.png"),
+            // ltools.pins#pin：落点与缩放都显式给。
+            Step.Of("ltools.pins").WithText("operation", "pin").WithText("path", "shot.png")
                 .With("x", StepArg.FromNumber(120)).With("y", StepArg.FromNumber(80))
                 .With("scale", StepArg.FromNumber(1.5)),
             // input#keyState：只给按键（必填），两次分别是字母与修饰键。
@@ -274,7 +274,7 @@ internal static class StepTextSuite
         string text = StepText.Write(steps);
         foreach (string key in new[]
                  {
-                     "system", "pickColor", "ltools.pinImage", "input",
+                     "system", "pickColor", "ltools.pins", "input",
                  })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 

@@ -755,10 +755,11 @@ internal static class EngineSuite
                 .Output("msg", "msg").Output("files", "files"));
             DraftStore.WriteProgram(meta.Id, draft);
 
-            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
+            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashModuleUnit(),
                 new LTools.Features.Units.Text.TextModuleUnit());
             ActionRunResult result = Run(
-                Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
+                Program(Step.Of("ltools.stash").WithText("operation", "run").WithText("target", meta.Id)
+                    .Output("outputs", "out")),
                 registry);
 
             Check.True(result.Ok, "内联跑草稿应成功：" + result.Error);
@@ -796,10 +797,11 @@ internal static class EngineSuite
                 .WithText("text", "${who}").Output("text", "msg"));
             DraftStore.WriteProgram(meta.Id, draft);
 
-            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
+            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashModuleUnit(),
                 new LTools.Features.Units.Text.TextModuleUnit());
             ActionRunResult result = Run(
-                Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
+                Program(Step.Of("ltools.stash").WithText("operation", "run").WithText("target", meta.Id)
+                    .Output("outputs", "out")),
                 registry);
 
             Check.True(result.Ok, "内联跑子动作草稿应成功：" + result.Error);

@@ -40,6 +40,7 @@ internal static class ShareSuite
         cases.Add(new("share", "传输任务：主机取消清理残留 / 显式取消 / 空闲回收 / 空目录", TransferCleanup));
         cases.Add(new("share", "传输任务：中断保留行 / 磁盘残留分片扫描清理 / 重试 / 空目录", TransferDiskResiduals));
         cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
+        cases.Add(new("share", "共享动作：取消传输（Active / Interrupted / Residual / 校验）", ActionCancelTransfer));
     }
 
     private static void SafeNames()
@@ -277,17 +278,19 @@ internal static class ShareSuite
         Check.Equal("不限", ShareOptions.UploadPresets[^1].Value, "最后一档是不限");
         Check.Equal(0L, ShareOptions.UploadPresets[^1].Key, "不限 = 0 字节");
 
-        var unit = new ShareConfigureUnit();
-        Check.True(unit.Spec.Description.Contains("maxUploadBytes：-1 = 不改、0 = 不限", StringComparison.Ordinal),
-            "shareConfigure 说明准确写清 -1 = 不改、0 = 不限");
-        Check.False(unit.Spec.Description.Contains("0 = 不改", StringComparison.Ordinal),
-            "shareConfigure 说明不再残留 0 = 不改 的旧口径");
-        InputSpec? input = unit.Spec.Inputs.FirstOrDefault(i => i.Key == "maxUploadBytes");
-        Check.True(input != null, "shareConfigure 输入声明 maxUploadBytes");
-        Check.Equal(-1d, input!.Default!.AsNumber(), "shareConfigure 默认 -1 = 不改");
+        UnitSpec unit = StepRegistry.Default.Get("ltools.share").Spec;
+        OperationSpec configure = unit.Operation("configure")!;
+        Check.True(configure.Description.Contains("maxUploadBytes：-1 = 不改、0 = 不限", StringComparison.Ordinal),
+            "ltools.share#configure 说明准确写清 -1 = 不改、0 = 不限");
+        Check.False(configure.Description.Contains("0 = 不改", StringComparison.Ordinal),
+            "ltools.share#configure 说明不再残留 0 = 不改 的旧口径");
+        Check.True(configure.Inputs.Contains("maxUploadBytes"), "ltools.share#configure 参数含 maxUploadBytes");
+        InputSpec? input = unit.Inputs.FirstOrDefault(i => i.Key == "maxUploadBytes");
+        Check.True(input != null, "ltools.share 输入声明 maxUploadBytes");
+        Check.Equal(-1d, input!.Default!.AsNumber(), "ltools.share maxUploadBytes 默认 -1 = 不改");
         Check.True(input.Description?.Contains("0 = 不限", StringComparison.Ordinal) == true, "说明写清 0 = 不限");
-        Check.True(unit.Spec.Outputs.Any(o => o.Key == "maxUploadBytes"), "shareConfigure 输出 maxUploadBytes");
-        Check.True(unit.Spec.Inputs.All(i => i.Key != "maxUploadMb"), "不再有 maxUploadMb 旧输入");
+        Check.True(unit.Outputs.Any(o => o.Key == "maxUploadBytes"), "ltools.share 输出 maxUploadBytes");
+        Check.True(unit.Inputs.All(i => i.Key != "maxUploadMb"), "不再有 maxUploadMb 旧输入");
     }
 
     private static void ReceivedManifest()
@@ -963,6 +966,83 @@ internal static class ShareSuite
             new ShareConfigureRequest("keep", -1, null, null, null, false)), "端口负数要拒绝");
         Check.Throws<ActionException>(() => ShareActions.List("bogus"), "「哪一组」不认识要拒绝");
         Check.Throws<ActionException>(() => ShareActions.Remove("bogus", "x", null), "删除时「哪一组」不认识要拒绝");
+    }
+
+    /// <summary>
+    /// 共享动作的取消传输：参数校验、id 优先 / 名称次之、Active 取消 / Interrupted 清理分片 /
+    /// Residual 重试删除残留；与 ShareSmoke 的任务状态流转保持同一口径。
+    /// </summary>
+    private static void ActionCancelTransfer()
+    {
+        string root = TempDir();
+        try
+        {
+            var board = new ShareTransferBoard();
+
+            ActionException empty = Check.Throws<ActionException>(
+                () => ShareActions.CancelTransfer("", "  ", board), "取消传输空参数要拒绝");
+            Check.Equal(ActionErrorKind.precondition, empty.Kind, "空参数是 precondition");
+
+            ActionException missing = Check.Throws<ActionException>(
+                () => ShareActions.CancelTransfer("rx:missing", null, board), "找不到任务要拒绝");
+            Check.Equal(ActionErrorKind.notFound, missing.Kind, "找不到任务是 notFound");
+            ActionException missingName = Check.Throws<ActionException>(
+                () => ShareActions.CancelTransfer(null, "不存在.bin", board), "找不到任务名要拒绝");
+            Check.Equal(ActionErrorKind.notFound, missingName.Kind, "找不到任务名是 notFound");
+
+            // Active：按 id 取消；id 优先于同名名称。
+            ShareTransferHandle active = board.StartReceive("cancel-active", "active.bin", "手机", 100, 0,
+                "s-active", "c-active", null);
+            ShareCancelTransferReply byId = ShareActions.CancelTransfer(active.Id, "active.bin", board);
+            Check.True(byId is { Ok: true, NotFound: false, Accepted: true, State: "cancelling" },
+                "Active 任务按 id 取消（id 优先）");
+            Check.True(byId.Id == "rx:cancel-active" && byId.Name == "active.bin", "回执带回任务 id 与名称");
+
+            // Interrupted：按名称清理已传分片，清理成功后行移除、文件删除。
+            string interruptedPart = Path.Combine(root, "interrupted.part");
+            File.WriteAllBytes(interruptedPart, new byte[3]);
+            ShareTransferHandle interrupted = board.StartReceive("cancel-interrupted", "report.bin", "手机", 100, 3,
+                "s-int", "c-int", () =>
+                {
+                    try
+                    {
+                        if (File.Exists(interruptedPart)) File.Delete(interruptedPart);
+                        return ShareFileCleanupResult.Success;
+                    }
+                    catch (Exception ex)
+                    {
+                        return ShareFileCleanupResult.Failed(ex.Message);
+                    }
+                });
+            interrupted.MarkPeerStopped(ShareTransferCancelReason.Peer);
+            Check.True(board.Snapshot().Single(s => s.Id == interrupted.Id).State == ShareTransferState.Interrupted,
+                "取消传输用例：先产生 Interrupted 行");
+            ShareCancelTransferReply byName = ShareActions.CancelTransfer(null, "report.bin", board);
+            Check.True(byName is { Accepted: true, Id: "rx:cancel-interrupted", State: "cleaning" },
+                "Interrupted 按名称接受清理已传分片");
+            Check.True(SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != interrupted.Id), 2000),
+                "清理已传分片成功后移除行");
+            Check.False(File.Exists(interruptedPart), "清理已传分片删除 .part");
+
+            // Residual：磁盘残留分片重试删除残留文件。
+            string partialDir = Path.Combine(root, "residual", ".partial");
+            Directory.CreateDirectory(partialDir);
+            string residualPart = Path.Combine(partialDir, "leftover.part");
+            File.WriteAllBytes(residualPart, new byte[4]);
+            Check.Equal(1, board.SyncDiskResiduals(partialDir), "扫描出磁盘残留分片");
+            string residualId = board.Snapshot().Single(s => s.Name == "leftover").Id;
+            Check.True(board.Snapshot().Single(s => s.Id == residualId).State == ShareTransferState.Residual,
+                "磁盘残留行是 Residual");
+            ShareCancelTransferReply residual = ShareActions.CancelTransfer(residualId, null, board);
+            Check.True(residual is { Accepted: true, State: "cleaning" }, "Residual 接受重试删除残留文件");
+            Check.True(SpinWait.SpinUntil(() => board.Snapshot().All(s => s.Id != residualId), 2000),
+                "残留文件删除成功后移除行");
+            Check.False(File.Exists(residualPart), "残留文件已删除");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
     }
 
     private static string TempDir()

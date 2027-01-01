@@ -8,68 +8,41 @@ using LTools.Features.Panel;
 
 namespace LTools.Features.Units.Tools;
 
-/// <summary>打开超级面板（可指定停在动作 / 暂存区 / 内置功能页）。</summary>
-public sealed class PanelOpenUnit : IStepUnit
+/// <summary>暂存区模块（<c>ltools.stash</c>）：列出草稿 / 内联运行草稿。</summary>
+public sealed class StashModuleUnit : IStepUnit
 {
-    public UnitSpec Spec { get; } = new()
+    private static readonly ActionErrorKind[] BasicFailures =
     {
-        Key = "ltools.panelOpen",
-        Name = "打开面板",
-        Category = "LTools 功能",
-        Icon = "panel",
-        Description = "打开超级面板；可以指定停在哪一页（面板在界面宿主里）",
-        Inputs = new[]
-        {
-            new InputSpec("page", "停在哪页", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("last"),
-                Options: new[] { "last", "actions", "stash", "features" },
-                Labels: new Dictionary<string, string>
-                {
-                    ["last"] = "上次的页",
-                    ["actions"] = "动作",
-                    ["stash"] = "暂存区",
-                    ["features"] = "内置功能",
-                }),
-        },
-        Outputs = Array.Empty<OutputSpec>(),
+        ActionErrorKind.unknown, ActionErrorKind.precondition,
     };
 
-    public void Execute(StepContext ctx, StepArgs args)
+    private static readonly ActionErrorKind[] RunFailures =
     {
-        string page = args.Text("page").Trim().ToLowerInvariant();
-        if (page == "last") page = "";
-        PanelLauncher.ShowPage(page);
-    }
-}
-
-/// <summary>关闭超级面板（钉住时也真关）。</summary>
-public sealed class PanelCloseUnit : IStepUnit
-{
-    public UnitSpec Spec { get; } = new()
-    {
-        Key = "ltools.panelClose",
-        Name = "关闭面板",
-        Category = "LTools 功能",
-        Icon = "panel",
-        Description = "关闭超级面板（即使钉住也真关）",
-        Inputs = Array.Empty<InputSpec>(),
-        Outputs = Array.Empty<OutputSpec>(),
+        ActionErrorKind.unknown, ActionErrorKind.precondition, ActionErrorKind.notFound,
     };
 
-    public void Execute(StepContext ctx, StepArgs args) => PanelLauncher.Close();
-}
-
-/// <summary>列暂存区里的草稿（动作 / 公共子动作）。</summary>
-public sealed class StashListUnit : IStepUnit
-{
     public UnitSpec Spec { get; } = new()
     {
-        Key = "ltools.stashList",
-        Name = "列出暂存区",
+        Key = "ltools.stash",
+        Name = "暂存区",
         Category = "LTools 功能",
         Icon = "stash",
-        Description = "列出暂存区里的草稿：Id、名称、类型、状态、步数（只读）",
-        Kind = UnitKind.pure,
+        Description = "列出暂存区里的动作 / 子动作草稿，或把一份草稿当成这一步的内容内联跑完",
+        Kind = UnitKind.action,
+        DefaultOperation = "list",
+        Operations = new[]
+        {
+            new OperationSpec("list", "列出暂存区", new[] { "kind" }, new[] { "list", "count", "value" },
+                UnitKind.pure, false, BasicFailures, true,
+                new[] { "暂存区列表", "stash list", "列出草稿" },
+                "列出暂存区里的草稿：Id、名称、类型、状态、步数、更新时间（只读）",
+                "{\"name\":\"列暂存区里的动作草稿\",\"steps\":[{\"unit\":\"ltools.stash\",\"in\":{\"operation\":\"list\",\"kind\":\"action\"}}]}"),
+            new OperationSpec("run", "运行暂存", new[] { "target" }, new[] { "id", "name", "kind", "steps", "outputs" },
+                UnitKind.action, false, RunFailures, false,
+                new[] { "运行暂存", "stash run", "运行草稿" },
+                "把暂存区里的一份草稿当成这一步的内容内联跑完（按 Id 或名称；子动作草稿按变量默认值跑，不另起运行、不抢互斥）",
+                "{\"name\":\"运行一个暂存草稿\",\"steps\":[{\"unit\":\"ltools.stash\",\"in\":{\"operation\":\"run\",\"target\":\"draftId\"}}]}"),
+        },
         Inputs = new[]
         {
             new InputSpec("kind", "类型", ValueKind.text, InputEditor.enumList,
@@ -81,17 +54,37 @@ public sealed class StashListUnit : IStepUnit
                     ["action"] = "动作",
                     ["subaction"] = "子动作",
                 }),
+            new InputSpec("target", "草稿", ValueKind.text, Required: true,
+                Description: "草稿 Id，或暂存区里显示的名称"),
         },
         Outputs = new[]
         {
             new OutputSpec("list", "草稿列表", ValueKind.list,
-                Description: "每项 { id, name, kind, status, steps, updatedAt }"),
+                Description: "每项 { id, name, kind, status, steps, updatedAt, promoted }"),
             new OutputSpec("count", "数量", ValueKind.number),
             new OutputSpec("value", "完整结果", ValueKind.@object),
+            new OutputSpec("id", "草稿 Id", ValueKind.text),
+            new OutputSpec("name", "名称", ValueKind.text),
+            new OutputSpec("kind", "类型", ValueKind.text, Description: "action / subaction"),
+            new OutputSpec("steps", "步数", ValueKind.number, Description: "草稿里声明的步数"),
+            new OutputSpec("outputs", "子动作输出", ValueKind.@object,
+                Description: "子动作草稿声明为「输出」的变量；动作草稿为空对象"),
         },
     };
 
     public void Execute(StepContext ctx, StepArgs args)
+    {
+        string raw = args.Text("operation").Trim();
+        string op = raw.Length == 0 ? Spec.DefaultOperation ?? "" : Spec.Operation(raw)?.Key ?? raw;
+        switch (op)
+        {
+            case "list": ExecuteList(ctx, args); break;
+            case "run": ExecuteRun(ctx, args); break;
+            default: throw new ActionException($"未知暂存区操作：{raw}");
+        }
+    }
+
+    private static void ExecuteList(StepContext ctx, StepArgs args)
     {
         string kind = args.Text("kind").Trim().ToLowerInvariant();
         bool wantSub = kind == "subaction";
@@ -124,37 +117,8 @@ public sealed class StashListUnit : IStepUnit
         ctx.SetOutput("value", Value.Object(
             ("list", list), ("count", Value.FromNumber(rows.Count))));
     }
-}
 
-/// <summary>
-/// 运行暂存区里的一个草稿（内联跑在本次运行里，不另起一次运行、不抢互斥）。
-/// </summary>
-public sealed class StashRunUnit : IStepUnit
-{
-    public UnitSpec Spec { get; } = new()
-    {
-        Key = "ltools.stashRun",
-        Name = "运行暂存",
-        Category = "LTools 功能",
-        Icon = "play",
-        Description = "把暂存区里的一份草稿当成这一步的内容跑完（Id 或名称；子动作草稿按变量默认值跑）",
-        Inputs = new[]
-        {
-            new InputSpec("target", "草稿", ValueKind.text, Required: true,
-                Description: "草稿 Id，或暂存区里显示的名称"),
-        },
-        Outputs = new[]
-        {
-            new OutputSpec("id", "草稿 Id", ValueKind.text),
-            new OutputSpec("name", "名称", ValueKind.text),
-            new OutputSpec("kind", "类型", ValueKind.text, Description: "action / subaction"),
-            new OutputSpec("steps", "步数", ValueKind.number, Description: "草稿里声明的步数"),
-            new OutputSpec("outputs", "子动作输出", ValueKind.@object,
-                Description: "子动作草稿声明为「输出」的变量；动作草稿为空对象"),
-        },
-    };
-
-    public void Execute(StepContext ctx, StepArgs args)
+    private static void ExecuteRun(StepContext ctx, StepArgs args)
     {
         string target = args.Text("target").Trim();
         if (target.Length == 0) throw ActionErrors.Precondition("要运行暂存区里的哪一份？填 Id 或名称");
@@ -182,8 +146,6 @@ public sealed class StashRunUnit : IStepUnit
         }
 
         string name = StashOps.DisplayName(meta, program);
-        // 子动作草稿按试运行的同一套包装跑（输入取默认值、自调用命中草稿、flow.return 正常收尾），
-        // 动作草稿直接跑原程序。
         ActionProgram runProgram = meta.Kind == DraftKind.subaction
             ? SubActionDraft.BuildTestProgram(
                 SubActionDraft.ToDef(program, DraftStore.SubActionIdOf(meta)))

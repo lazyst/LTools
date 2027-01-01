@@ -269,18 +269,19 @@ internal static class PanelCopySuite
                 "中止回调为真时一张都不搬");
             Check.True(File.Exists(pending), "中止时文件还在");
 
-            // 贴图（ltools.pinImage 的 path）与模板图（image）同属图片引用：被引用时留着，去掉引用后可回收。
+            // 贴图（ltools.pins#pin 的 path）与模板图（image）同属图片引用：被引用时留着，去掉引用后可回收。
             string pinned = Path.Combine(files, "pinned.png");
             File.WriteAllText(pinned, "p");
             File.SetLastWriteTime(pinned, twoDaysAgo);
-            var pinStep = new Step { Unit = "ltools.pinImage" };
+            var pinStep = new Step { Unit = "ltools.pins" };
+            pinStep.In["operation"] = StepArg.FromText("pin");
             pinStep.In["path"] = StepArg.FromText("files/pinned.png");
             var pinProgram = new ActionProgram { Id = Id, Name = "贴图动作" };
             pinProgram.Steps.Add(pinStep);
             var pinDto = new ActionDto { Id = Id, Name = "贴图动作", Program = pinProgram };
 
             OrphanFiles.Collect(anchor, new[] { pinDto }, TimeSpan.FromDays(1));
-            Check.True(File.Exists(pinned), "ltools.pinImage 引用的图不被回收");
+            Check.True(File.Exists(pinned), "ltools.pins#pin 引用的图不被回收");
 
             var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
             plainProgram.Steps.Add(new Step
@@ -290,7 +291,7 @@ internal static class PanelCopySuite
             });
             var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };
             OrphanFiles.Collect(anchor, new[] { plainDto }, TimeSpan.FromDays(1));
-            Check.False(File.Exists(pinned), "去掉 ltools.pinImage 引用后，图被回收");
+            Check.False(File.Exists(pinned), "去掉 ltools.pins 引用后，图被回收");
         }
         catch (Exception ex)
         {

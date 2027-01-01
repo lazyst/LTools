@@ -520,6 +520,23 @@ internal static class LinkSuite
 
         // —— 局域网共享：服务与窗口都在宿主 ——
         Check.Equal("share.configure", ShareMethods.Configure, "共享设置方法名");
+        Check.Equal("share.cancelTransfer", ShareMethods.CancelTransfer, "取消传输方法名");
+        ShareCancelTransferRequest? cancelReq = RoundTrip(LinkMessage.Request(29, ShareMethods.CancelTransfer,
+            new ShareCancelTransferRequest("rx:demo", "report.bin")))
+            .Read<ShareCancelTransferRequest>();
+        Check.True(cancelReq is { Id: "rx:demo", Name: "report.bin" }, "取消传输请求往返（id / 名称）");
+        ShareCancelTransferReply? cancelReply = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, ShareMethods.CancelTransfer),
+                new ShareCancelTransferReply(true, null, false, true, "rx:demo", "report.bin", "cancelling")))
+            .Read<ShareCancelTransferReply>();
+        Check.True(cancelReply is { Ok: true, NotFound: false, Accepted: true, State: "cancelling" }
+                   && cancelReply.Id == "rx:demo" && cancelReply.Name == "report.bin",
+            "取消传输答复往返（Accepted / id / name / state）");
+        ShareCancelTransferReply? cancelMissing = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, ShareMethods.CancelTransfer),
+                new ShareCancelTransferReply(false, "没有找到传输任务：rx:none", true, false, null, null, null)))
+            .Read<ShareCancelTransferReply>();
+        Check.True(cancelMissing is { Ok: false, NotFound: true }, "取消传输找不到任务的答复往返");
         ShareConfigureRequest? shareConfig = RoundTrip(LinkMessage.Request(29, ShareMethods.Configure,
             new ShareConfigureRequest("confirm", 18888, 512L, "on", @"D:\接收", true)))
             .Read<ShareConfigureRequest>();

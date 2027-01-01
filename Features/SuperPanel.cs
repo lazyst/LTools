@@ -46,7 +46,7 @@ internal static class SuperPanel
     /// <summary>下一次建窗时直接停到暂存区（<see cref="ShowStash"/> 用；建好即复位）。</summary>
     private static bool _openOnStash;
 
-    /// <summary>下一次建窗时停到指定页（<c>ltools.panelOpen</c> 用；建好即复位）。</summary>
+    /// <summary>下一次建窗时停到指定页（<c>ltools.panel</c> 的 open 操作使用；建好即复位）。</summary>
     private static string? _openOnPage;
 
     /// <summary>

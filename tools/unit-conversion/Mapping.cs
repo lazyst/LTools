@@ -256,10 +256,8 @@ internal sealed class MappingFile
                             $"单元「{oldKey}」的 operationMap[{pair.Key}] 目标操作「{pair.Value}」不在「{targetSpec.Key}」");
                     if (!targetOps.Contains(op)) targetOps.Add(op);
                 }
-                if (!string.IsNullOrWhiteSpace(entry.OldDefaultOperation) &&
-                    !entry.OperationMap.ContainsKey(entry.OldDefaultOperation))
-                    throw new MappingException(
-                        $"单元「{oldKey}」的 oldDefaultOperation「{entry.OldDefaultOperation}」不在 operationMap");
+                // oldDefaultOperation 可以不在 operationMap 里：例如旧默认值是 toggle、只能手工拆成 start/stop，
+                // 此时省略旧驱动参数（取旧默认值）的步骤在转换时进 manual[]。
             }
             if (targetOps.Count == 0)
                 throw new MappingException($"单元「{oldKey}」缺少目标操作");

@@ -88,16 +88,22 @@
 
 ## 4. 动作单元
 
-归「LTools 功能」，键 `ltools.share*`（服务与窗口均在宿主，单元一律经 `share.*` 链路转发）：
+归「LTools 功能」，统一为模块单元 `ltools.share`（默认 `status`；服务与窗口均在宿主，操作一律经 `share.*` 链路转发）：
 
-- `ltools.shareStatus` 只读：运行 / 端口 / 带令牌的访问地址 / 接收目录 / 清单数量 / 单文件上限字节 `maxUploadBytes`。
-- `ltools.shareToggle` 启动 / 停止服务（`toggle` / `on` / `off`），状态写入设置；启动失败抛出 precondition 并保留旧配置。
-- `ltools.shareSendFiles` 将一批文件加入「发送」（`copy` = 复制进 `share/files/`，否则原地共享）。
-- `ltools.shareSendText` 将一段文本加入「发送」（落盘文件名可指定）。
-- `ltools.shareList` 列出「发送」或「接收」（接收的每项带 `from` / `fromClientId`）；`ltools.shareRemove` 按 id（发送）/ 文件名（接收）删除。
-- `ltools.shareWaitIncoming` 等待连接端发来新文件：仅检查本步骤开始后接收清单中新增的条目，超时 `done = false`（不中断动作），轮询走 `ctx.Wait`，停止热键可停止。
-- `ltools.shareConfigure` 修改接收方式 / 端口 / 单文件上限 / 令牌 / 接收目录；语义：`maxUploadBytes`
+- `status`（只读，pure）：运行 / 端口 / 访问地址 / 接收目录 / 清单数量 / 单文件上限字节 `maxUploadBytes`；
+  结果里的 `token` 与访问地址中的令牌都按 `TokenUtil.Mask` 打码，且不进入 AI 只读 probe 白名单。
+- `start` / `stop`：启动 / 停止服务，状态写入设置；启动失败抛 `precondition` 并保留旧配置。不保留 `toggle` 操作。
+- `sendFiles` 将一批文件加入「发送」（`copy` = 复制进 `share/files/`，否则原地共享）。
+- `sendText` 将一段文本加入「发送」（落盘文件名可指定）；「发送链接」用 `sendText` 发送 URL 文本，不新增 link 类型。
+- `list` 列出「发送」或「接收」（`side=items/inbox` 是普通参数，接收的每项带 `from` / `fromClientId`）；
+  `remove` 按 id（发送）/ 文件名（接收）从清单删除（没找到 `removed=false`）。
+- `waitIncoming` 等待连接端发来新文件：仅检查本步骤开始后接收清单中新增的条目，超时 `done = false`（不中断动作），轮询走 `ctx.Wait`，停止热键可停止。
+- `configure` 修改接收方式 / 端口 / 单文件上限 / 令牌 / 接收目录；语义：`maxUploadBytes`
   **-1 = 不改、0 = 不限、正数 = 字节**；端口 0 / 留空 / `keep` 表示不更改。非法值在落盘前拒绝。
+- `cancelTransfer` 取消或清理一项传输（`id` 优先、名称次之）：`Active` 请求取消、`Interrupted` 清理已传分片、
+  `Residual` 重试删除残留文件；空参数 `precondition`，找不到任务 `notFound`，输出 `accepted / id / name / state`。
+  宿主链路为 `share.cancelTransfer`（`ShareMethods` / `ShareBridge` / `ShareHost` / `ShareActions`）。
+- 打开共享窗口仍只保留内置功能入口，不在动作单元里重复；`status` / `list` 不参与只读 probe。
 
 ## 5. 浏览器端
 

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using LTools.Core.Actions;
 using LTools.Features;
 
 namespace LTools.Core.Link;
@@ -18,6 +19,7 @@ internal static class ShareHost
             ShareMethods.SendText => Task.FromResult(HandleSendText(request)),
             ShareMethods.List => Task.FromResult(HandleList(request)),
             ShareMethods.Remove => Task.FromResult(HandleRemove(request)),
+            ShareMethods.CancelTransfer => Task.FromResult(HandleCancelTransfer(request)),
             _ => null,
         };
     }
@@ -74,6 +76,26 @@ internal static class ShareHost
         if (req == null) return LinkMessage.Response(request, error: "缺少参数");
         try { return LinkMessage.Response(request, ShareActions.Remove(req.Side, req.Id, req.Name)); }
         catch (Exception ex) { return LinkMessage.Response(request, new ShareRemoveReply(false, ex.Message, false)); }
+    }
+
+    private static LinkMessage HandleCancelTransfer(LinkMessage request)
+    {
+        ShareCancelTransferRequest? req = request.Read<ShareCancelTransferRequest>();
+        if (req == null) return LinkMessage.Response(request, error: "缺少参数");
+        try
+        {
+            return LinkMessage.Response(request, ShareActions.CancelTransfer(req.Id, req.Name));
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
+        {
+            return LinkMessage.Response(request,
+                new ShareCancelTransferReply(false, ex.Message, NotFound: true, false, null, null, null));
+        }
+        catch (Exception ex)
+        {
+            return LinkMessage.Response(request,
+                new ShareCancelTransferReply(false, ex.Message, NotFound: false, false, null, null, null));
+        }
     }
 
     private static ShareStatusReply Fail(Exception ex) =>

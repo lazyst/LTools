@@ -118,7 +118,7 @@
   `Modal` / `Interacting` 为真，点确认框 / 改名弹窗（即使坐标在面板外）不会被当成点外部收起面板。取消 / Esc 后
   动作与面板原样；删除动作确认后清引用并原地 `RebuildAll` 刷新磁贴，面板仍显示（只剩空分组也保留）。
 - 统一关闭出口在 `Features/SuperPanel.cs`：只有主动关闭走真关 `Close()`（✕ / `CapsLock+T` /
-  `ltools.panelClose`）；功能路径走 `CloseAfterUse()`（跑完即收）/ `CloseForFeature()`（打开前先收）/
+  `ltools.panel` 的 `close` 操作）；功能路径走 `CloseAfterUse()`（跑完即收）/ `CloseForFeature()`（打开前先收）/
   `TakeFeatureOwner()`（取 Owner，未钉住先收）。钉住时这三条都不关面板。钉住时打开的设置 / 编辑器由
   `AdoptWindow` 挂成面板 Owner 并跟随置顶，`Close()` 里 `ReleaseAdoptedWindows` 摘掉 Owner、恢复非置顶（连同它自己开的子窗口）。
   录制键鼠回放用 `HideForRecording` 临时隐藏、`RestoreAfterRecording` 恢复，不算关闭。新增面板功能不要再直接写 `Close()`。
@@ -377,9 +377,9 @@
 - 采纳到场景：未钉住时关面板并记成「下次打开停在动作页、滚到那个分组」；钉住时面板保留，原地切到动作页对应分组。
 - 写操作只有一份实现 `Features/Panel/StashOps.cs`（宿主经 `panel.op` 调用）；设置页在宿主里同样转发，`actions.changed`
   回来由 `ConfigHelper.RefreshOpen()` 刷新已建页，面板 `Refresh()` 同时刷新暂存区卡片与计数。
-- 动作单元：`ltools.stashList` 列草稿（id / 名称 / 类型 / 状态 / 步数）；`ltools.stashRun` 按 Id 或名称
-  把一份草稿**内联**跑在本次运行里（`ActionEngine.RunProgramInline`：不另起运行、不抢互斥；子动作草稿
-  按变量默认值跑，声明为 `output` 的变量回到步骤输出 `outputs`）。
+- 动作单元：`ltools.stash` 模块（默认 `list`）——`list` 按 `kind` 列草稿（id / 名称 / 类型 / 状态 / 步数 / 更新时间）；
+  `run` 按 Id 或名称把一份草稿**内联**跑在本次运行里（`ActionEngine.RunProgramInline`：不另起运行、不抢互斥；
+  子动作草稿按变量默认值跑，声明为 `output` 的变量回到步骤输出 `outputs`）。
 - 模态框 / 编辑器：未钉住时先关面板（`CloseForFeature()` / `CloseAfterUse()`）；钉住时保留面板，
   编辑器 / 确认框带置顶标记抬到面板 / 置顶设置窗上面（跨进程经 `ActionOpRequest.Topmost`，本地走 `StashOps`
   的可选 `topmost` 参数，默认 `false`），不拿隐藏的 Topmost 面板当模态框 Owner。页内轻提示保留面板。
@@ -396,8 +396,8 @@
 - 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`（`ActionIconView` 渲染 Phosphor Regular，16px，无底无框）。
   非钉住时面板马上收，但停留页保持 `features`：下次打开还停在功能页，接着点别的功能。
 - 每次进页重建（九行，比记「哪条变了」便宜）；宿主 / 只读预览下同样能开（窗口本来就在宿主）。
-- 动作单元 `ltools.panelOpen`（`page` = 上次的页 / 动作 / 暂存区 / 内置功能）与 `ltools.panelClose`
-  （钉住时也真关）：走 `panel.show` 的 `page` 字段与 `panel.close` 事件，窗口仍只在宿主开 / 关。
+- 动作单元 `ltools.panel` 模块（默认 `open`）——`open`（`page` = 上次的页 / 动作 / 暂存区 / 内置功能）与 `close`
+  （钉住时也真关）走 `panel.show` 的 `page` 字段与 `panel.close` 事件，窗口仍只在宿主开 / 关。
 
 ## 11. 记住状态
 

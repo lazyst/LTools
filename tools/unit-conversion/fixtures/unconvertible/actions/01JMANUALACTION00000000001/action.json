@@ -59,6 +59,24 @@
           "locator": "css=#go",
           "bogus": 1
         }
+      },
+      {
+        "unit": "ltools.shareToggle",
+        "in": {
+          "mode": {
+            "var": "op"
+          }
+        }
+      },
+      {
+        "unit": "ltools.shareToggle",
+        "in": {
+          "mode": "toggle"
+        }
+      },
+      {
+        "unit": "ltools.shareToggle",
+        "in": {}
       }
     ]
   }

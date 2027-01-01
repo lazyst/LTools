@@ -523,7 +523,7 @@ dotnet run                                # 35 条，约 9 秒
 ```
 
 进程内同时扮演宿主（`LinkServer` + `PinHost`）与执行器（`LinkWorker` + 动作引擎），真跑
-`ltools.pinImage`：指定落点 + 1.5 倍缩放后窗口出现在 (120,80)、尺寸 = 图片像素 × 1.5，`GetWindowRect`
+`ltools.pins#pin`：指定落点 + 1.5 倍缩放后窗口出现在 (120,80)、尺寸 = 图片像素 × 1.5，`GetWindowRect`
 与输出逐项一致；居中贴图尺寸 = 原图像素；图片不存在 → `notFound`、不是图片 / 只给 X 不给 Y → `precondition`。
 再验孤儿图两条：步骤引用着 `files/pin.png` 时回收不动它，去掉这一步后同一张图被移进 `trash/`。
 B4 追加贴图文字层真鼠标命中：`_zoom / _scale` 非 1（125% 屏为 0.8）时单击三行与跨行拖动选区均与

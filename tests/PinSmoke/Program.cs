@@ -21,7 +21,7 @@ using LTools.Views.CapturePro;
 namespace PinSmoke;
 
 /// <summary>
-/// 贴图单元（<c>ltools.pinImage</c>）的真机冒烟：进程内同时扮演宿主与执行器，
+/// 贴图单元（<c>ltools.pins#pin</c>）的真机冒烟：进程内同时扮演宿主与执行器，
 /// 走真链路真跑动作单元，再验孤儿图回收的两条。
 /// </summary>
 /// <remarks>
@@ -89,11 +89,12 @@ internal static class Program
         WritePng(png, 160, 90);
 
         // —— 指定落点 + 缩放：贴上、尺寸 = 图片像素 × 1.5、输出 = 窗口真实矩形 ——
-        ActionRunResult pinned = await Task.Run(() => RunUnit("ltools.pinImage",
+        ActionRunResult pinned = await Task.Run(() => RunUnit("ltools.pins",
+            ("operation", StepArg.FromText("pin")),
             ("path", StepArg.FromText(png)),
             ("x", StepArg.FromNumber(120)), ("y", StepArg.FromNumber(80)),
             ("scale", StepArg.FromNumber(1.5))));
-        Check(pinned.Ok, "ltools.pinImage 贴图成功：" + pinned.Error);
+        Check(pinned.Ok, "ltools.pins#pin 贴图成功：" + pinned.Error);
         Check(pinned.Ok && pinned.Variables["shown"].AsBool(), "shown = true");
         CheckNear(pinned.Variables, "x", 120, "贴图左上角 X = 请求的 120");
         CheckNear(pinned.Variables, "y", 80, "贴图左上角 Y = 请求的 80");
@@ -127,7 +128,8 @@ internal static class Program
         }
 
         // —— 居中：不给落点，窗口在工作区内，尺寸 = 原图像素（装得下） ——
-        ActionRunResult centered = await Task.Run(() => RunUnit("ltools.pinImage",
+        ActionRunResult centered = await Task.Run(() => RunUnit("ltools.pins",
+            ("operation", StepArg.FromText("pin")),
             ("path", StepArg.FromText(png))));
         Check(centered.Ok, "居中贴图成功：" + centered.Error);
         CapturePinWindow? middle = Application.Current.Windows.OfType<CapturePinWindow>().LastOrDefault();
@@ -143,19 +145,22 @@ internal static class Program
         }
 
         // —— 失败语义 ——
-        ActionRunResult missing = await Task.Run(() => RunUnit("ltools.pinImage",
+        ActionRunResult missing = await Task.Run(() => RunUnit("ltools.pins",
+            ("operation", StepArg.FromText("pin")),
             ("path", StepArg.FromText(Path.Combine(Out, "no-such.png")))));
         Check(!missing.Ok && missing.ErrorKind == ActionErrorKind.notFound,
             $"图片不存在是 notFound（实际 {missing.ErrorKind}）：{missing.Error}");
 
         string text = Path.Combine(Out, "not-image.txt");
         File.WriteAllText(text, "x");
-        ActionRunResult notImage = await Task.Run(() => RunUnit("ltools.pinImage",
+        ActionRunResult notImage = await Task.Run(() => RunUnit("ltools.pins",
+            ("operation", StepArg.FromText("pin")),
             ("path", StepArg.FromText(text))));
         Check(!notImage.Ok && notImage.ErrorKind == ActionErrorKind.precondition,
             $"不是图片是 precondition（实际 {notImage.ErrorKind}）：{notImage.Error}");
 
-        ActionRunResult halfPosition = await Task.Run(() => RunUnit("ltools.pinImage",
+        ActionRunResult halfPosition = await Task.Run(() => RunUnit("ltools.pins",
+            ("operation", StepArg.FromText("pin")),
             ("path", StepArg.FromText(png)), ("x", StepArg.FromNumber(10))));
         Check(!halfPosition.Ok && halfPosition.ErrorKind == ActionErrorKind.precondition,
             $"只给 X 不给 Y 是 precondition（实际 {halfPosition.ErrorKind}）：{halfPosition.Error}");
@@ -191,14 +196,15 @@ internal static class Program
             File.WriteAllText(image, "p");
             File.SetLastWriteTime(image, DateTime.Now.AddDays(-2));
 
-            var pinStep = new Step { Unit = "ltools.pinImage" };
+            var pinStep = new Step { Unit = "ltools.pins" };
+            pinStep.In["operation"] = StepArg.FromText("pin");
             pinStep.In["path"] = StepArg.FromText("files/pin.png");
             var pinProgram = new ActionProgram { Id = Id, Name = "贴图动作" };
             pinProgram.Steps.Add(pinStep);
             var pinDto = new ActionDto { Id = Id, Name = "贴图动作", Program = pinProgram };
 
             int kept = OrphanFiles.Collect(anchor, new[] { pinDto }, TimeSpan.FromDays(1));
-            Check(kept == 0 && File.Exists(image), "ltools.pinImage 引用着这张图时不回收");
+            Check(kept == 0 && File.Exists(image), "ltools.pins#pin 引用着这张图时不回收");
 
             var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
             plainProgram.Steps.Add(new Step
@@ -209,7 +215,7 @@ internal static class Program
             var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };
 
             OrphanFiles.Collect(anchor, new[] { plainDto }, TimeSpan.FromDays(1));
-            Check(!File.Exists(image), "去掉 ltools.pinImage 引用后，图被回收（移进 trash）");
+            Check(!File.Exists(image), "去掉 ltools.pins 引用后，图被回收（移进 trash）");
             Check(Directory.Exists(Path.Combine(ActionStore.TrashDir(anchor))), "回收走 trash 目录，不直接删");
         }
         catch (Exception ex)

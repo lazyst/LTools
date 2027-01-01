@@ -7,7 +7,7 @@ using LTools.Features.CapturePro;
 namespace LTools.Features.Units.Tools;
 
 /// <summary>
-/// 把一张图片贴到屏幕上（<c>ltools.pinImage</c>）：贴图窗口由宿主创建，动作只负责给图与落点。
+/// 贴图模块（<c>ltools.pins</c>）：把一张图片贴到屏幕上；贴图窗口由宿主创建，动作只负责给图与落点。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -15,24 +15,36 @@ namespace LTools.Features.Units.Tools;
 /// 也允许用户资源目录（<c>resources/</c>）与绝对路径。贴图窗口关掉就没了，不进配置、不进动作数据。
 /// </para>
 /// <para>
-/// 落点与缩放复用贴图窗口既有能力：给了 X / Y 就贴在那儿（左上角是屏幕物理像素，
-/// 显示尺寸 = 原图像素 × 缩放）；都留空就居中到光标所在显示器的工作区，装不下自动缩小。
-/// 「缩放」留空 = 原尺寸；显式给了就按它（0.1–4），即使超出屏幕也照贴。
-/// </para>
-/// <para>
 /// 引用关系进 <c>OrphanFiles</c>：这一步引用着这张图时不会被当成孤儿回收，删掉这一步之后
 /// 才会随回收流程移进 trash（见 <c>docs/storage.md</c>）。
 /// </para>
 /// </remarks>
-public sealed class PinImageUnit : IStepUnit
+public sealed class PinsModuleUnit : IStepUnit
 {
+    private static readonly ActionErrorKind[] Failures =
+    {
+        ActionErrorKind.unknown, ActionErrorKind.notFound, ActionErrorKind.precondition,
+    };
+
     public UnitSpec Spec { get; } = new()
     {
-        Key = "ltools.pinImage",
-        Name = "贴图片到屏幕",
+        Key = "ltools.pins",
+        Name = "贴图",
         Category = "LTools 功能",
         Icon = "pin",
         Description = "把一张图片贴到屏幕上（贴图窗口在界面宿主里创建）；贴出后流程继续，窗口关不关都不影响后续步骤",
+        Kind = UnitKind.action,
+        DefaultOperation = "pin",
+        Operations = new[]
+        {
+            new OperationSpec("pin", "贴图片到屏幕", new[] { "path", "x", "y", "scale" },
+                new[] { "shown", "x", "y", "w", "h" },
+                UnitKind.action, false, Failures, false,
+                new[] { "贴图", "贴图片", "pin image", "pin" },
+                "把一张图片贴到屏幕上（窗口在宿主建）；给了 X / Y 就贴在那里，都留空 = 居中到光标所在显示器；" +
+                "图片不存在是 notFound，非图片 / 只给一半坐标 / 宿主未连接是 precondition",
+                "{\"name\":\"把图片贴到屏幕\",\"steps\":[{\"unit\":\"ltools.pins\",\"in\":{\"operation\":\"pin\",\"path\":\"files/pin.png\"}}]}"),
+        },
         Inputs = new[]
         {
             new InputSpec("path", "图片", ValueKind.text, InputEditor.image, Required: true,
@@ -58,10 +70,14 @@ public sealed class PinImageUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string raw = args.Text("path").Trim();
-        if (raw.Length == 0) throw ActionErrors.Precondition("没有选择要贴的图片");
+        string raw = args.Text("operation").Trim();
+        string op = raw.Length == 0 ? Spec.DefaultOperation ?? "" : Spec.Operation(raw)?.Key ?? raw;
+        if (op != "pin") throw new ActionException($"未知贴图操作：{raw}");
 
-        string path = ImageLibrary.Resolve(raw, ctx.ResourceRoot);
+        string pathArg = args.Text("path").Trim();
+        if (pathArg.Length == 0) throw ActionErrors.Precondition("没有选择要贴的图片");
+
+        string path = ImageLibrary.Resolve(pathArg, ctx.ResourceRoot);
         if (!File.Exists(path)) throw ActionErrors.NotFound("图片不存在：" + path);
         if (!PinFiles.IsImage(path))
             throw ActionErrors.Precondition("贴图只认图片格式，这个文件不是：" + Path.GetFileName(path));

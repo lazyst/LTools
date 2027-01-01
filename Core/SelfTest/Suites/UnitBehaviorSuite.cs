@@ -190,16 +190,18 @@ internal static class UnitBehaviorSuite
 
         string backup = Path.Combine(root, "unit-backup.ltbak");
         if (File.Exists(backup)) File.Delete(backup);
-        ActionRunResult backupNow = Run("ltools.backupNow",
+        ActionRunResult backupNow = Run("ltools.backup",
+            ("operation", StepArg.FromText("export")),
             ("path", StepArg.FromText(backup)), ("items", StepArg.FromText("settings")),
             ("overwrite", StepArg.FromBool(true)));
-        Check.True(backupNow.Ok, "ltools.backupNow 应能备份到临时目录：" + backupNow.Error);
-        Check.True(File.Exists(backup), "ltools.backupNow 应生成文件");
-        ActionRunResult backupBad = Run("ltools.backupNow",
+        Check.True(backupNow.Ok, "ltools.backup#export 应能备份到临时目录：" + backupNow.Error);
+        Check.True(File.Exists(backup), "ltools.backup#export 应生成文件");
+        ActionRunResult backupBad = Run("ltools.backup",
+            ("operation", StepArg.FromText("export")),
             ("path", StepArg.FromText(backup)), ("items", StepArg.FromText("no-such-item")),
             ("overwrite", StepArg.FromBool(true)));
         Check.Equal(ActionErrorKind.precondition, backupBad.ErrorKind,
-            "ltools.backupNow 非法 items 是 precondition：" + backupBad.Error);
+            "ltools.backup#export 非法 items 是 precondition：" + backupBad.Error);
         if (File.Exists(backup)) File.Delete(backup);
 
         ActionRunResult select = Run("ui.select",
@@ -238,7 +240,7 @@ internal static class UnitBehaviorSuite
                    "text#initials / data#dict / system#playSound（缺文件）/ screen#captureWindow / " +
                    "window#style / window#list / window#find / " +
                    "window#foreground / window#messageSend / screen#pixel / screen#waitChange / " +
-                   "ltools.backupNow / ui.select / ui.selectMany / image#print（无效打印机 → precondition）；" +
+                   "ltools.backup#export / ui.select / ui.selectMany / image#print（无效打印机 → precondition）；" +
                    "clipboard#historyList / screen#pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
                    "screen#info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
     }
@@ -274,27 +276,32 @@ internal static class UnitBehaviorSuite
                 ("mode", StepArg.FromText("append")), ("target", StepArg.FromText("自测不存在")),
                 ("body", StepArg.FromText("自测")),
             }),
-            ("ltools.panelOpen", Array.Empty<(string, StepArg)>()),
-            ("ltools.panelClose", Array.Empty<(string, StepArg)>()),
-            ("ltools.stashList", Array.Empty<(string, StepArg)>()),
-            ("ltools.shareStatus", Array.Empty<(string, StepArg)>()),
-            ("ltools.shareToggle", new[] { ("mode", StepArg.FromText("on")) }),
-            ("ltools.shareSendFiles", new[]
+            ("ltools.panel", new[] { ("operation", StepArg.FromText("open")), ("page", StepArg.FromText("last")) }),
+            ("ltools.panel", new[] { ("operation", StepArg.FromText("close")) }),
+            ("ltools.stash", new[] { ("operation", StepArg.FromText("list")) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("status")) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("start")) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("stop")) }),
+            ("ltools.share", new[]
             {
+                ("operation", StepArg.FromText("sendFiles")),
                 ("paths", StepArg.FromValue(Value.FromList([Value.FromText("C:\\nonexistent.txt")]))),
             }),
-            ("ltools.shareSendText", new[] { ("text", StepArg.FromText("自测")) }),
-            ("ltools.shareList", Array.Empty<(string, StepArg)>()),
-            ("ltools.shareRemove", new[]
+            ("ltools.share", new[] { ("operation", StepArg.FromText("sendText")), ("text", StepArg.FromText("自测")) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("list")) }),
+            ("ltools.share", new[]
             {
+                ("operation", StepArg.FromText("remove")),
                 ("side", StepArg.FromText("outgoing")), ("id", StepArg.FromText("missing")),
             }),
-            ("ltools.shareWaitIncoming", new[]
+            ("ltools.share", new[]
             {
+                ("operation", StepArg.FromText("waitIncoming")),
                 ("timeoutMs", StepArg.FromNumber(1)), ("intervalMs", StepArg.FromNumber(1)),
             }),
-            ("ltools.shareConfigure", new[] { ("inbound", StepArg.FromText("confirm")) }),
-            ("ltools.pinImage", new[] { ("path", StepArg.FromText(pinPath)) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("configure")), ("inbound", StepArg.FromText("confirm")) }),
+            ("ltools.share", new[] { ("operation", StepArg.FromText("cancelTransfer")), ("id", StepArg.FromText("rx:missing")) }),
+            ("ltools.pins", new[] { ("operation", StepArg.FromText("pin")), ("path", StepArg.FromText(pinPath)) }),
         };
 
         foreach (var (key, args) in cases)
@@ -311,13 +318,12 @@ internal static class UnitBehaviorSuite
                     Check.Equal(ActionErrorKind.notFound, result.ErrorKind,
                         $"{key} {op} 目标不存在应是 notFound（实际 {result.ErrorKind}）：{result.Error}");
                     continue;
-                case "ltools.panelOpen":
-                case "ltools.panelClose":
-                case "ltools.stashList":
+                case "ltools.panel":
+                case "ltools.stash" when op == "list":
                     // 宿主没连上时这几个是「no-op 成功」（面板本来就没开 / 暂存区为空），
                     // 不是错误；真实宿主下的行为由 tests/PanelHostSmoke / StashAdoptSmoke 覆盖。
                     Check.True(result.Ok || result.ErrorKind == ActionErrorKind.precondition,
-                        $"{key} 应成功或明确 precondition：{result.Error}");
+                        $"{key} {op} 应成功或明确 precondition：{result.Error}");
                     continue;
                 default:
                     Check.True(!result.Ok, $"{key} 在没有界面宿主时应失败");

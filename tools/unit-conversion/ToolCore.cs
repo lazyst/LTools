@@ -761,10 +761,22 @@ internal static class ToolCore
             else
             {
                 string effectiveOldOp = entry.OldDefaultOperation ?? "";
-                targetOperation = effectiveOldOp.Length > 0 &&
-                                  entry.OperationMap.TryGetValue(effectiveOldOp, out string? mappedDefault)
-                    ? mappedDefault
-                    : entry.To.Operation;
+                if (effectiveOldOp.Length == 0)
+                {
+                    targetOperation = entry.To.Operation;
+                }
+                else if (!entry.OperationMap.TryGetValue(effectiveOldOp, out string? mappedDefault))
+                {
+                    ctx.AddManual(path, oldUnit,
+                        $"旧参数 {entry.OldOperationParam} 的默认值「{effectiveOldOp}」无法静态映射，需要手工改成显式操作",
+                        $"改为 {entry.To.Unit} 的 operation={string.Join("/", entry.OperationMap.Values.Distinct())}");
+                    ctx.Total.Unchanged++;
+                    return false;
+                }
+                else
+                {
+                    targetOperation = mappedDefault;
+                }
             }
         }
 

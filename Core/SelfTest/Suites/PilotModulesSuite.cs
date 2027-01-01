@@ -6,9 +6,11 @@ using System.Text;
 using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Core.Link;
 using LTools.Features;
 using LTools.Features.Panel;
 using LTools.Features.Units.Data;
+using LTools.Features.Units.Tools;
 using OpenCvSharp;
 
 namespace LTools.Core.SelfTest;
@@ -83,6 +85,13 @@ internal static class PilotModulesSuite
         "image." + "transform", "image." + "compose", "image." + "crop",
         "image." + "print", "image." + "qrcodeGen", "image." + "qrcodeRead",
         "image." + "info",
+        // P2 批 F：ltools.share / panel / stash / backup / pins 14 个旧单元。
+        "ltools.share" + "Status", "ltools.share" + "Toggle", "ltools.share" + "SendFiles",
+        "ltools.share" + "SendText", "ltools.share" + "List", "ltools.share" + "Remove",
+        "ltools.share" + "WaitIncoming", "ltools.share" + "Configure",
+        "ltools.panel" + "Open", "ltools.panel" + "Close",
+        "ltools.stash" + "List", "ltools.stash" + "Run",
+        "ltools.backup" + "Now", "ltools.pin" + "Image",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -96,7 +105,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot 批 C：browser 35 操作元数据 / 默认 / 必填可见性 / 失败性质 / 人工 / 示例", BatchCModules));
         cases.Add(new("pilot", "pilot 批 D：window / app / system 24 操作元数据 / 默认 / 必填可见性 / 失败性质 / 示例 / 行为", BatchDModules));
         cases.Add(new("pilot", "pilot 批 E：screen / image 24 操作元数据 / 默认 / 人工 / 可见性 / 失败性质 / 行为 / probe / 内联", BatchEModules));
-        cases.Add(new("pilot", "防旧 key 回流：132 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 F：ltools 5 模块 16 操作元数据 / 脱敏 / 校验 / 行为 / 取消链路", BatchFModules));
+        cases.Add(new("pilot", "防旧 key 回流：146 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -2150,6 +2160,379 @@ internal static class PilotModulesSuite
         }
     }
 
+    // ============ 批 F 模块 ============
+
+    private static void BatchFModules()
+    {
+        string[] shareExpected =
+        {
+            "status||running,port,urls,url,inboxDir,inbound,maxUploadBytes,requireToken,token,items,inbox,lastError,value",
+            "start||running,port,urls,url",
+            "stop||running,port,urls,url",
+            "sendFiles|paths,copy|list,count,text",
+            "sendText|text,name|list,count,text",
+            "list|side|list,count,text,inboxDir,value",
+            "remove|side,id,name|removed",
+            "waitIncoming|keyword,timeoutMs,intervalMs|done,name,path,size,time",
+            "configure|inbound,port,maxUploadBytes,requireToken,inboxDir,resetToken|running,port,urls,inbound,maxUploadBytes,requireToken,token,inboxDir",
+            "cancelTransfer|id,name|accepted,id,name,state",
+        };
+        string[] panelExpected = { "open|page|", "close||" };
+        string[] stashExpected = { "list|kind|list,count,value", "run|target|id,name,kind,steps,outputs" };
+        string[] backupExpected = { "export|path,workdir,items,overwrite|path,size,text,time" };
+        string[] pinsExpected = { "pin|path,x,y,scale|shown,x,y,w,h" };
+
+        var pureOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ltools.share#status", "ltools.share#list", "ltools.stash#list",
+        };
+        var probeOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ltools.stash#list",
+        };
+        var timeoutOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ltools.share#waitIncoming",
+        };
+        var notFoundOps = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ltools.share#cancelTransfer", "ltools.stash#run", "ltools.pins#pin",
+        };
+
+        ActionErrorKind[] basicFailures = { ActionErrorKind.unknown, ActionErrorKind.precondition };
+        ActionErrorKind[] timeoutFailures =
+        {
+            ActionErrorKind.unknown, ActionErrorKind.precondition, ActionErrorKind.timeout,
+        };
+        ActionErrorKind[] notFoundFailures =
+        {
+            ActionErrorKind.unknown, ActionErrorKind.precondition, ActionErrorKind.notFound,
+        };
+
+        void CheckModule(string key, string name, string icon, string defaultOperation, UnitKind moduleKind,
+            string[] expected)
+        {
+            UnitSpec spec = StepRegistry.Default.Get(key).Spec;
+            spec.Validate();
+            Check.Equal(key, spec.Key, key + " 键");
+            Check.Equal(name, spec.Name, key + " 名称");
+            Check.Equal("LTools 功能", spec.Category, key + " 分类");
+            Check.Equal(icon, spec.Icon, key + " 图标");
+            Check.Equal(moduleKind, spec.Kind, key + " 模块 Kind");
+            Check.False(spec.RequiresHuman, key + " 模块级不整步等人");
+            Check.Equal(defaultOperation, spec.DefaultOperation, key + " 默认操作");
+            Check.Equal(string.Join(",", expected.Select(row => row.Split('|')[0])),
+                string.Join(",", spec.Operations.Select(o => o.Key)), key + " 操作清单与顺序");
+            Check.Equal(expected.Length, spec.Operations.Count, key + " 操作数量");
+
+            foreach (string row in expected)
+            {
+                string[] cells = row.Split('|');
+                string opKey = cells[0];
+                string full = key + "#" + opKey;
+                OperationSpec op = spec.Operation(opKey) ?? throw new InvalidOperationException(full);
+                Check.Equal(cells[1], string.Join(",", op.Inputs), full + " 输入清单等价");
+                Check.Equal(cells[2], string.Join(",", op.Outputs), full + " 输出清单等价");
+                Check.Equal(pureOps.Contains(full) ? UnitKind.pure : UnitKind.action, op.Kind, full + " Kind");
+                Check.Equal(probeOps.Contains(full), op.Probeable, full + " Probeable");
+                Check.Equal(op.Probeable, AiProbe.IsProbeable(key, opKey), full + " AiProbe 一致");
+                Check.False(op.RequiresHuman, full + " 不等人");
+                Check.False(HumanSteps.IsHuman(Step.Of(key).WithText("operation", opKey)), full + " 人工判定 false");
+                Check.True(!string.IsNullOrWhiteSpace(op.Label), full + " 有中文标签");
+                Check.True(!string.IsNullOrWhiteSpace(op.Description), full + " 有说明");
+                Check.True(op.Keywords.Count > 0, full + " 有关键词");
+                ActionErrorKind[] expectedFailures = timeoutOps.Contains(full) ? timeoutFailures
+                    : notFoundOps.Contains(full) ? notFoundFailures
+                    : basicFailures;
+                Check.Equal(string.Join(",", expectedFailures.Distinct().OrderBy(kind => kind.ToString())),
+                    string.Join(",", op.Failures.Distinct().OrderBy(kind => kind.ToString())), full + " 失败性质");
+                Check.Equal(string.Join(",", op.Failures),
+                    string.Join(",", FailureMatrix.Of(spec, opKey)), full + " FailureMatrix 取操作级");
+                Check.True(op.Outputs.All(output => spec.Outputs.Any(o => o.Key == output)),
+                    full + " 输出都是单元输出子集");
+                foreach (string input in op.Inputs)
+                    Check.True(spec.Inputs.Any(i => i.Key == input), full + " 输入 " + input + " 在单元输入表");
+                foreach (string input in op.Inputs)
+                    Check.True(spec.VisibleInputsFor(op).Any(i => i.Key == input), full + " 参数 " + input + " 在该操作下可见");
+
+                ActionProgram? program = null;
+                try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+                catch (JsonException ex) { Check.Fail(full + " 示例 JSON", ex.Message); }
+                Check.True(program != null, full + " 示例可解析");
+                if (program != null)
+                {
+                    Check.Equal(1, program.Steps.Count, full + " 示例是一步");
+                    Check.Equal(key, program.Steps[0].Unit, full + " 示例单元键");
+                    Check.Equal(opKey, ProgramWalker.LiteralText(program.Steps[0], "operation"), full + " 示例写了操作");
+                    ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                    foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                        Check.Fail(full + " 示例校验", issue.Message);
+                }
+
+                Step built = UnitCatalog.BuildStep(key, opKey);
+                Check.Equal(key, built.Unit, full + " 可建步");
+                Check.Equal(opKey, ProgramWalker.LiteralText(built, "operation"), full + " 建步带操作");
+
+                Dictionary<string, object?> card = KnowledgePack.CompactOperationCard(spec, op);
+                var cardOutputs = ((IEnumerable<Dictionary<string, object?>>)card["outputs"]!)
+                    .Select(r => (string)r["key"]!).ToList();
+                Check.Equal(string.Join(",", op.Outputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    string.Join(",", cardOutputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    full + " 操作卡输出按操作收窄");
+                Check.Equal(op.Probeable,
+                    card.TryGetValue("probeable", out object? probeFlag) && probeFlag is true,
+                    full + " 操作卡 probeable 与声明一致");
+                Check.Equal(op.RequiresHuman,
+                    card.TryGetValue("requiresHuman", out object? humanFlag) && humanFlag is true,
+                    full + " 操作卡 requiresHuman 与声明一致");
+            }
+        }
+
+        CheckModule("ltools.share", "局域网共享", "globe", "status", UnitKind.action, shareExpected);
+        CheckModule("ltools.panel", "超级面板", "panel", "open", UnitKind.action, panelExpected);
+        CheckModule("ltools.stash", "暂存区", "stash", "list", UnitKind.action, stashExpected);
+        CheckModule("ltools.backup", "备份", "backup", "export", UnitKind.action, backupExpected);
+        CheckModule("ltools.pins", "贴图", "pin", "pin", UnitKind.action, pinsExpected);
+        // 操作级失败性质：只有 waitIncoming 含 timeout、cancelTransfer / stash#run / pins#pin 含 notFound。
+        Check.Equal(string.Join(",", timeoutFailures.OrderBy(k => k.ToString())), string.Join(",",
+            StepRegistry.Default.Get("ltools.share").Spec.Operation("waitIncoming")!.Failures.OrderBy(k => k.ToString())),
+            "ltools.share#waitIncoming 失败性质含 timeout");
+        Check.Equal(string.Join(",", notFoundFailures.OrderBy(k => k.ToString())), string.Join(",",
+            StepRegistry.Default.Get("ltools.share").Spec.Operation("cancelTransfer")!.Failures.OrderBy(k => k.ToString())),
+            "ltools.share#cancelTransfer 失败性质含 notFound");
+        Check.Equal(string.Join(",", notFoundFailures.OrderBy(k => k.ToString())), string.Join(",",
+            StepRegistry.Default.Get("ltools.stash").Spec.Operation("run")!.Failures.OrderBy(k => k.ToString())),
+            "ltools.stash#run 失败性质含 notFound");
+        Check.Equal(string.Join(",", notFoundFailures.OrderBy(k => k.ToString())), string.Join(",",
+            StepRegistry.Default.Get("ltools.pins").Spec.Operation("pin")!.Failures.OrderBy(k => k.ToString())),
+            "ltools.pins#pin 失败性质含 notFound");
+
+        UnitSpec share = StepRegistry.Default.Get("ltools.share").Spec;
+        UnitSpec panel = StepRegistry.Default.Get("ltools.panel").Spec;
+        UnitSpec stash = StepRegistry.Default.Get("ltools.stash").Spec;
+        UnitSpec backup = StepRegistry.Default.Get("ltools.backup").Spec;
+        UnitSpec pins = StepRegistry.Default.Get("ltools.pins").Spec;
+
+        // —— 可见性 ——
+        bool Vis(UnitSpec spec, string op, string key)
+        {
+            var step = Step.Of(spec.Key).WithText("operation", op);
+            return VisibleWhen.IsVisible(spec.Inputs.Single(i => i.Key == key), step.In, spec);
+        }
+
+        Check.True(Vis(share, "sendFiles", "paths") && Vis(share, "sendFiles", "copy") &&
+                   !Vis(share, "sendFiles", "text") && !Vis(share, "sendFiles", "id"),
+            "share#sendFiles 显示 paths / copy，不显示其它参数");
+        Check.True(Vis(share, "sendText", "text") && Vis(share, "sendText", "name") &&
+                   !Vis(share, "sendText", "paths"), "share#sendText 显示 text / name");
+        Check.True(Vis(share, "list", "side") && !Vis(share, "list", "id"),
+            "share#list 只显示 side");
+        Check.True(Vis(share, "remove", "side") && Vis(share, "remove", "id") && Vis(share, "remove", "name") &&
+                   !Vis(share, "remove", "text"), "share#remove 显示 side / id / name");
+        Check.True(Vis(share, "waitIncoming", "keyword") && Vis(share, "waitIncoming", "timeoutMs") &&
+                   Vis(share, "waitIncoming", "intervalMs") && !Vis(share, "waitIncoming", "inbound"),
+            "share#waitIncoming 显示 keyword / timeoutMs / intervalMs");
+        Check.True(Vis(share, "configure", "inbound") && Vis(share, "configure", "port") &&
+                   Vis(share, "configure", "maxUploadBytes") && Vis(share, "configure", "requireToken") &&
+                   Vis(share, "configure", "inboxDir") && Vis(share, "configure", "resetToken") &&
+                   !Vis(share, "configure", "text"), "share#configure 显示全部设置参数");
+        Check.True(Vis(share, "cancelTransfer", "id") && Vis(share, "cancelTransfer", "name") &&
+                   !Vis(share, "cancelTransfer", "side"), "share#cancelTransfer 显示 id / name");
+        Check.True(Vis(share, "status", "side") == false && !Vis(share, "status", "text") &&
+                   !Vis(share, "start", "paths"), "share#status / start 不带业务参数");
+        Check.True(Vis(panel, "open", "page") && !Vis(panel, "close", "page"),
+            "panel#open 显示 page，panel#close 不显示");
+        Check.True(Vis(stash, "list", "kind") && !Vis(stash, "list", "target") &&
+                   Vis(stash, "run", "target") && !Vis(stash, "run", "kind"),
+            "stash#list 只显示 kind；stash#run 只显示 target");
+        Check.True(Vis(backup, "export", "path") && Vis(backup, "export", "workdir") &&
+                   Vis(backup, "export", "items") && Vis(backup, "export", "overwrite"),
+            "backup#export 显示全部导出参数");
+        Check.True(Vis(pins, "pin", "path") && Vis(pins, "pin", "x") &&
+                   Vis(pins, "pin", "y") && Vis(pins, "pin", "scale"),
+            "pins#pin 显示 path / x / y / scale");
+
+        // —— 必填校验 ——
+        bool HasInputError(ActionValidationResult result, string key) =>
+            result.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                   i.Path.EndsWith("/in/" + key, StringComparison.Ordinal));
+        ActionValidationResult ValidateOne(Step step) =>
+            ActionValidator.Validate(new ActionProgram { Name = "batch-f-required", Steps = { step } }, null, null,
+                draftCheck: false);
+        void CheckRequired(string unit, string op, string key)
+        {
+            foreach (bool empty in new[] { false, true })
+            {
+                Step step = Step.Of(unit).WithText("operation", op);
+                if (empty) step.WithText(key, "");
+                Check.True(HasInputError(ValidateOne(step), key),
+                    $"{unit}#{op} {(empty ? "空" : "缺")} {key} 应报必填");
+            }
+        }
+
+        CheckRequired("ltools.share", "sendFiles", "paths");
+        CheckRequired("ltools.share", "sendText", "text");
+        CheckRequired("ltools.stash", "run", "target");
+        CheckRequired("ltools.pins", "pin", "path");
+        Check.Equal(InputEditor.image, pins.Inputs.Single(i => i.Key == "path").Editor,
+            "pins#pin 的 path 使用图片编辑器（OrphanFiles 按它回收）");
+        Check.True(pins.Inputs.Single(i => i.Key == "path").Required, "pins#pin 的 path 必填");
+
+        // 设置语义：maxUploadBytes 默认 -1（不改），0 = 不限；waitIncoming timeoutMs 默认 60000。
+        Check.Equal(-1d, share.Inputs.Single(i => i.Key == "maxUploadBytes").Default!.AsNumber(),
+            "share maxUploadBytes 默认 -1 = 不改");
+        Check.Equal("items", share.Inputs.Single(i => i.Key == "side").Default!.AsText(),
+            "share side 默认 items");
+        Check.Equal(60_000d, share.Inputs.Single(i => i.Key == "timeoutMs").Default!.AsNumber(),
+            "share timeoutMs 默认 60000");
+        Check.Equal("all", stash.Inputs.Single(i => i.Key == "kind").Default!.AsText(),
+            "stash kind 默认 all");
+        Check.Equal("last", panel.Inputs.Single(i => i.Key == "page").Default!.AsText(),
+            "panel page 默认 last");
+
+        // —— 输出按操作收窄 ——
+        foreach ((string unit, string op, string bogus) in new[]
+                 {
+                     ("ltools.share", "status", "removed"),
+                     ("ltools.share", "start", "token"),
+                     ("ltools.share", "sendFiles", "removed"),
+                     ("ltools.share", "sendText", "done"),
+                     ("ltools.share", "list", "token"),
+                     ("ltools.share", "remove", "list"),
+                     ("ltools.share", "waitIncoming", "accepted"),
+                     ("ltools.share", "configure", "done"),
+                     ("ltools.share", "cancelTransfer", "removed"),
+                     ("ltools.panel", "open", "x"),
+                     ("ltools.panel", "close", "x"),
+                     ("ltools.stash", "list", "id"),
+                     ("ltools.stash", "run", "list"),
+                     ("ltools.backup", "export", "ok"),
+                     ("ltools.pins", "pin", "path"),
+                 })
+        {
+            ActionValidationResult bad = ValidateOne(Step.Of(unit).WithText("operation", op).Output(bogus, bogus));
+            Check.True(bad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/out/" + bogus, StringComparison.Ordinal)),
+                $"{unit}#{op} 写 {bogus} 输出应报错");
+        }
+
+        // —— status 脱敏 / probe 边界 ——
+        Check.False(AiProbe.IsProbeable("ltools.share", "status"),
+            "ltools.share#status 不进入只读 probe 白名单");
+        Check.False(AiProbe.IsProbeable("ltools.share", "list"),
+            "ltools.share#list 不进入只读 probe 白名单");
+        Check.Contains(share.Operation("status")!.Description, "脱敏",
+            "status 说明写明令牌脱敏");
+        string token = "abcdef0123456789";
+        var rawStatus = new ShareStatusReply(true, null, true, 18767, @"C:\share\inbox", "allow",
+            4294967296L, true, token,
+            new[] { "http://192.168.1.2:18767/s/" + token, "http://10.0.0.3:18767/s/" + token },
+            2, 3, null);
+        ShareStatusReply redacted = ShareModuleUnit.RedactStatus(rawStatus);
+        Check.Equal(TokenUtil.Mask(token), redacted.Token, "status 的 token 用 TokenUtil.Mask 打码");
+        Check.False((redacted.Token ?? "").Contains(token, StringComparison.OrdinalIgnoreCase),
+            "status 打码后的 token 不含完整令牌");
+        Check.Equal("http://192.168.1.2:18767/s/" + TokenUtil.Mask(token), redacted.Urls![0],
+            "status 地址里的令牌同样打码");
+        Check.False((redacted.Urls![1] ?? "").Contains(token, StringComparison.OrdinalIgnoreCase),
+            "多条地址里的令牌都不泄露");
+        ShareStatusReply noToken = ShareModuleUnit.RedactStatus(rawStatus with { Token = "", RequireToken = false, Urls = new[] { "http://192.168.1.2:18767" } });
+        Check.Equal("", noToken.Token, "无令牌时 status token 为空");
+        Check.Equal("http://192.168.1.2:18767", noToken.Urls![0], "无令牌时地址原样");
+
+        // —— 行为：无需宿主的操作 / 失败性质 / 纯取值 ——
+        var pureTokens = UnitCatalog.PureEntries().Select(entry => entry.Token).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Check.True(pureTokens.Contains("ltools.share#status") && pureTokens.Contains("ltools.share#list") &&
+                   pureTokens.Contains("ltools.stash#list"), "pure 操作可进入取值内联");
+        Check.False(pureTokens.Contains("ltools.share#start") || pureTokens.Contains("ltools.pins#pin"),
+            "action 操作不进入取值内联");
+
+        ActionRunResult shareStatus = Run("ltools.share", ("operation", StepArg.FromText("status")));
+        Check.Equal(ActionErrorKind.precondition, shareStatus.ErrorKind, "无宿主 share#status 是 precondition");
+        ActionRunResult shareList = Run("ltools.share", ("operation", StepArg.FromText("list")));
+        Check.Equal(ActionErrorKind.precondition, shareList.ErrorKind, "无宿主 share#list 是 precondition");
+        ActionRunResult shareStart = Run("ltools.share", ("operation", StepArg.FromText("start")));
+        Check.Equal(ActionErrorKind.precondition, shareStart.ErrorKind, "无宿主 share#start 是 precondition");
+        ActionRunResult shareStop = Run("ltools.share", ("operation", StepArg.FromText("stop")));
+        Check.Equal(ActionErrorKind.precondition, shareStop.ErrorKind, "无宿主 share#stop 是 precondition");
+        ActionRunResult shareFiles = Run("ltools.share", ("operation", StepArg.FromText("sendFiles")),
+            ("paths", StepArg.FromValue(Value.FromList([Value.FromText("C:\\nonexistent.txt")]))));
+        Check.Equal(ActionErrorKind.precondition, shareFiles.ErrorKind, "无宿主 share#sendFiles 是 precondition");
+        ActionRunResult shareText = Run("ltools.share", ("operation", StepArg.FromText("sendText")),
+            ("text", StepArg.FromText("自测")));
+        Check.Equal(ActionErrorKind.precondition, shareText.ErrorKind, "无宿主 share#sendText 是 precondition");
+        ActionRunResult shareRemove = Run("ltools.share", ("operation", StepArg.FromText("remove")),
+            ("side", StepArg.FromText("items")), ("id", StepArg.FromText("missing")));
+        Check.Equal(ActionErrorKind.precondition, shareRemove.ErrorKind, "无宿主 share#remove 是 precondition");
+        ActionRunResult shareWait = Run("ltools.share", ("operation", StepArg.FromText("waitIncoming")),
+            ("timeoutMs", StepArg.FromNumber(1)), ("intervalMs", StepArg.FromNumber(100)));
+        Check.Equal(ActionErrorKind.precondition, shareWait.ErrorKind, "无宿主 share#waitIncoming 是 precondition");
+        ActionRunResult shareConfigure = Run("ltools.share", ("operation", StepArg.FromText("configure")),
+            ("inbound", StepArg.FromText("confirm")));
+        Check.Equal(ActionErrorKind.precondition, shareConfigure.ErrorKind, "无宿主 share#configure 是 precondition");
+        ActionRunResult shareCancelEmpty = Run("ltools.share", ("operation", StepArg.FromText("cancelTransfer")));
+        Check.Equal(ActionErrorKind.precondition, shareCancelEmpty.ErrorKind, "cancelTransfer 空参数是 precondition");
+        ActionRunResult shareCancel = Run("ltools.share", ("operation", StepArg.FromText("cancelTransfer")),
+            ("id", StepArg.FromText("rx:missing")));
+        Check.Equal(ActionErrorKind.precondition, shareCancel.ErrorKind, "无宿主 share#cancelTransfer 是 precondition");
+
+        ActionRunResult panelOpen = Run("ltools.panel", ("operation", StepArg.FromText("open")),
+            ("page", StepArg.FromText("stash")));
+        Check.True(panelOpen.Ok || panelOpen.ErrorKind == ActionErrorKind.precondition,
+            "panel#open 成功或明确 precondition：" + panelOpen.Error);
+        ActionRunResult panelClose = Run("ltools.panel", ("operation", StepArg.FromText("close")));
+        Check.True(panelClose.Ok || panelClose.ErrorKind == ActionErrorKind.precondition,
+            "panel#close 成功或明确 precondition：" + panelClose.Error);
+
+        ActionRunResult stashList = Run("ltools.stash", ("operation", StepArg.FromText("list")),
+            ("kind", StepArg.FromText("all")));
+        Check.True(stashList.Ok, "stash#list 应成功：" + stashList.Error);
+        Check.True(stashList.Variables["list"].AsList().Count >= 0, "stash#list 输出列表");
+        Check.True(stashList.Variables.ContainsKey("count") && stashList.Variables.ContainsKey("value"),
+            "stash#list 输出 count / value");
+        ActionRunResult stashMissing = Run("ltools.stash", ("operation", StepArg.FromText("run")),
+            ("target", StepArg.FromText("自测不存在的草稿")));
+        Check.Equal(ActionErrorKind.notFound, stashMissing.ErrorKind, "stash#run 找不到草稿是 notFound");
+        ActionRunResult stashEmpty = Run("ltools.stash", ("operation", StepArg.FromText("run")),
+            ("target", StepArg.FromText("")));
+        Check.Equal(ActionErrorKind.precondition, stashEmpty.ErrorKind, "stash#run 空 target 是 precondition");
+
+        ActionRunResult backupBad = Run("ltools.backup", ("operation", StepArg.FromText("export")),
+            ("items", StepArg.FromText("no-such-item")));
+        Check.Equal(ActionErrorKind.precondition, backupBad.ErrorKind, "backup#export 非法 items 是 precondition");
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-batch-f-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            string image = Path.Combine(root, "pin.png");
+            File.WriteAllBytes(image, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+            string text = Path.Combine(root, "not-image.txt");
+            File.WriteAllText(text, "x");
+            string missingImage = Path.Combine(root, "never-exists.png");
+
+            ActionRunResult pinMissing = Run("ltools.pins", ("operation", StepArg.FromText("pin")),
+                ("path", StepArg.FromText(missingImage)));
+            Check.Equal(ActionErrorKind.notFound, pinMissing.ErrorKind, "pins#pin 图片不存在是 notFound");
+            ActionRunResult pinNotImage = Run("ltools.pins", ("operation", StepArg.FromText("pin")),
+                ("path", StepArg.FromText(text)));
+            Check.Equal(ActionErrorKind.precondition, pinNotImage.ErrorKind, "pins#pin 非图片是 precondition");
+            ActionRunResult pinHalf = Run("ltools.pins", ("operation", StepArg.FromText("pin")),
+                ("path", StepArg.FromText(image)), ("x", StepArg.FromNumber(10)));
+            Check.Equal(ActionErrorKind.precondition, pinHalf.ErrorKind, "pins#pin 只给 X 是 precondition");
+            ActionRunResult pinHost = Run("ltools.pins", ("operation", StepArg.FromText("pin")),
+                ("path", StepArg.FromText(image)));
+            Check.Equal(ActionErrorKind.precondition, pinHost.ErrorKind, "无宿主 pins#pin 是 precondition");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+
+        Check.Note("批 F：ltools.share 10 + ltools.panel 2 + ltools.stash 2 + ltools.backup 1 + ltools.pins 1 = 16 操作；" +
+                   "status 令牌脱敏且不 probe；cancelTransfer 链路在 LinkSuite / ShareSuite 覆盖");
+    }
+
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -2161,14 +2544,18 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(67, StepRegistry.Default.Units.Count, "P2 批 E 后注册单元 67");
-        Check.Equal(16, new[]
+        Check.Equal(58, StepRegistry.Default.Units.Count, "P2 批 F 后注册单元 58");
+        Check.Equal(21, new[]
                 {
                     "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
                     "clipboard", "browser", "window", "app", "system", "screen", "image",
+                    "ltools.share", "ltools.panel", "ltools.stash", "ltools.backup", "ltools.pins",
                 }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "16 个模块单元存在");
+            "21 个模块单元存在");
+        Check.Equal(5, new[] { "ltools.share", "ltools.panel", "ltools.stash", "ltools.backup", "ltools.pins" }
+                .Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "5 个批 F 模块存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
@@ -2181,7 +2568,7 @@ internal static class PilotModulesSuite
             "3 个批 D 模块存在");
         Check.Equal(2, new[] { "screen", "image" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "2 个批 E 模块存在");
-        Check.Note("132 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Note("146 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

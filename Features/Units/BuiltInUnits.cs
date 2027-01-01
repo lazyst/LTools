@@ -91,26 +91,11 @@ public static class BuiltInUnits
         // —— LTools 功能：速记（P1 试点：模块单元 ltools.note） ——
         registry.Register(new NoteModuleUnit());
 
-        // —— LTools 功能：局域网共享 ——
-        registry.Register(new ShareStatusUnit());
-        registry.Register(new ShareToggleUnit());
-        registry.Register(new ShareSendFilesUnit());
-        registry.Register(new ShareSendTextUnit());
-        registry.Register(new ShareListUnit());
-        registry.Register(new ShareRemoveUnit());
-        registry.Register(new ShareWaitIncomingUnit());
-        registry.Register(new ShareConfigureUnit());
-
-        // —— LTools 功能：面板 / 暂存区 ——
-        registry.Register(new PanelOpenUnit());
-        registry.Register(new PanelCloseUnit());
-        registry.Register(new StashListUnit());
-        registry.Register(new StashRunUnit());
-
-        // —— LTools 功能：备份 ——
-        registry.Register(new BackupNowUnit());
-
-        // —— LTools 功能：贴图 ——
-        registry.Register(new PinImageUnit());
+        // —— LTools 功能：批 F 模块单元 share / panel / stash / backup / pins ——
+        registry.Register(new ShareModuleUnit());
+        registry.Register(new PanelModuleUnit());
+        registry.Register(new StashModuleUnit());
+        registry.Register(new BackupModuleUnit());
+        registry.Register(new PinsModuleUnit());
     }
 }

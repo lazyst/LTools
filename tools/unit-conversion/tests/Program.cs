@@ -67,7 +67,8 @@ internal static class Program
         string mappingPath = Path.Combine(_fixtures, "..", "mapping.json");
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
-        Check(units.Count == 132, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个 + 批 E 19 个旧单元");
+        Check(units.Count == 146, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个 + 批 E 19 个 + 批 F 14 个旧单元");
+        Check(root["targetVersion"]!.GetValue<string>() == "58-unit", "targetVersion 更新为 58-unit");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -113,6 +114,12 @@ internal static class Program
             Old("image.", "transform"), Old("image.", "compose"), Old("image.", "crop"),
             Old("image.", "print"), Old("image.", "qrcodeGen"), Old("image.", "qrcodeRead"),
             Old("image.", "info"),
+            Old("ltools.share", "Status"), Old("ltools.share", "Toggle"), Old("ltools.share", "SendFiles"),
+            Old("ltools.share", "SendText"), Old("ltools.share", "List"), Old("ltools.share", "Remove"),
+            Old("ltools.share", "WaitIncoming"), Old("ltools.share", "Configure"),
+            Old("ltools.panel", "Open"), Old("ltools.panel", "Close"),
+            Old("ltools.stash", "List"), Old("ltools.stash", "Run"),
+            Old("ltools.backup", "Now"), Old("ltools.pin", "Image"),
         };
         foreach (string key in oldKeys)
             Check(units.ContainsKey(key), "映射表包含旧 key：" + key);
@@ -264,6 +271,45 @@ internal static class Program
                 "image 旧单元 -> image#" + op);
         }
 
+        // 批 F：ltools 共享 / 面板 / 暂存区 / 备份 / 贴图 14 个旧单元映射。
+        foreach (string op in new[]
+                 {
+                     "Status", "SendFiles", "SendText", "List", "Remove", "WaitIncoming", "Configure",
+                 })
+        {
+            string targetOp = char.ToLowerInvariant(op[0]) + op[1..];
+            Check(units[Old("ltools.share", op)]!["to"]!["unit"]!.GetValue<string>() == "ltools.share" &&
+                  units[Old("ltools.share", op)]!["to"]!["operation"]!.GetValue<string>() == targetOp,
+                "ltools.share" + op + " -> ltools.share#" + targetOp);
+        }
+        Check(units[Old("ltools.share", "Toggle")]!["to"]!["unit"]!.GetValue<string>() == "ltools.share" &&
+              units[Old("ltools.share", "Toggle")]!["to"]!["operation"]!.GetValue<string>() == "start" &&
+              units[Old("ltools.share", "Toggle")]!["oldOperationParam"]!.GetValue<string>() == "mode" &&
+              units[Old("ltools.share", "Toggle")]!["operationMap"]!["on"]!.GetValue<string>() == "start" &&
+              units[Old("ltools.share", "Toggle")]!["operationMap"]!["off"]!.GetValue<string>() == "stop" &&
+              units[Old("ltools.share", "Toggle")]!["oldDefaultOperation"]!.GetValue<string>() == "toggle",
+            "ltools.shareToggle 用 mode=on/off 平铺到 start/stop，旧默认 toggle 留待 manual");
+        Check(units[Old("ltools.panel", "Open")]!["to"]!["unit"]!.GetValue<string>() == "ltools.panel" &&
+              units[Old("ltools.panel", "Open")]!["to"]!["operation"]!.GetValue<string>() == "open" &&
+              units[Old("ltools.panel", "Open")]!["inputs"]!.AsArray().Any(i => i!.GetValue<string>() == "page"),
+            "ltools.panelOpen -> ltools.panel#open（保留 page）");
+        Check(units[Old("ltools.panel", "Close")]!["to"]!["unit"]!.GetValue<string>() == "ltools.panel" &&
+              units[Old("ltools.panel", "Close")]!["to"]!["operation"]!.GetValue<string>() == "close",
+            "ltools.panelClose -> ltools.panel#close");
+        Check(units[Old("ltools.stash", "List")]!["to"]!["unit"]!.GetValue<string>() == "ltools.stash" &&
+              units[Old("ltools.stash", "List")]!["to"]!["operation"]!.GetValue<string>() == "list" &&
+              units[Old("ltools.stash", "List")]!["inputs"]!.AsArray().Any(i => i!.GetValue<string>() == "kind"),
+            "ltools.stashList -> ltools.stash#list（保留 kind）");
+        Check(units[Old("ltools.stash", "Run")]!["to"]!["unit"]!.GetValue<string>() == "ltools.stash" &&
+              units[Old("ltools.stash", "Run")]!["to"]!["operation"]!.GetValue<string>() == "run",
+            "ltools.stashRun -> ltools.stash#run");
+        Check(units[Old("ltools.backup", "Now")]!["to"]!["unit"]!.GetValue<string>() == "ltools.backup" &&
+              units[Old("ltools.backup", "Now")]!["to"]!["operation"]!.GetValue<string>() == "export",
+            "ltools.backupNow -> ltools.backup#export");
+        Check(units[Old("ltools.pin", "Image")]!["to"]!["unit"]!.GetValue<string>() == "ltools.pins" &&
+              units[Old("ltools.pin", "Image")]!["to"]!["operation"]!.GetValue<string>() == "pin",
+            "ltools.pinImage -> ltools.pins#pin");
+
         CheckMappingKeys(units[Old("file.", "list")]!.AsObject(), ["pattern", "recursive"], ["glob", "subfolders"]);
         CheckMappingKeys(units[Old("file.", "selection")]!.AsObject(), ["sort"], ["sortBy"]);
         CheckMappingKeys(units[Old("file.", "info")]!.AsObject(), ["isDirectory"], ["isFolder"]);
@@ -325,8 +371,8 @@ internal static class Program
         Check(run.ExitCode == 0, "dry-run 全部可转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
-        Check(report["scanned"]!.GetValue<int>() == 151, "dry-run scanned=151");
-        Check(report["converted"]!.GetValue<int>() == 151, "dry-run converted=151");
+        Check(report["scanned"]!.GetValue<int>() == 166, "dry-run scanned=166");
+        Check(report["converted"]!.GetValue<int>() == 166, "dry-run converted=166");
         Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
@@ -385,6 +431,23 @@ internal static class Program
         Check(steps.Contains(Old("image.", "crop") + "->image#cropRatio"), "dry-run 报告 image.crop -> cropRatio");
         Check(steps.Contains(Old("image.", "qrcodeGen") + "->image#qrcodeGen"), "dry-run 报告 image.qrcodeGen");
         Check(steps.Contains(Old("image.", "info") + "->image#info"), "dry-run 报告 image.info");
+        Check(steps.Contains(Old("ltools.share", "Status") + "->ltools.share#status"),
+            "dry-run 报告 ltools.shareStatus -> ltools.share#status");
+        Check(steps.Contains(Old("ltools.share", "Toggle") + "->ltools.share#start") &&
+              steps.Contains(Old("ltools.share", "Toggle") + "->ltools.share#stop"),
+            "dry-run 报告 shareToggle 字面量 on/off -> start/stop");
+        Check(steps.Contains(Old("ltools.share", "WaitIncoming") + "->ltools.share#waitIncoming"),
+            "dry-run 报告 ltools.shareWaitIncoming");
+        Check(steps.Contains(Old("ltools.panel", "Open") + "->ltools.panel#open") &&
+              steps.Contains(Old("ltools.panel", "Close") + "->ltools.panel#close"),
+            "dry-run 报告 panelOpen / panelClose");
+        Check(steps.Contains(Old("ltools.stash", "List") + "->ltools.stash#list") &&
+              steps.Contains(Old("ltools.stash", "Run") + "->ltools.stash#run"),
+            "dry-run 报告 stashList / stashRun");
+        Check(steps.Contains(Old("ltools.backup", "Now") + "->ltools.backup#export"),
+            "dry-run 报告 backupNow -> backup#export");
+        Check(steps.Contains(Old("ltools.pin", "Image") + "->ltools.pins#pin"),
+            "dry-run 报告 pinImage -> pins#pin");
         Check(report["files"]!.AsArray().Any(f =>
             f!["file"]!.GetValue<string>() == "packages/action.ltact" &&
             f["status"]!.GetValue<string>() == "would-convert"), "dry-run 覆盖 .ltact");
@@ -407,7 +470,7 @@ internal static class Program
         ToolRun run = RunTool($"--root \"{root}\" --dry-run --include-samples --report \"{Path.Combine(root, "..", "samples-report.json")}\"");
         Check(run.ExitCode == 0, "--include-samples 退出码 0");
         JsonNode report = ParseReport(run.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 153, "--include-samples 多扫 2 个样例步骤");
+        Check(report["scanned"]!.GetValue<int>() == 168, "--include-samples 多扫 2 个样例步骤");
         Check(File.Exists(Path.Combine(root, "..", "samples-report.json")), "--report 写出报告文件");
     }
 
@@ -420,7 +483,7 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 151, "真实转换 converted=151");
+        Check(report["converted"]!.GetValue<int>() == 166, "真实转换 converted=166");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -472,7 +535,13 @@ internal static class Program
             Old("screen.", "info"), Old("screen.", "table"), Old("screen.", "waitChange"),
             Old("image.", "transform"), Old("image.", "compose"), Old("image.", "crop"),
             Old("image.", "print"), Old("image.", "qrcodeGen"), Old("image.", "qrcodeRead"),
-            Old("image.", "info") };
+            Old("image.", "info"),
+            Old("ltools.share", "Status"), Old("ltools.share", "Toggle"), Old("ltools.share", "SendFiles"),
+            Old("ltools.share", "SendText"), Old("ltools.share", "List"), Old("ltools.share", "Remove"),
+            Old("ltools.share", "WaitIncoming"), Old("ltools.share", "Configure"),
+            Old("ltools.panel", "Open"), Old("ltools.panel", "Close"),
+            Old("ltools.stash", "List"), Old("ltools.stash", "Run"),
+            Old("ltools.backup", "Now"), Old("ltools.pin", "Image") };
         foreach (string old in oldKeys)
             Check(!actionText.Contains("\"" + old + "\"", StringComparison.Ordinal), "转换后无旧 key：" + old);
         Step listStep = action.Program!.Steps[14];
@@ -842,6 +911,71 @@ internal static class Program
               iInfo.Out.ContainsKey("orientation") && iInfo.Out.ContainsKey("found"),
             "image.info -> image#info");
 
+        // 批 F：ltools 共享 / 面板 / 暂存区 / 备份 / 贴图。
+        Step fStatus = action.Program.Steps[142];
+        Check(fStatus.Unit == "ltools.share" && fStatus.In["operation"].Literal.AsText() == "status" &&
+              fStatus.In.Count == 1 && fStatus.Out.ContainsKey("token") && fStatus.Out.ContainsKey("value"),
+            "ltools.shareStatus -> ltools.share#status");
+        Step fStart = action.Program.Steps[143];
+        Check(fStart.Unit == "ltools.share" && fStart.In["operation"].Literal.AsText() == "start" &&
+              !fStart.In.ContainsKey("mode"), "shareToggle mode=on -> ltools.share#start（消费 mode）");
+        Step fStop = action.Program.Steps[144];
+        Check(fStop.Unit == "ltools.share" && fStop.In["operation"].Literal.AsText() == "stop" &&
+              !fStop.In.ContainsKey("mode"), "shareToggle mode=off -> ltools.share#stop（消费 mode）");
+        Step fFiles = action.Program.Steps[145];
+        Check(fFiles.Unit == "ltools.share" && fFiles.In["operation"].Literal.AsText() == "sendFiles" &&
+              fFiles.In.ContainsKey("paths") && fFiles.In["copy"].Literal.AsBool() &&
+              fFiles.Out.ContainsKey("text"), "ltools.shareSendFiles -> ltools.share#sendFiles");
+        Step fText = action.Program.Steps[146];
+        Check(fText.Unit == "ltools.share" && fText.In["operation"].Literal.AsText() == "sendText" &&
+              fText.In["text"].Literal.AsText() == "共享文本" && fText.In["name"].Literal.AsText() == "note.txt",
+            "ltools.shareSendText -> ltools.share#sendText");
+        Step fList = action.Program.Steps[147];
+        Check(fList.Unit == "ltools.share" && fList.In["operation"].Literal.AsText() == "list" &&
+              fList.In["side"].Literal.AsText() == "inbox" && fList.Out.ContainsKey("inboxDir") &&
+              fList.Out.ContainsKey("value"), "ltools.shareList -> ltools.share#list（保留 side）");
+        Step fRemove = action.Program.Steps[148];
+        Check(fRemove.Unit == "ltools.share" && fRemove.In["operation"].Literal.AsText() == "remove" &&
+              fRemove.In["side"].Literal.AsText() == "items" && fRemove.In["id"].Literal.AsText() == "abcd1234" &&
+              fRemove.Out.ContainsKey("removed"), "ltools.shareRemove -> ltools.share#remove");
+        Step fWait = action.Program.Steps[149];
+        Check(fWait.Unit == "ltools.share" && fWait.In["operation"].Literal.AsText() == "waitIncoming" &&
+              fWait.In["keyword"].Literal.AsText() == ".png" && fWait.In["timeoutMs"].Literal.AsNumber() == 5000 &&
+              fWait.Out.ContainsKey("done"), "ltools.shareWaitIncoming -> ltools.share#waitIncoming");
+        Step fConfigure = action.Program.Steps[150];
+        Check(fConfigure.Unit == "ltools.share" &&
+              fConfigure.In["operation"].Literal.AsText() == "configure" &&
+              fConfigure.In["inbound"].Literal.AsText() == "confirm" &&
+              fConfigure.In["maxUploadBytes"].Literal.AsNumber() == 0 &&
+              fConfigure.In["resetToken"].Literal.AsBool() &&
+              fConfigure.Out.ContainsKey("token") && fConfigure.Out.ContainsKey("inboxDir"),
+            "ltools.shareConfigure -> ltools.share#configure");
+        Step fPanelOpen = action.Program.Steps[151];
+        Check(fPanelOpen.Unit == "ltools.panel" && fPanelOpen.In["operation"].Literal.AsText() == "open" &&
+              fPanelOpen.In["page"].Literal.AsText() == "stash",
+            "ltools.panelOpen -> ltools.panel#open（保留 page）");
+        Step fPanelClose = action.Program.Steps[152];
+        Check(fPanelClose.Unit == "ltools.panel" && fPanelClose.In["operation"].Literal.AsText() == "close" &&
+              fPanelClose.In.Count == 1, "ltools.panelClose -> ltools.panel#close");
+        Step fStashList = action.Program.Steps[153];
+        Check(fStashList.Unit == "ltools.stash" && fStashList.In["operation"].Literal.AsText() == "list" &&
+              fStashList.In["kind"].Literal.AsText() == "action" && fStashList.Out.ContainsKey("value"),
+            "ltools.stashList -> ltools.stash#list（保留 kind）");
+        Step fStashRun = action.Program.Steps[154];
+        Check(fStashRun.Unit == "ltools.stash" && fStashRun.In["operation"].Literal.AsText() == "run" &&
+              fStashRun.In["target"].Literal.AsText() == "draft-id" && fStashRun.Out.ContainsKey("outputs"),
+            "ltools.stashRun -> ltools.stash#run");
+        Step fBackup = action.Program.Steps[155];
+        Check(fBackup.Unit == "ltools.backup" && fBackup.In["operation"].Literal.AsText() == "export" &&
+              fBackup.In["items"].Literal.AsText() == "core,settings" &&
+              fBackup.In["overwrite"].Literal.AsBool() && fBackup.Out.ContainsKey("text"),
+            "ltools.backupNow -> ltools.backup#export");
+        Step fPin = action.Program.Steps[156];
+        Check(fPin.Unit == "ltools.pins" && fPin.In["operation"].Literal.AsText() == "pin" &&
+              fPin.In["path"].Literal.AsText() == "files/pin.png" &&
+              fPin.In["x"].Literal.AsNumber() == 100 && fPin.Out.ContainsKey("shown"),
+            "ltools.pinImage -> ltools.pins#pin");
+
         // 重新计算 ProgramText 往返与校验。
         string text = ProgramText.Write(action.Program);
         Check(ProgramText.TryParse(text, out ActionProgram roundtrip, out string? parseError),
@@ -907,7 +1041,7 @@ internal static class Program
         Check(again.ExitCode == 0, "二次运行退出码 0");
         JsonNode reportAgain = ParseReport(again.Stdout);
         Check(reportAgain["converted"]!.GetValue<int>() == 0, "二次运行 converted=0");
-        Check(reportAgain["unchanged"]!.GetValue<int>() == 151, "二次运行 unchanged=151");
+        Check(reportAgain["unchanged"]!.GetValue<int>() == 166, "二次运行 unchanged=166");
         Check(reportAgain["backupDir"] == null, "二次运行不产生新备份");
         Check(Directory.GetDirectories(Path.Combine(root, "backups", "unit-conversion")).Length == 1,
             "二次运行备份目录仍为 1 个");
@@ -926,10 +1060,10 @@ internal static class Program
         ToolRun dry = RunTool($"--root \"{root}\" --dry-run --report \"{reportPath}\"");
         Check(dry.ExitCode == 2, "unconvertible dry-run 退出码 2");
         JsonNode report = ParseReport(dry.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 7, "unconvertible scanned=7");
+        Check(report["scanned"]!.GetValue<int>() == 10, "unconvertible scanned=10");
         Check(report["converted"]!.GetValue<int>() == 3, "unconvertible converted=3");
-        Check(report["unchanged"]!.GetValue<int>() == 4, "unconvertible unchanged=4");
-        Check(ListCount(report, "manual") == 3 &&
+        Check(report["unchanged"]!.GetValue<int>() == 7, "unconvertible unchanged=7");
+        Check(ListCount(report, "manual") == 6 &&
               report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("file.", "operation") &&
                                                     m!["path"]!.GetValue<string>() == "steps/0") &&
               report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("data.", "calc") &&
@@ -937,6 +1071,16 @@ internal static class Program
               report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("input.", "sendKeys") &&
                                                     m!["path"]!.GetValue<string>() == "steps/5"),
             "动态 operation / action 进 manual（pilot + 批 A + 批 B）");
+        Check(report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("ltools.share", "Toggle") &&
+                                                    m!["path"]!.GetValue<string>() == "steps/7" &&
+                                                    m!["issue"]!.GetValue<string>().Contains("变量", StringComparison.Ordinal)) &&
+              report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("ltools.share", "Toggle") &&
+                                                    m!["path"]!.GetValue<string>() == "steps/8" &&
+                                                    m!["issue"]!.GetValue<string>().Contains("toggle", StringComparison.Ordinal)) &&
+              report["manual"]!.AsArray().Any(m => m!["unit"]!.GetValue<string>() == Old("ltools.share", "Toggle") &&
+                                                    m!["path"]!.GetValue<string>() == "steps/9" &&
+                                                    m!["issue"]!.GetValue<string>().Contains("toggle", StringComparison.Ordinal)),
+            "shareToggle 变量 / mode=toggle / 省略 mode 都进 manual");
         Check(ListCount(report, "skipped") == 1 &&
               report["skipped"]![0]!["unit"]!.GetValue<string>() == "my.custom", "未知旧 key 进 skipped");
         Check(ListCount(report, "issues") == 2 &&
@@ -959,8 +1103,9 @@ internal static class Program
               actionText.Contains("\"unit\":\"ltools.note\"", StringComparison.Ordinal), "可转换步骤照常转换");
         Check(actionText.Contains(Old("file.", "operation"), StringComparison.Ordinal) &&
               actionText.Contains(Old("data.", "calc"), StringComparison.Ordinal) &&
-              actionText.Contains(Old("input.", "sendKeys"), StringComparison.Ordinal),
-            "动态 operation / action 步骤保留待人工");
+              actionText.Contains(Old("input.", "sendKeys"), StringComparison.Ordinal) &&
+              actionText.Contains(Old("ltools.share", "Toggle"), StringComparison.Ordinal),
+            "动态 operation / action / shareToggle 待人工步骤保留");
         Check(!actionText.Contains("\"" + Old("browser.", "click") + "\"", StringComparison.Ordinal) &&
               actionText.Contains("\"browser\"", StringComparison.Ordinal),
             "browser 步骤照常转换（未知参数记 issues 不挡转换）");

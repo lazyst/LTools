@@ -16,7 +16,8 @@ internal static class OperationsSuite
     private static readonly string[] DeclaredModuleUnits =
     {
         "text", "data", "state", "crypto", "web", "input", "clipboard", "file", "path", "ltools.note", "browser",
-        "window", "app", "system", "screen", "image",
+        "window", "app", "system", "screen", "image", "ltools.share", "ltools.panel", "ltools.stash",
+        "ltools.backup", "ltools.pins",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -65,7 +66,7 @@ internal static class OperationsSuite
                            driver.OptionParams.TryGetValue(operation.Key, out IReadOnlyList<string>? keys) &&
                            string.Join(",", keys) == string.Join(",", operation.Inputs),
                     $"{key} 的操作「{operation.Key}」OptionParams 来自声明");
-                Check.True(spec.Outputs.Any(o => o.Key == "number" || o.Key == "text") || spec.Outputs.Count > 0,
+                Check.True(spec.Outputs.Count > 0 || operation.Outputs.Count == 0,
                     $"{key} 的操作「{operation.Key}」单元输出存在");
                 foreach (string output in operation.Outputs)
                     Check.True(spec.Outputs.Any(o => string.Equals(o.Key, output, StringComparison.OrdinalIgnoreCase)),
@@ -75,9 +76,9 @@ internal static class OperationsSuite
             spec.Validate();   // 幂等自校验
         }
 
-        Check.Equal(221, totalOperations,
-            "当前 16 个模块单元共声明 221 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8 + browser 35 + window 15 + app 7 + system 2 + screen 12 + image 12）");
-        Check.Equal(67, StepRegistry.Default.Units.Count, "P2 批 E 后注册单元为 67 个");
+        Check.Equal(237, totalOperations,
+            "当前 21 个模块单元共声明 237 个操作（text 23 + data 43 + state 2 + crypto 2 + web 4 + input 22 + clipboard 11 + file 19 + path 4 + ltools.note 8 + browser 35 + window 15 + app 7 + system 2 + screen 12 + image 12 + ltools.share 10 + ltools.panel 2 + ltools.stash 2 + ltools.backup 1 + ltools.pins 1）");
+        Check.Equal(58, StepRegistry.Default.Units.Count, "P2 批 F 后注册单元为 58 个");
     }
 
     private static void ValidationRules()
@@ -391,7 +392,7 @@ internal static class OperationsSuite
             .Sum(u => u.Spec.Operations.Count);
         Check.Equal(declared, KnowledgePack.OperationCards.Count,
             "操作卡片覆盖全部已声明 operation");
-        Check.Equal(221, declared, "当前已声明 operation 共 221 个");
+        Check.Equal(237, declared, "当前已声明 operation 共 237 个");
         foreach (var pair in KnowledgePack.OperationCards)
         {
             Check.True(!string.IsNullOrWhiteSpace(pair.Value.Summary), $"操作卡「{pair.Key}」有摘要");
@@ -528,6 +529,11 @@ internal static class OperationsSuite
             "path 操作级 probe 生效");
         Check.True(AiProbe.IsProbeable("ltools.note", "read"), "ltools.note 的 read 操作可 probe");
         Check.False(AiProbe.IsProbeable("ltools.note", "write"), "ltools.note 的 write 操作不可 probe");
+        Check.False(AiProbe.IsProbeable("ltools.share", "status"), "ltools.share 的 status 含令牌不可 probe");
+        Check.False(AiProbe.IsProbeable("ltools.share", "list"), "ltools.share 的 list 依赖宿主不可 probe");
+        Check.True(AiProbe.IsProbeable("ltools.stash", "list"), "ltools.stash 的 list 只读可 probe");
+        Check.False(AiProbe.IsProbeable("ltools.stash", "run"), "ltools.stash 的 run 有副作用不可 probe");
+        Check.False(AiProbe.IsProbeable("ltools.pins", "pin"), "ltools.pins 的 pin 不可 probe");
 
         // 每个声明的 Probeable 都必须安全：pure、不等人、无子步骤。
         foreach (var (spec, operation) in AiProbe.DeclaredProbeables())

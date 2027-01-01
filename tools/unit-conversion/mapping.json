@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "67-unit-p2-e",
+  "targetVersion": "58-unit",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -1177,6 +1177,121 @@
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
       "notes": "图片信息从文件类迁入 image 模块的 info 操作（模块默认操作）"
+    },
+    "ltools.shareStatus": {
+      "to": { "unit": "ltools.share", "operation": "status" },
+      "inputs": [],
+      "outputs": ["running", "port", "urls", "url", "inboxDir", "inbound", "maxUploadBytes", "requireToken", "token", "items", "inbox", "lastError", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "共享状态并入 ltools.share 的 status 操作（模块默认操作，令牌输出脱敏）"
+    },
+    "ltools.shareToggle": {
+      "to": { "unit": "ltools.share", "operation": "start" },
+      "oldOperationParam": "mode",
+      "operationMap": { "on": "start", "off": "stop" },
+      "oldDefaultOperation": "toggle",
+      "inputs": ["mode"],
+      "outputs": ["running", "port", "urls", "url"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "mode 是旧驱动参数：字面量 on -> start、off -> stop；mode 省略（旧默认 toggle）/ toggle / 变量都进 manual，需手工改成显式 start 或 stop"
+    },
+    "ltools.shareSendFiles": {
+      "to": { "unit": "ltools.share", "operation": "sendFiles" },
+      "inputs": ["paths", "copy"],
+      "outputs": ["list", "count", "text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "共享发文件并入 ltools.share 的 sendFiles 操作"
+    },
+    "ltools.shareSendText": {
+      "to": { "unit": "ltools.share", "operation": "sendText" },
+      "inputs": ["text", "name"],
+      "outputs": ["list", "count", "text"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "共享发文字并入 ltools.share 的 sendText 操作"
+    },
+    "ltools.shareList": {
+      "to": { "unit": "ltools.share", "operation": "list" },
+      "inputs": ["side"],
+      "outputs": ["list", "count", "text", "inboxDir", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "共享清单并入 ltools.share 的 list 操作；side 是非驱动参数保留原名"
+    },
+    "ltools.shareRemove": {
+      "to": { "unit": "ltools.share", "operation": "remove" },
+      "inputs": ["side", "id", "name"],
+      "outputs": ["removed"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "删除共享条目并入 ltools.share 的 remove 操作"
+    },
+    "ltools.shareWaitIncoming": {
+      "to": { "unit": "ltools.share", "operation": "waitIncoming" },
+      "inputs": ["keyword", "timeoutMs", "intervalMs"],
+      "outputs": ["done", "name", "path", "size", "time"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "等共享文件并入 ltools.share 的 waitIncoming 操作；超时 done=false 不失败"
+    },
+    "ltools.shareConfigure": {
+      "to": { "unit": "ltools.share", "operation": "configure" },
+      "inputs": ["inbound", "port", "maxUploadBytes", "requireToken", "inboxDir", "resetToken"],
+      "outputs": ["running", "port", "urls", "inbound", "maxUploadBytes", "requireToken", "token", "inboxDir"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "共享设置并入 ltools.share 的 configure 操作；keep/0/-1 语义保持"
+    },
+    "ltools.panelOpen": {
+      "to": { "unit": "ltools.panel", "operation": "open" },
+      "inputs": ["page"],
+      "outputs": [],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "打开面板并入 ltools.panel 的 open 操作（模块默认操作）；page 保留原名"
+    },
+    "ltools.panelClose": {
+      "to": { "unit": "ltools.panel", "operation": "close" },
+      "inputs": [],
+      "outputs": [],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "关闭面板并入 ltools.panel 的 close 操作"
+    },
+    "ltools.stashList": {
+      "to": { "unit": "ltools.stash", "operation": "list" },
+      "inputs": ["kind"],
+      "outputs": ["list", "count", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "列出暂存区并入 ltools.stash 的 list 操作（模块默认操作）；kind 是非驱动参数保留原名"
+    },
+    "ltools.stashRun": {
+      "to": { "unit": "ltools.stash", "operation": "run" },
+      "inputs": ["target"],
+      "outputs": ["id", "name", "kind", "steps", "outputs"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "运行暂存并入 ltools.stash 的 run 操作"
+    },
+    "ltools.backupNow": {
+      "to": { "unit": "ltools.backup", "operation": "export" },
+      "inputs": ["path", "workdir", "items", "overwrite"],
+      "outputs": ["path", "size", "text", "time"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "立即备份改名 ltools.backup 的 export 操作（模块默认操作）"
+    },
+    "ltools.pinImage": {
+      "to": { "unit": "ltools.pins", "operation": "pin" },
+      "inputs": ["path", "x", "y", "scale"],
+      "outputs": ["shown", "x", "y", "w", "h"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "贴图片改名 ltools.pins 的 pin 操作（模块默认操作）；path 仍是图片编辑器参数"
     }
   }
 }

@@ -191,6 +191,72 @@ internal static class ShareActions
         return new ShareRemoveReply(true, null, removed);
     }
 
+    /// <summary>
+    /// 取消 / 清理一项传输：id 优先、名称次之；Active 取消、Interrupted 清理已传分片、
+    /// Residual 重试删除残留文件；空参数为 precondition，找不到任务为 notFound。
+    /// </summary>
+    public static ShareCancelTransferReply CancelTransfer(string? id, string? name) =>
+        CancelTransfer(id, name, ShareTransfers.Default);
+
+    internal static ShareCancelTransferReply CancelTransfer(string? id, string? name, ShareTransferBoard board)
+    {
+        string idText = (id ?? "").Trim();
+        string nameText = (name ?? "").Trim();
+        if (idText.Length == 0 && nameText.Length == 0)
+            throw ActionErrors.Precondition("取消传输需要填写任务 id 或名称");
+
+        IReadOnlyList<ShareTransferSnapshot> tasks = board.Snapshot();
+        ShareTransferSnapshot? task = null;
+        if (idText.Length > 0)
+        {
+            task = tasks.FirstOrDefault(t => string.Equals(t.Id, idText, StringComparison.OrdinalIgnoreCase));
+        }
+        if (task == null && nameText.Length > 0)
+        {
+            List<ShareTransferSnapshot> named = tasks
+                .Where(t => string.Equals(t.Name, nameText, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            task = named.FirstOrDefault(IsActionable) ?? named.FirstOrDefault();
+        }
+        if (task == null)
+            throw ActionErrors.NotFound("没有找到传输任务：" + (idText.Length > 0 ? idText : nameText));
+
+        bool accepted;
+        string state;
+        switch (task.State)
+        {
+            case ShareTransferState.Active:
+                accepted = board.Cancel(task.Id);
+                state = "cancelling";
+                break;
+            case ShareTransferState.Interrupted:
+                accepted = board.CleanupInterruptedReceive(task.Id);
+                state = "cleaning";
+                break;
+            case ShareTransferState.Residual:
+                accepted = board.RetryResidualCleanup(task.Id);
+                state = "cleaning";
+                break;
+            case ShareTransferState.Cancelling:
+                accepted = false;
+                state = "cancelling";
+                break;
+            case ShareTransferState.Cleaning:
+                accepted = false;
+                state = "cleaning";
+                break;
+            default:
+                accepted = false;
+                state = task.State.ToString().ToLowerInvariant();
+                break;
+        }
+
+        return new ShareCancelTransferReply(true, null, false, accepted, task.Id, task.Name, state);
+    }
+
+    private static bool IsActionable(ShareTransferSnapshot task) =>
+        task.State is ShareTransferState.Active or ShareTransferState.Interrupted or ShareTransferState.Residual;
+
     /// <summary>「分组」：空 = 默认那一组；仅接受 items（发送）/ inbox（接收）。</summary>
     private static bool ParseInboxSide(string? side, bool defaultValue)
     {

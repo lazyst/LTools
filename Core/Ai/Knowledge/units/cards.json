@@ -676,123 +676,263 @@
       "pitfalls": ["整篇替换会丢正文：只想追加内容用 ltools.note 的 write 操作 append + target。", "只能按标题或路径定位已有速记；找不到是 notFound。"],
       "refs": ["skills/author"]
     },
-    "ltools.shareStatus": {
+    "ltools.share": {
+      "aliases": ["局域网共享", "共享", "share", "共享模块"],
+      "summary": "局域网共享模块：status / start / stop / sendFiles / sendText / list / remove / waitIncoming / configure / cancelTransfer 共 10 个操作；默认 status。",
+      "pitfalls": [
+        "默认 status 只读且令牌脱敏；status / list 都不参与只读 probe（避免暴露令牌），需要宿主在运行。",
+        "打开共享窗口只走内置功能入口，不在动作单元里重复；发送链接用 sendText 发 URL 文本。",
+        "waitIncoming 超时 done=false 不失败；取消传输按 id 优先、名称次之，找不到是 notFound。",
+        "configure 的 maxUploadBytes：-1 = 不改、0 = 不限、正数 = 字节；无效值落盘前拒绝。"
+      ],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "把处理结果发到共享",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "sendText", "text": "处理完成" } }
+        ]
+      }
+    },
+    "ltools.share#status": {
       "aliases": ["共享状态", "share status", "shareStatus"],
-      "summary": "看局域网共享是否在跑、地址、收件数与最近错误。",
-      "pitfalls": ["running=false 时 urls 为空，先 shareToggle 再发。", "这是只读查询，不会打开防火墙或改设置。"],
+      "summary": "看局域网共享是否在跑、地址、接收方式、清单数与单文件上限；令牌与地址里的令牌都打码。",
+      "pitfalls": ["running=false 时 urls 为空，先 start 再发。", "只读查询，不打开防火墙或改设置；token 只返回打码值，拿不到完整令牌。", "不在只读 probe 白名单里，未连宿主是 precondition。"],
       "refs": ["skills/author"],
       "example": {
         "name": "看共享是否在跑",
-        "variables": [
-          { "key": "shareRunning", "type": "bool", "default": false },
-          { "key": "shareUrl", "type": "text", "default": "" }
-        ],
         "steps": [
-          { "unit": "ltools.shareStatus", "out": { "running": "shareRunning", "url": "shareUrl" } }
+          { "unit": "ltools.share", "in": { "operation": "status" } }
         ]
       }
     },
-    "ltools.shareToggle": {
-      "aliases": ["开共享", "关共享", "share toggle"],
-      "summary": "打开 / 关闭局域网共享；toggle 按当前状态取反。",
-      "pitfalls": ["mode=on 才能发文件 / 文字；发完要不要关由用户定，别默认关。", "端口被占是 precondition，换端口去设置里改。"],
+    "ltools.share#start": {
+      "aliases": ["启动共享", "开共享", "share start", "shareToggle"],
+      "summary": "启动局域网共享服务并把运行状态写入设置；启动失败是 precondition 并保留旧配置。",
+      "pitfalls": ["端口被占或启动失败是 precondition；换端口用 configure。", "发完要不要停由用户定，别默认关。", "旧动作里的 toggle 语义要改成显式 start 或 stop。"],
       "refs": ["skills/author"],
       "example": {
         "name": "打开共享",
-        "variables": [
-          { "key": "shareRunning", "type": "bool", "default": false }
-        ],
         "steps": [
-          { "unit": "ltools.shareToggle", "in": { "mode": "on" },
-            "out": { "running": "shareRunning" } }
+          { "unit": "ltools.share", "in": { "operation": "start" } }
         ]
       }
     },
-    "ltools.shareSendText": {
-      "aliases": ["共享发文字", "share text", "shareSendText"],
-      "summary": "把一段文字发到局域网共享的收件箱。",
-      "pitfalls": ["共享没开就发会失败：先 shareStatus / shareToggle。", "name 只是收件箱里的显示名，可留空。"],
+    "ltools.share#stop": {
+      "aliases": ["停止共享", "关共享", "share stop"],
+      "summary": "停止局域网共享服务并写入设置；已发出的清单保留，停止会取消在途传输。",
+      "pitfalls": ["停止后连接端无法访问；再次使用先 start。", "状态写入设置，重启后保持关闭。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "关闭共享",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "stop" } }
+        ]
+      }
+    },
+    "ltools.share#sendFiles": {
+      "aliases": ["共享发文件", "share sendFiles", "shareSendFiles"],
+      "summary": "把一批文件加入「发送」清单（copy=true 复制进 share/files/，否则原地共享）。",
+      "pitfalls": ["路径列表里任一文件不存在是 precondition。", "原地共享的原文件删除后会失效；要长期保留勾 copy。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "把报告加入共享",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "sendFiles", "paths": ["files/report.pdf"], "copy": true } }
+        ]
+      }
+    },
+    "ltools.share#sendText": {
+      "aliases": ["共享发文字", "share sendText", "shareSendText"],
+      "summary": "把一段文本加入「发送」清单；发送链接也用它发送 URL 文本。",
+      "pitfalls": ["共享没开时先 start（操作本身经宿主写清单，不要求运行中）。", "name 只是清单里的显示名，可留空自动命名。"],
       "refs": ["skills/author"],
       "example": {
         "name": "把结果发到共享",
-        "variables": [
-          { "key": "message", "type": "text", "default": "处理完成" }
-        ],
         "steps": [
-          { "unit": "ltools.shareSendText", "in": { "text": "${message}" } }
+          { "unit": "ltools.share", "in": { "operation": "sendText", "text": "处理完成" } }
         ]
       }
     },
-    "ltools.stashList": {
-      "aliases": ["暂存区列表", "stash list", "stashList"],
-      "summary": "列暂存区里的动作 / 子动作草稿。",
-      "pitfalls": ["这是给用户看的暂存区，不是正式动作库；正式动作用 ltools_actions_list。", "kind=all 会把动作与子动作混在一起，按需筛。"],
+    "ltools.share#list": {
+      "aliases": ["共享清单", "share list", "shareList"],
+      "summary": "列出「发送」或「接收」的共享内容（名称、大小、时间、id 或来源）。",
+      "pitfalls": ["side 是普通参数（items / inbox），默认 items。", "接收项带 from / fromClientId；只读但依赖宿主，不在 probe 白名单。"],
       "refs": ["skills/author"],
       "example": {
-        "name": "列暂存区里的动作草稿",
-        "variables": [
-          { "key": "drafts", "type": "list", "default": [] },
-          { "key": "draftCount", "type": "number", "default": 0 }
-        ],
+        "name": "列出发送清单",
         "steps": [
-          { "unit": "ltools.stashList", "in": { "kind": "action" },
-            "out": { "list": "drafts", "count": "draftCount" } }
+          { "unit": "ltools.share", "in": { "operation": "list", "side": "items" } }
         ]
       }
     },
-    "ltools.stashRun": {
-      "aliases": ["运行暂存", "stash run", "stashRun"],
-      "summary": "运行暂存区里的一个草稿，拿它的输出。",
-      "pitfalls": ["target 是草稿 id 或标题；运行的是草稿当前内容，不需要先采纳。", "会真的动键鼠 / 脚本；不确定时先让用户确认。"],
+    "ltools.share#remove": {
+      "aliases": ["删除共享条目", "share remove", "shareRemove"],
+      "summary": "从共享清单删除条目：发送按 id 移出，接收按文件名删除文件。",
+      "pitfalls": ["发送要填 id；接收要填 name；side 决定按哪个分组。", "没找到时 removed=false，不是失败。"],
       "refs": ["skills/author"],
       "example": {
-        "name": "运行一个暂存草稿",
-        "variables": [
-          { "key": "draftId", "type": "text", "default": "", "direction": "input" },
-          { "key": "stashOutputs", "type": "object", "default": {} }
-        ],
+        "name": "移出发送清单条目",
         "steps": [
-          { "unit": "ltools.stashRun", "in": { "target": { "var": "draftId" } },
-            "out": { "outputs": "stashOutputs" } }
+          { "unit": "ltools.share", "in": { "operation": "remove", "side": "items", "id": "abcd1234" } }
         ]
       }
     },
-    "ltools.panelOpen": {
-      "aliases": ["打开面板", "panel open", "panelOpen"],
-      "summary": "把超级面板打开到指定页（动作 / 暂存区 / 功能）。",
-      "pitfalls": ["只是打开面板，不选中某个动作；要运行用 ltools.stashRun 或 actions 引用。", "page 省略 = 上次那一页。"],
+    "ltools.share#waitIncoming": {
+      "aliases": ["等共享文件", "share waitIncoming", "shareWaitIncoming"],
+      "summary": "等待连接端通过共享发来新文件；只检查本步骤开始后新增的接收条目，超时 done=false。",
+      "pitfalls": ["超时是正常返回 done=false，不是失败；要继续等用 flow.if + flow.while。", "轮询期间停止热键可停止；timeoutMs=-1 表示持续等待。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "等对方发来文件",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "waitIncoming", "timeoutMs": 60000 } }
+        ]
+      }
+    },
+    "ltools.share#configure": {
+      "aliases": ["共享设置", "share configure", "shareConfigure"],
+      "summary": "修改接收方式 / 端口 / 单文件上限 / 访问令牌 / 接收目录。",
+      "pitfalls": ["maxUploadBytes：-1 = 不改、0 = 不限、正数 = 字节；端口 0 / keep 不改。", "所有参数都保持原值时不重启服务、不重写设置；非法值在落盘前拒绝。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "让共享接收前确认",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "configure", "inbound": "confirm" } }
+        ]
+      }
+    },
+    "ltools.share#cancelTransfer": {
+      "aliases": ["取消传输", "share cancelTransfer", "清理残留"],
+      "summary": "取消或清理一项共享传输：活跃任务取消、待续传任务清理已传分片、残留任务重试删除残留文件。",
+      "pitfalls": ["id 优先、名称次之；id 与名称都空是 precondition，找不到是 notFound。", "返回 accepted 与 state（cancelling / cleaning）；实际删除在后台继续。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "取消一项共享传输",
+        "steps": [
+          { "unit": "ltools.share", "in": { "operation": "cancelTransfer", "id": "rx:demo" } }
+        ]
+      }
+    },
+    "ltools.panel": {
+      "aliases": ["超级面板", "面板", "panel"],
+      "summary": "超级面板模块：open（可指定页）/ close 共 2 个操作；默认 open。",
+      "pitfalls": ["面板窗口只在界面宿主里打开 / 关闭；没连宿主时 open 记着、close 丢掉。", "只是打开面板，不选中某个动作；要运行用 ltools.stash 的 run 或 actions 引用。"],
       "refs": ["skills/author"],
       "example": {
         "name": "打开面板到暂存区",
         "steps": [
-          { "unit": "ltools.panelOpen", "in": { "page": "stash" } }
+          { "unit": "ltools.panel", "in": { "operation": "open", "page": "stash" } }
         ]
       }
     },
-    "ltools.pinImage": {
-      "aliases": ["贴图", "贴图片", "pin image"],
-      "summary": "把一张图片贴到屏幕上（窗口在宿主建），输出窗口的实际屏幕矩形。",
-      "pitfalls": ["路径按动作资源根解析：files/x.png 与 x.png 都认。", "X / Y 要么都填，要么都留空（留空 = 光标所在显示器居中）。", "缩放留空 = 原尺寸，居中且装不下自动缩小；给了就按它（0.1–4）。", "贴图窗口关掉就没了，不进配置；这张图被步骤引用时不会被当孤儿回收。"],
-      "refs": ["skills/ui"]
+    "ltools.panel#open": {
+      "aliases": ["打开面板", "panel open", "panelOpen"],
+      "summary": "把超级面板打开到指定页（动作 / 暂存区 / 内置功能），默认上次那一页。",
+      "pitfalls": ["page 省略或 last = 上次那一页。", "钉住、收起等行为由宿主面板统一处理。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "打开面板到暂存区",
+        "steps": [
+          { "unit": "ltools.panel", "in": { "operation": "open", "page": "stash" } }
+        ]
+      }
     },
-    "ltools.backupNow": {
-      "aliases": ["立即备份", "backup now", "backupNow"],
-      "summary": "按备份项导出 .ltbak（与设置页「导出备份」同一份实现）。",
-      "pitfalls": ["items 是逗号分隔的备份项 id：core, settings, guides, state, notes, ai, api, captures, pins；留空 = 默认（core, settings, state, notes, ai, api）；未知 id 是 precondition 失败。", "路径留空 = 默认备份目录；返回 path / size，别把整份备份再读进变量。"],
+    "ltools.panel#close": {
+      "aliases": ["关闭面板", "panel close", "panelClose"],
+      "summary": "关闭超级面板（即使钉住也真关）。",
+      "pitfalls": ["只主动关面板；跑完即收的功能路径用宿主自己的 CloseAfterUse。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "关闭面板",
+        "steps": [
+          { "unit": "ltools.panel", "in": { "operation": "close" } }
+        ]
+      }
+    },
+    "ltools.stash": {
+      "aliases": ["暂存区", "stash", "草稿"],
+      "summary": "暂存区模块：list（按 kind 列草稿）/ run（内联运行一份草稿）共 2 个操作；默认 list。",
+      "pitfalls": ["暂存区是给用户看的草稿，不是正式动作库；正式动作查询用 ltools_actions_list。", "run 把草稿内联跑在本次运行里（不另起运行、不抢互斥），子动作草稿按变量默认值跑。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "列暂存区里的动作草稿",
+        "steps": [
+          { "unit": "ltools.stash", "in": { "operation": "list", "kind": "action" } }
+        ]
+      }
+    },
+    "ltools.stash#list": {
+      "aliases": ["暂存区列表", "stash list", "stashList"],
+      "summary": "列暂存区里的动作 / 子动作草稿（id / 名称 / 类型 / 状态 / 步数 / 更新时间）。",
+      "pitfalls": ["kind=all 会把动作与子动作混在一起，按需筛 action / subaction。", "list 是本地只读操作，可进入只读 probe。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "列暂存区里的动作草稿",
+        "steps": [
+          { "unit": "ltools.stash", "in": { "operation": "list", "kind": "action" } }
+        ]
+      }
+    },
+    "ltools.stash#run": {
+      "aliases": ["运行暂存", "stash run", "stashRun"],
+      "summary": "运行暂存区里的一个草稿，拿它的输出；按 Id 或名称定位。",
+      "pitfalls": ["target 必填，是草稿 id 或显示名称；找不到是 notFound。", "运行的是草稿当前内容，不需要先采纳；草稿校验不通过是 precondition。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "运行一个暂存草稿",
+        "steps": [
+          { "unit": "ltools.stash", "in": { "operation": "run", "target": "draftId" } }
+        ]
+      }
+    },
+    "ltools.backup": {
+      "aliases": ["备份", "backup", "导出备份"],
+      "summary": "备份模块：export 按备份项导出 .ltbak；默认 export。",
+      "pitfalls": ["items 是逗号分隔的备份项 id，留空 = 默认项，未知 id 是 precondition。", "路径留空写到数据根 backups/，同名不覆盖；备份文件可能很大，只取 path / size。"],
       "refs": ["skills/author"],
       "example": {
         "name": "备份配置和状态",
-        "variables": [
-          { "key": "backupPath", "type": "text", "default": "" },
-          { "key": "backupSize", "type": "number", "default": 0 }
-        ],
         "steps": [
-          { "unit": "ltools.backupNow", "in": { "items": "core,settings,state" },
-            "out": { "path": "backupPath", "size": "backupSize" } }
+          { "unit": "ltools.backup", "in": { "operation": "export", "items": "core,settings,state" } }
         ]
       }
     },
-    "flow.parallel": {
+    "ltools.backup#export": {
+      "aliases": ["立即备份", "backup export", "backupNow"],
+      "summary": "按设置页「导出备份」同一份实现导出 .ltbak；默认写到 <数据根>/backups/。",
+      "pitfalls": ["items 可选：core, settings, guides, state, notes, ai, api, captures, pins；留空 = 默认 6 项。", "同名文件默认不覆盖，要替换勾 overwrite；返回 path / size / text / time。"],
+      "refs": ["skills/author"],
+      "example": {
+        "name": "备份配置和状态",
+        "steps": [
+          { "unit": "ltools.backup", "in": { "operation": "export", "items": "core,settings,state" } }
+        ]
+      }
+    },
+    "ltools.pins": {
+      "aliases": ["贴图", "pins", "贴图片到屏幕"],
+      "summary": "贴图模块：pin 把一张图片贴到屏幕上（窗口在宿主创建）；默认 pin。",
+      "pitfalls": ["路径按动作资源根解析：files/x.png 与 x.png 都认；图片不存在是 notFound，非图片是 precondition。", "X / Y 要么都填，要么都留空；保留空 = 居中到光标所在显示器。", "贴图窗口关掉就没了；被步骤引用时图片不会被孤儿回收。"],
+      "refs": ["skills/ui"],
+      "example": {
+        "name": "把图片贴到屏幕",
+        "steps": [
+          { "unit": "ltools.pins", "in": { "operation": "pin", "path": "files/pin.png" } }
+        ]
+      }
+    },
+    "ltools.pins#pin": {
+      "aliases": ["贴图", "贴图片", "pin image", "pinImage"],
+      "summary": "把一张图片贴到屏幕上，输出窗口的实际屏幕矩形（shown / x / y / w / h）。",
+      "pitfalls": ["path 必填且用图片编辑器；只给 X 不给 Y 或反之是 precondition。", "缩放留空 = 原尺寸，范围 0.1–4；没连宿主是 precondition。", "贴图窗口不持久化，不进配置。"],
+      "refs": ["skills/ui"],
+      "example": {
+        "name": "把图片贴到屏幕",
+        "steps": [
+          { "unit": "ltools.pins", "in": { "operation": "pin", "path": "files/pin.png" } }
+        ]
+      }
+    },    "flow.parallel": {
       "aliases": ["并行", "parallel", "同时跑"],
       "summary": "几段步骤各自在子运行里同时跑；wait=all/any，超时 state=timeout 不算失败。",
       "pitfalls": ["分支里不能用 flow.break / continue / return / stop，也不能再嵌套 run.start 的父运行。", "分支 out 写成父变量 = 分支变量（JSON 键是父变量、值是分支变量）；两支写同一个父变量是校验错误，先在分支里写自己的变量再映射。", "试运行里不能开并行；只在「并发运行」档可用。"],
