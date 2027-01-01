@@ -6,10 +6,7 @@
 
 ## 形态 {#shape}
 
-动作分脚本动作（C#，shape=script）与组合动作（步骤树，shape=steps）；新建默认脚本，改已有保持，用户指定按用户。
-文本、数据、文件、网络、循环用脚本，经 lt.Actions.RunStep/lt.Window/lt.Screen 调单元。
-仅 1–2 个单元，或需逐步查看、单步重试、调整顺序、弹 ui.xaml 界面用组合；脚本不能弹界面、逐步查看、单步重试或调整顺序。
-不询问用户；交付按 shapeWhy 复述理由。
+脚本动作（C#）与组合动作（步骤树）；新建默认脚本，改已有保持，用户指定按用户。数据/文件/网络/循环用脚本：lt.Actions.RunStep/lt.Window/lt.Screen；1–2 单元或需逐步查看/单步重试/调序/弹 ui.xaml 用组合；不询问用户，按 shapeWhy 说明。
 
 ## 问不问 {#ask}
 

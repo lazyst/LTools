@@ -212,7 +212,7 @@ internal static class AppCatalogSuite
 
     private static void LaunchUnitPicker()
     {
-        InputSpec target = StepRegistry.Default.Get("app.launch").Spec.Inputs.First(i => i.Key == "target");
+        InputSpec target = StepRegistry.Default.Get("app").Spec.Inputs.First(i => i.Key == "target");
         Check.True(target.PickerSet.HasFlag(PickerKind.app), "「程序」能「选择应用/程序」");
         Check.True(target.PickerSet.HasFlag(PickerKind.file), "原来的「文件…」还在");
         Check.True(target.PickerSet.HasFlag(PickerKind.variable), "变量照旧可用");

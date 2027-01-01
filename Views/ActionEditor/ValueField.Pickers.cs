@@ -123,7 +123,7 @@ public partial class ValueField
     }
 
     /// <summary>
-    /// 选控件：一次填好名称 / AutomationId / 控件类型 / 窗口类名（<c>ui.uia</c> 的一整组定位条件）。
+    /// 选控件：一次填好名称 / AutomationId / 控件类型 / 窗口类名（<c>window</c> 模块 uia 操作的一整组定位条件）。
     /// 宿主要一次写多行，所以优先交给 <see cref="ControlPicked"/>；没有宿主时退回只填一个键。
     /// </summary>
     private void PickControl()

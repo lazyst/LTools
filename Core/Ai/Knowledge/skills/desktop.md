@@ -19,21 +19,21 @@
 ## 写入参数 {#params}
 
 - 坐标一律物理像素：屏幕 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
-- 点控件优先 `ui.uia`（Name / AutomationId），其次 `input` 的 `click`（`bounds` 中心）。
-- 桌面注入前先激活目标：`input`（鼠标 / 按键 / `sendText`）的 `target` 填标题；`ui.uia` 要先 `window.operate(activate)`。
+- 点控件优先 `window` 的 uia 操作（Name / AutomationId），其次 `input` 的 `click`（`bounds` 中心）。
+- 桌面注入前先激活目标：`input`（鼠标 / 按键 / `sendText`）的 `target` 填标题；window 的 uia 先 `activate`。
 
 ## 写法
 
 ```text
 [action] name="激活记事本并点确定"
 [steps]
-window.operate operation="activate" title="记事本"
-ui.uia name="确定" action="click" timeoutMs=8000
+window operation="activate" title="记事本"
+window operation="uia" name="确定" action="click" timeoutMs=8000
 ```
 
 - 截图：`screen.capture mode="foreground" -> file=shot`，再 `screen.ocr image=${shot}`。
-- 等窗口用 `window.wait` 的 `done` / `found`，不轮询 delay。
-- 列窗口 / 置顶 / 透明 / 穿透用 `window.list` + `window.style`；位置与居中用 `window.operate`。
+- 等窗口用 window 的 wait 操作，看 `done` / `found`，不轮询 delay。
+- 列窗口 / 样式用 window 的 list + style；位置与居中用 resize / center 等操作。
 
 ## 坑与修法 {#fix}
 

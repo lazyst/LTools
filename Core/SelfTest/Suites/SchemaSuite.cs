@@ -29,15 +29,15 @@ internal static class SchemaSuite
 
         JsonObject unitCase = cases
             .Select(node => (JsonObject)node!)
-            .First(node => Text(node["if"]?["properties"]?["unit"]?["const"]) == "app.processList");
+            .First(node => Text(node["if"]?["properties"]?["unit"]?["const"]) == "app");
         var then = (JsonObject)unitCase["then"]!;
         var properties = (JsonObject)then["properties"]!;
         var inKeys = (JsonObject)properties["in"]!["properties"]!;
         var outKeys = (JsonObject)properties["out"]!["properties"]!;
 
-        Check.True(inKeys.ContainsKey("filter"), "app.processList 的 filter 参数在 schema 里");
-        Check.True(inKeys.ContainsKey("sort"), "app.processList 的 sort 参数在 schema 里");
-        Check.True(outKeys.ContainsKey("list"), "app.processList 的 list 输出在 schema 里");
+        Check.True(inKeys.ContainsKey("filter"), "app 的 filter 参数在 schema 里");
+        Check.True(inKeys.ContainsKey("sort"), "app 的 sort 参数在 schema 里");
+        Check.True(outKeys.ContainsKey("list"), "app 的 list 输出在 schema 里");
 
         JsonObject runWait = cases
             .Select(node => (JsonObject)node!)
@@ -125,7 +125,7 @@ internal static class SchemaSuite
 
         // 参数键大小写不敏感（运行时 Step.In 是 OrdinalIgnoreCase）：别让 schema 把能跑的写法报成拼错。
         IReadOnlyList<SchemaIssue> tolerant = ActionSchema.ValidateJson(
-            """{ "name": "大小写", "steps": [ { "unit": "app.process", "in": { "Operation": "count", "Name": "x" } } ] }""");
+            """{ "name": "大小写", "steps": [ { "unit": "app", "in": { "Operation": "count", "Name": "x" } } ] }""");
         Check.False(tolerant.Any(i => i.Pointer.StartsWith("/steps/0/in", StringComparison.Ordinal)),
             "参数键大小写不敏感：" + string.Join(" / ", tolerant.Select(i => i.Message)));
 

@@ -62,12 +62,22 @@ internal static class McpSuite
         }
         Check.True(declaredProbes > 0, "至少应有一个声明了操作级 Probeable 的操作");
 
-        foreach (string key in new[]
-                 {
-                     "app.runCommand", "app.process", "screen.capture",
-                     "window.operate", "image.transform",
-                 })
+        foreach (string key in new[] { "screen.capture", "image.transform" })
             Check.False(AiProbe.IsProbeable(key), $"{key} 有副作用，不能进只读白名单");
+
+        foreach ((string unit, string op) in new[]
+                 {
+                     ("app", "runCommand"), ("app", "kill"), ("app", "launch"), ("app", "log"),
+                     ("window", "activate"), ("window", "style"), ("window", "uia"),
+                     ("window", "wait"), ("system", "playSound"),
+                 })
+            Check.False(AiProbe.IsProbeable(unit, op), $"{unit}#{op} 有副作用，不能进只读白名单");
+
+        Check.True(AiProbe.IsProbeable("app", "list"), "app#list 可以只读 probe");
+        Check.True(AiProbe.IsProbeable("window", "find"), "window#find 可以只读 probe");
+        Check.True(AiProbe.IsProbeable("window", "list"), "window#list 可以只读 probe");
+        Check.True(AiProbe.IsProbeable("window", "foreground"), "window#foreground 可以只读 probe");
+        Check.True(AiProbe.IsProbeable("system", "registryRead"), "system#registryRead 可以只读 probe");
 
         Check.False(AiProbe.IsProbeable("file", "selection"), "file 的 selection 操作有副作用，不能 probe");
         Check.False(AiProbe.IsProbeable("file", "zip"), "file 的 zip 操作有副作用，不能 probe");
@@ -127,7 +137,7 @@ internal static class McpSuite
         bool threw = false;
         try
         {
-            AiProbe.Run("app.runCommand", Args(("command", Text("echo hi"))), null, 1_000);
+            AiProbe.Run("app", Args(("operation", Text("runCommand")), ("command", Text("echo hi"))), null, 1_000);
         }
         catch (AiToolException ex)
         {
@@ -211,8 +221,10 @@ internal static class McpSuite
     private static void UnitsGetProbeable()
     {
         Check.Equal(true, CardOf("data")["probeable"], "data 可以只读执行");
-        Check.False(CardOf("app.runCommand").ContainsKey("probeable"),
-            "app.runCommand 不可以（不输出 probeable）");
+        Check.False(CardOf("app", "runCommand").ContainsKey("probeable"),
+            "app#runCommand 不可以（不输出 probeable）");
+        Check.True(true.Equals(CardOf("app")["probeable"]),
+            "app 单元卡标 probeable=true（存在可 probe 操作）");
     }
 
     private static void UnitsCardDetails()
@@ -446,7 +458,7 @@ internal static class McpSuite
             const string bad = """
                 [action] name="回执快照"
                 [steps]
-                window.wat
+                screen.inf
                 """;
             string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, bad, cleanRoot.GetProperty("revision").GetString()));

@@ -25,7 +25,7 @@ internal static class S3BSuite
         cases.Add(new("s3b", "二维码：空白图 / 纠错等级", QrEdges));
         cases.Add(new("s3b", "二维码两个单元的声明", QrDeclarations));
         cases.Add(new("s3b", "web#html 提取向量（命中 / 未命中 / 属性 / 实体 / 语法错）", HtmlVectors));
-        cases.Add(new("s3b", "web 与 ui.uia 声明", WebAndUiaDeclarations));
+        cases.Add(new("s3b", "web 与 window#uia 声明", WebAndUiaDeclarations));
         cases.Add(new("s3b", "Pinyin 补字与无重复", PinyinCoverage));
     }
 
@@ -113,29 +113,35 @@ internal static class S3BSuite
         Check.True(web.Operation("request") != null && web.Operation("download") != null,
             "web 模块同时包含 request / download 操作");
 
-        UnitSpec uia = StepRegistry.Default.Get("ui.uia").Spec;
-        uia.Validate();
-        Check.Equal("窗口与程序", uia.Category, "控件操作归「窗口与程序」");
-        Check.False(uia.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
-            "ui.uia 的 timeoutMs 必须可见");
-        Check.Contains(uia.Inputs.Single(i => i.Key == "timeoutMs").Description, "-1",
+        UnitSpec window = StepRegistry.Default.Get("window").Spec;
+        window.Validate();
+        Check.Equal("窗口与程序", window.Category, "窗口模块归「窗口与程序」");
+        Check.Equal("find", window.DefaultOperation, "window 默认 find（只读安全）");
+        Check.False(window.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
+            "window 的 timeoutMs 必须可见");
+        Check.Contains(window.Inputs.Single(i => i.Key == "timeoutMs").Description, "-1",
             "timeoutMs 说明写全三值");
-        Check.True((uia.Inputs.Single(i => i.Key == "title").PickerSet & PickerKind.window) != 0,
+        Check.True((window.Inputs.Single(i => i.Key == "title").PickerSet & PickerKind.window) != 0,
             "窗口标题挂「点击窗口选取」入口");
-        InputSpec exe = uia.Inputs.Single(i => i.Key == "exe");
-        Check.True((exe.PickerSet & PickerKind.process) != 0, "ui.uia 的进程名挂进程选取入口");
-        Check.Contains(exe.Description ?? "", "不退回前台", "ui.uia 的 exe 说明强定位语义");
+        InputSpec exe = window.Inputs.Single(i => i.Key == "exe");
+        Check.True((exe.PickerSet & PickerKind.process) != 0, "window 的进程名挂进程选取入口");
+        Check.Contains(exe.Description ?? "", "不退回前台", "window 的 exe 说明强定位语义");
 
-        InputSpec action = uia.Inputs.Single(i => i.Key == "action");
-        Check.True(action.OptionParams != null, "action 用 OptionParams 收起 value");
-        Check.True(action.OptionParams!["setValue"].Contains("value"), "设值显示 value");
-        Check.False(action.OptionParams!["click"].Contains("value"), "单击不显示 value");
-        Check.False(action.OptionParams!["getText"].Contains("value"), "读文本不显示 value");
+        InputSpec action = window.Inputs.Single(i => i.Key == "action");
+        Check.True(action.OptionParams == null, "action 是 UIA 辅助枚举，value 用 VisibleWhen 收起");
+        InputSpec value = window.Inputs.Single(i => i.Key == "value");
+        Check.True(VisibleWhen.IsVisible(value, Step.Of("window").WithText("operation", "uia")
+            .WithText("action", "setValue").In, window), "设值显示 value");
+        Check.False(VisibleWhen.IsVisible(value, Step.Of("window").WithText("operation", "uia")
+            .WithText("action", "click").In, window), "单击不显示 value");
+        Check.False(VisibleWhen.IsVisible(value, Step.Of("window").WithText("operation", "uia")
+            .WithText("action", "getText").In, window), "读文本不显示 value");
         foreach (string option in action.Options!)
             Check.False(string.Equals(OptionLabels.For(action, option), option, StringComparison.Ordinal),
                 $"操作「{option}」有中文名");
+        OperationSpec uiaOperation = window.Operation("uia")!;
         foreach (string key in new[] { "found", "text", "x", "y", "bounds", "count" })
-            Check.True(uia.Outputs.Any(o => o.Key == key), $"ui.uia 声明输出 {key}");
+            Check.True(uiaOperation.Outputs.Contains(key), $"window#uia 声明输出 {key}");
     }
 
     private static void PinyinCoverage()

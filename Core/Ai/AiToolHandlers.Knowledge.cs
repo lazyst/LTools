@@ -22,7 +22,7 @@ internal static partial class AiToolHandlers
         new("网页 / 浏览器", "skills/browser", "多步、登录态、定位器不稳", "browser / status / open"),
         new("界面 / ui.xaml", "skills/ui", "有事件、组件、预览", "ui.xaml"),
         new("桌面 / 窗口 / 控件 / 屏幕 / 截图 / 坐标", "skills/desktop", "坐标换算、UIA 策略、等待",
-            "window.* / ui.uia / screen.*"),
+            "window / app / system / screen.*"),
         new("流程 / 条件 / 循环 / 并行 / 跨动作", "skills/flows", "并行、嵌套、跨动作",
             "flow.* / run.*"),
         new("数据 / 文本处理 / 列表 / 计算", "skills/data", "类型转换、JSON 嵌套、聚合超过两步",

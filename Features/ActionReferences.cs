@@ -19,8 +19,7 @@ internal static class ActionReferences
         {
             string? text = step.Unit switch
             {
-                "app.launch" => ProgramWalker.LiteralText(step, "target"),
-                "app.runCommand" => ProgramWalker.LiteralText(step, "command"),
+                "app" => AppPath(step),
                 "file" when string.Equals(ProgramWalker.LiteralText(step, "operation"), "open",
                     StringComparison.OrdinalIgnoreCase) => ProgramWalker.LiteralText(step, "path"),
                 _ => null,
@@ -28,5 +27,15 @@ internal static class ActionReferences
 
             if (!string.IsNullOrWhiteSpace(text)) yield return text;
         }
+    }
+
+    private static string? AppPath(Step step)
+    {
+        string? operation = ProgramWalker.LiteralText(step, "operation");
+        if (string.Equals(operation, "launch", StringComparison.OrdinalIgnoreCase))
+            return ProgramWalker.LiteralText(step, "target");
+        if (string.Equals(operation, "runCommand", StringComparison.OrdinalIgnoreCase))
+            return ProgramWalker.LiteralText(step, "command");
+        return null;
     }
 }

@@ -43,9 +43,7 @@ public static class BuiltInUnits
         registry.Register(new SelectManyUnit());
         registry.Register(new TextWindowUnit());
         registry.Register(new ProgressUnit());
-        registry.Register(new UiaUnit());
-        registry.Register(new PlaySoundUnit());
-        registry.Register(new RegistryUnit());
+        registry.Register(new SystemModuleUnit());
         registry.Register(new TextModuleUnit());
         registry.Register(new InputModuleUnit());
         registry.Register(new ClipboardModuleUnit());
@@ -55,12 +53,8 @@ public static class BuiltInUnits
         registry.Register(new PathModuleUnit());
         registry.Register(new ImageInfoUnit());
 
-        // —— 程序 ——
-        registry.Register(new LaunchAppUnit());
-        registry.Register(new RunCommandUnit());
-        registry.Register(new ProcessUnit());
-        registry.Register(new ProcessListUnit());
-        registry.Register(new LogUnit());
+        // —— 程序（P2 批 D：模块单元 app） ——
+        registry.Register(new AppModuleUnit());
 
         // —— 脚本 ——
         registry.Register(new AhkScriptUnit());
@@ -74,14 +68,8 @@ public static class BuiltInUnits
         // —— 输入（P2 批 B：模块单元 input；input.macro 例外保留） ——
         registry.Register(new MacroUnit());
 
-        // —— 窗口 ——
-        registry.Register(new FindWindowUnit());
-        registry.Register(new ListWindowsUnit());
-        registry.Register(new WindowWaitUnit());
-        registry.Register(new ForegroundWindowUnit());
-        registry.Register(new OperateWindowUnit());
-        registry.Register(new StyleWindowUnit());
-        registry.Register(new MessageUnit());
+        // —— 窗口（P2 批 D：模块单元 window；控件操作并入 uia） ——
+        registry.Register(new WindowModuleUnit());
 
         // —— 屏幕 ——
         registry.Register(new CaptureScreenUnit());

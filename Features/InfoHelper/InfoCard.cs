@@ -275,7 +275,7 @@ public static class InfoCards
     }
 
     /// <summary>
-    /// 控件卡：点选到的 UI Automation 控件，标签与「控件操作（ui.uia）」的参数名一致。
+    /// 控件卡：点选到的 UI Automation 控件，标签与 <c>window</c> 的 uia 操作参数名一致。
     /// </summary>
     public static InfoCard Control(string name, string automationId, string controlType,
         string windowClass, string windowTitle)

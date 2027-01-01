@@ -612,7 +612,7 @@ internal static class KnowledgePack
             onlyInputs == null || input.Required ||
             onlyInputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase);
 
-        // 参数特别多的单元（如 ui.uia）不重复给中文 label；紧凑卡先保证 ≤1,300 字符。
+        // 参数特别多的模块（如 window）不重复给中文 label；紧凑卡先保证 ≤1,300 字符。
         bool labelled = spec.Inputs.Count <= 6;
         var inputs = spec.Inputs.Where(Keep).Select(input => CompactInput(input, labelled)).ToList();
 
@@ -993,7 +993,9 @@ internal static class KnowledgePack
         {
             pitfalls.Add(spec.Key switch
             {
-                "window.wait" or "screen.waitChange" or "clipboard" =>
+                "window" =>
+                    "等待窗口（wait）等到上限是正常返回（done = false），不是失败；发消息超时（messageSend）与控件找不到（uia）仍是 timeout / notFound。",
+                "screen.waitChange" or "clipboard" =>
                     "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。",
                 "browser" =>
                     "等待类操作（wait）等到上限是正常返回（done = false），其余操作超时多为 timeout；要失败就自己 flow.if + flow.stop。",
@@ -1030,11 +1032,10 @@ internal static class KnowledgePack
             spec.Key == "browser" ? "skills/browser" :
             spec.Key.StartsWith("ui.", StringComparison.OrdinalIgnoreCase)
                 ? (spec.Key == "ui.form" ? "skills/forms" : "skills/ui") :
-            spec.Key.StartsWith("window.", StringComparison.OrdinalIgnoreCase) ||
+            spec.Key is "window" or "app" or "system" ||
             spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key == "input" ||
-            spec.Key.StartsWith("input.", StringComparison.OrdinalIgnoreCase) ||
-            spec.Key.StartsWith("app.", StringComparison.OrdinalIgnoreCase) ? "skills/desktop" :
+            spec.Key.StartsWith("input.", StringComparison.OrdinalIgnoreCase) ? "skills/desktop" :
             spec.Key.StartsWith("file.", StringComparison.OrdinalIgnoreCase) ||
             spec.Key.StartsWith("path.", StringComparison.OrdinalIgnoreCase) ? "skills/runtimes" :
             spec.Key.StartsWith("script.", StringComparison.OrdinalIgnoreCase)

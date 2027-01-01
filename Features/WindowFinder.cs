@@ -36,7 +36,7 @@ internal static class WindowFinder
 
     /// <summary>
     /// 所有匹配的可见顶层窗口（z 序，最上面那个在前）。同一个程序开了多个同类窗口时，
-    /// 调用方（<c>ui.uia</c>）按顺序挨个找控件，别只认最上面那个。
+    /// 调用方（<c>window</c> 的 uia 操作）按顺序挨个找控件，别只认最上面那个。
     /// </summary>
     public static List<IntPtr> FindAll(string? titleFragment, string? className, int cap = 4) =>
         FindAll(new WindowQuery(titleFragment, className), cap);

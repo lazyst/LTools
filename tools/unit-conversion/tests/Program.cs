@@ -67,7 +67,7 @@ internal static class Program
         string mappingPath = Path.Combine(_fixtures, "..", "mapping.json");
         JsonNode root = JsonNode.Parse(File.ReadAllText(mappingPath, Encoding.UTF8))!;
         JsonObject units = root["units"]!.AsObject();
-        Check(units.Count == 98, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个旧单元");
+        Check(units.Count == 113, "映射表覆盖 P1 25 个 + 批 A 23 个 + 批 B 15 个 + 批 C 35 个 + 批 D 15 个旧单元");
         string[] oldKeys =
         {
             Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("ltools.note", "Get"), Old("ltools.note", "Write"),
@@ -100,6 +100,12 @@ internal static class Program
             Old("browser.", "script"), Old("browser.", "screenshot"), Old("browser.", "pick"),
             Old("browser.", "getCookies"), Old("browser.", "setCookie"), Old("browser.", "deleteCookies"),
             Old("browser.", "extractList"), Old("browser.", "fillForm"),
+            Old("window.", "find"), Old("window.", "list"), Old("window.", "wait"),
+            Old("window.", "foreground"), Old("window.", "operate"), Old("window.", "style"),
+            Old("window.", "message"), Old("ui.", "uia"),
+            Old("app.", "launch"), Old("app.", "runCommand"), Old("app.", "process"),
+            Old("app.", "processList"), Old("app.", "log"),
+            Old("system.", "registry"), Old("system.", "playSound"),
         };
         foreach (string key in oldKeys)
             Check(units.ContainsKey(key), "映射表包含旧 key：" + key);
@@ -179,6 +185,50 @@ internal static class Program
               units[Old("input.", "cursor")]!["to"]!["operation"]!.GetValue<string>() == "cursor",
             "光标旧单元 -> input#cursor");
 
+        // 批 D：window / app / system 15 个旧单元映射、平铺操作与参数改名。
+        foreach (string op in new[] { "find", "list", "wait", "foreground", "style" })
+        {
+            Check(units[Old("window.", op)]!["to"]!["unit"]!.GetValue<string>() == "window" &&
+                  units[Old("window.", op)]!["to"]!["operation"]!.GetValue<string>() == op,
+                "window 旧单元 -> window#" + op);
+        }
+        Check(units[Old("window.", "operate")]!["to"]!["operation"]!.GetValue<string>() == "activate" &&
+              units[Old("window.", "operate")]!["operationMap"]!["resize"]!.GetValue<string>() == "resize" &&
+              units[Old("window.", "operate")]!["oldDefaultOperation"]!.GetValue<string>() == "activate",
+            "window.operate 平铺到 activate/resize 等操作，缺省 activate");
+        Check(units[Old("window.", "message")]!["to"]!["operation"]!.GetValue<string>() == "messageSend" &&
+              units[Old("window.", "message")]!["operationMap"]!["send"]!.GetValue<string>() == "messageSend" &&
+              units[Old("window.", "message")]!["operationMap"]!["post"]!.GetValue<string>() == "messagePost" &&
+              units[Old("window.", "message")]!["operationMap"]!["close"]!.GetValue<string>() == "messageClose" &&
+              units[Old("window.", "message")]!["oldDefaultOperation"]!.GetValue<string>() == "send",
+            "window.message 平铺到 messageSend/Post/Close，缺省 send");
+        Check(units[Old("ui.", "uia")]!["to"]!["unit"]!.GetValue<string>() == "window" &&
+              units[Old("ui.", "uia")]!["to"]!["operation"]!.GetValue<string>() == "uia" &&
+              units[Old("ui.", "uia")]!["paramMap"]!["className"]!.GetValue<string>() == "class" &&
+              units[Old("ui.", "uia")]!["paramMap"]!["limit"]!.GetValue<string>() == "maxElements",
+            "ui.uia -> window#uia，className->class / limit->maxElements");
+        foreach (string op in new[] { "launch", "runCommand", "log" })
+        {
+            Check(units[Old("app.", op)]!["to"]!["unit"]!.GetValue<string>() == "app" &&
+                  units[Old("app.", op)]!["to"]!["operation"]!.GetValue<string>() == op,
+                "app 旧单元 -> app#" + op);
+        }
+        Check(units[Old("app.", "processList")]!["to"]!["unit"]!.GetValue<string>() == "app" &&
+              units[Old("app.", "processList")]!["to"]!["operation"]!.GetValue<string>() == "list",
+            "app.processList -> app#list");
+        Check(units[Old("app.", "process")]!["to"]!["operation"]!.GetValue<string>() == "count" &&
+              units[Old("app.", "process")]!["operationMap"]!["exists"]!.GetValue<string>() == "exists" &&
+              units[Old("app.", "process")]!["operationMap"]!["list"]!.GetValue<string>() == "list" &&
+              units[Old("app.", "process")]!["operationMap"]!["kill"]!.GetValue<string>() == "kill" &&
+              units[Old("app.", "process")]!["oldDefaultOperation"]!.GetValue<string>() == "count",
+            "app.process 平铺到 count/exists/list/kill，缺省 count");
+        Check(units[Old("system.", "registry")]!["to"]!["unit"]!.GetValue<string>() == "system" &&
+              units[Old("system.", "registry")]!["to"]!["operation"]!.GetValue<string>() == "registryRead",
+            "system.registry -> system#registryRead");
+        Check(units[Old("system.", "playSound")]!["to"]!["unit"]!.GetValue<string>() == "system" &&
+              units[Old("system.", "playSound")]!["to"]!["operation"]!.GetValue<string>() == "playSound",
+            "system.playSound -> system#playSound");
+
         CheckMappingKeys(units[Old("file.", "list")]!.AsObject(), ["pattern", "recursive"], ["glob", "subfolders"]);
         CheckMappingKeys(units[Old("file.", "selection")]!.AsObject(), ["sort"], ["sortBy"]);
         CheckMappingKeys(units[Old("file.", "info")]!.AsObject(), ["isDirectory"], ["isFolder"]);
@@ -240,8 +290,8 @@ internal static class Program
         Check(run.ExitCode == 0, "dry-run 全部可转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
-        Check(report["scanned"]!.GetValue<int>() == 117, "dry-run scanned=82");
-        Check(report["converted"]!.GetValue<int>() == 117, "dry-run converted=117");
+        Check(report["scanned"]!.GetValue<int>() == 132, "dry-run scanned=132");
+        Check(report["converted"]!.GetValue<int>() == 132, "dry-run converted=132");
         Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
@@ -286,6 +336,14 @@ internal static class Program
         Check(steps.Contains(Old("browser.", "wait") + "->browser#wait"), "dry-run 报告 browser.wait");
         Check(steps.Contains(Old("browser.", "screenshot") + "->browser#screenshot"), "dry-run 报告 browser.screenshot");
         Check(steps.Contains(Old("browser.", "fillForm") + "->browser#fillForm"), "dry-run 报告 browser.fillForm");
+        Check(steps.Contains(Old("window.", "operate") + "->window#resize"), "dry-run 报告 window.operate 平铺 resize");
+        Check(steps.Contains(Old("window.", "message") + "->window#messagePost"), "dry-run 报告 window.message post");
+        Check(steps.Contains(Old("ui.", "uia") + "->window#uia"), "dry-run 报告 ui.uia -> window#uia");
+        Check(steps.Contains(Old("app.", "processList") + "->app#list"), "dry-run 报告 app.processList -> app#list");
+        Check(steps.Contains(Old("app.", "process") + "->app#exists"), "dry-run 报告 app.process 平铺 exists");
+        Check(steps.Contains(Old("app.", "log") + "->app#log"), "dry-run 报告 app.log -> app#log");
+        Check(steps.Contains(Old("system.", "registry") + "->system#registryRead"),
+            "dry-run 报告 system.registry -> system#registryRead");
         Check(report["files"]!.AsArray().Any(f =>
             f!["file"]!.GetValue<string>() == "packages/action.ltact" &&
             f["status"]!.GetValue<string>() == "would-convert"), "dry-run 覆盖 .ltact");
@@ -308,7 +366,7 @@ internal static class Program
         ToolRun run = RunTool($"--root \"{root}\" --dry-run --include-samples --report \"{Path.Combine(root, "..", "samples-report.json")}\"");
         Check(run.ExitCode == 0, "--include-samples 退出码 0");
         JsonNode report = ParseReport(run.Stdout);
-        Check(report["scanned"]!.GetValue<int>() == 119, "--include-samples 多扫 2 个样例步骤");
+        Check(report["scanned"]!.GetValue<int>() == 134, "--include-samples 多扫 2 个样例步骤");
         Check(File.Exists(Path.Combine(root, "..", "samples-report.json")), "--report 写出报告文件");
     }
 
@@ -321,7 +379,7 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 117, "真实转换 converted=117");
+        Check(report["converted"]!.GetValue<int>() == 132, "真实转换 converted=132");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -360,7 +418,13 @@ internal static class Program
             Old("browser.", "getAttribute"), Old("browser.", "getCount"), Old("browser.", "getHtml"),
             Old("browser.", "script"), Old("browser.", "screenshot"), Old("browser.", "pick"),
             Old("browser.", "getCookies"), Old("browser.", "setCookie"), Old("browser.", "deleteCookies"),
-            Old("browser.", "extractList"), Old("browser.", "fillForm") };
+            Old("browser.", "extractList"), Old("browser.", "fillForm"),
+            Old("window.", "find"), Old("window.", "list"), Old("window.", "wait"),
+            Old("window.", "foreground"), Old("window.", "operate"), Old("window.", "style"),
+            Old("window.", "message"), Old("ui.", "uia"),
+            Old("app.", "launch"), Old("app.", "runCommand"), Old("app.", "process"),
+            Old("app.", "processList"), Old("app.", "log"),
+            Old("system.", "registry"), Old("system.", "playSound") };
         foreach (string old in oldKeys)
             Check(!actionText.Contains("\"" + old + "\"", StringComparison.Ordinal), "转换后无旧 key：" + old);
         Step listStep = action.Program!.Steps[14];
@@ -583,6 +647,73 @@ internal static class Program
         Step fillStep = action.Program.Steps[107];
         Check(HasFillFields(fillStep) && fillStep.Out.ContainsKey("missing"), "browser.fillForm JSON 字段与输出保留");
 
+        // 批 D：15 个旧单元转换；平铺操作、旧驱动参数与参数改名生效。
+        Step wFind = action.Program.Steps[108];
+        Check(wFind.Unit == "window" && wFind.In["operation"].Literal.AsText() == "find" &&
+              wFind.In["title"].Literal.AsText() == "记事本" && wFind.Out.ContainsKey("found") &&
+              wFind.Out.ContainsKey("handle"), "window.find -> window#find");
+        Step wList = action.Program.Steps[109];
+        Check(wList.Unit == "window" && wList.In["operation"].Literal.AsText() == "list" &&
+              wList.In["includeHidden"].Literal.AsBool() == false &&
+              wList.In["limit"].Literal.AsNumber() == 10 && wList.Out.ContainsKey("list"),
+            "window.list -> window#list（limit 保持原名）");
+        Step wWait = action.Program.Steps[110];
+        Check(wWait.Unit == "window" && wWait.In["operation"].Literal.AsText() == "wait" &&
+              wWait.In["condition"].Literal.AsText() == "appear" && wWait.Out.ContainsKey("done"),
+            "window.wait -> window#wait（condition 保留）");
+        Step wForeground = action.Program.Steps[111];
+        Check(wForeground.Unit == "window" && wForeground.In["operation"].Literal.AsText() == "foreground" &&
+              wForeground.In.Count == 1 && wForeground.Out.ContainsKey("title"),
+            "window.foreground -> window#foreground");
+        Step wResize = action.Program.Steps[112];
+        Check(wResize.Unit == "window" && wResize.In["operation"].Literal.AsText() == "resize" &&
+              wResize.In["x"].Literal.AsNumber() == 100 && wResize.In["w"].Literal.AsNumber() == 800 &&
+              wResize.Out.ContainsKey("w") && wResize.Out.ContainsKey("h"),
+            "window.operate resize -> window#resize");
+        Step wStyle = action.Program.Steps[113];
+        Check(wStyle.Unit == "window" && wStyle.In["operation"].Literal.AsText() == "style" &&
+              wStyle.In["handle"].Literal.AsNumber() == 123 && wStyle.Out.ContainsKey("topmost"),
+            "window.style -> window#style");
+        Step wMessage = action.Program.Steps[114];
+        Check(wMessage.Unit == "window" && wMessage.In["operation"].Literal.AsText() == "messagePost" &&
+              !wMessage.In.ContainsKey("post") && wMessage.In["message"].Literal.AsText() == "0x0010" &&
+              wMessage.Out.ContainsKey("sent"), "window.message post -> window#messagePost");
+        Step uia = action.Program.Steps[115];
+        Check(uia.Unit == "window" && uia.In["operation"].Literal.AsText() == "uia" &&
+              uia.In["class"].Literal.AsText() == "Notepad" &&
+              uia.In["maxElements"].Literal.AsNumber() == 200 &&
+              !uia.In.ContainsKey("className") && !uia.In.ContainsKey("limit") &&
+              uia.In["action"].Literal.AsText() == "click" && uia.Out.ContainsKey("found"),
+            "ui.uia -> window#uia（className->class / limit->maxElements）");
+        Step launch = action.Program.Steps[116];
+        Check(launch.Unit == "app" && launch.In["operation"].Literal.AsText() == "launch" &&
+              launch.In["target"].Literal.AsText() == "notepad.exe" && launch.Out.ContainsKey("pid"),
+            "app.launch -> app#launch");
+        Step runCommand = action.Program.Steps[117];
+        Check(runCommand.Unit == "app" && runCommand.In["operation"].Literal.AsText() == "runCommand" &&
+              runCommand.In["capture"].Literal.AsBool() && runCommand.Out.ContainsKey("stdout"),
+            "app.runCommand -> app#runCommand");
+        Step proc = action.Program.Steps[118];
+        Check(proc.Unit == "app" && proc.In["operation"].Literal.AsText() == "exists" &&
+              proc.In["name"].Literal.AsText() == "notepad" && proc.Out.ContainsKey("found"),
+            "app.process exists -> app#exists");
+        Step procList = action.Program.Steps[119];
+        Check(procList.Unit == "app" && procList.In["operation"].Literal.AsText() == "list" &&
+              procList.In["filter"].Literal.AsText() == "note" && procList.In["sort"].Literal.AsText() == "mem" &&
+              procList.Out.ContainsKey("list"), "app.processList -> app#list");
+        Step log = action.Program.Steps[120];
+        Check(log.Unit == "app" && log.In["operation"].Literal.AsText() == "log" &&
+              log.In["level"].Literal.AsText() == "info" && log.Out.ContainsKey("file"),
+            "app.log -> app#log");
+        Step registry = action.Program.Steps[121];
+        Check(registry.Unit == "system" && registry.In["operation"].Literal.AsText() == "registryRead" &&
+              registry.In["hive"].Literal.AsText() == "HKLM" && registry.Out.ContainsKey("value"),
+            "system.registry -> system#registryRead");
+        Step sound = action.Program.Steps[122];
+        Check(sound.Unit == "system" && sound.In["operation"].Literal.AsText() == "playSound" &&
+              sound.In["sound"].Literal.AsText() == "beep" && sound.Out.ContainsKey("played"),
+            "system.playSound -> system#playSound");
+
         // 重新计算 ProgramText 往返与校验。
         string text = ProgramText.Write(action.Program);
         Check(ProgramText.TryParse(text, out ActionProgram roundtrip, out string? parseError),
@@ -648,7 +779,7 @@ internal static class Program
         Check(again.ExitCode == 0, "二次运行退出码 0");
         JsonNode reportAgain = ParseReport(again.Stdout);
         Check(reportAgain["converted"]!.GetValue<int>() == 0, "二次运行 converted=0");
-        Check(reportAgain["unchanged"]!.GetValue<int>() == 117, "二次运行 unchanged=117");
+        Check(reportAgain["unchanged"]!.GetValue<int>() == 132, "二次运行 unchanged=132");
         Check(reportAgain["backupDir"] == null, "二次运行不产生新备份");
         Check(Directory.GetDirectories(Path.Combine(root, "backups", "unit-conversion")).Length == 1,
             "二次运行备份目录仍为 1 个");

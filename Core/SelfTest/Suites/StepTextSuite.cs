@@ -76,10 +76,11 @@ internal static class StepTextSuite
                 ("title", StepArg.FromText("记事本")), ("target", StepArg.FromText(@"C:\temp\shot.png")),
                 ("delayMs", StepArg.FromNumber(120))),
             S("screen.info", ("index", StepArg.FromNumber(1))),
-            S("window.style", ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromText("on"))),
+            S("window", ("operation", StepArg.FromText("style")),
+                ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromText("on"))),
             S("text", ("operation", StepArg.FromText("initials")), ("text", StepArg.FromText("计算器"))),
             S("data", ("operation", StepArg.FromText("dict")), ("text", StepArg.FromText("a=1\nb=2"))),
-            S("system.playSound", ("sound", StepArg.FromText("beep"))),
+            S("system", ("operation", StepArg.FromText("playSound")), ("sound", StepArg.FromText("beep"))),
         };
         steps[0].Out["path"] = "shot";
         steps[2].Out["topmost"] = "pinned";
@@ -87,8 +88,8 @@ internal static class StepTextSuite
         steps[4].Out["value"] = "object";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window.style",
-                     "text", "data", "system.playSound" })
+        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window",
+                     "text", "data", "system" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
@@ -245,11 +246,11 @@ internal static class StepTextSuite
     {
         var steps = new List<Step>
         {
-            // system.registry：只给根键 / 路径（值名留空 = 默认值，位数跟随进程）。
-            Step.Of("system.registry").WithText("hive", "HKLM")
+            // system#registryRead：只给根键 / 路径（值名留空 = 默认值，位数跟随进程）。
+            Step.Of("system").WithText("hive", "HKLM")
                 .WithText("path", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
-            // system.registry：值名 + 32 位视图都显式给。
-            Step.Of("system.registry").WithText("hive", "HKCU").WithText("path", @"Software\LTools")
+            // system#registryRead：值名 + 32 位视图都显式给。
+            Step.Of("system").WithText("hive", "HKCU").WithText("path", @"Software\LTools")
                 .WithText("name", "Path").WithText("view", "32"),
             // screen.pickColor：没有输入参数，只有输出（取到色 / 取消）。
             Step.Of("screen.pickColor"),
@@ -274,7 +275,7 @@ internal static class StepTextSuite
         string text = StepText.Write(steps);
         foreach (string key in new[]
                  {
-                     "system.registry", "screen.pickColor", "ltools.pinImage", "input",
+                     "system", "screen.pickColor", "ltools.pinImage", "input",
                  })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 
@@ -282,8 +283,8 @@ internal static class StepTextSuite
         Check.Equal(text, StepText.Write(back), "批 3 新单元读回再写出应一字不差");
         Check.Equal(steps.Count, back.Count, "八步都读回");
 
-        Check.False(back[0].In.ContainsKey("name"), "system.registry 省略值名时不写它");
-        Check.False(back[0].In.ContainsKey("view"), "system.registry 省略位数时不写它");
+        Check.False(back[0].In.ContainsKey("name"), "system#registryRead 省略值名时不写它");
+        Check.False(back[0].In.ContainsKey("view"), "system#registryRead 省略位数时不写它");
         Check.Equal("Path", back[1].In["name"].Literal.AsText(), "值名原样");
         Check.Equal("32", back[1].In["view"].Literal.AsText(), "位数原样");
         Check.Equal("files/shot.png", back[4].In["path"].Literal.AsText(), "图片路径原样");

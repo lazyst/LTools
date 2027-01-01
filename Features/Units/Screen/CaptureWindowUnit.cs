@@ -17,7 +17,7 @@ namespace LTools.Features.Units.Screen;
 /// <para>
 /// 尺寸：<see cref="ScreenCapture.CaptureWindow"/> 按 <c>GetWindowRect</c> 出图（含不可见的阴影 / 边框），
 /// 这里按 <see cref="WindowFinder.GetVisibleBounds"/> 裁掉那圈边距，所以图片尺寸 = 输出的 <c>bounds</c>，
-/// 也与 <c>window.find</c> 的 <c>width / height</c> 一致。
+/// 也与 <c>window</c> find 操作的 <c>width / height</c> 一致。
 /// </para>
 /// <para>找不到窗口直接按 <c>notFound</c> 失败，不返回空图。</para>
 /// </remarks>

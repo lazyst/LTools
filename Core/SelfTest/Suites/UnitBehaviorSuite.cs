@@ -38,7 +38,7 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "file#info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file#search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
         cases.Add(new("units", "data#colorConvert 的 hex / RGB / HSL 与透明通道", ColorConversion));
-        cases.Add(new("units", "system.registry 读值与 input#keyState 按键状态", RegistryAndKeyState));
+        cases.Add(new("units", "system#registryRead 读值与 input#keyState 按键状态", RegistryAndKeyState));
         cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
     }
 
@@ -139,43 +139,43 @@ internal static class UnitBehaviorSuite
         Check.Equal("{\"a\":\"1\",\"name\":\"表\",\"link\":\"x=y\"}", encoded.Variables["text"].AsText(),
             "data#dict 建出的对象能 JSON 序列化");
 
-        ActionRunResult sound = Run("system.playSound",
+        ActionRunResult sound = RunOp("system", "playSound",
             ("sound", StepArg.FromText(Path.Combine(root, "missing.wav"))));
-        Check.False(sound.Ok, "system.playSound 文件不存在应失败");
-        Check.Equal(ActionErrorKind.notFound, sound.ErrorKind, "system.playSound 文件不存在是 notFound");
+        Check.False(sound.Ok, "system#playSound 文件不存在应失败");
+        Check.Equal(ActionErrorKind.notFound, sound.ErrorKind, "system#playSound 文件不存在是 notFound");
 
         ActionRunResult capture = Run("screen.captureWindow",
             ("title", StepArg.FromText("绝对不存在的窗口-自测")));
         Check.False(capture.Ok, "screen.captureWindow 找不到窗口应失败");
         Check.Equal(ActionErrorKind.notFound, capture.ErrorKind, "screen.captureWindow 找不到窗口是 notFound");
 
-        ActionRunResult style = Run("window.style",
+        ActionRunResult style = RunOp("window", "style",
             ("title", StepArg.FromText("绝对不存在的窗口-自测")), ("topmost", StepArg.FromText("on")));
-        Check.False(style.Ok, "window.style 找不到窗口应失败");
-        Check.Equal(ActionErrorKind.notFound, style.ErrorKind, "window.style 找不到窗口是 notFound");
+        Check.False(style.Ok, "window#style 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, style.ErrorKind, "window#style 找不到窗口是 notFound");
 
-        ActionRunResult noTarget = Run("window.style", ("topmost", StepArg.FromText("on")));
-        Check.False(noTarget.Ok, "window.style 没有句柄也没有匹配条件应失败");
-        Check.Equal(ActionErrorKind.precondition, noTarget.ErrorKind, "window.style 没有目标是 precondition");
+        ActionRunResult noTarget = RunOp("window", "style", ("topmost", StepArg.FromText("on")));
+        Check.False(noTarget.Ok, "window#style 没有句柄也没有匹配条件应失败");
+        Check.Equal(ActionErrorKind.precondition, noTarget.ErrorKind, "window#style 没有目标是 precondition");
 
-        ActionRunResult noSuchWindow = Run("window.list",
+        ActionRunResult noSuchWindow = RunOp("window", "list",
             ("title", StepArg.FromText("绝对不存在的窗口-自测")));
-        Check.True(noSuchWindow.Ok, "window.list 一条都没枚举到不算失败：" + noSuchWindow.Error);
-        Check.False(noSuchWindow.Variables["found"].AsBool(), "window.list 没命中 found=false");
-        Check.Equal(0, noSuchWindow.Variables["count"].AsNumber(), "window.list 没命中 count=0");
-        Check.Equal(0, noSuchWindow.Variables["handles"].AsList().Count, "window.list 没命中句柄列表为空");
+        Check.True(noSuchWindow.Ok, "window#list 一条都没枚举到不算失败：" + noSuchWindow.Error);
+        Check.False(noSuchWindow.Variables["found"].AsBool(), "window#list 没命中 found=false");
+        Check.Equal(0, noSuchWindow.Variables["count"].AsNumber(), "window#list 没命中 count=0");
+        Check.Equal(0, noSuchWindow.Variables["handles"].AsList().Count, "window#list 没命中句柄列表为空");
 
-        ActionRunResult find = Run("window.find", ("title", StepArg.FromText("绝对不存在的窗口-自测")));
-        Check.True(find.Ok, "window.find 没命中不该失败：" + find.Error);
-        Check.False(find.Variables["found"].AsBool(), "window.find 没命中 found=false");
+        ActionRunResult find = RunOp("window", "find", ("title", StepArg.FromText("绝对不存在的窗口-自测")));
+        Check.True(find.Ok, "window#find 没命中不该失败：" + find.Error);
+        Check.False(find.Variables["found"].AsBool(), "window#find 没命中 found=false");
 
-        ActionRunResult foreground = Run("window.foreground");
-        Check.True(foreground.Ok, "window.foreground 应成功：" + foreground.Error);
+        ActionRunResult foreground = RunOp("window", "foreground");
+        Check.True(foreground.Ok, "window#foreground 应成功：" + foreground.Error);
 
-        ActionRunResult message = Run("window.message",
-            ("title", StepArg.FromText("绝对不存在的窗口-自测")), ("operation", StepArg.FromText("send")));
-        Check.False(message.Ok, "window.message 找不到窗口应失败");
-        Check.Equal(ActionErrorKind.notFound, message.ErrorKind, "window.message 失败性质是 notFound");
+        ActionRunResult message = RunOp("window", "messageSend",
+            ("title", StepArg.FromText("绝对不存在的窗口-自测")));
+        Check.False(message.Ok, "window#messageSend 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, message.ErrorKind, "window#messageSend 失败性质是 notFound");
 
         ActionRunResult pixel = Run("screen.pixel", ("x", StepArg.FromNumber(0)), ("y", StepArg.FromNumber(0)));
         Check.True(pixel.Ok || pixel.ErrorKind == ActionErrorKind.precondition,
@@ -234,9 +234,9 @@ internal static class UnitBehaviorSuite
         Check.Note("B3 已真实执行：input#cursor / input#waitKey / data#json / data#number / data#now / " +
                    "state#get / clipboard#clear / file#info / file#explorerPath / " +
                    "path#folder / file#hash / path#tempPath / file#write / path#parse / " +
-                   "text#initials / data#dict / system.playSound（缺文件）/ screen.captureWindow / " +
-                   "window.style / window.list / window.find / " +
-                   "window.foreground / window.message / screen.pixel / screen.waitChange / " +
+                   "text#initials / data#dict / system#playSound（缺文件）/ screen.captureWindow / " +
+                   "window#style / window#list / window#find / " +
+                   "window#foreground / window#messageSend / screen.pixel / screen.waitChange / " +
                    "ltools.backupNow / ui.select / ui.selectMany / image.print（无效打印机 → precondition）；" +
                    "clipboard#historyList / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
                    "screen.info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
@@ -1056,7 +1056,7 @@ internal static class UnitBehaviorSuite
     }
 
     /// <summary>
-    /// <c>system.registry</c>：读本机必有的 ProductName、临时键的五种类型、默认值、缺值 / 缺键的 notFound。
+    /// <c>system#registryRead</c>：读本机必有的 ProductName、临时键的五种类型、默认值、缺值 / 缺键的 notFound。
     /// <c>input#keyState</c>：未按下是 false，按住期间是 true（结束时一定抬起）。
     /// </summary>
     /// <remarks>
@@ -1078,7 +1078,7 @@ internal static class UnitBehaviorSuite
                 key.SetValue("", "默认值", RegistryValueKind.String);
             }
 
-            ActionRunResult product = Run("system.registry",
+            ActionRunResult product = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKLM")),
                 ("path", StepArg.FromText(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")),
                 ("name", StepArg.FromText("ProductName")));
@@ -1087,21 +1087,21 @@ internal static class UnitBehaviorSuite
                 "ProductName 应非空（实际「" + product.Variables["value"].AsText() + "」）");
             Check.Equal("string", product.Variables["kind"].AsText(), "ProductName 的类型是 string");
 
-            ActionRunResult dword = Run("system.registry",
+            ActionRunResult dword = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("Dword")));
             Check.True(dword.Ok, "读临时键的 DWORD 应成功：" + dword.Error);
             Check.Equal("42", dword.Variables["value"].AsText(), "DWORD 写十进制");
             Check.Equal("dword", dword.Variables["kind"].AsText(), "DWORD 类型名");
 
-            ActionRunResult qword = Run("system.registry",
+            ActionRunResult qword = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("Qword")), ("view", StepArg.FromText("64")));
             Check.True(qword.Ok, "读临时键的 QWORD 应成功：" + qword.Error);
             Check.Equal("5000000000", qword.Variables["value"].AsText(), "QWORD 写十进制");
             Check.Equal("qword", qword.Variables["kind"].AsText(), "QWORD 类型名");
 
-            ActionRunResult expand = Run("system.registry",
+            ActionRunResult expand = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("Expand")));
             Check.True(expand.Ok, "读临时键的可扩展字符串应成功：" + expand.Error);
@@ -1109,36 +1109,36 @@ internal static class UnitBehaviorSuite
             Check.Equal(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\notepad.exe"),
                 expand.Variables["value"].AsText(), "expand 给展开后的文本");
 
-            ActionRunResult multi = Run("system.registry",
+            ActionRunResult multi = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("Multi")));
             Check.Equal("甲\n乙", multi.Variables["value"].AsText(), "多字符串按行用 \\n 连接");
             Check.Equal("multi", multi.Variables["kind"].AsText(), "多字符串类型名");
 
-            ActionRunResult binary = Run("system.registry",
+            ActionRunResult binary = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("Binary")));
             Check.Equal("01ABFF", binary.Variables["value"].AsText(), "二进制写连续大写十六进制");
             Check.Equal("binary", binary.Variables["kind"].AsText(), "二进制类型名");
 
-            ActionRunResult fallback = Run("system.registry",
+            ActionRunResult fallback = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)));
             Check.True(fallback.Ok, "值名留空应读默认值：" + fallback.Error);
             Check.Equal("默认值", fallback.Variables["value"].AsText(), "默认值原样");
 
-            ActionRunResult missingValue = Run("system.registry",
+            ActionRunResult missingValue = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
                 ("name", StepArg.FromText("NoSuchValue")));
             Check.False(missingValue.Ok, "值不存在应失败");
             Check.Equal(ActionErrorKind.notFound, missingValue.ErrorKind, "值不存在是 notFound");
 
-            ActionRunResult missingKey = Run("system.registry",
+            ActionRunResult missingKey = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey + @"\NoSuchKey")),
                 ("name", StepArg.FromText("Dword")));
             Check.False(missingKey.Ok, "键不存在应失败");
             Check.Equal(ActionErrorKind.notFound, missingKey.ErrorKind, "键不存在是 notFound");
 
-            ActionRunResult badHive = Run("system.registry",
+            ActionRunResult badHive = RunOp("system", "registryRead",
                 ("hive", StepArg.FromText("HKXX")), ("path", StepArg.FromText(tempKey)));
             Check.Equal(ActionErrorKind.precondition, badHive.ErrorKind, "根键写错是 precondition");
         }
@@ -1186,7 +1186,7 @@ internal static class UnitBehaviorSuite
             ("key", StepArg.FromText("no-such-key")));
         Check.Equal(ActionErrorKind.precondition, unknown.ErrorKind, "未知按键是 precondition");
 
-        Check.Note("system.registry：HKLM ProductName / 临时键 dword·qword·expand·multi·binary / 默认值 / " +
+        Check.Note("system#registryRead：HKLM ProductName / 临时键 dword·qword·expand·multi·binary / 默认值 / " +
                    "缺值·缺键 notFound；input#keyState：F23 未按下 false、按住 true、抬起后 false");
     }
 
@@ -1200,6 +1200,14 @@ internal static class UnitBehaviorSuite
     private static string Names(ActionRunResult result) =>
         string.Join(",", result.Variables["list"].Items
             .Select(value => Path.GetFileName(value.AsText())));
+
+    private static ActionRunResult RunOp(string key, string operation, params (string Key, StepArg Value)[] args)
+    {
+        var all = new (string Key, StepArg Value)[args.Length + 1];
+        all[0] = ("operation", StepArg.FromText(operation));
+        Array.Copy(args, 0, all, 1, args.Length);
+        return Run(key, all);
+    }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)
     {        IStepUnit unit = StepRegistry.Default.Get(key);

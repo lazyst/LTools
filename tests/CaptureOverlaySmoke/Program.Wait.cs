@@ -87,7 +87,7 @@ internal static partial class Program
         // ② 窗口还在时：found = done = true
         ActionRunResult here = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·等待")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
             .Output("found", "found")
@@ -102,7 +102,7 @@ internal static partial class Program
         Pump(host);
         ActionRunResult gone = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·等待")),
                 ("condition", StepArg.FromText("gone")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
@@ -132,7 +132,7 @@ internal static partial class Program
 
         ActionRunResult stayed = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·不消失")),
                 ("condition", StepArg.FromText("gone")),
                 ("timeoutMs", StepArg.FromNumber(500)))
@@ -152,7 +152,7 @@ internal static partial class Program
 
         ActionRunResult minimized = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("minimized", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·不消失")),
                 ("condition", StepArg.FromText("minimized")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
@@ -173,7 +173,7 @@ internal static partial class Program
 
         ActionRunResult restored = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("minimized", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·不消失")),
                 ("condition", StepArg.FromText("restored")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
@@ -195,7 +195,7 @@ internal static partial class Program
 
         ActionRunResult foreground = RunWait(
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("foreground", ValueKind.@bool) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("class", StepArg.FromText(fgClass)),
                 ("condition", StepArg.FromText("foreground")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
@@ -212,7 +212,7 @@ internal static partial class Program
         string selfExe = Process.GetCurrentProcess().ProcessName;
         ActionRunResult byExe = RunWait(
             new[] { ("found", ValueKind.@bool), ("exe", ValueKind.text), ("count", ValueKind.number) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("title", StepArg.FromText("LTools 冒烟·不消失")),
                 ("exe", StepArg.FromText(selfExe)),
                 ("condition", StepArg.FromText("appear")),
@@ -231,7 +231,7 @@ internal static partial class Program
 
         ActionRunResult noExe = RunWait(
             new[] { ("done", ValueKind.@bool), ("count", ValueKind.number) },
-            MakeStep("window.wait",
+            MakeStep("window", ("operation", StepArg.FromText("wait")),
                 ("exe", StepArg.FromText("ltools-smoke-no-such-process")),
                 ("condition", StepArg.FromText("appear")),
                 ("timeoutMs", StepArg.FromNumber(0)))
@@ -336,7 +336,7 @@ internal static partial class Program
         using var finished = new ManualResetEventSlim();
         bool started = (bool)InvokeStatic("LTools.Features.AutomationRunner", "TryRunProgram",
             "smoke-wait", program, null, null,
-            (Action<ActionRunResult>)(r => { result = r; finished.Set(); }), null, false, null, null)!;
+            (Action<ActionRunResult>)(r => { result = r; finished.Set(); }), null, null, null, null)!;
         if (!started)
             throw new InvalidOperationException("等待冒烟起不来：已有动作在跑");
 

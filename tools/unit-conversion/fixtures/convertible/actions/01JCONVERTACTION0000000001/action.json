@@ -1261,6 +1261,81 @@
           "filled": "brFilled",
           "missing": "brMissing"
         }
+      },
+      {
+        "unit": "window.find",
+        "in": { "title": "记事本", "exe": "notepad", "class": "Notepad" },
+        "out": { "found": "winFound", "handle": "winHandle" }
+      },
+      {
+        "unit": "window.list",
+        "in": { "title": "记事本", "exe": "notepad", "includeHidden": false, "limit": 10 },
+        "out": { "count": "winCount", "list": "winList" }
+      },
+      {
+        "unit": "window.wait",
+        "in": { "condition": "appear", "title": "记事本", "timeoutMs": 5000 },
+        "out": { "found": "waitFound", "done": "waitDone" }
+      },
+      {
+        "unit": "window.foreground",
+        "in": {},
+        "out": { "title": "fgTitle", "handle": "fgHandle" }
+      },
+      {
+        "unit": "window.operate",
+        "in": { "operation": "resize", "title": "记事本", "x": 100, "y": 100, "w": 800, "h": 600 },
+        "out": { "w": "winW", "h": "winH" }
+      },
+      {
+        "unit": "window.style",
+        "in": { "handle": 123, "topmost": "on", "opacity": 60 },
+        "out": { "topmost": "winTopmost", "opacity": "winOpacity" }
+      },
+      {
+        "unit": "window.message",
+        "in": { "operation": "post", "title": "记事本", "message": "0x0010" },
+        "out": { "sent": "msgSent" }
+      },
+      {
+        "unit": "ui.uia",
+        "in": { "title": "记事本", "className": "Notepad", "name": "确定", "action": "click", "limit": 200 },
+        "out": { "found": "uiaFound", "x": "uiaX" }
+      },
+      {
+        "unit": "app.launch",
+        "in": { "target": "notepad.exe", "args": "a.txt" },
+        "out": { "pid": "appPid", "started": "appStarted" }
+      },
+      {
+        "unit": "app.runCommand",
+        "in": { "command": "echo hi", "capture": true },
+        "out": { "stdout": "cmdOut", "ok": "cmdOk" }
+      },
+      {
+        "unit": "app.process",
+        "in": { "operation": "exists", "name": "notepad", "pid": 0 },
+        "out": { "found": "procFound", "count": "procCount" }
+      },
+      {
+        "unit": "app.processList",
+        "in": { "filter": "note", "sort": "mem", "limit": 5 },
+        "out": { "list": "procList" }
+      },
+      {
+        "unit": "app.log",
+        "in": { "level": "info", "text": "开始处理", "source": "转换" },
+        "out": { "file": "logFile" }
+      },
+      {
+        "unit": "system.registry",
+        "in": { "hive": "HKLM", "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "name": "ProductName", "view": "64" },
+        "out": { "value": "regValue", "kind": "regKind" }
+      },
+      {
+        "unit": "system.playSound",
+        "in": { "sound": "beep" },
+        "out": { "played": "soundPlayed" }
       }
     ],
     "subActions": [

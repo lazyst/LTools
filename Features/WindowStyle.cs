@@ -210,7 +210,7 @@ internal sealed class Win32WindowStyleNative : IWindowStyleNative
 /// <summary>样式改动的目标窗口：给了句柄就只用句柄，否则按标题 / 进程名 / 类名包含匹配。</summary>
 internal readonly record struct WindowStyleTarget(bool HasHandle, long Handle, WindowQuery Query);
 
-/// <summary>把 <c>window.style</c> 的参数解析成「改哪个窗口」。</summary>
+/// <summary>把 <c>window</c> style 操作的参数解析成「改哪个窗口」。</summary>
 internal static class WindowStyleTargets
 {
     public static WindowStyleTarget Resolve(double handle, string? title, string? exe, string? className)

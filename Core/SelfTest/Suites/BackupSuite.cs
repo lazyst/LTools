@@ -801,7 +801,8 @@ internal static partial class BackupSuite
             if (i == 0)
             {
                 program.Steps.Add(Step.Of("sub.run").WithText("subAction", "sub1"));
-                program.Steps.Add(Step.Of("app.runCommand").WithText("command", "${__resources}\\run.ps1"));
+                program.Steps.Add(Step.Of("app").WithText("operation", "runCommand")
+                    .WithText("command", "${__resources}\\run.ps1"));
             }
             actions.Add(new ActionDto { Id = id, Name = $"备份动作{i}", Icon = icon, Program = program });
         }

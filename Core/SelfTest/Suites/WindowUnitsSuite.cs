@@ -7,7 +7,7 @@ using LTools.Native;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 窗口单元的纯逻辑：列表的过滤 / 截断、样式的目标解析与「不动」、调整大小的缺省值、居中坐标。
+/// 窗口模块的纯逻辑：列表的过滤 / 截断、样式的目标解析与「不动」、调整大小的缺省值、居中坐标。
 /// </summary>
 /// <remarks>
 /// 不建窗口、不碰真窗口：列表喂一串手写的窗口行；样式换成假的系统调用，
@@ -18,13 +18,13 @@ internal static class WindowUnitsSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("window", "window.list：三个过滤条件取交集 / 任一检索 / 上限截断", ListFilters));
-        cases.Add(new("window", "window.style：句柄优先，没有目标报 precondition", StyleTarget));
-        cases.Add(new("window", "window.style：三项「不动」时一个写调用都没有", StyleKeeps));
-        cases.Add(new("window", "window.style：透明度往返 / 越界与未知开关", StyleValues));
-        cases.Add(new("window", "window.style：读回校验，系统拒绝时不静默成功", StyleRefusals));
-        cases.Add(new("window", "window.operate：只填一部分时其余保持当前值", ResizeMerge));
-        cases.Add(new("window", "window.operate：居中坐标（工作区 / 负坐标显示器）", CenterMath));
+        cases.Add(new("window", "window#list：三个过滤条件取交集 / 任一检索 / 上限截断", ListFilters));
+        cases.Add(new("window", "window#style：句柄优先，没有目标报 precondition", StyleTarget));
+        cases.Add(new("window", "window#style：三项「不动」时一个写调用都没有", StyleKeeps));
+        cases.Add(new("window", "window#style：透明度往返 / 越界与未知开关", StyleValues));
+        cases.Add(new("window", "window#style：读回校验，系统拒绝时不静默成功", StyleRefusals));
+        cases.Add(new("window", "window#resize：只填一部分时其余保持当前值", ResizeMerge));
+        cases.Add(new("window", "window#center：居中坐标（工作区 / 负坐标显示器）", CenterMath));
     }
 
     /// <summary>列表：三个具名过滤是交集，<c>Any</c> 是任一字段包含；默认只列可见窗口，上限截断。</summary>

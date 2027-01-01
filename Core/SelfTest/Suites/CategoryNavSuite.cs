@@ -87,7 +87,9 @@ internal static class CategoryNavSuite
             "剪贴板模块归「剪贴板」");
         Check.Equal("键鼠与输入", registry.Get("input").Spec.Category,
             "输入模块（含选区 / 发送文本）归「键鼠与输入」");
-        Check.Equal("文本与数据", registry.Get("app.log").Spec.Category, "输出日志归「文本与数据」");
+        Check.Equal("窗口与程序", registry.Get("app").Spec.Category, "程序模块（含输出日志）归「窗口与程序」");
+        Check.Equal("窗口与程序", registry.Get("window").Spec.Category, "窗口模块归「窗口与程序」");
+        Check.Equal("窗口与程序", registry.Get("system").Spec.Category, "系统模块归「窗口与程序」");
         Check.Equal("图片", registry.Get("image.transform").Spec.Category, "图片处理归「图片」");
         Check.Equal("屏幕", registry.Get("screen.findImage").Spec.Category, "找图留在「屏幕」");
     }

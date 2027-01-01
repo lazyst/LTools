@@ -73,8 +73,9 @@
         "variables": [],
         "steps": [
           {
-            "unit": "app.runCommand",
+            "unit": "app",
             "in": {
+              "operation": "runCommand",
               "command": "ipconfig /all",
               "terminal": "pwsh7",
               "workdir": "",

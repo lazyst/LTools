@@ -154,7 +154,7 @@
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**，
   采纳用 `staging_adopt`（需先保存）或用户点。
-- `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
+- `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app` 的 `launch` 操作取 `target`。
 - `staging_run`：`source=workingCopy / saved`、`requestId`（幂等）、运行开始快照；
   `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`；
   超时只回当时的 `state` 与 `next`，不取消运行。窗口 / 菜单类动作不会自己结束，`wait` 等到的超时不是失败；
@@ -198,7 +198,7 @@
   可交互元素 / 标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数）；带 `locator` 看元素详情；
   再带 `fields` 批量取文本 / 属性。不点击、不滚动、不等待。
 - `ltools_probe` 直接执行一个只读动作单元（`units(key)` 里 `probeable=true`）：给 agent 在写步骤前验证
-  `file` 的 `read` 操作 / `data` 的纯操作 / `text#regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
+  `file` 的 `read` 操作 / `data` 的纯操作 / `text#regex` / `window` 的 `find` 操作 / `screen.ocr` / `screen.findImage` 的真实行为。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
 - `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / 文件数 / manifest）、浏览器会话；
   不重复工具目录（工具名单只在 `tools/list`），也不报预算数字。

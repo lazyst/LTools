@@ -6,7 +6,7 @@ using LTools.Features.Units.Apps;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// <c>app.process</c> 的 <c>kill</c>：杀完读回真实状态（<c>docs/action-units.md</c> 建议 7）。
+/// <c>app#kill</c>：杀完读回真实状态（<c>docs/action-units.md</c> 建议 7）。
 /// </summary>
 /// <remarks>
 /// 以前 <c>Kill</c> 外面套 <c>catch { }</c>，杀不掉也报成功。这里拿一份**自己名字的 PING 副本**
@@ -17,10 +17,10 @@ internal static class ProcessSuite
 {
     public static void Register(List<SelfTestCase> cases)
     {
-        cases.Add(new("process", "app.process kill 真的结束进程", KillReallyEndsProcess));
-        cases.Add(new("process", "app.process 的 kill 说明了读回语义", KillDeclaration));
-        cases.Add(new("process", "app.process 按 pid 精确 count / kill", PidPrecise));
-        cases.Add(new("process", "app.processList 过滤 / 排序 / 条数 / 字段", ProcessListFields));
+        cases.Add(new("process", "app#kill 真的结束进程", KillReallyEndsProcess));
+        cases.Add(new("process", "app#kill 说明了读回语义", KillDeclaration));
+        cases.Add(new("process", "app 按 pid 精确 count / kill", PidPrecise));
+        cases.Add(new("process", "app#list 过滤 / 排序 / 条数 / 字段", ProcessListFields));
     }
 
     private static void KillReallyEndsProcess()
@@ -54,11 +54,11 @@ internal static class ProcessSuite
 
                 Check.Equal(1, Count(name), "靶子进程应已启动");
 
-                var registry = TestRegistry.Create(new ProcessUnit());
+                var registry = TestRegistry.Create(new AppModuleUnit());
                 var program = new ActionProgram { Name = "结束进程" };
                 program.Variables.Add(Var("count", ValueKind.number));
                 program.Variables.Add(Var("found", ValueKind.@bool));
-                program.Steps.Add(Step.Of("app.process").WithText("name", name)
+                program.Steps.Add(Step.Of("app").WithText("name", name)
                     .WithText("operation", "kill")
                     .Output("count", "count").Output("found", "found"));
 
@@ -116,11 +116,11 @@ internal static class ProcessSuite
             Check.Equal(1, Count(name), "靶子进程应已启动");
 
             int pid = started.Id;
-            var registry = TestRegistry.Create(new ProcessUnit());
+            var registry = TestRegistry.Create(new AppModuleUnit());
             var program = new ActionProgram { Name = "按 pid" };
             program.Variables.Add(Var("count", ValueKind.number));
             program.Variables.Add(Var("found", ValueKind.@bool));
-            Step step = Step.Of("app.process")
+            Step step = Step.Of("app")
                 .WithText("pid", pid.ToString())
                 .WithText("operation", "count")
                 .Output("count", "count").Output("found", "found");
@@ -159,13 +159,13 @@ internal static class ProcessSuite
         string self = Process.GetCurrentProcess().ProcessName;
         var program = new ActionProgram { Name = "进程列表" };
         program.Variables.Add(Var("list", ValueKind.@object));
-        program.Steps.Add(Step.Of("app.processList")
+        program.Steps.Add(Step.Of("app").WithText("operation", "list")
             .WithText("filter", self)
             .WithText("sort", "mem")
             .WithText("limit", "5")
             .Output("list", "list"));
 
-        ActionRunResult result = new ActionEngine(TestRegistry.Create(new ProcessListUnit())).Run(program);
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(new AppModuleUnit())).Run(program);
         Check.True(result.Ok, "进程列表应成功：" + result.Error);
 
         Value list = result.Variables["list"];
@@ -204,10 +204,11 @@ internal static class ProcessSuite
 
     private static void KillDeclaration()
     {
-        UnitSpec spec = StepRegistry.Default.Get("app.process").Spec;
+        UnitSpec spec = StepRegistry.Default.Get("app").Spec;
+        OperationSpec kill = spec.Operation("kill")!;
 
-        Check.True(spec.Description.Contains("退出"),
-            "说明要写清「结束时等它真的退出」：" + spec.Description);
+        Check.True(kill.Description.Contains("退出"),
+            "说明要写清「结束时等它真的退出」：" + kill.Description);
 
         string count = spec.Outputs.Single(o => o.Key == "count").Description ?? "";
         Check.True(count.Contains("结束"),

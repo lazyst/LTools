@@ -41,7 +41,7 @@ internal readonly record struct WindowListFilter(
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>window.list</c> 动作单元与 MCP 的 <c>ltools_windows_list</c> **共用这一份实现**，
+/// <c>window#list</c> 动作单元与 MCP 的 <c>ltools_windows_list</c> **共用这一份实现**，
 /// 免得两处挑窗口的口径慢慢跑偏。
 /// </para>
 /// <para>

@@ -36,87 +36,6 @@
         ]
       }
     },
-    "window.wait": {
-      "aliases": ["等窗口", "wait window", "waitWindow"],
-      "summary": "等窗口出现 / 消失 / 前台 / 最小化，返回是等到了还是当前状态。",
-      "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "title 是包含匹配，不是精确标题。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "等记事本出现并提示",
-        "variables": [
-          { "key": "found", "type": "bool", "default": false },
-          { "key": "done", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "window.wait", "in": { "condition": "appear", "title": "记事本", "timeoutMs": 5000 },
-            "out": { "found": "found", "done": "done" } },
-          { "unit": "ui.toast", "in": { "text": "等到了：${done}", "durationMs": 3000 } }
-        ]
-      }
-    },
-    "window.find": {
-      "aliases": ["找窗口", "find window"],
-      "summary": "按标题 / 进程 / 类名查一个窗口，拿句柄与是否前台。",
-      "pitfalls": ["只查一次；没命中就是没有，别换同义词反复试。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "查记事本窗口",
-        "variables": [
-          { "key": "found", "type": "bool", "default": false },
-          { "key": "handle", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "window.find", "in": { "title": "记事本" }, "out": { "found": "found", "handle": "handle" } },
-          { "unit": "ui.toast", "in": { "text": "找到了：${found}" } }
-        ]
-      }
-    },
-    "window.operate": {
-      "aliases": ["窗口操作", "activate window"],
-      "summary": "激活 / 最大化 / 最小化 / 还原 / 调整位置与大小 / 居中到工作区。",
-      "pitfalls": ["resize 的 x / y / w / h 都可选，没填的保持当前值；四项全空是 precondition。", "center 居中到窗口所在显示器的工作区（任务栏不算），不是整屏。", "输出是操作后的真实矩形；窗口被最小尺寸夹住只记警告，不失败。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "激活记事本",
-        "steps": [
-          { "unit": "window.operate", "in": { "operation": "activate", "title": "记事本" } }
-        ]
-      }
-    },
-    "window.list": {
-      "aliases": ["窗口列表", "列窗口", "list windows"],
-      "summary": "按 z 序列顶层窗口，拿句柄 / 标题 / 进程名，可过滤、可限量。",
-      "pitfalls": ["固定 z 序（最上面在前），不排序；limit 默认 50、上限 500。", "一条都没枚举到是 found=false、count=0，这一步不失败。", "跳过桌面 / 任务栏这类壳窗口与 DWM 隐身窗口；三个过滤条件是包含匹配、取交集。", "包含 LTools / UiHost 自己的窗口；要只看某个程序就按 exe 过滤。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "列记事本窗口并取句柄",
-        "variables": [
-          { "key": "count", "type": "number", "default": 0 },
-          { "key": "handles", "type": "list", "default": [] }
-        ],
-        "steps": [
-          { "unit": "window.list", "in": { "exe": "notepad", "limit": 10 },
-            "out": { "count": "count", "handles": "handles" } },
-          { "unit": "ui.toast", "in": { "text": "记事本窗口：${count}" } }
-        ]
-      }
-    },
-    "window.style": {
-      "aliases": ["窗口样式", "置顶", "窗口置顶", "透明度", "鼠标穿透", "topmost", "clickThrough"],
-      "summary": "置顶 / 透明度 / 鼠标穿透，三项各自可不动；输出读回的真实状态。",
-      "pitfalls": ["留空 / keep = 不动，不是「设成默认」；只想置顶就只给 topmost。", "输出是读回的 WS_EX_TOPMOST / alpha / WS_EX_TRANSPARENT，不是回显入参。", "别的进程的窗口可能被系统拒绝（UIPI / UWP / DWM 合成）：报 precondition 并写原因，不会静默成功。", "有句柄（window.find / window.list）就只认句柄，不再按标题找。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "把记事本置顶并半透明",
-        "variables": [
-          { "key": "topmost", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "window.style", "in": { "title": "记事本", "topmost": "on", "opacity": 60 },
-            "out": { "topmost": "topmost" } }
-        ]
-      }
-    },
     "screen.findText": {
       "aliases": ["找文字", "找字", "find text", "OCR 找字"],
       "summary": "在屏幕 / 前台窗口里找文字，返回坐标与是否找到。",
@@ -319,18 +238,6 @@
         ]
       }
     },
-    "ui.uia": {
-      "aliases": ["控件操作", "UIA", "点控件"],
-      "summary": "按名称 / AutomationId 操作桌面控件。",
-      "pitfalls": ["它不会自动激活窗口；先 window.operate(activate)。", "提权窗口要 LTools 也以管理员运行。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "点「确定」按钮",
-        "steps": [
-          { "unit": "ui.uia", "in": { "name": "确定", "action": "click", "timeoutMs": 8000 } }
-        ]
-      }
-    },
     "text": {
       "aliases": ["文本处理", "正则", "翻译", "哈希", "编码", "拼音首字母"],
       "summary": "文本处理 / 正则 / 拼音首字母 / 翻译 / 哈希 / 编解码 / URL 与 HTML 转义。",
@@ -418,18 +325,6 @@
         ]
       }
     },
-    "system.playSound": {
-      "aliases": ["播放声音", "提示音", "playSound"],
-      "summary": "播放系统提示音或 .wav 文件，不阻塞。",
-      "pitfalls": ["文件不存在是 notFound；名字只认 asterisk / beep / exclamation / hand / question。", "只保证交给系统播放，听不听得到看音量和设备。"],
-      "refs": ["skills/ui"]
-    },
-    "system.registry": {
-      "aliases": ["注册表", "读注册表", "registry"],
-      "summary": "只读读注册表一个值，统一成文本；值与键不存在都是 notFound。",
-      "pitfalls": ["只读：没有写 / 建键的参数，也没有这个语义。", "二进制是连续大写十六进制，多字符串按行用 \\n 连接；DWORD / QWORD 写十进制。", "expand 类型给的是展开环境变量后的文本。", "位数默认跟随进程（64 位），要读 WOW64 那一份才选 32 位。"],
-      "refs": ["skills/desktop"]
-    },
     "ui.toast": {
       "aliases": ["提示", "通知", "toast"],
       "summary": "弹一条轻提示。",
@@ -478,36 +373,6 @@
         "name": "显示文本",
         "steps": [
           { "unit": "ui.textWindow", "in": { "mode": "show", "title": "结果", "text": "处理完成" } }
-        ]
-      }
-    },
-    "app.launch": {
-      "aliases": ["启动程序", "打开应用", "launch app"],
-      "summary": "启动 exe / 商店应用 / 文档，返回 pid。",
-      "pitfalls": ["target 优先用应用目录（ltools_apps_search），别手拼路径。", "启动后要等窗口用 window.wait，不要硬 delay。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "启动记事本",
-        "variables": [ { "key": "pid", "type": "number", "default": 0 } ],
-        "steps": [
-          { "unit": "app.launch", "in": { "target": "notepad.exe" }, "out": { "pid": "pid" } }
-        ]
-      }
-    },
-    "app.runCommand": {
-      "aliases": ["运行命令", "shell", "命令行"],
-      "summary": "运行一条命令，可选捕获 stdout / stderr / exit。",
-      "pitfalls": ["capture=true 才有输出；非 0 退出不算这一步失败。", "依赖别装进 files/；用 uv run --with。"],
-      "refs": ["skills/runtimes"],
-      "example": {
-        "name": "运行命令并回读输出",
-        "variables": [
-          { "key": "stdout", "type": "text", "default": "" },
-          { "key": "ok", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "app.runCommand", "in": { "command": "echo hi", "capture": true },
-            "out": { "stdout": "stdout", "ok": "ok" } }
         ]
       }
     },
@@ -613,7 +478,7 @@
     "flow.delay": {
       "aliases": ["等待", "延时", "sleep"],
       "summary": "无条件等一段时间。",
-      "pitfalls": ["等目标出现用单元 timeoutMs / window.wait，不要用 delay 猜时间。"],
+      "pitfalls": ["等目标出现用 window 的 wait 操作（或单元 timeoutMs），不要用 delay 猜时间。"],
       "refs": ["skills/author"],
       "example": {
         "name": "等 500 毫秒",
@@ -929,7 +794,7 @@
                 { "unit": "ui.toast", "in": { "text": "分支一完成" } }
               ] },
               { "name": "取前台窗口", "out": { "activeTitle": "branchTitle" }, "steps": [
-                { "unit": "window.foreground", "out": { "title": "branchTitle" } }
+                { "unit": "window", "in": { "operation": "foreground" }, "out": { "title": "branchTitle" } }
               ] }
             ] },
           { "unit": "ui.toast",
@@ -1129,71 +994,6 @@
         ]
       }
     },
-    "app.process": {
-      "aliases": ["进程操作", "process", "结束进程"],
-      "summary": "按进程名或 pid 查数量 / 进程号 / 结束进程。",
-      "pitfalls": ["进程名不含 .exe；给了 pid 就忽略 name。", "kill 会等它真的退出，杀不掉整步失败；系统进程不要碰。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "查记事本开了几个",
-        "variables": [
-          { "key": "notepadCount", "type": "number", "default": 0 },
-          { "key": "notepadRunning", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "app.process", "in": { "name": "notepad", "operation": "count" },
-            "out": { "count": "notepadCount", "found": "notepadRunning" } }
-        ]
-      }
-    },
-    "app.processList": {
-      "aliases": ["进程列表", "process list"],
-      "summary": "列进程；可按名称过滤、按内存 / 启动时间排序。",
-      "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units(key) 输出。", "limit 默认有限，别一次拉全机进程。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "列内存占用前 5 的进程",
-        "variables": [
-          { "key": "topProcesses", "type": "list", "default": [] }
-        ],
-        "steps": [
-          { "unit": "app.processList", "in": { "sort": "mem", "limit": 5 },
-            "out": { "list": "topProcesses" } }
-        ]
-      }
-    },
-    "window.foreground": {
-      "aliases": ["前台窗口", "foreground window"],
-      "summary": "拿当前前台窗口的标题 / 进程 / 句柄。",
-      "pitfalls": ["只读一次；焦点可能马上变，别隔很多步再用。", "没有前台窗口时 found=false。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "读当前前台窗口",
-        "variables": [
-          { "key": "activeTitle", "type": "text", "default": "" },
-          { "key": "activeHandle", "type": "number", "default": 0 }
-        ],
-        "steps": [
-          { "unit": "window.foreground", "out": { "title": "activeTitle", "handle": "activeHandle" } }
-        ]
-      }
-    },
-    "window.message": {
-      "aliases": ["窗口消息", "window message", "WM_CLOSE"],
-      "summary": "向窗口发 Windows 消息（关闭 / 自定义 send / post）。",
-      "pitfalls": ["message 是十进制或 0x 十六进制；0x0010 = WM_CLOSE。", "send 等目标处理（带 timeoutMs），post 只投递；不确定用 post。"],
-      "refs": ["skills/desktop"],
-      "example": {
-        "name": "关闭记事本窗口",
-        "variables": [
-          { "key": "sent", "type": "bool", "default": false }
-        ],
-        "steps": [
-          { "unit": "window.message", "in": { "operation": "close", "title": "记事本" },
-            "out": { "sent": "sent" } }
-        ]
-      }
-    },
     "ui.input": {
       "aliases": ["用户输入", "input box", "输入框"],
       "summary": "弹一个输入框收一行 / 一段文本；取消 found=false。",
@@ -1309,5 +1109,147 @@
       "pitfalls": ["找不到颜色是这一步失败（notFound），不是 found=false。", "坐标是物理像素；区域只填一部分会报前置条件，越界部分裁掉。"],
       "refs": ["skills/desktop", "fields/screen-region"]
     }
-  }
+  },
+    "window": {
+      "aliases": ["窗口", "窗口操作", "窗口消息", "控件操作", "UIA"],
+      "summary": "窗口模块：查找 / 列表 / 等待 / 前台、窗口操作、样式、消息、UIA 控件共 15 个操作。",
+      "pitfalls": [
+        "默认 find（只读）；各操作参数与输出查 units(key, operation=...)。",
+        "wait 超时只返回 done=false；messageSend 超时 / uia 找不到才是 timeout / notFound。",
+        "uia 留空窗口条件 = 前台窗口，不会自动激活；样式留空 / keep = 不动。"
+      ],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "查记事本窗口",
+        "steps": [
+          { "unit": "window", "in": { "operation": "find", "title": "记事本" } }
+        ]
+      }
+    },
+    "window#wait": {
+      "aliases": ["等窗口", "wait window", "waitWindow"],
+      "summary": "等窗口出现 / 消失 / 前台 / 最小化 / 恢复，返回是等到了还是当前状态。",
+      "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "title 是包含匹配，不是精确标题。", "timeoutMs 留空 = 10 秒；0 = 只查一次；-1 = 一直等。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#find": {
+      "aliases": ["找窗口", "find window"],
+      "summary": "按标题 / 进程名 / 类名查一个窗口，拿句柄与是否前台。",
+      "pitfalls": ["只查一次；没命中就是 found=false，别换同义词反复试。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#list": {
+      "aliases": ["窗口列表", "列窗口", "list windows"],
+      "summary": "按 z 序列顶层窗口，拿句柄 / 标题 / 进程名，可过滤、可限量。",
+      "pitfalls": ["固定 z 序（最上面在前），不排序；limit 默认 50、上限 500。", "一条都没枚举到是 found=false、count=0，这一步不失败。", "跳过桌面 / 任务栏这类壳窗口与 DWM 隐身窗口；三个过滤条件是包含匹配、取交集。", "包含 LTools / UiHost 自己的窗口；要只看某个程序就按 exe 过滤。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#style": {
+      "aliases": ["窗口样式", "置顶", "窗口置顶", "透明度", "鼠标穿透", "topmost", "clickThrough"],
+      "summary": "置顶 / 透明度 / 鼠标穿透，三项各自可不动；输出读回的真实状态。",
+      "pitfalls": ["留空 / keep = 不动，不是「设成默认」；只想置顶就只给 topmost。", "输出是读回的 WS_EX_TOPMOST / alpha / WS_EX_TRANSPARENT，不是回显入参。", "别的进程的窗口可能被系统拒绝（UIPI / UWP / DWM 合成）：报 precondition 并写原因，不会静默成功。", "有句柄（window 的 find / list 输出）就只认句柄，不再按标题找。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#activate": {
+      "aliases": ["窗口操作", "activate window", "切到前台"],
+      "summary": "把匹配的窗口切到前台；最小化的先还原。",
+      "pitfalls": ["resize 的 x / y / w / h 都可选，没填的保持当前值；四项全空是 precondition。", "center 居中到窗口所在显示器的工作区（任务栏不算），不是整屏。", "输出是操作后的真实矩形；窗口被最小尺寸夹住只记警告，不失败。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#uia": {
+      "aliases": ["控件操作", "UIA", "点控件"],
+      "summary": "按名称 / AutomationId 找控件并点击 / 读值 / 设值；找不到按未找到失败。",
+      "pitfalls": ["它不会自动激活窗口；先 window 的 activate 操作。", "提权窗口要 LTools 也以管理员运行。", "value 只在 action=setValue 时可见；timeoutMs 默认 0 = 只找一次。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#messageSend": {
+      "aliases": ["窗口消息", "window message", "WM_CLOSE"],
+      "summary": "向窗口发 Windows 消息并等返回（超时不会卡住流程）。",
+      "pitfalls": ["message 是十进制或 0x 十六进制；0x0010 = WM_CLOSE。", "send 等目标处理（带 timeoutMs，留空 1000 毫秒），post / close 只投递；不确定用 post / close。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#messageClose": {
+      "aliases": ["关闭窗口", "WM_CLOSE", "close window"],
+      "summary": "向窗口投递 WM_CLOSE，让程序走正常关闭流程。",
+      "pitfalls": ["只投递消息，不管窗口是否真的退出；要确认可以用 wait 的 gone 条件。"],
+      "refs": ["skills/desktop"]
+    },
+    "window#foreground": {
+      "aliases": ["前台窗口", "foreground window"],
+      "summary": "拿当前前台窗口的标题 / 进程 / 句柄。",
+      "pitfalls": ["只读一次；焦点可能马上变，别隔很多步再用。", "没有前台窗口时 found=false。"],
+      "refs": ["skills/desktop"]
+    },
+    "app": {
+      "aliases": ["程序", "启动程序", "运行命令", "进程", "进程列表", "输出日志"],
+      "summary": "程序模块：启动程序 / 运行命令 / 输出日志 / 进程数量 / 是否存在 / 列表 / 结束进程共 7 个操作。",
+      "pitfalls": [
+        "默认 list（只读）；count / exists / list 可只读 probe，launch / runCommand / log / kill 是 action。",
+        "list 按 name / pid 精确匹配，或都留空按 filter 枚举；limit 默认 200。",
+        "runCommand 的 capture=true 才有 stdout / stderr / exit；非 0 退出不算这一步失败（看 ok）。",
+        "kill 会等进程真的退出，杀不掉整步失败；进程名不含 .exe，给了 pid 忽略 name。",
+        "target 优先用应用目录（ltools_apps_search），启动后要等窗口用 window 的 wait 操作，不要硬 delay。"
+      ],
+      "refs": ["skills/desktop", "skills/runtimes"],
+      "example": {
+        "name": "启动记事本",
+        "variables": [ { "key": "pid", "type": "number", "default": 0 } ],
+        "steps": [
+          { "unit": "app", "in": { "operation": "launch", "target": "notepad.exe" }, "out": { "pid": "pid" } }
+        ]
+      }
+    },
+    "app#launch": {
+      "aliases": ["启动程序", "打开应用", "launch app"],
+      "summary": "启动 exe / 商店应用 / 文档，返回 pid。",
+      "pitfalls": ["target 优先用应用目录（ltools_apps_search），别手拼路径。", "启动后要等窗口用 window 的 wait 操作，不要硬 delay。"],
+      "refs": ["skills/desktop"]
+    },
+    "app#runCommand": {
+      "aliases": ["运行命令", "shell", "命令行"],
+      "summary": "运行一条命令，可选捕获 stdout / stderr / exit。",
+      "pitfalls": ["capture=true 才有输出；非 0 退出不算这一步失败。", "依赖别装进 files/；用 uv run --with。"],
+      "refs": ["skills/runtimes"]
+    },
+    "app#list": {
+      "aliases": ["进程列表", "process list", "进程"],
+      "summary": "列进程（按过滤词与排序）或按 name / pid 精确匹配进程。",
+      "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units(key, operation=list) 输出。", "limit 默认有限，别一次拉全机进程；给了 name / pid 走精确匹配。"],
+      "refs": ["skills/desktop"]
+    },
+    "app#count": {
+      "aliases": ["进程操作", "process", "查进程"],
+      "summary": "按进程名或 pid 查数量、是否在运行与 PID 列表。",
+      "pitfalls": ["进程名不含 .exe；给了 pid 就忽略 name。", "kill 会等它真的退出，杀不掉整步失败；系统进程不要碰。"],
+      "refs": ["skills/desktop"]
+    },
+    "app#kill": {
+      "aliases": ["结束进程", "kill process"],
+      "summary": "按进程名（含子进程）或 pid 结束进程，结束时等它真的退出。",
+      "pitfalls": ["杀不掉整步失败；别再杀一次当作成功判断。", "系统进程不要碰。"],
+      "refs": ["skills/desktop"]
+    },
+    "system": {
+      "aliases": ["系统", "读注册表", "注册表", "播放声音", "提示音"],
+      "summary": "系统模块：只读读取注册表值、播放系统提示音或 .wav 文件共 2 个操作。",
+      "pitfalls": [
+        "默认 registryRead（只读，可 probe）；playSound 是 action。",
+        "注册表值与键不存在都是 notFound；二进制是连续大写十六进制，多字符串按行用 \\n 连接，DWORD / QWORD 写十进制。",
+        "sound 名字只认 asterisk / beep / exclamation / hand / question，或 .wav 路径；文件不存在是 notFound。",
+        "只保证交给系统播放，听不听得到看音量和设备。"
+      ],
+      "refs": ["skills/desktop"]
+    },
+    "system#registryRead": {
+      "aliases": ["注册表", "读注册表", "registry"],
+      "summary": "只读读注册表一个值，统一成文本；值与键不存在都是 notFound。",
+      "pitfalls": ["只读：没有写 / 建键的参数，也没有这个语义。", "二进制是连续大写十六进制，多字符串按行用 \\n 连接；DWORD / QWORD 写十进制。", "expand 类型给的是展开环境变量后的文本。", "位数默认跟随进程（64 位），要读 WOW64 那一份才选 32 位。"],
+      "refs": ["skills/desktop"]
+    },
+    "system#playSound": {
+      "aliases": ["播放声音", "提示音", "playSound"],
+      "summary": "播放系统提示音或 .wav 文件，不阻塞。",
+      "pitfalls": ["文件不存在是 notFound；名字只认 asterisk / beep / exclamation / hand / question。", "只保证交给系统播放，听不听得到看音量和设备。"],
+      "refs": ["skills/desktop"]
+    }
 }

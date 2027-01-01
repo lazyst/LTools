@@ -202,7 +202,7 @@ internal static class UiaPickSuite
 
     private static void UnitWiring()
     {
-        var spec = new LTools.Features.Units.Ui.UiaUnit().Spec;
+        var spec = StepRegistry.Default.Get("window").Spec;
         foreach (string key in new[] { "name", "automationId", "controlType" })
         {
             InputSpec? input = spec.Inputs.FirstOrDefault(i => i.Key == key);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "96-unit-p2-c",
+  "targetVersion": "84-unit-p2-d",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -896,6 +896,133 @@
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
       "notes": "批量表单并入 browser 模块的 fillForm 操作"
+    },
+    "window.find": {
+      "to": { "unit": "window", "operation": "find" },
+      "inputs": ["title", "exe", "class"],
+      "outputs": ["title", "exe", "found", "active", "handle", "x", "y", "width", "height", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 find 操作（同名参数与输出直接透传）"
+    },
+    "window.list": {
+      "to": { "unit": "window", "operation": "list" },
+      "inputs": ["title", "exe", "class", "includeHidden", "limit"],
+      "outputs": ["count", "found", "handles", "titles", "exes", "list"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 list 操作（limit 保持原义）"
+    },
+    "window.wait": {
+      "to": { "unit": "window", "operation": "wait" },
+      "inputs": ["condition", "title", "exe", "class", "includeHidden", "timeoutMs", "intervalMs"],
+      "outputs": ["found", "done", "title", "exe", "handle", "foreground", "minimized", "count", "elapsed", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 wait 操作（condition 保留为非驱动参数）"
+    },
+    "window.foreground": {
+      "to": { "unit": "window", "operation": "foreground" },
+      "inputs": [],
+      "outputs": ["title", "exe", "handle", "found", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 foreground 操作"
+    },
+    "window.operate": {
+      "to": { "unit": "window", "operation": "activate" },
+      "operationMap": { "activate": "activate", "maximize": "maximize", "minimize": "minimize", "restore": "restore", "resize": "resize", "center": "center" },
+      "oldDefaultOperation": "activate",
+      "inputs": ["operation", "title", "exe", "class", "x", "y", "w", "h"],
+      "outputs": ["x", "y", "w", "h", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧窗口操作按操作平铺为 window 的 activate / maximize / minimize / restore / resize / center；缺省按 activate"
+    },
+    "window.style": {
+      "to": { "unit": "window", "operation": "style" },
+      "inputs": ["handle", "title", "exe", "class", "topmost", "opacity", "clickThrough"],
+      "outputs": ["topmost", "opacity", "clickThrough", "handle", "title"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 style 操作（同名参数与输出直接透传）"
+    },
+    "window.message": {
+      "to": { "unit": "window", "operation": "messageSend" },
+      "operationMap": { "send": "messageSend", "post": "messagePost", "close": "messageClose" },
+      "oldDefaultOperation": "send",
+      "inputs": ["operation", "title", "class", "message", "wParam", "lParam", "timeoutMs"],
+      "outputs": ["sent", "result", "title", "hwnd"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧消息方式 send / post / close 映射为 window 的 messageSend / messagePost / messageClose；缺省按 send"
+    },
+    "ui.uia": {
+      "to": { "unit": "window", "operation": "uia" },
+      "inputs": ["title", "exe", "className", "name", "automationId", "controlType", "action", "value", "timeoutMs", "intervalMs", "depth", "limit"],
+      "outputs": ["found", "text", "name", "automationId", "controlType", "x", "y", "bounds", "count"],
+      "paramMap": { "className": "class", "limit": "maxElements" },
+      "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 window 模块的 uia 操作；className -> class，limit -> maxElements；action 仍是控件操作参数"
+    },
+    "app.launch": {
+      "to": { "unit": "app", "operation": "launch" },
+      "inputs": ["target", "args", "workdir", "workdirBase"],
+      "outputs": ["pid", "started", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 app 模块的 launch 操作（同名参数与输出直接透传）"
+    },
+    "app.runCommand": {
+      "to": { "unit": "app", "operation": "runCommand" },
+      "inputs": ["command", "terminal", "capture", "keepWindow", "workdir", "workdirBase"],
+      "outputs": ["stdout", "stderr", "exit", "ok", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 app 模块的 runCommand 操作（同名参数与输出直接透传）"
+    },
+    "app.process": {
+      "to": { "unit": "app", "operation": "count" },
+      "operationMap": { "count": "count", "exists": "exists", "list": "list", "kill": "kill" },
+      "oldDefaultOperation": "count",
+      "inputs": ["name", "pid", "operation"],
+      "outputs": ["count", "found", "pids", "value"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "旧进程操作按操作平铺为 app 的 count / exists / list / kill；缺省按 count"
+    },
+    "app.processList": {
+      "to": { "unit": "app", "operation": "list" },
+      "inputs": ["filter", "sort", "limit"],
+      "outputs": ["list"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 app 模块的 list 操作（宽列表模式；旧输出 list 保留）"
+    },
+    "app.log": {
+      "to": { "unit": "app", "operation": "log" },
+      "inputs": ["level", "text", "source"],
+      "outputs": ["file"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "输出日志从文本与数据并入 app 模块的 log 操作"
+    },
+    "system.registry": {
+      "to": { "unit": "system", "operation": "registryRead" },
+      "inputs": ["hive", "path", "name", "view"],
+      "outputs": ["value", "kind", "exists"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "并入 system 模块的 registryRead 操作（只读）"
+    },
+    "system.playSound": {
+      "to": { "unit": "system", "operation": "playSound" },
+      "inputs": ["sound"],
+      "outputs": ["played"],
+      "paramMap": {}, "outputMap": {}, "defaults": {},
+      "manual": "", "unconvertible": "",
+      "notes": "播放声音从界面并入 system 模块的 playSound 操作"
     }
   }
 }

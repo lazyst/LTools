@@ -594,7 +594,7 @@ internal static partial class Program
 
         // ---- 运行命令：已有工作目录 → 表单读得出来、读得回去 ----
         var commandProgram = new ActionProgram { Name = "跑脚本" };
-        commandProgram.Steps.Add(Step.Of("app.runCommand")
+        commandProgram.Steps.Add(Step.Of("app").WithText("operation", "runCommand")
             .WithText("command", "python run.py")
             .WithText("terminal", "pwsh7")
             .With("capture", StepArg.FromBool(true))
@@ -1151,7 +1151,7 @@ internal static partial class Program
         reopened.Close();
 
         // 「启动程序」的「程序」参数上真的挂了这条来源
-        var launch = new Step { Unit = "app.launch" };
+        var launch = Step.Of("app").WithText("operation", "launch");
         var dialog = new StepEditorDialog(launch);
         dialog.Show();
         dialog.UpdateLayout();

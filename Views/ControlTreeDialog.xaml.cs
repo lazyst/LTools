@@ -10,7 +10,7 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 控件树对话框：把窗口里的控件摊成一份可搜索的缩进列表，挑一个填回 <c>ui.uia</c>。
+/// 控件树对话框：把窗口里的控件摊成一份可搜索的缩进列表，挑一个填回 <c>window</c> 模块 uia 操作。
 /// </summary>
 /// <remarks>
 /// <para>

@@ -178,7 +178,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - 性质只有 5 种：`unknown` / `timeout` / `notFound` / `precondition` / `aborted`，判定与文案只在 `ActionErrors` 一处。
 - 单元只在语义明确处抛 `ActionErrors.NotFound/Timeout/Precondition`，其余 `new ActionException`；**不按错误文本猜性质**。
-- 等待类（`window.wait`、`screen.waitChange`、`clipboard` 的 `waitChange`、`input` 的 `waitKey`、两个找单元）：**超时不是失败**，返回
+- 等待类（`window` 的 `wait`、`screen.waitChange`、`clipboard` 的 `waitChange`、`input` 的 `waitKey`、两个找单元）：**超时不是失败**，返回
   `done = false` / `changed = false` / `found = false`；命中类点击（点图 / 点字）找不到 = 这一步失败。
 - `timeoutMs` 三个值：`0` 只做一次、`-1` 一直等到成功或停止、其余 1–600000。统一走 `Timeouts`，
   四个命中类另有「一直等（untilFound）」和「等它消失（gone）」开关。

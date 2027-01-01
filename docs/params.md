@@ -179,7 +179,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   （`vscode` → Visual Studio Code）；最近用过的加权，记录在 `ui.json` 的 `RecentApps`（最多 12 条）。
   拼音首字母用 `zh-CN` 排序边界推算（`AppInitials`），不依赖手工拼音表。
 - **写回的值**：exe 是绝对路径；UWP / 商店应用是 `shell:AppsFolder\包名!应用`，
-  `app.launch` 见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess 起不来商店应用）。
+  `app` 的 `launch` 操作见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess 起不来商店应用）。
   `.lnk` 不直接写进参数（`UseShellExecute=false` 启动不了），一律先解析成目标 exe。
 - **图标**：`Views/AppIcons` 复用 `ShellIconCache` 的 `ShellIconQuery`（打包应用拼 `shell:AppsFolder\…`），
   后台 STA 串行队列解（`IShellItemImageFactory` 256/64px 优先，失败回退 `SHGetFileInfo`；打包应用一个要 20–40ms），

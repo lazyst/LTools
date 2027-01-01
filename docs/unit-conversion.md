@@ -10,7 +10,7 @@
 - 用户显式运行：不随升级自动执行，不在后台扫描磁盘。
 - 分批落地：P1 已落地工具骨架、首批 25 个旧单元（`ltools.note` / `file` / `path`）映射、fixtures 与端到端测试；
   P2 批 A 已补齐 text / data / state / crypto / web 23 个旧单元，批 B 补齐 input / clipboard 15 个旧单元，批 C 补齐
-  browser 35 个旧单元（共 98 项）映射与冲突改名；
+  browser 35 个旧单元，批 D 补齐 window / ui.uia / app / system 15 个旧单元（共 113 项）映射与冲突改名；
   其余批次继续补到 58 个模块单元的完整映射（[action-units.md](action-units.md) 的单元清单按模块归并）。
 
 ## 2. 入口与 CLI 契约
@@ -62,7 +62,7 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 {
   "schemaVersion": 1,
   "sourceVersion": "183-unit",
-  "targetVersion": "96-unit-p2-c",
+  "targetVersion": "84-unit-p2-d",
   "units": {
     "ltools.noteRead": {
       "to": { "unit": "ltools.note", "operation": "read" },
@@ -144,7 +144,13 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
   `text.send` 归 `input#selection` / `input#sendText`。批 C 的 browser 35 个旧单元与 `browser` 模块的 35 个操作
   一一同名对应，共享参数（`session` / `tab` / `locator` / `timeoutMs` 等）与输出键保持原名，不设 `operationMap`
   也不改名；`browser.wait` 的 `condition` 只是普通参数，静态透传（不是驱动参数）；转换后 `browser` 步骤按新模块
-  语法校验必填（`url` / `locator` / `value`）与操作可见性。
+  语法校验必填（`url` / `locator` / `value`）与操作可见性。批 D 的 window / app / system 落定：`window.operate` 的
+  旧 `operation` `activate/maximize/minimize/restore/resize/center` 与 `window.message` 的 `send/post/close`
+  分别平铺到同名窗口操作与 `messageSend/Post/Close`（缺省 `activate` / `send`）；`ui.uia` 归 `window#uia`，
+  `className` → `class`、`limit` → `maxElements`，`action` 仍是控件操作参数；`app.process` 的
+  `count/exists/list/kill` 平铺到同名 `app` 操作（缺省 `count`），`app.processList` 归 `app#list`（宽列表模式），
+  `app.log` 从文本与数据迁入 `app#log`（同名参数）；`system.registry` 归 `system#registryRead`，
+  `system.playSound` 归 `system#playSound`。
 - **重名不变**：目标单元的 `Inputs` / `Outputs` 标签与默认值不拷贝进动作；旧动作只改 `unit` / `in` / `out`
   键，不补默认参数（运行时用新声明默认值）。
 - **已转换的步骤跳过**：`unit` 不在映射表且已在当前注册表的步骤 `unchanged`；未知旧 key / 自定义单元
@@ -213,7 +219,8 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 | 输出键改名 / 合并 | 旧 `file.info` / `file.exists` 输出键改名（`isDirectory→isFolder`、`createTime→created`、`isReadOnly→readOnly`、`isHidden→hidden`）；多对一合并 | 可逐键改名用 `outputMap`；禁止多对一，映射级 `manual` / `unconvertible` 兜底 |
 | toggle 语义 | `ltools.shareToggle`（on/off 取反）→ `ltools.share` 只留 `start` / `stop` | `manual`：改成显式 start 或 stop |
 | 同键不同义需改名 | `data.calc` / `data.list` 的 `add`（**批 A 已定**：计算保留 `add`，列表改名 `append`）；`data.number` 的 `round` → `roundNumber`；`image.crop` 的 `image`；`input.mouse` 的 `down/up` → `mouseDown/mouseUp`；`input.sendKeys` 的 `down/up` → `keyDown/keyUp` | `paramMap` / `operationMap` 明确改名；目标无对应键则 `manual` |
-| 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作；`file.list` → `glob/subfolders` | 映射表逐 old key 精确映射（`paramMap` / `operationMap`），不猜合并 |
+| 多旧单元合并成一个操作但参数不同 | `file.openFile` / `file.explorer` → `file` 的不同操作；`file.list` → `glob/subfolders`；`ui.uia` → `window#uia`（`className` → `class`、`limit` → `maxElements`）；`app.processList` → `app#list` | 映射表逐 old key 精确映射（`paramMap` / `operationMap`），不猜合并 |
+| 旧驱动参数平铺到操作 | `window.operate` / `window.message` / `app.process` 的旧 `operation` 值拆成模块操作 | `operationMap` + `oldDefaultOperation` 映射，变量驱动的旧 `operation` 进 `manual[]` |
 | 输出键合并 / 顺序变化 | 旧操作输出多个键，新操作合并为列表 / 对象 | `manual` + 迁移后自检校验器提示 |
 | 动态参数名 / 变量驱动 operation | `operation` / `input.sendKeys` 的 `action` 由 `${x}` 或变量给出（如 `file.operation`） | `manual`：静态转换无法决定分支 |
 | 旧单元改名后不在目标表 | 自定义 / 第三方单元、已退役 key | `skipped`（不失败），列原因 |
@@ -223,13 +230,14 @@ LTools.UnitConversion.exe --rollback <备份目录> [--report <path.json>]
 ## 8. 与测试 / 门禁的关系
 
 - 工具端到端测试在 `tools/unit-conversion/tests/`（独立 .NET 10 控制台工程，不进主程序构建）：
-  内置映射表 98 项自检、fixture 旧动作（117 步）dry-run 报告与零写盘、98 个旧键转换 / 参数冲突 / `oldOperationParam` /
+  内置映射表 113 项自检、fixture 旧动作（132 步）dry-run 报告与零写盘、113 个旧键转换 / 参数冲突 / `oldOperationParam` /
   outputMap、
   包 / 子动作 / 草稿转换、转换后 `ActionValidator` 无 error 与 `ProgramText` / `StepText` 往返、二次运行幂等、
   备份 manifest 哈希 → rollback 还原、manual / skipped / issue 退出码 2（含 browser 未知参数 issue）、custom mapping 的
   `defaults / coerce / manual / unconvertible`、多对一输出合并与 `oldOperationParam` 自检拒绝、错误参数退出码 1。
-  批 C 后实测 952 条断言全绿。运行方式见 `AGENTS.md` 第 3 节。
+  批 D 后实测 1094 条断言全绿。运行方式见 `AGENTS.md` 第 3 节。
 - 主程序 `--selftest` 不加载旧格式、不读映射表；`DeclarationSuite` 只守当前注册表的声明与操作完整性，
-  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作 + 批 C browser 35 个操作
-  的元数据 / 行为等价，以及 98 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
+  `PilotModulesSuite` 守 pilot 31 个操作 + 批 A 5 模块 74 个操作 + 批 B 2 模块 33 个操作 + 批 C browser 35 个操作 +
+  批 D window 15 / app 7 / system 2 个操作
+  的元数据 / 行为等价，以及 113 个旧 key 防回流（注册表 / 知识卡 / 操作卡 / probe）。
 - 主程序与冒烟不依赖 `tools/unit-conversion/`；发布物与 `bin/` 输出不含工具；工具测试不进 CI 主流程，按需独立执行。

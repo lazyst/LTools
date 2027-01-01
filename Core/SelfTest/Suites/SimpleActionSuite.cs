@@ -19,7 +19,7 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "目录：七种预设，键唯一、单元都在", Catalog));
         cases.Add(new("simpleAction", "打开文件：一步 file（operation=open）+ 路径", OpenFile));
         cases.Add(new("simpleAction", "打开文件夹：一步 file（operation=explorerOpen）", OpenFolder));
-        cases.Add(new("simpleAction", "启动程序：一步 app.launch + 参数", LaunchApp));
+        cases.Add(new("simpleAction", "启动程序：一步 app#launch + 参数", LaunchApp));
         cases.Add(new("simpleAction", "打开网址：一步 web（open 操作）", OpenUrl));
         cases.Add(new("simpleAction", "运行命令：窗口 / 后台两种方式", RunCommand));
         cases.Add(new("simpleAction", "键鼠回放：一步 input.macro（数据 + 回放参数）", ReplayMacro));
@@ -79,7 +79,8 @@ internal static class SimpleActionSuite
         Step step = BuildOne(SimpleActions.LaunchApp,
             Values(("target", @"C:\Tools\app.exe"), ("args", "--fast"), ("workdir", @"C:\Tools")));
 
-        Check.Equal("app.launch", step.Unit, "用「启动程序」");
+        Check.Equal("app", step.Unit, "用「启动程序」");
+        Check.Equal("launch", step.In["operation"].Literal.AsText(), "operation=launch");
         Check.Equal(@"C:\Tools\app.exe", step.In["target"].Literal.AsText(), "target = 程序");
         Check.Equal("--fast", step.In["args"].Literal.AsText(), "args = 参数");
         Check.Equal(@"C:\Tools", step.In["workdir"].Literal.AsText(), "workdir = 工作目录");
@@ -103,7 +104,8 @@ internal static class SimpleActionSuite
         Step window = BuildOne(SimpleActions.RunCommand,
             Values(("command", "echo hi"), ("terminal", "cmd"), ("capture", "false")));
 
-        Check.Equal("app.runCommand", window.Unit, "用「运行命令」");
+        Check.Equal("app", window.Unit, "用「运行命令」");
+        Check.Equal("runCommand", window.In["operation"].Literal.AsText(), "operation=runCommand");
         Check.Equal("echo hi", window.In["command"].Literal.AsText(), "command 原样");
         Check.Equal("cmd", window.In["terminal"].Literal.AsText(), "终端可选");
         Check.False(window.In["capture"].Literal.AsBool(), "窗口方式 = 不捕获");

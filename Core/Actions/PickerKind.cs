@@ -70,7 +70,7 @@ public enum PickerKind
 
     /// <summary>
     /// 在屏幕上点一个 UI Automation 控件，一次填好名称 / AutomationId / 控件类型 / 窗口类名
-    /// （<c>ui.uia</c> 的定位条件）。见 <c>Views/ControlPickOverlay</c>。
+    /// （<c>window</c> 模块 uia 操作的定位条件）。见 <c>Views/ControlPickOverlay</c>。
     /// </summary>
     control = 1 << 18,
 

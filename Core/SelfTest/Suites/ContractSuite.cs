@@ -245,7 +245,7 @@ internal static class ContractSuite
     {
         foreach (string key in new[]
                  {
-                     "window.wait", "clipboard", "browser", "screen.waitChange",
+                     "window", "clipboard", "browser", "screen.waitChange",
                      "ui.confirm", "ui.select",
                  })
         {
@@ -268,12 +268,12 @@ internal static class ContractSuite
         // 等待窗口：等不到不是失败，输出 done = false（现有 EngineSuite 还覆盖五种条件）。
         var program = new ActionProgram { Name = "等待窗口超时" };
         program.Variables.Add(Var("done", ValueKind.@bool));
-        program.Steps.Add(Step.Of("window.wait")
+        program.Steps.Add(Step.Of("window").WithText("operation", "wait")
             .WithText("condition", "appear")
             .WithText("title", "绝对不存在的窗口标题-自测")
             .With("timeoutMs", StepArg.FromNumber(1))
             .Output("done", "done"));
-        ActionRunResult result = new ActionEngine(TestRegistry.Create(new WindowWaitUnit())).Run(program);
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(new WindowModuleUnit())).Run(program);
         Check.True(result.Ok, "等待窗口超时不该失败：" + result.Error);
         Check.False(result.Variables["done"].AsBool(), "等不到时 done = false");
     }

@@ -685,7 +685,7 @@ internal static class KnowledgeSuite
 
         string many = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(null, null,
-                new[] { "clipboard#readText", "text", "data", "ui.toast", "window.find" },
+                new[] { "clipboard#readText", "text", "data", "ui.toast", "window#find" },
                 null, null, 30));
         Check.True(many.Length <= 5000, $"units keys 五张超过 5,000 字符（{many.Length}）");
         Check.Note($"units 五张 {many.Length} 字符 / 5000");
@@ -737,7 +737,8 @@ internal static class KnowledgeSuite
         Check.True(withPitfalls == StepRegistry.Default.Units.Count, "每张规格卡都应带 pitfalls");
         Check.True(withExample >= 20, $"规格卡应普遍带 example（实际 {withExample}）");
         Check.Note($"规格卡：{withExample} 张带 example / {withPitfalls} 张带 pitfalls");
-        Check.True(CardRow("window.wait").ContainsKey("pitfalls"), "window.wait 的规格卡应带 pitfalls");
+        Check.True(KnowledgePack.OperationCards.TryGetValue("window#wait", out var waitCard) &&
+                   waitCard.Pitfalls.Count > 0, "window#wait 的操作卡应带 pitfalls");
     }
 
 
@@ -871,7 +872,7 @@ internal static class KnowledgeSuite
             const string bad = """
                 [action] name="坏单元"
                 [steps]
-                window.wat
+                screen.inf
                 """;
             string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, bad, checkedRevision));
@@ -1048,7 +1049,7 @@ internal static class KnowledgeSuite
             // 6. 坏 edit → blocking>0，next 回到 edit。
             stage = "badEdit";
             Dictionary<string, object?> broken = AiToolHandlers.StagingEdit(id,
-                Edits((toastNew, "window.wat")), (string)savedByEdit["savedRevision"]!);
+                Edits((toastNew, "screen.inf")), (string)savedByEdit["savedRevision"]!);
             Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 edit blocking>0");
             AssertNext(broken, "ltools_staging_edit");
             AssertRule(broken, "minimal");
@@ -1059,7 +1060,7 @@ internal static class KnowledgeSuite
                 text: """
                     [action] name="fix unit"
                     [steps]
-                    window.wat
+                    screen.inf
                     """, check: true);
             string unitId = (string)unitCreated["draftId"]!;
             created.Add(unitId);
@@ -1073,8 +1074,8 @@ internal static class KnowledgeSuite
             if (unitIssue?["fix"] is Dictionary<string, object?> unitFix)
             {
                 var edit = (Dictionary<string, object?>)((List<object?>)unitFix["edits"]!)[0]!;
-                Check.Equal("window.wat", (string?)edit["oldText"], "fix 的 oldText 是那一行");
-                Check.Contains((string)edit["newText"]!, "window.wait", "fix 换成同前缀的真实单元");
+                Check.Equal("screen.inf", (string?)edit["oldText"], "fix 的 oldText 是那一行");
+                Check.Contains((string)edit["newText"]!, "screen.info", "fix 换成同前缀的真实单元");
                 Dictionary<string, object?> fixedEdit = AiToolHandlers.StagingEdit(unitId,
                     JsonSerializer.SerializeToElement(unitFix["edits"]), (string)unitCreated["revision"]!);
                 Check.True(fixedEdit["blocking"] is 0, "fix.edits 原样回喂后应无 error");

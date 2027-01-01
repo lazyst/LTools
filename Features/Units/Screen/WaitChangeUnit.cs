@@ -15,7 +15,7 @@ namespace LTools.Features.Units.Screen;
 /// 高频轮询太贵；像素比对便宜得多，所以这里单独一个单元。
 /// </para>
 /// <para>
-/// **超时不是失败**：返回 <c>changed = false</c>，配「如果」决定要不要当失败（与 <c>window.wait</c> 同口径）。
+/// **超时不是失败**：返回 <c>changed = false</c>，配「如果」决定要不要当失败（与 <c>window</c> 的 wait 操作同口径）。
 /// 基线在进入这一步时拍，所以它等的是「这一步之后的变化」——放在点击 / 提交之后才等得到东西。
 /// </para>
 /// <para>

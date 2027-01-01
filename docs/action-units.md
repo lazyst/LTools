@@ -19,8 +19,8 @@
   `input.macro`、`server.http`。
 - P1 试点已完成：`ltools.note`（8 个旧单元）、`file`（14 个旧单元并入 19 个操作）、`path`（3 个旧单元）
   合并为 3 个模块单元；P2 批 A 又把 text / data / state / crypto / web 23 个旧单元合并为 5 个模块单元，批 B 把 input 9 个与
-  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），注册总数 183 → 143 → 130 → 96；其余旧式单元（`Operations` 为空）继续按单元级
-  `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并到 21 个模块单元（连同 37 个例外共 58 个）。
+  clipboard 6 个共 15 个旧单元合并为 `input`（22 个操作）与 `clipboard`（11 个操作）2 个模块单元，批 C 又把 browser 35 个旧单元合并为 `browser`（35 个操作），批 D 把窗口 / 控件 / 程序 / 系统 15 个旧单元合并为 `window`（15 个操作）/ `app`（7 个操作）/ `system`（2 个操作），注册总数 183 → 143 → 130 → 96 → 84（14 个模块单元共 197 个操作）；其余旧式单元（`Operations` 为空）继续按单元级
+  `Kind` / `RequiresHuman` / `Failures` 回落，P2 按映射表继续合并旧式单元（连同例外共 58 个目标）。
   旧动作迁移走离线一次性转换工具（[unit-conversion.md](unit-conversion.md)），运行期不留旧 key 别名、不保留双轨解析。
 
 ## 1. 契约
@@ -73,7 +73,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 96 个；11 个模块单元共 173 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 84 个；14 个模块单元共 197 个操作）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入（`input` 模块，默认 `cursor`）**：22 个操作——
@@ -120,7 +120,6 @@ UnitSpec
   - `state` 模块（2 个操作，默认 `get`，均存 `state/values.json` 且保留类型）：`set`（action）、`get`（pure / 可 probe）。
   - `crypto` 模块（2 个操作，默认 `encrypt`，均 pure / 可 probe）：`encrypt` / `decrypt`（AES / DES / RSA；
     `iv` 用 `VisibleWhen` 只在 aes / des 显示，RSA 密钥填 PEM）。
-  - `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板（`clipboard` 模块，默认 `readText`）**：11 个操作——`readText` / `writeText`
   （旧「剪贴板文字」单元的 `read` / `write`，`format` 选 text / html / rtf）、`readImage` / `writeImage`、
   `readFiles` / `writeFiles`（`writeFiles` 的 `list` 必填，可 `cut`）、`historyList` / `historyDelete` /
@@ -156,22 +155,28 @@ UnitSpec
   公共参数（`session` / `tab` / `locator` / `timeoutMs` 等）统一；`timeoutMs` 默认 `0` 按操作回落旧默认值；
   `wait` 的 `condition` 为非驱动条件参数（`locator` / `value` 用 `VisibleWhen` 按条件收起），
   `url` / `locator` / `value` 的必填按操作由 `IValidatingUnit` 校验（见 [browser.md](browser.md)）
-- **窗口与程序**：`app.launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 / 商店应用；商店应用存
-  `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作
-  （按名字或 `pid` 精确 count / exists / list / kill）、`app.processList` 进程列表（带内存 / 路径 / 标题 /
-  启动时间 / 线程 / 句柄，支持过滤 / 排序 / 条数）、`window.list` 窗口列表（z 序：句柄 / 标题 / 进程名 /
-  类名 / 矩形，三个过滤条件取交集 + 含隐藏窗口 + 条数，与 MCP 的 `ltools_windows_list` 共用一份枚举）、
-  `window.find` 查找窗口、`window.foreground` 前台窗口、
-  `window.operate` 窗口操作（切前台 / 最大化 / 最小化 / 还原 / 调整位置与大小 / 居中到工作区；
-  调整大小四个参数都可选，没填的保持当前值）、
-  `window.style` 窗口样式（置顶 / 透明度 / 鼠标穿透，各项留空即不动，输出读回的
-  `WS_EX_TOPMOST` / alpha / `WS_EX_TRANSPARENT`；别的进程的窗口被系统拒绝时报 precondition）、
-  `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
-  （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`、`ui.uia` 控件操作
-  （按名称 / AutomationId 找控件并点击 / 读值 / 设值；窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中
-  直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）、
-  `system.registry` 读注册表（HKCU / HKLM / HKCR 只读读一个值，统一成文本；
-  值与键不存在都是 notFound，不写注册表）
+- **窗口与程序**（3 个模块，共 24 个操作）：
+  - `window` 模块（15 个操作，默认 `find` 只读安全）：只读 `find` 查找窗口 / `list` 窗口列表
+    （z 序：句柄 / 标题 / 进程名 / 类名 / 矩形，三个过滤条件取交集 + 含隐藏窗口 + 条数，与 MCP 的
+    `ltools_windows_list` 共用一份枚举）/ `wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；
+    定位条件 = 标题包含 + 进程名 + 类名（AND），默认只找可见窗口，可勾「包含隐藏窗口」；超时 `done=false`
+    不是失败）/ `foreground` 前台窗口；操作 `activate` / `maximize` / `minimize` / `restore` / `resize` / `center`
+    （旧窗口操作按操作平铺，调整大小四个参数都可选，没填的保持当前值）；`style` 窗口样式（置顶 / 透明度 /
+    鼠标穿透，各项留空即不动，输出读回的 `WS_EX_TOPMOST` / alpha / `WS_EX_TRANSPARENT`；别的进程的窗口被系统拒绝时报
+    precondition）；`messageSend` / `messagePost` / `messageClose`（旧消息操作平铺，默认消息 0x0010 = WM_CLOSE；
+    send 带超时 1000ms，超时按 timeout 失败）；`uia` 控件操作（旧「控件操作」单元；按名称 / AutomationId 找控件并
+    点击 / 读值 / 设值，旧 `action` 值保留为辅助枚举参数，`value` 用 `VisibleWhen` 只在 `setValue` 显示，
+    `className` 统一为 `class`、`limit` 改名 `maxElements`；窗口可按标题 / 进程名 / 类名定位，给了进程名却
+    没命中直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）。
+  - `app` 模块（7 个操作，默认 `list` 只读安全）：`launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 /
+    商店应用；商店应用存 `shell:AppsFolder\…`，执行时交给 explorer）、`runCommand` 运行命令、
+    `log` 输出日志（旧「输出日志」单元从文本与数据迁入；写 `logs/action-日期.log`，同时进运行日志）、
+    `count` 进程数量 / `exists` 进程是否存在 / `kill` 结束进程（按名字或 `pid` 精确操作，`kill` 等进程真的退出）、
+    `list` 进程列表（`name` / `pid` 精确匹配时输出 `count / found / pids / value` 并同样生成 `list`；
+    都留空按 `filter` 与 `sort` 枚举本机进程，带内存 / 路径 / 标题 / 启动时间 / 线程 / 句柄，支持条数）。
+  - `system` 模块（2 个操作，默认 `registryRead` 只读安全）：`registryRead` 读注册表（HKCU / HKLM / HKCR 只读
+    读一个值，统一成文本；值与键不存在都是 notFound，不写注册表）、`playSound` 播放声音（旧「播放声音」单元
+    从界面迁入；系统提示音 / .wav，异步不阻塞）。
 - **屏幕**：`screen.capture` 截图、`screen.captureWindow` 截取窗口（PrintWindow，被遮挡也能截）、
   `screen.info` 显示器（边界 / 工作区 / DPI）、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
   `screen.findText` 找文字、`screen.findColor` 区域找色（`tolerance` + `step`；找不到颜色这一步失败，
@@ -184,7 +189,6 @@ UnitSpec
   `ui.selectMany` 用户多选（候选可预勾、有全选 / 清空；勾 0 项点确定 = 确认空选：`found = true`、`count = 0`；
   取消 / 超时 `found = false`）、`ui.confirm` 用户确认、`ui.toast` 消息提示、
   `ui.progress` 进度窗（同一复用键就地更新百分比，不阻塞后续步骤）、
-  `system.playSound` 播放声音（系统提示音 / .wav，异步不阻塞）、
   `ui.textWindow` 文本编辑器（`language` 决定高亮：`markdown` 可切只读预览（`Ctrl+P` 或底栏「预览」，预览双击只选词）；**可编辑时**所有格式都有 ASCII 自动配对 / 成对退格（受底栏「配对」开关控制）、Enter 缩进与空括号展开、Tab / Shift+Tab 多行缩进、行操作；Markdown 格式额外给工具栏 / 回车续写列表与引用；Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放（默认字号 16；源码与 Markdown 预览共用同一个字号，记 `ui.json` 的 `TextWindowFontSize`，窗口其它 UI 不缩放）；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
   （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字；
   组件 / 主题样式 / 官方模板 / 安全边界见 [ui-kit.md](ui-kit.md)）
@@ -285,4 +289,4 @@ P1 试点已把文件打开类并入 `file` 模块：`open` / `explorerShow` / `
 10. 旧动作迁移：运行期不保留旧 key 别名；按模块映射走离线转换工具（[unit-conversion.md](unit-conversion.md)）。
     P1 已落地 `ltools.note` / `file` / `path` 25 个旧单元的映射；P2 批 A 补齐 text / data / state / crypto / web 23 个旧单元的映射；
     P2 批 B 补齐 input / clipboard 15 个旧单元的映射（共 63 个），含鼠标与键盘旧单元的冲突改名；
-  P2 批 C 补齐 browser 35 个旧单元（共 98 个）。
+    P2 批 C 补齐 browser 35 个旧单元（共 98 个）；P2 批 D 补齐窗口 / 控件 / 程序 / 系统 15 个旧单元（共 113 个）。

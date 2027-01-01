@@ -46,14 +46,14 @@ internal static class SimpleActions
             "用默认程序打开一个文件；单击磁贴就打开", "open"),
         new(OpenFolder, "打开文件夹", "folder", "file",
             "在资源管理器里打开一个文件夹", "explorerOpen"),
-        new(LaunchApp, "启动程序", "play", "app.launch",
-            "启动一个程序，可以带命令行参数"),
+        new(LaunchApp, "启动程序", "play", "app",
+            "启动一个程序，可以带命令行参数", "launch"),
         new(OpenUrl, "打开网址", "globe", "web",
             "用默认浏览器打开一个网址", "open"),
         new(ReplayMacro, "键鼠回放", "record", MacroAction.UnitKey,
             "录制一段键盘 / 鼠标操作，点一下原样回放"),
-        new(RunCommand, "运行命令", "terminal", "app.runCommand",
-            "在终端里运行一条命令（窗口 / 后台两种方式）"),
+        new(RunCommand, "运行命令", "terminal", "app",
+            "在终端里运行一条命令（窗口 / 后台两种方式）", "runCommand"),
         new(SendKeys, "模拟按键", "keyboard", "input",
             "发送一个按键或组合键，例如 Ctrl+S", "tap"),
     };
@@ -195,11 +195,16 @@ internal static class SimpleActions
                 _ => null,
             };
         }
-        return step.Unit switch
+        if (string.Equals(step.Unit, "app", StringComparison.OrdinalIgnoreCase))
         {
-            "app.launch" => Find(LaunchApp),
-            _ => null,
-        };
+            string op = Text(step, "operation").Trim().ToLowerInvariant();
+            return op switch
+            {
+                "launch" => Find(LaunchApp),
+                _ => null,
+            };
+        }
+        return null;
     }
 
     /// <summary>从动作读出这种简单动作的全部参数（读不到就是空串）。</summary>

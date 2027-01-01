@@ -23,9 +23,9 @@ internal static partial class AiToolHandlers
 {
     // ============ 桌面 ============
 
-    /// <summary>列出顶层窗口（z 序），给 <c>window.*</c> / <c>ui.uia</c> / 截图取参数。</summary>
+    /// <summary>列出顶层窗口（z 序），给 <c>window</c> / 控件操作 / 截图取参数。</summary>
     /// <remarks>
-    /// 枚举与过滤只有 <see cref="WindowLister"/> 一份（<c>window.list</c> 用同一份）。
+    /// 枚举与过滤只有 <see cref="WindowLister"/> 一份（<c>window</c> 的 list 操作用同一份）。
     /// 这里有 <c>query</c> 这个宽松检索词（任一字段包含），是 MCP 的口径，不是窗口动作的目标条件。
     /// </remarks>
     public static Dictionary<string, object?> WindowsList(string? query, bool includeHidden, int limit,
@@ -60,7 +60,7 @@ internal static partial class AiToolHandlers
         };
     }
 
-    /// <summary>列出进程，给 <c>app.launch</c> / <c>app.process</c> / 窗口动作取进程名。</summary>
+    /// <summary>列出进程，给 <c>app</c> 的 launch / count / exists / list 操作取进程名。</summary>
     public static Dictionary<string, object?> ProcessList(string? query, int limit, string? fields = null)
     {
         string needle = WindowFinder.NormalizeExe(query);

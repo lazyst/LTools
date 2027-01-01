@@ -20,7 +20,7 @@
 
 - `code` 是 Raw，不解析 `${变量}`；与 `codeFile` 至少一个、文件优先，缺文件是 `precondition`。
 - Python / PS / AHK 用环境变量 `LTOOLS_VARS_IN`（JSON，只读）与 `LTOOLS_VARS_OUT` 写回；Python 用 `from ltools import vars as v`。
-- 退出码非 0 = 这一步失败；要自己判就用 `app.runCommand` 的 `ok`。
+- 退出码非 0 = 失败；自己判用 `app` 的 runCommand 的 `ok`。
 
 ## 写法
 
@@ -32,13 +32,12 @@ var stdout: text = ""
 var stderr: text = ""
 var ok: bool = false
 [steps]
-app.runCommand command="uv run --with openpyxl extract.py \"${input}\"" workdir="files" capture=true -> stdout=stdout stderr=stderr ok=ok
+app operation="runCommand" command="uv run --with openpyxl extract.py \"${input}\"" workdir="files" capture=true -> stdout=stdout stderr=stderr ok=ok
 flow.if left=${ok} op="isFalse"
   ui.toast title="脚本失败" text=${stderr} durationMs=12000
 ```
 
-- `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；非 0 退出不算失败。
-- 依赖别装进 `files/`：用 `uv run --with …` 或 PEP 723 头。
+- `capture` 才有输出；非 0 不失败。依赖放 `files/` 外：用 `uv run --with` 或 PEP 723 头。
 
 ## 坑与修法 {#fix}
 

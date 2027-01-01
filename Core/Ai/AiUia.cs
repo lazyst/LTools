@@ -34,7 +34,7 @@ internal static class AiUia
     });
 
     /// <summary>
-    /// 共享的 UIA3 实例：<c>ui.uia</c> 动作单元复用，避免各建一条 COM 连接。
+    /// 共享的 UIA3 实例：<c>window</c> 的 uia 操作复用，避免各建一条 COM 连接。
     /// <c>ltools_uia_tree</c> 本身只读，多一个消费者不改变它的语义。
     /// </summary>
     internal static UIA3Automation Uia => Automation.Value;

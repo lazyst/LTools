@@ -493,19 +493,19 @@ cd tests\WindowScreenSmoke
 dotnet run                                # 93 条，约 15 秒
 ```
 
-开一个真记事本窗口（临时 txt），再用一扇洋红 WPF 盖板把它盖住，走真 `ActionEngine`：`window.find` 的
-`x / y / width / height` 与 DWM 可见边界一致（±1px）；`window.list` 按标题 + 进程名能列到它
+开一个真记事本窗口（临时 txt），再用一扇洋红 WPF 盖板把它盖住，走真 `ActionEngine`：`window#find` 的
+`x / y / width / height` 与 DWM 可见边界一致（±1px）；`window#list` 按标题 + 进程名能列到它
 （`handles` / `titles` / `exes` 与 `count` 一一对应，`list.items` 同数），一条都没匹配到是
-`found=false`、`count=0` 且不失败；`window.style` 按句柄置顶 / 取消置顶后用 `GetWindowLong(WS_EX_TOPMOST)`
+`found=false`、`count=0` 且不失败；`window#style` 按句柄置顶 / 取消置顶后用 `GetWindowLong(WS_EX_TOPMOST)`
 读回、按句柄设透明度 50 + 鼠标穿透后 `GetLayeredWindowAttributes` 读到 alpha 128、
 `WindowFromPoint(窗口中心)` 落到正下方的蓝色窗口（截图里白色客户区被蓝色透出来，取样像素既不是纯白也不是纯蓝），
 恢复 100 / 关穿透后鼠标又回到记事本；给不存在的标题是 `notFound`。
-`window.operate` 改位置只填 x / y：窗口挪过去而 `1161×740` 不变；`center` 后窗口中心 = 工作区中心（±2px，
+`window#resize` 改位置只填 x / y：窗口挪过去而 `1161×740` 不变；`window#center` 后窗口中心 = 工作区中心（±2px，
 工作区已排除任务栏）。四张验收截图在 `%TEMP%\opencode\window-units\`（`1-window-list` / `2-transparent-clickthrough` /
 `3-operate-move-only` / `4-operate-center`）。
 `screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
 不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen.info` 至少 1 块屏且主屏恰好 1 块、
-DPI > 0；`text#initials` 三组样例；`data#dict` → `data#jsonEncode`；`system.playSound` 缺文件 → `notFound`、
+DPI > 0；`text#initials` 三组样例；`data#dict` → `data#jsonEncode`；`system#playSound` 缺文件 → `notFound`、
 存在的 wav / 系统声音名成功（听不听得到无法断言）。
 再开一扇 32×32 洋红色块，`screen.findColor` 在它的可见边界里找 `#FF00FF`：`step=1` 命中点数等于像素数、
 `step=4` 等于采样点数、第一个命中点落在色块内；找不到的颜色 → `notFound`。结束用 `WM_CLOSE` 关掉记事本。
@@ -808,7 +808,7 @@ dotnet run                                # 8 条，约 6 秒（首次加载 PP-
 纯逻辑（重叠去重、词边界、排序）在 `--selftest --filter findTargets`；这里只验「屏幕上真有多个时真的能分开」。
 它用 `ProjectReference`（要 OpenCvSharp 的 native 与 PP-OCRv6 的模型），跑完关窗、删临时目录。
 
-### `UiaPickSmoke`（控件操作 `ui.uia` 的控件选择器）
+### `UiaPickSmoke`（`window#uia` 的控件选择器）
 
 ```powershell
 cd tests\UiaPickSmoke
@@ -826,7 +826,7 @@ dotnet run                                # 32 条，约 6 秒
 - 点选器悬停（`ControlSnapSource`）：支路上每一层都带身份（名称 / AutomationId / 类型）、
   `PickOnPath` 跳掉末尾的窗口并挑中按钮那一层、同名计数走 provider 条件查找（1 / 1 / 0）。
 
-再验运行时那条（`ui.uia` 的 `Find`）：把「最大深度 / 最多元素」都压到 1 也照样找得到「确定」
+再验运行时那条（`window#uia` 的 `Find`）：把「最大深度 / 最多元素」都压到 1 也照样找得到「确定」
 （走 provider 条件查找，BFS 兜底时才受这两个上限约束）、名称首尾空白不影响命中、名称对不上就找不到。
 
 点选遮罩的鼠标交互（高亮、信息条、Esc / 右键、控件树对话框）仍要人工在真机上点一遍。
@@ -1025,13 +1025,14 @@ tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitCon
   tools\unit-conversion\fixtures
 ```
 
-独立 fixture 端到端测试（952 条断言）：`fixtures/convertible` 覆盖 98 个旧单元、动作 / 公共子动作 /
+独立 fixture 端到端测试（1094 条断言）：`fixtures/convertible` 覆盖 113 个旧单元、动作 / 公共子动作 /
 动作内子动作 / 草稿 / `.ltact` / `.ltag` / `--include-samples`；验证 dry-run 零写盘、映射表自检、参数冲突
 （`glob/subfolders`、`sortBy`、`isFolder` 等）、批 A 操作改名（数字换算的 `round→roundNumber`、
 列表操作的 `add→append`）、批 B 冲突改名（鼠标 `down/up→mouseDown/mouseUp`、键盘 `action` 驱动与
 `down/up→tap/keyDown/keyUp`、剪贴板文字 / 图片 / 文件 / 历史的读写操作改名）、
-批 C browser 35 个旧单元到 `browser` 模块操作的一一映射（共享参数 / 输出透传）、98 个旧 key 清零、
-转换后 `ProgramText` / `StepText` 往返与
+批 C browser 35 个旧单元到 `browser` 模块操作的一一映射（共享参数 / 输出透传）、
+批 D 窗口 / 控件 / 程序 / 系统 15 个旧单元归并到 `window` / `app` / `system` 模块操作（平铺操作、参数改名与输出透传）、
+113 个旧 key 清零、转换后 `ProgramText` / `StepText` 往返与
 `ActionValidator` 通过、二次运行幂等、备份 manifest 哈希与 `--rollback` 逐字节还原。`fixtures/unconvertible`
 验证变量驱动 `operation` / `action`（含批 A / 批 B 动态操作）/ 未知旧 key / 未知参数（含批 C `browser`）进报告且退出码 2；
 `fixtures/custom-mapping.json` + `custom-root` 验证 `defaults` / `coerce` / `manual` / `unconvertible`；

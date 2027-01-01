@@ -53,7 +53,7 @@ flow.parallel wait="all" timeoutMs=5000 -> state=state
     flow.delay ms=300
     ui.toast text="分支一完成"
   branch "取窗口" out.activeTitle=title
-    window.foreground -> title=title
+    window operation="foreground" -> title=title
 ui.toast text="并行收尾：${state}；前台 ${activeTitle}"
 ```
 
@@ -65,7 +65,7 @@ ui.toast text="并行收尾：${state}；前台 ${activeTitle}"
 ## 自检 / 停
 
 - 循环有上限或可停；分支不写同一父变量。
-- 先写能跑的最小版本；warning 留到 check 后看。
+- 先写最小版；warning 逐条看。
 
 ## 离开
 

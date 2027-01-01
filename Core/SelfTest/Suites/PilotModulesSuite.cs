@@ -67,6 +67,13 @@ internal static class PilotModulesSuite
         "browser." + "script", "browser." + "screenshot", "browser." + "pick",
         "browser." + "getCookies", "browser." + "setCookie", "browser." + "deleteCookies",
         "browser." + "extractList", "browser." + "fillForm",
+        // P2 批 D：window / app / system 15 个旧单元。
+        "window." + "find", "window." + "list", "window." + "wait", "window." + "foreground",
+        "window." + "operate", "window." + "style", "window." + "message",
+        "ui." + "uia",
+        "app." + "launch", "app." + "runCommand", "app." + "process", "app." + "processList",
+        "app." + "log",
+        "system." + "registry", "system." + "playSound",
     };
 
     public static void Register(List<SelfTestCase> cases)
@@ -78,7 +85,8 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot 批 A：5 模块元数据 / 示例 / 必填可见性 / 冲突命名 / probe", BatchAModules));
         cases.Add(new("pilot", "pilot 批 B：input / clipboard 元数据 / 示例 / 必填可见性 / 冲突命名 / 行为 / probe", BatchBModules));
         cases.Add(new("pilot", "pilot 批 C：browser 35 操作元数据 / 默认 / 必填可见性 / 失败性质 / 人工 / 示例", BatchCModules));
-        cases.Add(new("pilot", "防旧 key 回流：98 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "pilot 批 D：window / app / system 24 操作元数据 / 默认 / 必填可见性 / 失败性质 / 示例 / 行为", BatchDModules));
+        cases.Add(new("pilot", "防旧 key 回流：113 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -1231,6 +1239,411 @@ internal static class PilotModulesSuite
         Check.Equal(ActionErrorKind.precondition, badWait.ErrorKind, "wait count 非整数是 precondition");
     }
 
+    // ============ 批 D：window / app / system ============
+
+    private static void BatchDModules()
+    {
+        string[] windowExpected =
+        {
+            "find|title,exe,class|title,exe,found,active,handle,x,y,width,height,value",
+            "list|title,exe,class,includeHidden,limit|count,found,handles,titles,exes,list",
+            "wait|condition,title,exe,class,includeHidden,timeoutMs,intervalMs|found,done,title,exe,handle,foreground,minimized,count,elapsed,value",
+            "foreground||title,exe,handle,found,value",
+            "activate|title,exe,class|x,y,w,h,value",
+            "maximize|title,exe,class|x,y,w,h,value",
+            "minimize|title,exe,class|x,y,w,h,value",
+            "restore|title,exe,class|x,y,w,h,value",
+            "resize|title,exe,class,x,y,w,h|x,y,w,h,value",
+            "center|title,exe,class|x,y,w,h,value",
+            "style|handle,title,exe,class,topmost,opacity,clickThrough|topmost,opacity,clickThrough,handle,title",
+            "messageSend|title,exe,class,message,wParam,lParam,timeoutMs|sent,result,title,hwnd",
+            "messagePost|title,exe,class,message,wParam,lParam|sent,result,title,hwnd",
+            "messageClose|title,exe,class|sent,result,title,hwnd",
+            "uia|title,exe,class,name,automationId,controlType,action,value,timeoutMs,intervalMs,depth,maxElements|found,text,name,automationId,controlType,x,y,bounds,count",
+        };
+        string[] appExpected =
+        {
+            "launch|target,args,workdir,workdirBase|pid,started,value",
+            "runCommand|command,terminal,capture,keepWindow,workdir,workdirBase|stdout,stderr,exit,ok,value",
+            "log|level,text,source|file",
+            "count|name,pid|count,found,pids,value",
+            "exists|name,pid|count,found,pids,value",
+            "list|name,pid,filter,sort,limit|count,found,pids,value,list",
+            "kill|name,pid|count,found,pids,value",
+        };
+        string[] systemExpected =
+        {
+            "registryRead|hive,path,name,view|value,kind,exists",
+            "playSound|sound|played",
+        };
+
+        string[] pureOps = { "window#find", "window#list", "window#wait", "window#foreground",
+            "app#count", "app#exists", "app#list", "system#registryRead" };
+        string[] probeOps = { "window#find", "window#list", "window#foreground",
+            "app#count", "app#exists", "app#list", "system#registryRead" };
+        string[] timeoutOps = { "window#wait", "window#messageSend", "window#uia" };
+
+        void CheckUnit(UnitSpec spec, string[] expected, string defaultOperation, string icon)
+        {
+            spec.Validate();
+            Check.Equal(defaultOperation, spec.DefaultOperation, spec.Key + " 默认操作");
+            Check.Equal("窗口与程序", spec.Category, spec.Key + " 分类");
+            Check.Equal(icon, spec.Icon, spec.Key + " 图标");
+            Check.Equal(UnitKind.action, spec.Kind, spec.Key + " 模块 Kind=action（操作混合）");
+            Check.False(spec.RequiresHuman, spec.Key + " 模块级不整步等人");
+            Check.Equal(string.Join(",", expected.Select(row => row.Split('|')[0])),
+                string.Join(",", spec.Operations.Select(o => o.Key)), spec.Key + " 操作顺序与名称");
+            Check.Equal(expected.Length, spec.Operations.Count, spec.Key + " 操作数量");
+
+            foreach (string row in expected)
+            {
+                string[] cells = row.Split('|');
+                string key = cells[0];
+                string full = spec.Key + "#" + key;
+                OperationSpec op = spec.Operation(key) ?? throw new InvalidOperationException(full);
+                Check.Equal(cells[1], string.Join(",", op.Inputs), full + " 输入清单等价");
+                Check.Equal(cells[2], string.Join(",", op.Outputs), full + " 输出清单等价");
+                Check.Equal(pureOps.Contains(full), op.Kind == UnitKind.pure, full + " Kind");
+                Check.Equal(probeOps.Contains(full), op.Probeable, full + " Probeable");
+                Check.Equal(op.Probeable, AiProbe.IsProbeable(spec.Key, key), full + " AiProbe 一致");
+                Check.False(op.RequiresHuman, full + " 不等人");
+                Check.False(HumanSteps.IsHuman(Step.Of(spec.Key).WithText("operation", key)), full + " HumanSteps 一致");
+                Check.True(!string.IsNullOrWhiteSpace(op.Label), full + " 有标签");
+                Check.True(!string.IsNullOrWhiteSpace(op.Description), full + " 有说明");
+                Check.True(op.Keywords.Count > 0, full + " 有关键词");
+
+                bool timeoutExpected = timeoutOps.Contains(full);
+                bool notFoundExpected = full != "window#list";
+                var expectedFailures = new List<ActionErrorKind>
+                {
+                    ActionErrorKind.unknown, ActionErrorKind.precondition,
+                };
+                if (notFoundExpected) expectedFailures.Add(ActionErrorKind.notFound);
+                if (timeoutExpected) expectedFailures.Add(ActionErrorKind.timeout);
+                Check.Equal(string.Join(",", expectedFailures.Distinct().OrderBy(kind => kind)),
+                    string.Join(",", op.Failures.Distinct().OrderBy(kind => kind)), full + " 失败性质");
+                Check.Equal(string.Join(",", op.Failures),
+                    string.Join(",", FailureMatrix.Of(spec, key)), full + " FailureMatrix 取操作级");
+                Check.True(op.Outputs.All(output => spec.Outputs.Any(o => o.Key == output)),
+                    full + " 输出都是单元输出子集");
+                foreach (string input in op.Inputs)
+                    Check.True(spec.Inputs.Any(i => i.Key == input), full + " 输入 " + input + " 在单元输入表");
+
+                ActionProgram? program = null;
+                try { program = JsonSerializer.Deserialize<ActionProgram>(op.Example!, DraftStore.Json); }
+                catch (JsonException ex) { Check.Fail(full + " 示例 JSON", ex.Message); }
+                Check.True(program != null, full + " 示例可解析");
+                if (program != null)
+                {
+                    Check.Equal(1, program.Steps.Count, full + " 示例是一步");
+                    Check.Equal(spec.Key, program.Steps[0].Unit, full + " 示例单元键");
+                    Check.Equal(key, ProgramWalker.LiteralText(program.Steps[0], "operation"), full + " 示例写了操作");
+                    ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: false);
+                    foreach (ActionIssue issue in validation.Issues.Where(i => i.Severity == IssueSeverity.error))
+                        Check.Fail(full + " 示例校验", issue.Message);
+                }
+
+                Step built = UnitCatalog.BuildStep(spec.Key, key);
+                Check.Equal(spec.Key, built.Unit, full + " 可建步");
+                Check.Equal(key, ProgramWalker.LiteralText(built, "operation"), full + " 建步带操作");
+
+                Dictionary<string, object?> card = KnowledgePack.CompactOperationCard(spec, op);
+                var cardOutputs = ((IEnumerable<Dictionary<string, object?>>)card["outputs"]!)
+                    .Select(row => (string)row["key"]!).ToList();
+                Check.Equal(string.Join(",", op.Outputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    string.Join(",", cardOutputs.OrderBy(x => x, StringComparer.Ordinal)),
+                    full + " 操作卡输出按操作收窄");
+                Check.Equal(op.Probeable,
+                    card.TryGetValue("probeable", out object? probeFlag) && probeFlag is true,
+                    full + " 操作卡 probeable 与声明一致");
+                Check.False(card.ContainsKey("requiresHuman"), full + " 操作卡不带 requiresHuman");
+            }
+        }
+
+        UnitSpec window = StepRegistry.Default.Get("window").Spec;
+        UnitSpec app = StepRegistry.Default.Get("app").Spec;
+        UnitSpec system = StepRegistry.Default.Get("system").Spec;
+        CheckUnit(window, windowExpected, "find", "window");
+        CheckUnit(app, appExpected, "list", "app");
+        CheckUnit(system, systemExpected, "registryRead", "music");
+
+        InputSpec W(string key) => window.Inputs.Single(i => i.Key == key);
+        InputSpec A(string key) => app.Inputs.Single(i => i.Key == key);
+        InputSpec S(string key) => system.Inputs.Single(i => i.Key == key);
+
+        // 共享参数默认值与旧单元逐项等价。
+        Check.True(W("timeoutMs").Default == null, "window#timeoutMs 不设默认值（运行时按操作回落旧默认）");
+        Check.Equal("appear", W("condition").Default?.AsText(), "window condition 默认 appear");
+        Check.Equal("click", W("action").Default?.AsText(), "window action 默认 click");
+        Check.Equal("keep", W("topmost").Default?.AsText(), "window topmost 默认 keep");
+        Check.Equal("keep", W("clickThrough").Default?.AsText(), "window clickThrough 默认 keep");
+        Check.Equal(false, W("includeHidden").Default?.AsBool(), "window includeHidden 默认 false");
+        Check.Equal(50d, W("limit").Default?.AsNumber(), "window limit 默认 50");
+        Check.Equal(250d, W("intervalMs").Default?.AsNumber(), "window intervalMs 默认 250");
+        Check.Equal(12d, W("depth").Default?.AsNumber(), "window depth 默认 12");
+        Check.Equal(1000d, W("maxElements").Default?.AsNumber(), "window maxElements 默认 1000");
+        Check.Equal("0x0010", W("message").Default?.AsText(), "window message 默认 WM_CLOSE");
+        Check.Equal("0", W("wParam").Default?.AsText(), "window wParam 默认 0");
+        Check.Equal("0", W("lParam").Default?.AsText(), "window lParam 默认 0");
+        Check.Equal(5, W("condition").Options?.Count, "window wait 五种条件");
+        Check.Equal("appear,gone,foreground,minimized,restored",
+            string.Join(",", W("condition").Options!), "window wait 条件选项");
+        Check.Equal("click,doubleClick,rightClick,getText,setValue,focus",
+            string.Join(",", W("action").Options!), "window uia action 选项（旧枚举值保留）");
+
+        Check.Equal("auto", A("workdirBase").Default?.AsText(), "app workdirBase 默认 auto");
+        Check.Equal("direct", A("terminal").Default?.AsText(), "app terminal 默认 direct");
+        Check.Equal(true, A("capture").Default?.AsBool(), "app capture 默认 true");
+        Check.Equal(false, A("keepWindow").Default?.AsBool(), "app keepWindow 默认 false");
+        Check.Equal("info", A("level").Default?.AsText(), "app level 默认 info");
+        Check.Equal(0d, A("pid").Default?.AsNumber(), "app pid 默认 0");
+        Check.Equal("name", A("sort").Default?.AsText(), "app sort 默认 name");
+        Check.Equal(200d, A("limit").Default?.AsNumber(), "app limit 默认 200");
+        Check.Equal("name,mem,pid,started,title", string.Join(",", A("sort").Options!), "app 排序选项");
+
+        Check.Equal("auto", S("view").Default?.AsText(), "system view 默认 auto");
+        Check.Equal("HKCU,HKLM,HKCR", string.Join(",", S("hive").Options!), "system 根键选项");
+
+        InputSpec valueInput = W("value");
+        Check.True(VisibleWhen.IsVisible(valueInput, Step.Of("window")
+            .WithText("operation", "uia").WithText("action", "setValue").In, window), "uia setValue 显示 value");
+        Check.False(VisibleWhen.IsVisible(valueInput, Step.Of("window")
+            .WithText("operation", "uia").WithText("action", "click").In, window), "uia click 不显示 value");
+        Check.False(VisibleWhen.IsVisible(valueInput, Step.Of("window")
+            .WithText("operation", "find").In, window), "find 不显示 value");
+
+        bool Vis(UnitSpec spec, string op, string key, params (string Key, StepArg Value)[] extra)
+        {
+            var step = Step.Of(spec.Key).WithText("operation", op);
+            foreach ((string k, StepArg v) in extra) step.In[k] = v;
+            return VisibleWhen.IsVisible(spec.Inputs.Single(i => i.Key == key), step.In, spec);
+        }
+
+        Check.True(Vis(window, "find", "title") && Vis(window, "find", "exe") && Vis(window, "find", "class"),
+            "window#find 显示 title / exe / class");
+        Check.False(Vis(window, "find", "limit") || Vis(window, "find", "condition") || Vis(window, "find", "timeoutMs"),
+            "window#find 不显示 list / wait 参数");
+        Check.True(Vis(window, "list", "includeHidden") && Vis(window, "list", "limit"),
+            "window#list 显示 includeHidden / limit");
+        Check.False(Vis(window, "list", "timeoutMs") || Vis(window, "list", "handle"),
+            "window#list 不显示 timeoutMs / handle");
+        Check.True(Vis(window, "wait", "condition") && Vis(window, "wait", "timeoutMs") &&
+                   Vis(window, "wait", "intervalMs") && Vis(window, "wait", "includeHidden"),
+            "window#wait 显示 condition / timeoutMs / intervalMs / includeHidden");
+        Check.False(Vis(window, "wait", "limit") || Vis(window, "wait", "handle"),
+            "window#wait 不显示 limit / handle");
+        Check.False(Vis(window, "foreground", "title") || Vis(window, "foreground", "timeoutMs"),
+            "window#foreground 只显示 operation");
+        Check.True(Vis(window, "activate", "title") && Vis(window, "resize", "x") &&
+                   Vis(window, "resize", "w"),
+            "window operate 显示目标与 x / w");
+        Check.False(Vis(window, "activate", "x") || Vis(window, "resize", "opacity"),
+            "window activate 不显示 x，resize 不显示 opacity");
+        Check.True(Vis(window, "style", "handle") && Vis(window, "style", "topmost") &&
+                   Vis(window, "style", "opacity") && Vis(window, "style", "clickThrough"),
+            "window#style 显示 handle / topmost / opacity / clickThrough");
+        Check.False(Vis(window, "style", "timeoutMs") || Vis(window, "style", "x"),
+            "window#style 不显示 timeoutMs / x");
+        Check.True(Vis(window, "messageSend", "message") && Vis(window, "messageSend", "timeoutMs") &&
+                   Vis(window, "messagePost", "wParam") && Vis(window, "messageClose", "title"),
+            "window message* 显示各自参数");
+        Check.False(Vis(window, "messagePost", "timeoutMs") || Vis(window, "messageClose", "message"),
+            "window messagePost 不显示 timeoutMs，messageClose 不显示 message");
+        Check.True(Vis(window, "uia", "name") && Vis(window, "uia", "automationId") &&
+                   Vis(window, "uia", "controlType") && Vis(window, "uia", "action") &&
+                   Vis(window, "uia", "depth") && Vis(window, "uia", "maxElements") &&
+                   Vis(window, "uia", "timeoutMs") && Vis(window, "uia", "intervalMs"),
+            "window#uia 显示控件参数与 timeoutMs / intervalMs / depth / maxElements");
+
+        Check.True(Vis(app, "launch", "target") && Vis(app, "launch", "args") &&
+                   Vis(app, "launch", "workdir") && Vis(app, "launch", "workdirBase"),
+            "app#launch 显示 target / args / workdir / workdirBase");
+        Check.False(Vis(app, "launch", "command") || Vis(app, "launch", "filter") ||
+                    Vis(app, "launch", "capture"),
+            "app#launch 不显示 command / filter / capture");
+        Check.True(Vis(app, "runCommand", "command") && Vis(app, "runCommand", "terminal") &&
+                   Vis(app, "runCommand", "capture") && Vis(app, "runCommand", "workdir"),
+            "app#runCommand 显示 command / terminal / capture / workdir");
+        Check.False(Vis(app, "runCommand", "keepWindow"),
+            "app#runCommand 默认 capture=true 不显示 keepWindow");
+        Check.True(Vis(app, "runCommand", "keepWindow", ("capture", StepArg.FromBool(false))),
+            "app#runCommand capture=false 显示 keepWindow");
+        Check.False(Vis(app, "runCommand", "target") || Vis(app, "runCommand", "name"),
+            "app#runCommand 不显示 target / name");
+        Check.True(Vis(app, "log", "level") && Vis(app, "log", "text") && Vis(app, "log", "source"),
+            "app#log 显示 level / text / source");
+        Check.False(Vis(app, "log", "target") || Vis(app, "log", "command"),
+            "app#log 不显示 target / command");
+        Check.True(Vis(app, "count", "name") && Vis(app, "count", "pid") &&
+                   Vis(app, "list", "filter") && Vis(app, "list", "sort") && Vis(app, "list", "limit") &&
+                   Vis(app, "kill", "name") && Vis(app, "kill", "pid"),
+            "app count / list / kill 显示各自参数");
+        Check.False(Vis(app, "count", "filter") || Vis(app, "kill", "sort") || Vis(app, "list", "target"),
+            "app#count 不显示 filter，kill 不显示 sort，list 不显示 target");
+
+        Check.True(Vis(system, "registryRead", "hive") && Vis(system, "registryRead", "path") &&
+                   Vis(system, "registryRead", "name") && Vis(system, "registryRead", "view"),
+            "system#registryRead 显示 hive / path / name / view");
+        Check.False(Vis(system, "registryRead", "sound"), "system#registryRead 不显示 sound");
+        Check.True(Vis(system, "playSound", "sound"), "system#playSound 显示 sound");
+        Check.False(Vis(system, "playSound", "hive") || Vis(system, "playSound", "path"),
+            "system#playSound 不显示 hive / path");
+
+        // 必填：共享参数按操作可见时补校验（缺 / 空都报在 /in/<key>）。
+        foreach ((string unit, string op, string key) in new[]
+                 {
+                     ("app", "launch", "target"),
+                     ("app", "runCommand", "command"),
+                     ("app", "log", "text"),
+                     ("system", "registryRead", "hive"),
+                     ("system", "registryRead", "path"),
+                     ("system", "playSound", "sound"),
+                 })
+        {
+            foreach (bool empty in new[] { false, true })
+            {
+                Step step = Step.Of(unit).WithText("operation", op);
+                if (empty) step.WithText(key, "");
+                ActionValidationResult missing = ActionValidator.Validate(
+                    new ActionProgram { Name = "batch-d-required", Steps = { step } }, null, null, draftCheck: false);
+                Check.True(missing.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                                   i.Path.EndsWith("/in/" + key, StringComparison.Ordinal)),
+                    $"{unit}#{op} {(empty ? "空" : "缺")} {key} 应报必填");
+            }
+        }
+
+        // 输出按操作收窄。
+        foreach ((string unit, string op, string bogus) in new[]
+                 {
+                     ("window", "find", "count"),
+                     ("window", "list", "active"),
+                     ("window", "wait", "handle2"),
+                     ("window", "resize", "title"),
+                     ("window", "messageClose", "value"),
+                     ("window", "uia", "w"),
+                     ("app", "launch", "stdout"),
+                     ("app", "log", "pid"),
+                     ("app", "list", "file"),
+                     ("system", "registryRead", "played"),
+                     ("system", "playSound", "kind"),
+                 })
+        {
+            ActionValidationResult bad = ActionValidator.Validate(new ActionProgram
+            {
+                Name = "batch-d-output",
+                Steps =
+                {
+                    Step.Of(unit).WithText("operation", op).Output(bogus, bogus),
+                },
+            }, null, null, draftCheck: false);
+            Check.True(bad.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                           i.Path.EndsWith("/out/" + bogus, StringComparison.Ordinal)),
+                $"{unit}#{op} 写 {bogus} 输出应报错");
+        }
+
+        // 运行期行为等价：窗口查找 / 列表 / 前台 / 操作 / 样式 / 消息 / 等待 / UIA。
+        const string missingWindow = "绝对不存在的窗口-批次D自测";
+        ActionRunResult find = Run("window", ("operation", StepArg.FromText("find")),
+            ("title", StepArg.FromText(missingWindow)));
+        Check.True(find.Ok, "window#find 没命中不该失败：" + find.Error);
+        Check.False(find.Variables["found"].AsBool(), "window#find 没命中 found=false");
+
+        ActionRunResult list = Run("window", ("operation", StepArg.FromText("list")),
+            ("title", StepArg.FromText(missingWindow)));
+        Check.True(list.Ok, "window#list 没命中不算失败：" + list.Error);
+        Check.False(list.Variables["found"].AsBool(), "window#list 没命中 found=false");
+        Check.Equal(0d, list.Variables["count"].AsNumber(), "window#list 没命中 count=0");
+
+        ActionRunResult foreground = Run("window", ("operation", StepArg.FromText("foreground")));
+        Check.True(foreground.Ok, "window#foreground 成功：" + foreground.Error);
+        Check.True(foreground.Variables.ContainsKey("title") && foreground.Variables.ContainsKey("handle"),
+            "window#foreground 输出 title / handle");
+
+        foreach (string op in new[] { "activate", "maximize", "minimize", "restore", "resize", "center" })
+        {
+            ActionRunResult operated = Run("window", ("operation", StepArg.FromText(op)),
+                ("title", StepArg.FromText(missingWindow)));
+            Check.False(operated.Ok, $"window#{op} 找不到窗口应失败");
+            Check.Equal(ActionErrorKind.notFound, operated.ErrorKind, $"window#{op} 失败性质 notFound");
+        }
+
+        ActionRunResult styleMissing = Run("window", ("operation", StepArg.FromText("style")),
+            ("title", StepArg.FromText(missingWindow)), ("topmost", StepArg.FromText("on")));
+        Check.Equal(ActionErrorKind.notFound, styleMissing.ErrorKind, "window#style 找不到窗口 notFound");
+        ActionRunResult styleNoTarget = Run("window", ("operation", StepArg.FromText("style")),
+            ("topmost", StepArg.FromText("on")));
+        Check.Equal(ActionErrorKind.precondition, styleNoTarget.ErrorKind, "window#style 没有目标 precondition");
+
+        foreach (string op in new[] { "messageSend", "messagePost", "messageClose" })
+        {
+            ActionRunResult message = Run("window", ("operation", StepArg.FromText(op)),
+                ("title", StepArg.FromText(missingWindow)));
+            Check.False(message.Ok, $"window#{op} 找不到窗口应失败");
+            Check.Equal(ActionErrorKind.notFound, message.ErrorKind, $"window#{op} 失败性质 notFound");
+        }
+
+        ActionRunResult wait = Run("window", ("operation", StepArg.FromText("wait")),
+            ("condition", StepArg.FromText("appear")), ("title", StepArg.FromText(missingWindow)),
+            ("timeoutMs", StepArg.FromNumber(0)));
+        Check.True(wait.Ok, "window#wait 超时不报错：" + wait.Error);
+        Check.False(wait.Variables["done"].AsBool(), "window#wait 超时 done=false");
+        Check.False(wait.Variables["found"].AsBool(), "window#wait 没命中 found=false");
+
+        ActionRunResult uiaNoSelector = Run("window", ("operation", StepArg.FromText("uia")));
+        Check.Equal(ActionErrorKind.precondition, uiaNoSelector.ErrorKind,
+            "window#uia 名称与 AutomationId 都空是 precondition");
+        ActionRunResult uiaNoWindow = Run("window", ("operation", StepArg.FromText("uia")),
+            ("exe", StepArg.FromText("ltools-selftest-no-such-process")),
+            ("name", StepArg.FromText("确定")), ("timeoutMs", StepArg.FromNumber(0)));
+        Check.Equal(ActionErrorKind.notFound, uiaNoWindow.ErrorKind,
+            "window#uia 按不存在的进程查找是 notFound");
+
+        // 运行期行为等价：app 进程查询 / 列表 / 结束；system 注册表 / 声音。
+        const string missingProcess = "ltools-selftest-no-such-process";
+        ActionRunResult count = Run("app", ("operation", StepArg.FromText("count")),
+            ("name", StepArg.FromText(missingProcess)));
+        Check.True(count.Ok, "app#count 成功：" + count.Error);
+        Check.False(count.Variables["found"].AsBool(), "app#count 不存在 found=false");
+        Check.Equal(0d, count.Variables["count"].AsNumber(), "app#count 不存在 count=0");
+        Check.Equal(0, count.Variables["pids"].AsList().Count, "app#count 不存在 pids 为空");
+
+        ActionRunResult exists = Run("app", ("operation", StepArg.FromText("exists")),
+            ("name", StepArg.FromText(missingProcess)));
+        Check.True(exists.Ok, "app#exists 成功：" + exists.Error);
+        Check.False(exists.Variables["found"].AsBool(), "app#exists 不存在 found=false");
+
+        ActionRunResult broadList = Run("app", ("operation", StepArg.FromText("list")),
+            ("filter", StepArg.FromText("ltools-selftest-no-such-filter")), ("limit", StepArg.FromNumber(5)));
+        Check.True(broadList.Ok, "app#list 宽列表成功：" + broadList.Error);
+        Check.Equal(0d, broadList.Variables["count"].AsNumber(), "app#list 过滤为空 count=0");
+        Check.Equal(ValueKind.@object, broadList.Variables["list"].Kind, "app#list 宽列表输出 list 对象");
+
+        ActionRunResult exactList = Run("app", ("operation", StepArg.FromText("list")),
+            ("name", StepArg.FromText(missingProcess)));
+        Check.True(exactList.Ok, "app#list 精确匹配成功：" + exactList.Error);
+        Check.False(exactList.Variables["found"].AsBool(), "app#list 精确匹配不存在 found=false");
+        Check.Equal(ValueKind.@object, exactList.Variables["list"].Kind, "app#list 精确匹配也输出 list 对象");
+
+        ActionRunResult badSort = Run("app", ("operation", StepArg.FromText("list")),
+            ("sort", StepArg.FromText("bogus")));
+        Check.Equal(ActionErrorKind.precondition, badSort.ErrorKind, "app#list 非法排序是 precondition");
+        ActionRunResult killNoTarget = Run("app", ("operation", StepArg.FromText("kill")));
+        Check.Equal(ActionErrorKind.precondition, killNoTarget.ErrorKind, "app#kill 没名字也没 pid 是 precondition");
+
+        ActionRunResult registryNoPath = Run("system", ("operation", StepArg.FromText("registryRead")),
+            ("hive", StepArg.FromText("HKLM")), ("path", StepArg.FromText("/")));
+        Check.Equal(ActionErrorKind.precondition, registryNoPath.ErrorKind,
+            "system#registryRead 缺键路径是 precondition：" + registryNoPath.Error);
+        ActionRunResult soundMissing = Run("system", ("operation", StepArg.FromText("playSound")),
+            ("sound", StepArg.FromText(Path.Combine(Path.GetTempPath(), "ltools-selftest-no-such.wav"))));
+        Check.Equal(ActionErrorKind.notFound, soundMissing.ErrorKind,
+            "system#playSound 文件不存在是 notFound");
+        ActionRunResult soundEmpty = Run("system", ("operation", StepArg.FromText("playSound")),
+            ("sound", StepArg.FromText(" ")));
+        Check.Equal(ActionErrorKind.precondition, soundEmpty.ErrorKind,
+            "system#playSound 空声音是 precondition");
+    }
+
     // ============ 旧 key 防回流 ============
 
     private static void NoLegacyKeys()
@@ -1242,14 +1655,14 @@ internal static class PilotModulesSuite
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
-        Check.Equal(96, StepRegistry.Default.Units.Count, "P2 批 C 后注册单元 96");
-        Check.Equal(11, new[]
+        Check.Equal(84, StepRegistry.Default.Units.Count, "P2 批 D 后注册单元 84");
+        Check.Equal(14, new[]
                 {
                     "file", "path", "ltools.note", "text", "data", "state", "crypto", "web", "input",
-                    "clipboard", "browser",
+                    "clipboard", "browser", "window", "app", "system",
                 }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
-            "11 个模块单元存在");
+            "14 个模块单元存在");
         Check.Equal(3, new[] { "file", "path", "ltools.note" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个 pilot 模块存在");
         Check.Equal(5, new[] { "text", "data", "state", "crypto", "web" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
@@ -1258,7 +1671,9 @@ internal static class PilotModulesSuite
             "2 个批 B 模块存在");
         Check.Equal(1, new[] { "browser" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "1 个批 C 模块存在");
-        Check.Note("98 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Equal(3, new[] { "window", "app", "system" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
+            "3 个批 D 模块存在");
+        Check.Note("113 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

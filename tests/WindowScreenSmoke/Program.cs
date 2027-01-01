@@ -15,9 +15,9 @@ using LTools.Views;
 namespace WindowScreenSmoke;
 
 /// <summary>
-/// 窗口与屏幕事实的真机冒烟：<c>screen.captureWindow</c>（被遮挡也能截）/ <c>window.list</c> /
-/// <c>window.style</c>（置顶 / 透明 / 穿透）/ <c>window.operate</c>（只挪位置 / 居中）/
-/// <c>window.find</c> 的矩形 / <c>screen.info</c> / <c>text#initials</c> / <c>system.playSound</c> /
+/// 窗口与屏幕事实的真机冒烟：<c>screen.captureWindow</c>（被遮挡也能截）/ window#list /
+/// window#style（置顶 / 透明 / 穿透）/ window#resize（只挪位置）/ window#center /
+/// window#find 的矩形 / <c>screen.info</c> / <c>text#initials</c> / system#playSound /
 /// <c>data#dict</c>。
 /// </summary>
 /// <remarks>
@@ -130,22 +130,22 @@ internal static class Program
             RECT visible = VisibleBounds(hwnd);
             Console.WriteLine($"记事本：handle={hwnd} 可见边界={visible.Left},{visible.Top} {visible.Width}×{visible.Height}");
 
-            // —— window.find 的新矩形输出 ——
-            CheckInt(find.Variables, "x", visible.Left, "window.find.x = DWM 可见边界");
-            CheckInt(find.Variables, "y", visible.Top, "window.find.y = DWM 可见边界");
-            CheckInt(find.Variables, "width", visible.Width, "window.find.width = DWM 可见边界");
-            CheckInt(find.Variables, "height", visible.Height, "window.find.height = DWM 可见边界");
+            // —— window#find 的新矩形输出 ——
+            CheckInt(find.Variables, "x", visible.Left, "window#find.x = DWM 可见边界");
+            CheckInt(find.Variables, "y", visible.Top, "window#find.y = DWM 可见边界");
+            CheckInt(find.Variables, "width", visible.Width, "window#find.width = DWM 可见边界");
+            CheckInt(find.Variables, "height", visible.Height, "window#find.height = DWM 可见边界");
 
-            // —— window.list：枚举 + 过滤 ——
-            ActionRunResult listedWindows = RunUnit("window.list",
+            // —— window#list：枚举 + 过滤 ——
+            ActionRunResult listedWindows = RunUnit("window", ("operation", StepArg.FromText("list")),
                 ("title", StepArg.FromText(stem)), ("exe", StepArg.FromText("notepad")),
                 ("limit", StepArg.FromNumber(10)));
-            Check(listedWindows.Ok, "window.list 成功：" + listedWindows.Error);
+            Check(listedWindows.Ok, "window#list 成功：" + listedWindows.Error);
             int listed = listedWindows.Ok ? (int)listedWindows.Variables["count"].AsNumber() : 0;
             if (listedWindows.Ok)
             {
                 Check(listed >= 1, $"按标题 + 进程名列到记事本（{listed} 条）");
-                Check(listedWindows.Variables["found"].AsBool(), "window.list found = true");
+                Check(listedWindows.Variables["found"].AsBool(), "window#list found = true");
 
                 IReadOnlyList<Value> handles = listedWindows.Variables["handles"].AsList();
                 IReadOnlyList<Value> titles = listedWindows.Variables["titles"].AsList();
@@ -164,7 +164,7 @@ internal static class Program
 
                 var listingLines = new List<string>
                 {
-                    $"window.list  title=「{stem}」 exe=notepad  limit=10  →  count={listed}  found=true",
+                    $"window#list  title=「{stem}」 exe=notepad  limit=10  →  count={listed}  found=true",
                     "",
                     "z序  handle      进程            x,y       w×h      标题",
                 };
@@ -184,31 +184,31 @@ internal static class Program
                 Console.WriteLine($"截图：{listShot}");
             }
 
-            ActionRunResult noList = RunUnit("window.list",
+            ActionRunResult noList = RunUnit("window", ("operation", StepArg.FromText("list")),
                 ("title", StepArg.FromText("绝对不存在的窗口-" + stem)));
-            Check(noList.Ok, "window.list 一条都没枚举到不算失败：" + noList.Error);
+            Check(noList.Ok, "window#list 一条都没枚举到不算失败：" + noList.Error);
             Check(noList.Ok && !noList.Variables["found"].AsBool() &&
                   Math.Abs(noList.Variables["count"].AsNumber()) < 0.5,
-                "window.list 没命中：found=false、count=0");
+                "window#list 没命中：found=false、count=0");
 
-            // —— window.style：置顶（句柄优先，读回真实状态）——
-            ActionRunResult on = RunUnit("window.style",
+            // —— window#style：置顶（句柄优先，读回真实状态）——
+            ActionRunResult on = RunUnit("window", ("operation", StepArg.FromText("style")),
                 ("handle", StepArg.FromNumber(hwnd.ToInt64())), ("topmost", StepArg.FromText("on")));
-            Check(on.Ok, "window.style 置顶成功：" + on.Error);
-            Check(on.Ok && on.Variables["topmost"].AsBool(), "window.style 输出读回 topmost=true");
+            Check(on.Ok, "window#style 置顶成功：" + on.Error);
+            Check(on.Ok && on.Variables["topmost"].AsBool(), "window#style 输出读回 topmost=true");
             Check(on.Ok && (long)on.Variables["handle"].AsNumber() == hwnd.ToInt64(), "输出带上是哪个句柄");
             Check(IsTopmost(hwnd), "自己的 P/Invoke 读 WS_EX_TOPMOST = true");
 
-            ActionRunResult off = RunUnit("window.style",
+            ActionRunResult off = RunUnit("window", ("operation", StepArg.FromText("style")),
                 ("handle", StepArg.FromNumber(hwnd.ToInt64())), ("topmost", StepArg.FromText("off")));
-            Check(off.Ok, "window.style 取消置顶成功：" + off.Error);
-            Check(off.Ok && !off.Variables["topmost"].AsBool(), "window.style 输出读回 topmost=false");
+            Check(off.Ok, "window#style 取消置顶成功：" + off.Error);
+            Check(off.Ok && !off.Variables["topmost"].AsBool(), "window#style 输出读回 topmost=false");
             Check(!IsTopmost(hwnd), "自己的 P/Invoke 读 WS_EX_TOPMOST = false");
 
-            ActionRunResult missingStyle = RunUnit("window.style",
+            ActionRunResult missingStyle = RunUnit("window", ("operation", StepArg.FromText("style")),
                 ("title", StepArg.FromText("绝对不存在的窗口-" + stem)), ("topmost", StepArg.FromText("on")));
             Check(!missingStyle.Ok && missingStyle.ErrorKind == ActionErrorKind.notFound,
-                $"window.style 给不存在的标题是 notFound（实际 {missingStyle.ErrorKind}）：{missingStyle.Error}");
+                $"window#style 给不存在的标题是 notFound（实际 {missingStyle.ErrorKind}）：{missingStyle.Error}");
 
             // —— 用一扇洋红窗口盖住记事本 ——
             cover = new Window
@@ -293,7 +293,7 @@ internal static class Program
             cover = null;
             Pump(100);
 
-            // —— window.style：透明度 + 鼠标穿透（真机上得看得见下层、点得到下层）——
+            // —— window#style：透明度 + 鼠标穿透（真机上得看得见下层、点得到下层）——
             RECT area = VisibleBounds(hwnd);
             underWindow = new Window
             {
@@ -325,10 +325,10 @@ internal static class Program
             IntPtr hitBefore = GetAncestor(WindowFromPoint(centerPoint), 2);
             Check(hitBefore == hwnd, $"穿透前鼠标命中的是记事本（命中 {hitBefore}，记事本 {hwnd}）");
 
-            ActionRunResult translucent = RunUnit("window.style",
+            ActionRunResult translucent = RunUnit("window", ("operation", StepArg.FromText("style")),
                 ("handle", StepArg.FromNumber(hwnd.ToInt64())),
                 ("opacity", StepArg.FromNumber(50)), ("clickThrough", StepArg.FromText("on")));
-            Check(translucent.Ok, "window.style 透明度 50 + 鼠标穿透 成功：" + translucent.Error);
+            Check(translucent.Ok, "window#style 透明度 50 + 鼠标穿透 成功：" + translucent.Error);
             Check(translucent.Ok && Math.Abs(translucent.Variables["opacity"].AsNumber() - 50) < 1.5,
                 "读回 opacity ≈ 50（实际 " + (translucent.Ok ? translucent.Variables["opacity"].AsNumber() : -1) + "）");
             Check(translucent.Ok && translucent.Variables["clickThrough"].AsBool(), "读回 clickThrough = true");
@@ -352,13 +352,13 @@ internal static class Program
                 string.Join(" / ", blendSamples.Select(color => $"{color.R},{color.G},{color.B}")));
 
             string blendShot = Path.Combine(Root, "2-transparent-clickthrough.png");
-            ShootRegion(blendShot, area, "window.style：透明度 50 + 鼠标穿透",
+            ShootRegion(blendShot, area, "window#style：透明度 50 + 鼠标穿透",
                 $"opacity 读回 {translucent.Variables["opacity"].AsText()}（alpha {LayeredAlpha(hwnd)}/255），WS_EX_TRANSPARENT 已置",
                 $"WindowFromPoint(窗口中心) → 下层窗口 {underHwnd}（不是记事本 {hwnd}）",
                 $"取样像素 {string.Join(" / ", blendSamples.Select(color => $"{color.R},{color.G},{color.B}"))}：既不是纯白也不是纯蓝");
             Console.WriteLine($"截图：{blendShot}");
 
-            ActionRunResult restored = RunUnit("window.style",
+            ActionRunResult restored = RunUnit("window", ("operation", StepArg.FromText("style")),
                 ("handle", StepArg.FromNumber(hwnd.ToInt64())),
                 ("opacity", StepArg.FromNumber(100)), ("clickThrough", StepArg.FromText("off")));
             Check(restored.Ok, "恢复不透明 + 关穿透：" + restored.Error);
@@ -373,17 +373,17 @@ internal static class Program
             underWindow = null;
             Pump(100);
 
-            // —— window.operate：只填 x / y 也能挪，尺寸不变 ——
+            // —— window#resize：只填 x / y 也能挪，尺寸不变 ——
             RECT beforeMove = WindowRect(hwnd);
             int screenLeft = GetSystemMetrics(76);
             int targetX = beforeMove.Left - 140;
             if (targetX < screenLeft + 20) targetX = beforeMove.Left + 140;
             int targetY = beforeMove.Top + 60;
 
-            ActionRunResult moved = RunUnit("window.operate",
+            ActionRunResult moved = RunUnit("window",
                 ("operation", StepArg.FromText("resize")), ("title", StepArg.FromText(stem)),
                 ("x", StepArg.FromNumber(targetX)), ("y", StepArg.FromNumber(targetY)));
-            Check(moved.Ok, "window.operate 只填 x / y 成功：" + moved.Error);
+            Check(moved.Ok, "window#resize 只填 x / y 成功：" + moved.Error);
 
             RECT afterMove = WindowRect(hwnd);
             Check(Math.Abs(afterMove.Left - targetX) <= 2 && Math.Abs(afterMove.Top - targetY) <= 2,
@@ -394,21 +394,21 @@ internal static class Program
                 "输出 w = 实际宽度（不是回显 0）");
 
             string moveShot = Path.Combine(Root, "3-operate-move-only.png");
-            ShootRegion(moveShot, afterMove, "window.operate：只给 x / y（尺寸保持）",
+            ShootRegion(moveShot, afterMove, "window#resize：只给 x / y（尺寸保持）",
                 $"位置 {beforeMove.Left},{beforeMove.Top} → {afterMove.Left},{afterMove.Top}",
                 $"尺寸 {beforeMove.Width}×{beforeMove.Height} → {afterMove.Width}×{afterMove.Height}（没变）",
                 $"输出 x/y/w/h = {moved.Variables["x"].AsText()},{moved.Variables["y"].AsText()}," +
                 $"{moved.Variables["w"].AsText()},{moved.Variables["h"].AsText()}");
             Console.WriteLine($"截图：{moveShot}");
 
-            // —— window.operate：居中到显示器工作区 ——
+            // —— window#center：居中到显示器工作区 ——
             MONITORINFO monitor = MonitorOf(hwnd);
             int workWidth = monitor.rcWork.Right - monitor.rcWork.Left;
             int workHeight = monitor.rcWork.Bottom - monitor.rcWork.Top;
 
-            ActionRunResult centered = RunUnit("window.operate",
+            ActionRunResult centered = RunUnit("window",
                 ("operation", StepArg.FromText("center")), ("title", StepArg.FromText(stem)));
-            Check(centered.Ok, "window.operate center 成功：" + centered.Error);
+            Check(centered.Ok, "window#center 成功：" + centered.Error);
 
             RECT afterCenter = WindowRect(hwnd);
             int windowCenterX = afterCenter.Left + afterCenter.Width / 2;
@@ -425,7 +425,7 @@ internal static class Program
                     "居中后整个窗口落在工作区里（没被任务栏压住）");
 
             string centerShot = Path.Combine(Root, "4-operate-center.png");
-            ShootRegion(centerShot, afterCenter, "window.operate：center（居中到工作区）",
+            ShootRegion(centerShot, afterCenter, "window#center（居中到工作区）",
                 $"工作区 {monitor.rcWork.Left},{monitor.rcWork.Top} {workWidth}×{workHeight}（已排除任务栏）",
                 $"窗口 {afterCenter.Left},{afterCenter.Top} {afterCenter.Width}×{afterCenter.Height}",
                 $"中心 窗口 {windowCenterX},{windowCenterY} vs 工作区 {workCenterX},{workCenterY}");
@@ -535,18 +535,20 @@ internal static class Program
                     "data#dict → data#jsonEncode：" + (json.Ok ? json.Variables["text"].AsText() : json.Error));
             }
 
-            // —— system.playSound ——
-            ActionRunResult missing = RunUnit("system.playSound",
+            // —— system#playSound ——
+            ActionRunResult missing = RunUnit("system", ("operation", StepArg.FromText("playSound")),
                 ("sound", StepArg.FromText(Path.Combine(root, "no-such.wav"))));
             Check(!missing.Ok && missing.ErrorKind == ActionErrorKind.notFound,
-                "system.playSound 文件不存在 → notFound");
+                "system#playSound 文件不存在 → notFound");
 
             string wav = Path.Combine(root, "silence.wav");
             WriteSilentWav(wav);
-            ActionRunResult played = RunUnit("system.playSound", ("sound", StepArg.FromText(wav)));
-            Check(played.Ok && played.Variables["played"].AsBool(), "system.playSound 播放存在的 wav：" + played.Error);
-            ActionRunResult named = RunUnit("system.playSound", ("sound", StepArg.FromText("beep")));
-            Check(named.Ok && named.Variables["played"].AsBool(), "system.playSound 播放系统声音 beep：" + named.Error);
+            ActionRunResult played = RunUnit("system", ("operation", StepArg.FromText("playSound")),
+                ("sound", StepArg.FromText(wav)));
+            Check(played.Ok && played.Variables["played"].AsBool(), "system#playSound 播放存在的 wav：" + played.Error);
+            ActionRunResult named = RunUnit("system", ("operation", StepArg.FromText("playSound")),
+                ("sound", StepArg.FromText("beep")));
+            Check(named.Ok && named.Variables["played"].AsBool(), "system#playSound 播放系统声音 beep：" + named.Error);
 
             Console.WriteLine("提示：无法用断言确认「真的听见了声音」，这里只验证播放请求被接受。");
 
@@ -617,7 +619,7 @@ internal static class Program
         ActionRunResult? last = null;
         while (Environment.TickCount64 - started < timeoutMs)
         {
-            last = RunUnit("window.find",
+            last = RunUnit("window", ("operation", StepArg.FromText("find")),
                 ("title", StepArg.FromText(stem)), ("exe", StepArg.FromText("notepad")));
             if (last.Ok && last.Variables["found"].AsBool()) return last;
             Thread.Sleep(300);
@@ -845,7 +847,7 @@ internal static class Program
     private static bool IsTransparent(IntPtr hwnd) =>
         (GetWindowLongPtr(hwnd, -20).ToInt64() & 0x20) != 0;
 
-    /// <summary>窗口矩形（<c>GetWindowRect</c>：与 <c>window.operate</c> 的 x / y / w / h 同一坐标系）。</summary>
+    /// <summary>窗口矩形（<c>GetWindowRect</c>：与 <c>window#resize</c> 的 x / y / w / h 同一坐标系）。</summary>
     private static RECT WindowRect(IntPtr hwnd) => GetWindowRect(hwnd, out RECT rect) ? rect : default;
 
     /// <summary>分层窗口的 alpha（没带 <c>LWA_ALPHA</c> 时是 null）。</summary>
@@ -889,7 +891,7 @@ internal static class Program
             using var titleBrush = new SolidBrush(System.Drawing.Color.FromArgb(120, 200, 255));
             using var bodyBrush = new SolidBrush(System.Drawing.Color.FromArgb(236, 236, 240));
 
-            graphics.DrawString(rows.Length > 0 ? rows[0] : "window.list", titleFont, titleBrush, 18, 16);
+            graphics.DrawString(rows.Length > 0 ? rows[0] : "window#list", titleFont, titleBrush, 18, 16);
             float y = 56;
             for (int i = 2; i < rows.Length; i++)
             {

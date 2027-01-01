@@ -1542,14 +1542,14 @@ internal static class EngineSuite
             "RunProgramInline 用草稿动作级默认继续，不按调用方默认停止");
     }
 
-    // ============ 等待窗口（window.wait，P5-B） ============
+    // ============ 等待窗口（window 的 wait 操作，P5-B） ============
 
     private static void WindowWaitNeedsTarget()
     {
         var registry = new StepRegistry();
-        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+        registry.Register(new LTools.Features.Units.Windows.WindowModuleUnit());
 
-        ActionRunResult result = Run(Program(Step.Of("window.wait")), registry);
+        ActionRunResult result = Run(Program(Step.Of("window").WithText("operation", "wait")), registry);
 
         Check.False(result.Ok, "标题和类名都没填应当报错");
         Check.Equal(ActionErrorKind.precondition, result.ErrorKind, "缺参数是前置条件");
@@ -1559,9 +1559,9 @@ internal static class EngineSuite
     private static void WindowWaitMissingIsNotFailure()
     {
         var registry = new StepRegistry();
-        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+        registry.Register(new LTools.Features.Units.Windows.WindowModuleUnit());
 
-        Step step = Step.Of("window.wait")
+        Step step = Step.Of("window").WithText("operation", "wait")
             .WithText("title", "LTools 自测里不存在的窗口标题 0xNOPE")
             .With("timeoutMs", StepArg.FromNumber(0))
             .With("intervalMs", StepArg.FromNumber(20))
@@ -1582,24 +1582,24 @@ internal static class EngineSuite
     /// <summary>五种等待条件的判定与进程名归一（纯函数，不依赖屏幕上真有什么窗口）。</summary>
     private static void WindowWaitConditions()
     {
-        Check.Equal(WindowWaitCondition.appear, WindowWaitUnit.ParseCondition(null), "没填条件按「出现」");
-        Check.Equal(WindowWaitCondition.gone, WindowWaitUnit.ParseCondition(" GONE "), "英文键不区分大小写");
-        Check.Equal(WindowWaitCondition.foreground, WindowWaitUnit.ParseCondition("foreground"), "成为前台");
-        Check.Equal(WindowWaitCondition.minimized, WindowWaitUnit.ParseCondition("minimized"), "最小化");
-        Check.Equal(WindowWaitCondition.restored, WindowWaitUnit.ParseCondition("restored"), "恢复");
+        Check.Equal(WindowModuleUnit.WindowWaitCondition.appear, WindowModuleUnit.ParseCondition(null), "没填条件按「出现」");
+        Check.Equal(WindowModuleUnit.WindowWaitCondition.gone, WindowModuleUnit.ParseCondition(" GONE "), "英文键不区分大小写");
+        Check.Equal(WindowModuleUnit.WindowWaitCondition.foreground, WindowModuleUnit.ParseCondition("foreground"), "成为前台");
+        Check.Equal(WindowModuleUnit.WindowWaitCondition.minimized, WindowModuleUnit.ParseCondition("minimized"), "最小化");
+        Check.Equal(WindowModuleUnit.WindowWaitCondition.restored, WindowModuleUnit.ParseCondition("restored"), "恢复");
 
-        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.appear, 1, false, false, true), "出现：有窗口就算到");
-        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.appear, 0, false, false, true), "出现：没有窗口不算");
-        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.gone, 0, false, false, false), "消失：一个都没有才算到");
-        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.gone, 1, false, true, false), "消失：还有窗口不算");
-        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.foreground, 1, true, false, true), "前台：前台窗口匹配");
-        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.foreground, 1, false, false, true), "前台：有窗口但不在前台");
-        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.minimized, 2, false, true, true), "最小化：任意一个最小化");
-        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.minimized, 1, false, false, true), "最小化：都不最小化");
-        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.restored, 2, false, true, true), "恢复：有没最小化的就行");
-        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.restored, 1, false, true, false), "恢复：全都最小化不算");
+        Check.True(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.appear, 1, false, false, true), "出现：有窗口就算到");
+        Check.False(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.appear, 0, false, false, true), "出现：没有窗口不算");
+        Check.True(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.gone, 0, false, false, false), "消失：一个都没有才算到");
+        Check.False(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.gone, 1, false, true, false), "消失：还有窗口不算");
+        Check.True(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.foreground, 1, true, false, true), "前台：前台窗口匹配");
+        Check.False(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.foreground, 1, false, false, true), "前台：有窗口但不在前台");
+        Check.True(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.minimized, 2, false, true, true), "最小化：任意一个最小化");
+        Check.False(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.minimized, 1, false, false, true), "最小化：都不最小化");
+        Check.True(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.restored, 2, false, true, true), "恢复：有没最小化的就行");
+        Check.False(WindowModuleUnit.Satisfied(WindowModuleUnit.WindowWaitCondition.restored, 1, false, true, false), "恢复：全都最小化不算");
 
-        Check.Throws<ActionException>(() => WindowWaitUnit.ParseCondition("bogus"), "未知条件要报错");
+        Check.Throws<ActionException>(() => WindowModuleUnit.ParseCondition("bogus"), "未知条件要报错");
 
         Check.Equal("Notepad", WindowFinder.NormalizeExe(" Notepad.EXE "), "进程名去掉 .exe 与空白");
         Check.Equal("", WindowFinder.NormalizeExe("   "), "空进程名仍是空");
@@ -1609,9 +1609,9 @@ internal static class EngineSuite
     private static void WindowWaitByProcess()
     {
         var registry = new StepRegistry();
-        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+        registry.Register(new LTools.Features.Units.Windows.WindowModuleUnit());
 
-        Step step = Step.Of("window.wait")
+        Step step = Step.Of("window").WithText("operation", "wait")
             .WithText("exe", "ltools-selftest-no-such-process")
             .WithText("condition", "minimized")
             .With("timeoutMs", StepArg.FromNumber(0))
@@ -1632,9 +1632,9 @@ internal static class EngineSuite
     private static void WindowWaitUnknownCondition()
     {
         var registry = new StepRegistry();
-        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+        registry.Register(new LTools.Features.Units.Windows.WindowModuleUnit());
 
-        Step step = Step.Of("window.wait")
+        Step step = Step.Of("window").WithText("operation", "wait")
             .WithText("title", "LTools 自测里不存在的窗口标题 0xNOPE")
             .WithText("condition", "bogus")
             .With("timeoutMs", StepArg.FromNumber(0));

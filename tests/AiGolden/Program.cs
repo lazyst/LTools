@@ -1267,7 +1267,7 @@ internal static class Program
             var found: bool = false
             var done: bool = false
             [steps]
-            window.wait condition="appear" title="记事本" timeoutMs=5000 -> found=found done=done
+            window operation="wait" condition="appear" title="记事本" timeoutMs=5000 -> found=found done=done
             ui.toast text="等到了：${done}" durationMs=3000
             """);
 
@@ -1354,7 +1354,7 @@ internal static class Program
             file operation="selection" -> first=path found=found
             flow.if left=${found} op="isFalse"
               flow.stop
-            app.runCommand command="python --version" capture=true -> stdout=stdout ok=ok
+            app operation="runCommand" command="python --version" capture=true -> stdout=stdout ok=ok
             flow.if left=${ok} op="isFalse"
               ui.toast text="脚本失败"
             ui.toast text=${stdout}
@@ -1363,8 +1363,8 @@ internal static class Program
         yield return new("激活窗口并按控件名点击", "桌面", """
             [action] name="激活窗口并点确定"
             [steps]
-            window.operate operation="activate" title="记事本"
-            ui.uia name="确定" action="click" timeoutMs=8000
+            window operation="activate" title="记事本"
+            window operation="uia" name="确定" action="click" timeoutMs=8000
             """);
 
         yield return new("用 ui.xaml 显示信息卡", "界面", """

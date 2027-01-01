@@ -74,14 +74,14 @@ public sealed class ControlTree
 /// 时间预算 / 单个属性读失败不让整棵树失败，这几条谁用都一样。
 /// </para>
 /// <para>
-/// 定位语义与 <c>ui.uia</c> 一致：名称 + AutomationId + 控件类型按 AND 精确匹配（不区分大小写）。
+/// 定位语义与 <c>window</c> 的 uia 操作一致：名称 + AutomationId + 控件类型按 AND 精确匹配（不区分大小写）。
 /// 点选器会写回「名称 + AutomationId」两个（用户选的口径），所以「同名」判断也按同一套 AND 语义算，
 /// 不能只比名称——那样会把「两个『确定』但 id 不同」误报成冲突。
 /// </para>
 /// </remarks>
 internal static class ControlTargets
 {
-    /// <summary>与 <c>ui.uia</c> / <c>ltools_uia_tree</c> 同一个深度上限：Chromium 类应用常要 8–10 层。</summary>
+    /// <summary>与 <c>window</c> 的 uia 操作 / <c>ltools_uia_tree</c> 同一个深度上限：Chromium 类应用常要 8–10 层。</summary>
     public const int MaxDepth = 12;
 
     public const int MaxElements = 1000;
@@ -221,7 +221,7 @@ internal static class ControlTargets
         return original;
     }
 
-    /// <summary>这个控件能不能作为 <c>ui.uia</c> 的目标：名称与 AutomationId 至少要有一个。</summary>
+    /// <summary>这个控件能不能作为 <c>window</c> uia 操作的目标：名称与 AutomationId 至少要有一个。</summary>
     public static bool CanTarget(ControlTarget node) =>
         node.Name.Trim().Length > 0 || node.AutomationId.Trim().Length > 0;
 
