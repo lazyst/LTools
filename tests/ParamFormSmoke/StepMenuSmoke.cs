@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using LTools.Config;
@@ -179,6 +180,239 @@ internal static partial class Program
         rowEditor.Close();
     }
 
+    /// <summary>
+    /// 插入菜单三层 + 模块可点击：结构 / 同名去重 / 默认操作插入 / 真实鼠标与键盘 / 悬停不误触 /
+    /// 叶子不冒泡 / 点箭头只展开 / 过期请求丢弃 / browser 35 项子菜单。
+    /// </summary>
+    private static void ModuleMenuSection()
+    {
+        var program = new ActionProgram { Name = "模块菜单冒烟" };
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "模块菜单冒烟", Program = program });
+        editor.Width = 1180;
+        editor.Height = 760;
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        var stepList = (ListBox?)Field(editor, "StepList");
+        Check(live != null && stepList != null, "模块菜单冒烟：编辑器可用");
+        if (live == null || stepList == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        static bool HasOperation(Step step, string op) =>
+            step.In.TryGetValue("operation", out StepArg? arg) && arg.Literal.AsText() == op;
+
+        ContextMenu menu = BuildAndOpenBlankMenu(editor, stepList);
+        CheckInsertMenuGlyphs(menu, "在末尾插入动作单元");
+        MenuItem root = FindInsertRoot(menu, "在末尾插入动作单元");
+        MenuItem imageCategory = FindInsertCategory(root, "图片");
+        Check(imageCategory.Items.OfType<MenuItem>().Count() == 1, "图片分类下只有一个模块项");
+        MenuItem imageModule = imageCategory.Items.OfType<MenuItem>().Single();
+        Check((string?)imageModule.Header == "全部操作", "图片分类与模块同名时标题显示「全部操作」");
+        string imageTip = imageModule.ToolTip?.ToString() ?? "";
+        Check(imageTip.Contains("image", StringComparison.Ordinal) && imageTip.Contains("图片信息", StringComparison.Ordinal),
+            "模块 tooltip 保留模块 key 与默认操作名");
+        List<MenuItem> imageOps = imageModule.Items.OfType<MenuItem>().ToList();
+        Check(imageOps.Count == 12, $"图片模块子菜单 12 个操作（实际 {imageOps.Count}）");
+        Check(imageOps.All(i => !i.HasItems), "模块子项全部是操作叶子（无更深子菜单）");
+        Check((string?)imageOps[0].Header == "图片信息", "模块默认操作排第一位");
+        MenuItem cropLeaf = imageOps.First(i => (string?)i.Header == "裁剪");
+        Check(cropLeaf.ToolTip as string == "image#crop", "操作叶子 tooltip 保留 unit#operation");
+
+        MenuItem browserCategory = FindInsertCategory(root, "浏览器");
+        Check(browserCategory.Items.OfType<MenuItem>().Count() == 1, "浏览器分类仅 1 个模块项");
+        MenuItem browserModule = browserCategory.Items.OfType<MenuItem>().Single();
+        Check((string?)browserModule.Header == "全部操作", "浏览器同名模块标题显示「全部操作」");
+        List<MenuItem> browserOps = browserModule.Items.OfType<MenuItem>().ToList();
+        Check(browserOps.Count == 35 && browserOps.All(i => !i.HasItems),
+            $"browser 模块子菜单 35 个操作叶子（实际 {browserOps.Count}）");
+        browserModule.ApplyTemplate();
+        if (browserModule.Template?.FindName("PART_Popup", browserModule) is Popup popup
+            && popup.Child is DependencyObject popupRoot)
+        {
+            ScrollViewer? scroller = FindFirst<ScrollViewer>(popupRoot);
+            Check(scroller != null && Math.Abs(scroller.MaxHeight - 520) < 0.01
+                  && scroller.VerticalScrollBarVisibility == ScrollBarVisibility.Auto,
+                "模块子菜单沿用 PART_Popup 内 MaxHeight=520 滚动");
+        }
+        else
+        {
+            Check(false, "模块菜单项模板含 PART_Popup");
+        }
+
+        foreach (string categoryName in new[] { "屏幕", "剪贴板" })
+        {
+            MenuItem cat = FindInsertCategory(root, categoryName);
+            MenuItem mod = cat.Items.OfType<MenuItem>().Single();
+            Check((string?)mod.Header == "全部操作", $"{categoryName} 同名模块标题显示「全部操作」");
+        }
+        MenuItem webCategory = FindInsertCategory(root, "网络");
+        MenuItem webModule = webCategory.Items.OfType<MenuItem>().First(i => i.HasItems);
+        Check((string?)webModule.Header == "全部操作", "网络同名模块标题显示「全部操作」");
+        Check(webCategory.Items.OfType<MenuItem>().Any(i => !i.HasItems && (string?)i.Header == "本机 HTTP 服务"),
+            "网络分类里独立例外服务器仍是叶子");
+        MenuItem flowCategory = FindInsertCategory(root, "流程");
+        Check(flowCategory.Items.OfType<MenuItem>().All(i => !i.HasItems), "流程分类全是例外叶子（无子菜单）");
+
+        // --- Click 兜底路径：点模块插默认操作 + 开抽屉；一次性激活防双触发 ---
+        int before = live.Steps.Count;
+        bool menuClosed = false;
+        menu.Closed += (_, _) => menuClosed = true;
+        long clickMs = SimulateMenuLeafClick(menu, imageModule);
+        Check(live.Steps.Count == before && !menu.IsOpen && clickMs < 50,
+            $"Click 点模块立即关闭菜单且延后插入（{clickMs}ms）");
+        imageModule.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, imageModule));
+        Check(live.Steps.Count == before, "模块激活是一次性的：再次 Click 不重复插入");
+        bool ran = PumpUntil(editor, () => live.Steps.Count == before + 1, 3000);
+        Check(ran && menuClosed, "模块 Click 在菜单 Closed 之后插入默认操作");
+        bool drawerOpened = PumpUntil(editor, () => Field(editor, "_frame") != null, 2500);
+        Check(drawerOpened && live.Steps.Count == before + 1
+              && live.Steps[^1].Unit == "image" && HasOperation(live.Steps[^1], "info"),
+            "模块 Click 插入默认操作 image#info 并打开参数抽屉");
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        PumpFor(editor, 40);
+
+        // --- 悬停：只展开子菜单、不插入；点子菜单操作只插具体 operation 不冒泡默认 ---
+        ContextMenu hoverMenu = BuildAndOpenBlankMenu(editor, stepList);
+        MenuItem hoverModule = FindInsertModule(hoverMenu, "在末尾插入动作单元", "图片");
+        Type menuFxType = typeof(ActionEditorWindow).Assembly.GetType("LTools.Views.Controls.MenuFx", true)!;
+        System.Reflection.FieldInfo hoverField = menuFxType.GetField("HoverOpenMs",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
+            | System.Reflection.BindingFlags.Public)!;
+        int oldHover = (int)hoverField.GetValue(null)!;
+        int beforeHover = live.Steps.Count;
+        try
+        {
+            hoverField.SetValue(null, 0);
+            hoverModule.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+            {
+                RoutedEvent = Mouse.MouseEnterEvent,
+                Source = hoverModule,
+            });
+            PumpFor(editor, 30);
+            Check(hoverModule.IsSubmenuOpen, "悬停展开模块操作子菜单");
+            Check(live.Steps.Count == beforeHover && Field(editor, "_frame") == null,
+                "悬停只展开不插入默认操作、不开抽屉");
+            MenuItem hoverCrop = hoverModule.Items.OfType<MenuItem>().First(i => (string?)i.Header == "裁剪");
+            SimulateMenuLeafClick(hoverMenu, hoverCrop);
+            bool cropRan = PumpUntil(editor, () => live.Steps.Count == beforeHover + 1, 3000);
+            Check(cropRan && live.Steps.Count == beforeHover + 1
+                  && live.Steps[^1].Unit == "image" && HasOperation(live.Steps[^1], "crop"),
+                "点模块子菜单的「裁剪」只插 image#crop，不触发默认 image#info");
+            Check(PumpUntil(editor, () => Field(editor, "_frame") != null, 2500),
+                "点操作叶子打开参数抽屉");
+        }
+        finally
+        {
+            hoverField.SetValue(null, oldHover);
+        }
+        if (hoverMenu.IsOpen) hoverMenu.IsOpen = false;
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        PumpFor(editor, 40);
+
+        // --- 键盘 Enter / Space 等价点击模块默认操作 ---
+        foreach (Key key in new[] { Key.Enter, Key.Space })
+        {
+            ContextMenu keyMenu = BuildAndOpenBlankMenu(editor, stepList);
+            MenuItem keyModule = FindInsertModule(keyMenu, "在末尾插入动作单元", "图片");
+            int beforeKey = live.Steps.Count;
+            bool handled = SimulateMenuPreviewKey(editor, keyModule, key);
+            bool keyRan = PumpUntil(editor, () => live.Steps.Count == beforeKey + 1, 3000);
+            Check(handled && keyRan && live.Steps[^1].Unit == "image" && HasOperation(live.Steps[^1], "info"),
+                $"聚焦模块项按 {key} 插入默认操作 image#info");
+            PumpUntil(editor, () => Field(editor, "_frame") != null, 2500);
+            Call(editor, "CloseDrawer");
+            editor.UpdateLayout();
+            PumpFor(editor, 40);
+        }
+
+        // --- 真实鼠标路径：PreviewMouseLeftButtonDown/Up 命中头部 → 关闭菜单延后插入 ---
+        ContextMenu mouseMenu = BuildAndOpenBlankMenu(editor, stepList);
+        MenuItem mouseModule = FindInsertModule(mouseMenu, "在末尾插入动作单元", "图片");
+        mouseModule.ApplyTemplate();
+        FrameworkElement headerRoot = mouseModule.Template?.FindName("bd", mouseModule) as FrameworkElement ?? mouseModule;
+        FrameworkElement headerSource = FindFirst<TextBlock>(headerRoot) ?? headerRoot;
+        mouseModule.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            Source = headerSource,
+        });
+        int beforeMouse = live.Steps.Count;
+        var mouseUp = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+            Source = headerSource,
+        };
+        var mouseWatch = Stopwatch.StartNew();
+        mouseModule.RaiseEvent(mouseUp);
+        long mouseMs = mouseWatch.ElapsedMilliseconds;
+        Check(mouseUp.Handled, "头部 PreviewMouseLeftButtonUp 被模块项接管");
+        Check(!mouseMenu.IsOpen && live.Steps.Count == beforeMouse && mouseMs < 50,
+            $"真实鼠标路径立即关闭菜单且延后插入（{mouseMs}ms）");
+        mouseModule.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, mouseModule));
+        Check(PumpUntil(editor, () => live.Steps.Count == beforeMouse + 1, 3000)
+              && live.Steps[^1].Unit == "image" && HasOperation(live.Steps[^1], "info"),
+            "真实鼠标路径只插入一次默认操作 image#info");
+        PumpUntil(editor, () => Field(editor, "_frame") != null, 2500);
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        PumpFor(editor, 40);
+
+        // --- 点右侧箭头只展开子菜单，不插入默认操作 ---
+        ContextMenu arrowMenu = BuildAndOpenBlankMenu(editor, stepList);
+        MenuItem arrowModule = FindInsertModule(arrowMenu, "在末尾插入动作单元", "图片");
+        arrowModule.ApplyTemplate();
+        FrameworkElement? arrow = arrowModule.Template?.FindName("Arrow", arrowModule) as FrameworkElement;
+        Check(arrow != null, "模块菜单项模板含 Arrow 箭头部件");
+        if (arrow != null)
+        {
+            int beforeArrow = live.Steps.Count;
+            arrowModule.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                Source = arrow,
+            });
+            var arrowUp = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+                Source = arrow,
+            };
+            arrowModule.RaiseEvent(arrowUp);
+            PumpFor(editor, 30);
+            Check(arrowUp.Handled && arrowModule.IsSubmenuOpen, "点箭头只展开操作子菜单");
+            Check(live.Steps.Count == beforeArrow && Field(editor, "_frame") == null,
+                "点箭头不插入默认操作");
+        }
+        if (arrowMenu.IsOpen) arrowMenu.IsOpen = false;
+        PumpFor(editor, 40);
+
+        // --- 过期守卫：模块点击后马上关窗，动作丢弃 ---
+        var staleProgram = new ActionProgram { Name = "模块菜单关窗丢弃" };
+        var staleEditor = new ActionEditorWindow("冒烟", new ActionDto { Name = "模块菜单关窗丢弃", Program = staleProgram });
+        staleEditor.Show();
+        staleEditor.UpdateLayout();
+        var staleLive = (ActionProgram?)Field(staleEditor, "_program");
+        var staleList = (ListBox?)Field(staleEditor, "StepList");
+        if (staleLive != null && staleList != null)
+        {
+            ContextMenu staleMenu = BuildAndOpenBlankMenu(staleEditor, staleList);
+            MenuItem staleModule = FindInsertModule(staleMenu, "在末尾插入动作单元", "图片");
+            SimulateMenuLeafClick(staleMenu, staleModule);
+            staleEditor.GetType().GetField("_saved", Any)?.SetValue(staleEditor, true);
+            staleEditor.Close();
+            PumpFor(editor, 450);
+            Check(staleLive.Steps.Count == 0, "模块菜单关窗后过期添加动作被丢弃");
+        }
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
     private static ContextMenu BuildAndOpenBlankMenu(ActionEditorWindow editor, ListBox stepList)
     {
         var menu = (ContextMenu)CallResult(editor, "BuildStepMenu", (StepRow?)null)!;
@@ -189,12 +423,12 @@ internal static partial class Program
         return menu;
     }
 
-    /// <summary>插入动作单元子菜单：父项、每个分类、每个单元都必须有非空字形，字体走统一图标字体。</summary>
+    /// <summary>插入动作单元子菜单：父项、分类、模块、操作叶子 / 例外叶子都必须有非空字形，字体走统一图标字体。</summary>
     private static void CheckInsertMenuGlyphs(ContextMenu menu, string insertHeader)
     {
         MenuItem root = menu.Items.OfType<MenuItem>().First(i => (i.Header as string) == insertHeader);
         Check(IsGlyphIcon(root.Icon), "插入菜单父项有图标");
-        int categories = 0, units = 0, missing = 0;
+        int categories = 0, units = 0, leaves = 0, missing = 0;
         foreach (MenuItem category in root.Items.OfType<MenuItem>())
         {
             categories++;
@@ -203,10 +437,19 @@ internal static partial class Program
             {
                 units++;
                 if (!IsGlyphIcon(unit.Icon)) missing++;
+                if (!unit.HasItems) continue;
+                foreach (MenuItem leaf in unit.Items.OfType<MenuItem>())
+                {
+                    leaves++;
+                    if (!IsGlyphIcon(leaf.Icon)) missing++;
+                    if (leaf.HasItems) missing++;
+                }
             }
         }
-        Check(categories > 0 && units > 0, "插入菜单含分类与动作单元");
-        Check(missing == 0, $"插入菜单分类与单元图标全部就位（分类 {categories}、单元 {units}、缺图标 {missing}）");
+        Check(categories > 0 && units > 0 && leaves > 0,
+            $"插入菜单含分类、模块与操作叶子（分类 {categories}、模块/单元 {units}、叶子 {leaves}）");
+        Check(missing == 0,
+            $"插入菜单分类/模块/操作叶子图标全部就位（分类 {categories}、模块/单元 {units}、叶子 {leaves}、缺图标 {missing}）");
     }
 
     private static bool IsGlyphIcon(object? icon) =>
@@ -220,9 +463,34 @@ internal static partial class Program
     private static MenuItem FindInsertUnitLeaf(ActionEditorWindow editor, ContextMenu menu,
         string insertHeader, string category, string unitName)
     {
-        MenuItem root = menu.Items.OfType<MenuItem>().First(i => (i.Header as string) == insertHeader);
-        MenuItem categoryItem = root.Items.OfType<MenuItem>().First(i => (i.Header as string) == category);
+        MenuItem root = FindInsertRoot(menu, insertHeader);
+        MenuItem categoryItem = FindInsertCategory(root, category);
         return categoryItem.Items.OfType<MenuItem>().First(i => (i.Header as string) == unitName);
+    }
+
+    private static MenuItem FindInsertRoot(ContextMenu menu, string insertHeader) =>
+        menu.Items.OfType<MenuItem>().First(i => (i.Header as string) == insertHeader);
+
+    private static MenuItem FindInsertCategory(MenuItem root, string category) =>
+        root.Items.OfType<MenuItem>().First(i => (i.Header as string) == category);
+
+    private static MenuItem FindInsertModule(ContextMenu menu, string insertHeader, string category)
+    {
+        MenuItem categoryItem = FindInsertCategory(FindInsertRoot(menu, insertHeader), category);
+        return categoryItem.Items.OfType<MenuItem>().First();
+    }
+
+    private static bool SimulateMenuPreviewKey(ActionEditorWindow editor, MenuItem item, Key key)
+    {
+        PresentationSource source = PresentationSource.FromVisual(editor)
+                                    ?? throw new InvalidOperationException("编辑器没有 PresentationSource");
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+            Source = item,
+        };
+        item.RaiseEvent(args);
+        return args.Handled;
     }
 
     /// <summary>

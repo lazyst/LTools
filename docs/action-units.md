@@ -30,7 +30,8 @@ interface IStepUnit { UnitSpec Spec { get; } void Execute(StepContext ctx, StepA
 
 UnitSpec
   Key           稳定身份；模块单元用单段模块名（LTools 保留 `ltools.<模块>`），旧式例外保留 `域.名`；
-                支持收藏 / 最近使用的 token 为 `unit` 或 `unit#operation`
+                支持收藏 / 最近使用的 token 为 `unit` 或 `unit#operation`；工具箱默认按分类列模块行
+                （独立例外为叶子），点击模块行插默认操作；搜索 / 收藏 / 最近 / 展开仍按操作行
   Name          这一步做什么（短，够工具箱一行放下）
   Category      编辑器分类（见第 3 节）
   Icon          动作单元图标键（工具箱与插入单元右键菜单按 `MenuIcons.GetGlyph` 的 12–14px 字形渲染）

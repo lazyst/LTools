@@ -149,6 +149,7 @@ internal static class ConfigBundle
         cfg.LastNavPage = string.IsNullOrWhiteSpace(ui.LastNavPage) ? "actions" : ui.LastNavPage;
         cfg.NavExpandedGroups = ui.NavExpandedGroups;
         cfg.ToolboxCollapsedGroups = ui.ToolboxCollapsedGroups ?? new();
+        cfg.ToolboxExpandedUnits = ui.ToolboxExpandedUnits ?? new();
         cfg.RecentActionIds = ui.RecentActionIds;
         cfg.FavoriteUnits = ui.FavoriteUnits ?? new();
         cfg.RecentUnits = ui.RecentUnits ?? new();
@@ -596,6 +597,7 @@ internal static class ConfigBundle
         LastNavPage = cfg.LastNavPage,
         NavExpandedGroups = cfg.NavExpandedGroups,
         ToolboxCollapsedGroups = cfg.ToolboxCollapsedGroups ?? new(),
+        ToolboxExpandedUnits = cfg.ToolboxExpandedUnits ?? new(),
         RecentActionIds = cfg.RecentActionIds,
         FavoriteUnits = cfg.FavoriteUnits ?? new(),
         RecentUnits = cfg.RecentUnits ?? new(),

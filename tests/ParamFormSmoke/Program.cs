@@ -138,6 +138,8 @@ internal static partial class Program
         StepGroupAsyncSwitchSection();
         ParallelOutSection();
         StepMenuSection();
+        ModuleMenuSection();
+        ToolboxModuleSection();
         NestedInsertMenuSection();
         AutoSaveBlockEditInsertSection();
         SubActionJumpSection();
@@ -2009,10 +2011,13 @@ internal static partial class Program
             "三个导航悬停时指针保持箭头");
         var toolbox = (StackPanel?)Field(editor, "Toolbox");
         object rowStyle = editor.FindResource("ToolboxRowButton");
-        var toolboxRow = toolbox?.Children.OfType<Button>()
-            .FirstOrDefault(b => ReferenceEquals(b.Style, rowStyle));
-        Check(toolboxRow != null && toolboxRow.Cursor == System.Windows.Input.Cursors.Arrow,
-            "工具箱行用 ToolboxRowButton、指针保持箭头");
+        List<Button> toolboxRows = toolbox == null ? new List<Button>() : ToolboxRowButtons(toolbox, rowStyle);
+        Check(toolboxRows.Count > 0 && toolboxRows.All(b => b.Cursor == System.Windows.Input.Cursors.Arrow),
+            "工具箱模块/例外行用 ToolboxRowButton、指针保持箭头");
+        object arrowStyle = editor.FindResource("ToolboxExpandButton");
+        Button? toolboxArrow = toolboxRows.Select(b => ToolboxArrowOf(b, arrowStyle)).FirstOrDefault(a => a != null);
+        Check(toolboxArrow != null && toolboxArrow.Cursor == System.Windows.Input.Cursors.Arrow,
+            "工具箱模块行展开箭头用 ToolboxExpandButton、指针保持箭头");
 
         nav.SelectedIndex = 1;
         editor.UpdateLayout();

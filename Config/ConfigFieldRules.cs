@@ -810,6 +810,7 @@ internal static class ConfigFieldRules
         var issues = new List<ConfigIssue>();
         ValidateStrings(file.NavExpandedGroups, "/navExpandedGroups", issues);
         ValidateStrings(file.ToolboxCollapsedGroups, "/toolboxCollapsedGroups", issues);
+        ValidateStrings(file.ToolboxExpandedUnits, "/toolboxExpandedUnits", issues);
         ValidateStrings(file.RecentActionIds, "/recentActionIds", issues);
         ValidateStrings(file.FavoriteUnits, "/favoriteUnits", issues);
         ValidateStrings(file.RecentUnits, "/recentUnits", issues);

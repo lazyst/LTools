@@ -39,9 +39,39 @@ internal static class UnitCatalog
         }
     }
 
-    /// <summary>全部可插入步骤项（排除形态载体，与工具箱 / 步骤右键菜单一致）。</summary>
+    /// <summary>全部可插入步骤项（排除形态载体，与工具箱搜索 / 收藏 / 步骤右键菜单叶子一致）。</summary>
     public static IReadOnlyList<UnitCatalogEntry> StepEntries() =>
         StepRegistry.Default.StepUnits.SelectMany(unit => EntriesFor(unit.Spec)).ToList();
+
+    /// <summary>一个动作单元对应的默认项：模块单元取显式默认操作，旧式单元 operation = null。</summary>
+    public static UnitCatalogEntry DefaultEntry(UnitSpec spec) =>
+        new(spec, spec.DeclaresOperations ? spec.DefaultOperationSpec : null);
+
+    /// <summary>模块默认操作的中文标签；旧式单元返回单元名。</summary>
+    public static string DefaultOperationLabel(UnitSpec spec) =>
+        spec.DeclaresOperations
+            ? spec.DefaultOperationSpec?.Label ?? spec.DefaultOperation ?? spec.Name
+            : spec.Name;
+
+    /// <summary>模块可选的 operation 数；旧式单元按单项计。</summary>
+    public static int OperationCount(UnitSpec spec) =>
+        spec.DeclaresOperations ? spec.Operations.Count : 1;
+
+    /// <summary>
+    /// 模块行 tooltip 共用提示：单击插入默认操作并打开抽屉，以及操作总数。
+    /// 插入菜单的模块父项与左栏工具箱模块行共用，避免两处措辞/默认操作解析分叉。
+    /// </summary>
+    public static string ModuleHint(UnitSpec spec) =>
+        $"单击插入默认操作「{DefaultOperationLabel(spec)}」并打开参数抽屉；共 {OperationCount(spec)} 个操作";
+
+    /// <summary>
+    /// 插入菜单里模块父项的标题：分类名与模块名相同（如图片 / 屏幕 / 浏览器 / 剪贴板 / 网络）时
+    /// 显示「全部操作」，避免「分类 › 模块」两级同名；其它模块保持单元名。
+    /// </summary>
+    public static string ModuleMenuTitle(UnitSpec spec, string category) =>
+        spec.DeclaresOperations && string.Equals(spec.Name, category, StringComparison.Ordinal)
+            ? "全部操作"
+            : spec.Name;
 
     /// <summary>可作为取值内联的项：模块单元只看 operation 的 Kind，旧式单元看单元 Kind。</summary>
     public static IReadOnlyList<UnitCatalogEntry> PureEntries() =>

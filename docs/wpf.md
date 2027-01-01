@@ -174,13 +174,20 @@
   勾选态隐藏图标槽只显 ✓/留白，无图标留空不跳字；`Icon` 继承 `Foreground`，`InputGestureText` 为空折叠；
   禁用时字 / 图标 / 快捷键一起灰且不响应 hover；根菜单与子菜单 `ScrollViewer MaxHeight=520`，方向键循环保留。
   子菜单父项走 `MenuFx.Submenu()`（悬停停留 260ms 展开、点了立即展开，离开后 260ms 收起）；
-  代码菜单统一走 `Views/Controls/MenuBuild`（`Item` / `Add` / `CheckItem` / `Submenu` / `Separator`），
+  可点击的子菜单父项走 `MenuFx.CreateActionable` / `MenuBuild.CreateActionableSubmenu`：悬停（260ms）与点右侧
+  `Arrow` 只展开子菜单，左键头部（`PreviewMouseLeftButtonDown/Up` 命中本项头部且不在 `PART_Popup` 里）或聚焦按
+  Enter/Space 触发一次 `Activate`（一次性防重复；叶子 Click 不冒泡触发父项），仍复用标准模板与
+  `PART_Popup` / 四列 / 520 滚动，不改主题模板；
+  代码菜单统一走 `Views/Controls/MenuBuild`（`Item` / `Add` / `CheckItem` / `Submenu` / `ActionableSubmenu` / `Separator`），
   破坏性项显式传 `danger: true`（套 `MenuItemDanger`：红字不铺红底，悬停 `DangerHoverBrush`，禁用灰），
   别再按 Header 前缀猜危险项。菜单图标键经 `Features/MenuIcons`（命令词表 + `IconCatalog` 动作图标键 / 单元专用键回退）；
   字形字体统一 `IconCatalog.GlyphFont`（`Segoe Fluent Icons, Segoe MDL2 Assets`：Win11 优先 Fluent，Win10 回退 MDL2；
   只写 MDL2 时 Win11 26H2 的 E8B7 是空白页而非文件夹，分类菜单会显示空方框）。
-  动作编辑器「插入动作单元」子菜单的分类与每个单元都要带 `spec.Icon`，不能留空槽；
+  动作编辑器「插入动作单元」子菜单的分类与每个单元都要带 `spec.Icon`，不能留空槽；模块行同名分类时标题显示
+  「全部操作」（`UnitCatalog.ModuleMenuTitle`），默认操作提示走 `UnitCatalog.ModuleHint`；
   XAML 内联菜单写 `<MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="…"/></MenuItem.Icon>`。
+  动作编辑器左栏工具箱默认按分类列模块行：主行复用 `ToolboxRowButton`、右侧展开箭头用独立
+  `ToolboxExpandButton`（只展开/收起内联操作列表，不插入）；模块行点击插默认操作并开抽屉、指针保持箭头。
   低频菜单收尾也统一走 `MenuBuild` / `MenuIcons`：截图工具条参数下拉 / 水印模板（添加模板、删除模板子菜单与删除项显式 `danger`）、
   工具条布局（恢复默认工具栏 `danger`）、「更多」菜单，宏数据选择的录制 / 复制 / 清空（`danger`），
   触发规则「插入变量」，都补齐图标槽或明确危险项，不再裸建 `MenuItem`。

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace LTools.Views.Controls;
@@ -65,19 +66,114 @@ internal static class MenuFx
     /// 建一个带子菜单的父项，但不挂进容器（调用方自己 <c>Items.Add</c>）。
     /// 给「先建好、后面按条件再挂」的菜单用（动作编辑器插步骤的分类菜单）。
     /// </summary>
-    internal static MenuItem Create(object header)
+    internal static MenuItem Create(object header) => CreateCore(header, activate: null);
+
+    /// <summary>
+    /// 建一个「可点击的子菜单父项」：悬停 / 点右侧箭头仍只展开子菜单，左键点击模块头部
+    /// （或聚焦时按 Enter/Space）触发一次 <paramref name="activate"/>，不依赖 WPF 带子菜单项默认点击。
+    /// </summary>
+    internal static MenuItem CreateActionable(object header, Action activate)
+    {
+        ArgumentNullException.ThrowIfNull(activate);
+        return CreateCore(header, activate);
+    }
+
+    private static MenuItem CreateCore(object header, Action? activate)
     {
         var mi = new MenuItem { Header = header };
-        mi.Click += (_, e) =>
-        {
-            // 只认这一项自己：子菜单里叶子项的 Click 会沿逻辑树冒泡到父项，
-            // 不拦住会把父菜单重新展开一遍（同步布局几十毫秒，正好卡住菜单关闭）。
-            if (!ReferenceEquals(e.OriginalSource, mi)) return;
+        bool activated = false;
+        bool pressedHeader = false;
+        bool pressedArrow = false;
 
-            // 点击优先于预测锥：用户在通道里明确点了一项，就让它展开，别被 Tick / Arm 收回去
-            MenuCone.Override(mi);
-            mi.IsSubmenuOpen = true;
-        };
+        void ActivateOnce()
+        {
+            if (activate == null || activated || !mi.IsEnabled) return;
+            activated = true;
+            activate();
+        }
+
+        if (activate == null)
+        {
+            mi.Click += (_, e) =>
+            {
+                // 只认这一项自己：子菜单里叶子项的 Click 会沿逻辑树冒泡到父项，
+                // 不拦住会把父菜单重新展开一遍（同步布局几十毫秒，正好卡住菜单关闭）。
+                if (!ReferenceEquals(e.OriginalSource, mi)) return;
+
+                // 点击优先于预测锥：用户在通道里明确点了一项，就让它展开，别被 Tick / Arm 收回去
+                MenuCone.Override(mi);
+                mi.IsSubmenuOpen = true;
+            };
+        }
+        else
+        {
+            mi.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Left || !mi.IsEnabled) return;
+                if (IsInArrow(mi, e.OriginalSource))
+                {
+                    pressedArrow = true;
+                    pressedHeader = false;
+                }
+                else if (IsHeaderSource(mi, e.OriginalSource))
+                {
+                    pressedHeader = true;
+                    pressedArrow = false;
+                }
+                else
+                {
+                    pressedHeader = false;
+                    pressedArrow = false;
+                }
+            };
+
+            mi.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Left) return;
+
+                bool header = pressedHeader;
+                bool arrow = pressedArrow;
+                pressedHeader = false;
+                pressedArrow = false;
+                if (!mi.IsEnabled) return;
+
+                if (arrow && IsInArrow(mi, e.OriginalSource))
+                {
+                    e.Handled = true;
+                    MenuCone.Override(mi);
+                    mi.IsSubmenuOpen = true;
+                    return;
+                }
+
+                if (header && IsHeaderSource(mi, e.OriginalSource))
+                {
+                    e.Handled = true;
+                    ActivateOnce();
+                }
+            };
+
+            mi.Click += (_, e) =>
+            {
+                if (!IsHeaderSource(mi, e.OriginalSource)) return;
+
+                if (IsInArrow(mi, e.OriginalSource))
+                {
+                    MenuCone.Override(mi);
+                    mi.IsSubmenuOpen = true;
+                    return;
+                }
+
+                ActivateOnce();
+            };
+
+            mi.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key is not (Key.Enter or Key.Space)) return;
+                if (!IsHeaderSource(mi, e.OriginalSource)) return;
+                e.Handled = true;
+                ActivateOnce();
+            };
+        }
 
         DispatcherTimer? openTimer = null;
         DispatcherTimer? closeTimer = null;
@@ -117,6 +213,8 @@ internal static class MenuFx
         // 离开父项：先记着「可能要收」，给指针挪进子菜单的时间；指针回到任一边就取消。
         mi.MouseLeave += (_, _) =>
         {
+            pressedHeader = false;
+            pressedArrow = false;
             openTimer?.Stop();
             ScheduleClose();
         };
@@ -169,6 +267,70 @@ internal static class MenuFx
             closeTimer.Stop();
             closeTimer.Start();
         }
+    }
+
+    /// <summary>事件源是否在本 <see cref="MenuItem"/> 的头部（模板 <c>bd</c> 区域），且不在子菜单 Popup 里。</summary>
+    private static bool IsHeaderSource(MenuItem mi, object? source)
+    {
+        if (source is not DependencyObject start) return false;
+        if (IsInsidePopup(mi, start)) return false;
+
+        DependencyObject? node = start;
+        for (int guard = 0; node != null && guard < 256; guard++)
+        {
+            if (ReferenceEquals(node, mi)) return true;
+            if (node is MenuItem || node is Popup) return false;
+            node = ParentOf(node);
+        }
+        return false;
+    }
+
+    /// <summary>事件源是否在主题模板右侧的箭头部件 <c>Arrow</c> 上（只展开子菜单，不触发默认插入）。</summary>
+    private static bool IsInArrow(MenuItem mi, object? source)
+    {
+        if (source is not DependencyObject start) return false;
+        if (mi.Template?.FindName("Arrow", mi) is not DependencyObject arrow) return false;
+
+        DependencyObject? node = start;
+        for (int guard = 0; node != null && guard < 256; guard++)
+        {
+            if (ReferenceEquals(node, arrow)) return true;
+            if (ReferenceEquals(node, mi)) return false;
+            node = ParentOf(node);
+        }
+        return false;
+    }
+
+    /// <summary>事件源是否落在本项的 <c>PART_Popup</c> 子菜单视觉树里。</summary>
+    private static bool IsInsidePopup(MenuItem mi, DependencyObject source)
+    {
+        if (mi.Template?.FindName("PART_Popup", mi) is not Popup { Child: DependencyObject popupChild })
+            return false;
+
+        DependencyObject? node = source;
+        for (int guard = 0; node != null && guard < 256; guard++)
+        {
+            if (ReferenceEquals(node, popupChild)) return true;
+            node = ParentOf(node);
+        }
+        return false;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject node)
+    {
+        if (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
+        {
+            try
+            {
+                DependencyObject? visual = VisualTreeHelper.GetParent(node);
+                if (visual != null) return visual;
+            }
+            catch
+            {
+                // 元素脱离 PresentationSource：退回逻辑父链
+            }
+        }
+        return LogicalTreeHelper.GetParent(node);
     }
 
     private static DispatcherTimer NewTimer(Action tick, int ms)

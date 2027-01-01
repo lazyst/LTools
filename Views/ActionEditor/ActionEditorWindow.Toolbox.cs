@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -81,6 +82,37 @@ public partial class ActionEditorWindow
 
             return _toolboxCollapsed = set;
         }
+    }
+
+    /// <summary>
+    /// 左栏里已内联展开操作列表的模块单元键。与分类折叠一样进程内共享 + 落盘 <c>ui.json</c>
+    /// （<c>ToolboxExpandedUnits</c>）；默认全部收起，搜索态忽略展开。
+    /// </summary>
+    private static HashSet<string>? _toolboxExpandedUnits;
+
+    private static HashSet<string> ExpandedToolboxModules
+    {
+        get
+        {
+            if (_toolboxExpandedUnits != null) return _toolboxExpandedUnits;
+
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string key in ToolboxPrefs.ToolboxExpandedUnits)
+                if (!string.IsNullOrWhiteSpace(key)) set.Add(key);
+
+            return _toolboxExpandedUnits = set;
+        }
+    }
+
+    /// <summary>折叠 / 展开一个模块的内联操作列表，并立刻写回 ui.json（只动这一个字段）。</summary>
+    private void ToggleToolboxModule(string unitKey)
+    {
+        if (!ExpandedToolboxModules.Remove(unitKey)) ExpandedToolboxModules.Add(unitKey);
+        List<string> snapshot = ExpandedToolboxModules
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+        SaveUiField(ui => ui.ToolboxExpandedUnits = snapshot);
+        RebuildToolboxKeepingScroll();
     }
 
     /// <summary>折叠 / 展开一个分类，并立刻写回 ui.json（只动这一个字段）。</summary>
@@ -258,19 +290,71 @@ public partial class ActionEditorWindow
         if (ExpandAllButton != null) ExpandAllButton.IsEnabled = !searching && anyCollapsed;
         if (CollapseAllButton != null) CollapseAllButton.IsEnabled = !searching && !allCollapsed;
 
-        // StepUnits 已排除形态载体；模块单元按 operation 展开成可搜索 / 可插入项。
-        List<UnitCatalogEntry> entries = UnitCatalog.StepEntries()
-            .Where(entry => Match(entry, query))
-            .ToList();
-
-        // 收藏 → 最近使用 → 分类。搜索时只留分类段：搜什么就出什么，别让固定两段混进来。
         if (!searching)
         {
+            // 收藏 → 最近使用 → 分类。搜索时只留分类段：搜什么就出什么，别让固定两段混进来。
             BuildShortcutSection("收藏", FavoriteUnits);
             BuildShortcutSection("最近使用",
                 RecentUnits.Where(k => !IsFavorite(k)).Take(RecentShown));
+            BuildModuleSections();
+        }
+        else
+        {
+            // 搜索直达操作行：仍按 UnitCatalogEntry 匹配（模块名/键/说明 + 操作标签/键/说明/关键词）。
+            List<UnitCatalogEntry> entries = UnitCatalog.StepEntries()
+                .Where(entry => Match(entry, query))
+                .ToList();
+            BuildSearchSections(entries);
         }
 
+        // 分类导航：末尾留白 + 重建图标条 + 同步高亮（+ 搜索态清搜索后的定位）
+        FinishToolboxBuild(searching);
+    }
+
+    /// <summary>默认态（无搜索词）：按分类列出模块行（独立例外仍是叶子），已展开的模块内联列出操作行。</summary>
+    private void BuildModuleSections()
+    {
+        var groups = StepRegistry.Default.StepUnits
+            .GroupBy(unit => unit.Spec.Category ?? "")
+            .OrderBy(g => CategoryOrder(g.Key))
+            .ThenBy(g => g.Key, StringComparer.CurrentCulture)
+            .ToList();
+
+        if (groups.Count == 0)
+        {
+            AddToolboxEmptyHint();
+            return;
+        }
+
+        foreach (var group in groups)
+        {
+            bool collapsed = CollapsedToolboxGroups.Contains(group.Key);
+            Button header = BuildToolboxHeader(group.Key, group.Count(), collapsed, searching: false);
+            Toolbox.Children.Add(header);
+            _categoryAnchors.Add((group.Key, header));   // 分类导航按分类键找这个标题定位
+            if (collapsed) continue;
+
+            foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
+            {
+                UnitSpec spec = unit.Spec;
+                if (!spec.DeclaresOperations)
+                {
+                    Toolbox.Children.Add(BuildToolboxOperationRow(UnitCatalog.DefaultEntry(spec)));
+                    continue;
+                }
+
+                Toolbox.Children.Add(BuildToolboxModuleRow(spec));
+                if (!ExpandedToolboxModules.Contains(spec.Key)) continue;
+                foreach (UnitCatalogEntry entry in UnitCatalog.EntriesFor(spec))
+                    Toolbox.Children.Add(BuildToolboxOperationRow(entry,
+                        entry.Operation?.Label ?? spec.Name, expandedChild: true));
+            }
+        }
+    }
+
+    /// <summary>搜索态：仍按操作项逐条列出（显示「模块 · 操作」，清空搜索恢复默认模块列表）。</summary>
+    private void BuildSearchSections(List<UnitCatalogEntry> entries)
+    {
         var groups = entries
             .GroupBy(entry => entry.Spec.Category ?? "")
             .OrderBy(g => CategoryOrder(g.Key))
@@ -279,34 +363,29 @@ public partial class ActionEditorWindow
 
         if (groups.Count == 0)
         {
-            Toolbox.Children.Add(new TextBlock
-            {
-                Text = "没有匹配的动作单元",
-                Style = (Style)FindResource("HintLabel"),
-                Margin = new Thickness(2, 8, 0, 0),
-            });
+            AddToolboxEmptyHint();
+            return;
         }
-        else
+
+        foreach (var group in groups)
         {
-            foreach (var group in groups)
-            {
-                // 搜索时一律展开：搜到了却被折叠挡住，等于没搜到
-                bool collapsed = !searching && CollapsedToolboxGroups.Contains(group.Key);
-                Button header = BuildToolboxHeader(group.Key, group.Count(), collapsed, searching);
-                Toolbox.Children.Add(header);
-                _categoryAnchors.Add((group.Key, header));   // 分类导航按分类键找这个标题定位
-                if (collapsed) continue;
-
-                foreach (var entry in group
-                             .OrderBy(e => e.Spec.Name, StringComparer.CurrentCulture)
-                             .ThenBy(e => e.Operation == null ? 0 : 1))
-                    Toolbox.Children.Add(BuildToolboxButton(entry));
-            }
+            // 搜索时一律展开：搜到了却被折叠挡住，等于没搜到
+            Button header = BuildToolboxHeader(group.Key, group.Count(), collapsed: false, searching: true);
+            Toolbox.Children.Add(header);
+            _categoryAnchors.Add((group.Key, header));
+            foreach (var entry in group
+                         .OrderBy(e => e.Spec.Name, StringComparer.CurrentCulture)
+                         .ThenBy(e => e.Operation == null ? 0 : 1))
+                Toolbox.Children.Add(BuildToolboxOperationRow(entry));
         }
-
-        // 分类导航：末尾留白 + 重建图标条 + 同步高亮（+ 搜索态清搜索后的定位）
-        FinishToolboxBuild(searching);
     }
+
+    private void AddToolboxEmptyHint() => Toolbox.Children.Add(new TextBlock
+    {
+        Text = "没有匹配的动作单元 / 操作",
+        Style = (Style)FindResource("HintLabel"),
+        Margin = new Thickness(2, 8, 0, 0),
+    });
 
     /// <summary>收藏 / 最近使用那两段的标题：不可折叠（条目少，折了反而要多点一下）。</summary>
     private TextBlock BuildShortcutHeader(string title, int count) => new()
@@ -335,7 +414,7 @@ public partial class ActionEditorWindow
         if (picked.Count == 0) return;
 
         Toolbox.Children.Add(BuildShortcutHeader(title, picked.Count));
-        foreach (UnitCatalogEntry entry in picked) Toolbox.Children.Add(BuildToolboxButton(entry));
+        foreach (UnitCatalogEntry entry in picked) Toolbox.Children.Add(BuildToolboxOperationRow(entry));
     }
 
     /// <summary>分类标题：带底色的分组条 + 箭头 + 名称 + 数量，整条可点（点哪都折叠 / 展开）。</summary>
@@ -392,7 +471,7 @@ public partial class ActionEditorWindow
             Margin = new Thickness(0, 8, 2, 4),
             FontSize = (double)FindResource("FontSizeSecondary"),
             ToolTip = searching
-                ? "搜索时分类自动展开"
+                ? $"搜索时分类自动展开（{count} 项匹配）"
                 : collapsed ? $"展开「{name}」（{count} 个动作单元）" : $"折叠「{name}」",
         };
 
@@ -411,7 +490,143 @@ public partial class ActionEditorWindow
         return header;
     }
 
-    private Button BuildToolboxButton(UnitCatalogEntry entry)
+    /// <summary>
+    /// 默认左栏的模块行：图标 + 模块名 + 右侧 muted 操作数（+ ★）+ 独立展开箭头。
+    /// 主行点击插默认操作并开抽屉（与插入菜单模块项同一路径），右键出模块菜单；箭头只展开/收起操作列表。
+    /// </summary>
+    private FrameworkElement BuildToolboxModuleRow(UnitSpec spec)
+    {
+        UnitCatalogEntry defaultEntry = UnitCatalog.DefaultEntry(spec);
+        bool expanded = ExpandedToolboxModules.Contains(spec.Key);
+        int operationCount = UnitCatalog.OperationCount(spec);
+
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        content.Children.Add(new TextBlock
+        {
+            Text = MenuIcons.GetGlyph(spec.Icon),
+            FontFamily = IconCatalog.GlyphFont,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("SecondaryTextBrush"),
+        });
+
+        var label = new TextBlock
+        {
+            Text = spec.Name,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
+
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        trailing.Children.Add(new TextBlock
+        {
+            Text = operationCount.ToString(),
+            FontSize = (double)FindResource("FontSizeHint"),
+            Foreground = (Brush)FindResource("SecondaryTextBrush"),
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = $"共 {operationCount} 个操作",
+        });
+        if (IsFavorite(defaultEntry.Token))
+        {
+            trailing.Children.Add(new TextBlock
+            {
+                Text = "★",
+                FontSize = 10,
+                Margin = new Thickness(4, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+                ToolTip = "已收藏默认操作（右键可取消）",
+            });
+        }
+        Grid.SetColumn(trailing, 2);
+        content.Children.Add(trailing);
+
+        var tooltipParts = new List<string> { UnitCatalog.ModuleHint(spec) };
+        if (!string.IsNullOrWhiteSpace(spec.Description)) tooltipParts.Add(spec.Description);
+        tooltipParts.Add($"右键可选择其他操作 · {defaultEntry.Token}");
+        string tooltip = string.Join("\n", tooltipParts);
+
+        var main = new Button
+        {
+            Style = (Style)FindResource("ToolboxRowButton"),
+            Content = content,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 28,
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(0, 1, 0, 1),
+            ToolTip = tooltip,
+        };
+        main.PreviewMouseLeftButtonDown += (_, e) => BeginUnitPress(main, defaultEntry, e);
+        main.ContextMenu = BuildModuleMenu(spec);
+        main.Click += (_, _) =>
+        {
+            // 拖拽结束的这一下 mouseup 也会补一个 Click：别再插一步 / 再开抽屉
+            if (_suppressUnitClick)
+            {
+                _suppressUnitClick = false;
+                return;
+            }
+
+            // Ctrl+点击 = 按默认参数直接插，省一次表单
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            ActivateToolboxEntry(spec, null, openDrawer: !ctrl);
+        };
+
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(main, 0);
+        row.Children.Add(main);
+
+        string arrowTip = expanded
+            ? $"收起「{spec.Name}」的 {operationCount} 个操作"
+            : $"展开「{spec.Name}」的 {operationCount} 个操作";
+        var arrow = new Button
+        {
+            Style = (Style)FindResource("ToolboxExpandButton"),
+            Content = new System.Windows.Shapes.Path
+            {
+                Data = (Geometry)FindResource("NavChevronGeometry"),
+                Width = 10,
+                Height = 5,
+                Stretch = Stretch.None,
+                Stroke = (Brush)FindResource("NavChevronBrush"),
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(expanded ? 0 : -90),
+            },
+            ToolTip = arrowTip,
+            Focusable = true,
+        };
+        AutomationProperties.SetName(arrow, arrowTip);
+        arrow.Click += (_, _) => ToggleToolboxModule(spec.Key);
+        Grid.SetColumn(arrow, 1);
+        row.Children.Add(arrow);
+        return row;
+    }
+
+    /// <summary>
+    /// 操作行 / 例外叶子：搜索直达、收藏/最近、模块内联展开都用这一份。
+    /// <paramref name="labelOverride"/> 让内联展开子项只显操作标签；<paramref name="expandedChild"/> 加缩进与默认标记。
+    /// </summary>
+    private Button BuildToolboxOperationRow(UnitCatalogEntry entry, string? labelOverride = null,
+        bool expandedChild = false)
     {
         UnitSpec spec = entry.Spec;
         var content = new Grid();
@@ -431,16 +646,34 @@ public partial class ActionEditorWindow
 
         var label = new TextBlock
         {
-            Text = entry.Label,
+            Text = labelOverride ?? entry.Label,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
 
+        var trailing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (expandedChild && entry.Operation != null
+            && string.Equals(entry.Operation.Key, spec.DefaultOperation, StringComparison.Ordinal))
+        {
+            trailing.Children.Add(new TextBlock
+            {
+                Text = "默认",
+                FontSize = 10,
+                Margin = new Thickness(4, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+                ToolTip = "默认操作",
+            });
+        }
         if (IsFavorite(entry.Token))
         {
-            var star = new TextBlock
+            trailing.Children.Add(new TextBlock
             {
                 Text = "★",
                 FontSize = 10,
@@ -448,9 +681,12 @@ public partial class ActionEditorWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource("SecondaryTextBrush"),
                 ToolTip = "已收藏（右键可取消）",
-            };
-            Grid.SetColumn(star, 2);
-            content.Children.Add(star);
+            });
+        }
+        if (trailing.Children.Count > 0)
+        {
+            Grid.SetColumn(trailing, 2);
+            content.Children.Add(trailing);
         }
 
         var button = new Button
@@ -459,7 +695,7 @@ public partial class ActionEditorWindow
             Content = content,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             MinHeight = 28,
-            Padding = new Thickness(6, 2, 6, 2),
+            Padding = new Thickness(expandedChild ? 18 : 6, 2, 6, 2),
             Margin = new Thickness(0, 1, 0, 1),
             ToolTip = string.IsNullOrWhiteSpace(spec.Description)
                 ? entry.Token
@@ -477,16 +713,17 @@ public partial class ActionEditorWindow
             }
 
             // Ctrl+点击 = 按默认参数直接插，省一次表单
-            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
-            {
-                var (list, index, _) = InsertionTarget();
-                AddStepAtOperation(spec.Key, list, index, openDrawer: false, operation: entry.Operation?.Key);
-                return;
-            }
-
-            InsertStep(spec.Key, entry.Operation?.Key);
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            ActivateToolboxEntry(spec, entry.Operation?.Key, openDrawer: !ctrl);
         };
         return button;
+    }
+
+    /// <summary>工具箱行点击的统一插入入口：默认/具体操作 + 是否开抽屉；落点由 InsertionTarget 决定。</summary>
+    private void ActivateToolboxEntry(UnitSpec spec, string? operation, bool openDrawer)
+    {
+        var (list, index, _) = InsertionTarget();
+        AddStepAtOperation(spec.Key, list, index, openDrawer, operation);
     }
 
     private static bool Match(UnitCatalogEntry entry, string query) =>

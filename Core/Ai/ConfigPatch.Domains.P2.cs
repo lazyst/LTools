@@ -839,6 +839,7 @@ internal static partial class ConfigPatch
         dst.LastNavPage = src.LastNavPage;
         dst.NavExpandedGroups = src.NavExpandedGroups;
         dst.ToolboxCollapsedGroups = src.ToolboxCollapsedGroups;
+        dst.ToolboxExpandedUnits = src.ToolboxExpandedUnits;
         dst.RecentActionIds = src.RecentActionIds;
         dst.FavoriteUnits = src.FavoriteUnits;
         dst.RecentUnits = src.RecentUnits;

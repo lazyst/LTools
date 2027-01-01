@@ -27,6 +27,7 @@ internal static class EditorDisplaySuite
         cases.Add(new("editorDisplay", "试运行面板：高度写进 ui.json", RunPanelHeightPersist));
         cases.Add(new("editorDisplay", "左右栏收起状态写进 ui.json", PaneCollapsePersist));
         cases.Add(new("editorDisplay", "切走自动保存开关：默认开启、写进 ui.json 可往返", AutoSaveOnLeavePersist));
+        cases.Add(new("editorDisplay", "工具箱展开模块：ui.json 字段默认值 / 校验 / 往返", ToolboxExpandedUnitsPersist));
         cases.Add(new("editorDisplay", "动作 / 子动作名称：空白拦保存，文案区分两者", ActionNameValidation));
     }
 
@@ -164,6 +165,41 @@ internal static class EditorDisplaySuite
                 "ui.json 落盘字段为 false");
             UiStore.Modify(anchor, ui => ui.EditorAutoSaveOnLeave = true);
             Check.True(UiStore.Read(anchor).EditorAutoSaveOnLeave, "重新开启写入 ui.json 后读回 true");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch { /* 临时目录清理失败不影响断言 */ }
+        }
+    }
+
+    private static void ToolboxExpandedUnitsPersist()
+    {
+        Check.Equal(0, new UiStateFile().ToolboxExpandedUnits.Count, "ui.json 缺字段时模块展开列表默认空");
+        Check.Equal(0, new AppConfig().ToolboxExpandedUnits.Count, "配置默认模块展开列表为空");
+        Check.Equal(0, ConfigFieldRules.ValidateUi(new UiStateFile()).Count(i => i.Path == "/toolboxExpandedUnits"),
+            "ui.json 默认值通过校验");
+        Check.True(ConfigFieldRules.ValidateUi(new UiStateFile { ToolboxExpandedUnits = new List<string> { " " } })
+                .Any(i => i.Path.StartsWith("/toolboxExpandedUnits", StringComparison.Ordinal)),
+            "ui.json 展开项空白字符串被校验拦下");
+        Check.True(ConfigFieldRules.ValidateUi(new UiStateFile { ToolboxExpandedUnits = new List<string> { "image", "browser" } })
+                .All(i => i.Path != "/toolboxExpandedUnits"),
+            "ui.json 正常模块键通过校验");
+
+        var cfg = new AppConfig { ToolboxExpandedUnits = new List<string> { "image", "browser" } };
+        Check.Equal("image,browser", string.Join(",", ConfigBundle.ToUi(cfg).ToolboxExpandedUnits),
+            "ToUi 带着模块展开状态（别被别的界面写入冲掉）");
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest-editor-toolbox-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        try
+        {
+            UiStore.Modify(anchor, ui => ui.ToolboxExpandedUnits = new List<string> { "image", "browser" });
+            Check.Equal("image,browser", string.Join(",", UiStore.Read(anchor).ToolboxExpandedUnits),
+                "模块展开状态写入 ui.json 后读回一致");
+            string uiPath = Path.Combine(root, "configs", "ui.json");
+            Check.True(File.Exists(uiPath) && File.ReadAllText(uiPath).Contains("\"ToolboxExpandedUnits\"", StringComparison.Ordinal),
+                "ui.json 落盘 ToolboxExpandedUnits 字段");
         }
         finally
         {

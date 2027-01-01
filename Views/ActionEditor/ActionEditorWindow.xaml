@@ -95,6 +95,41 @@
             </Setter>
         </Style>
 
+        <!-- 工具箱模块行右侧的展开箭头：独立小按钮（只展开/收起操作列表，不触发插入）。 -->
+        <Style x:Key="ToolboxExpandButton" TargetType="Button">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,1,0,1"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="Transparent"
+                                CornerRadius="{StaticResource CornerMd}"
+                                SnapsToDevicePixels="True" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource NavHoverBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 步骤行：树形导轨 + 细分隔线 + 流程色。
              正文保持单色；颜色只落在块头关键字 / 折叠箭头 / 2px 竖条 / ├ └ 连接符。
              流程分组与色值见 Views/ActionEditor/StepRowText.cs 的 FlowPalette。 -->
@@ -527,7 +562,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Style="{StaticResource SectionLabel}" Text="工具箱" VerticalAlignment="Center"
-                                       ToolTip="点一下插入并填参数 · 拖到步骤里直接插入 · 右键更多"/>
+                                       ToolTip="点模块行插入默认操作并打开参数抽屉 · 点 ▸ 展开操作 · 拖到步骤里直接插入 · 右键更多"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="ExpandAllButton" Content="全部展开" Style="{StaticResource BtnGhost}"
                                         FontSize="11" Padding="4,0" MinHeight="20" MinWidth="0"
@@ -538,13 +573,13 @@
                             </StackPanel>
                         </Grid>
                         <TextBlock DockPanel.Dock="Top" Style="{StaticResource HintLabel}"
-                                   Text="点一下插入并填参数 · 拖进步骤直接插入 · 右键更多" Margin="8,0,8,6"
+                                   Text="点模块行插默认操作 · ▸ 展开操作 · 右键更多" Margin="8,0,8,6"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                   ToolTip="点一下动作单元先落位、再打开参数抽屉（关掉抽屉步骤也留着）· 拖到步骤列表里直接插入 · 右键还有「只插入（默认参数）/ 添加到末尾」"/>
+                                   ToolTip="点模块行先落位默认操作、再打开参数抽屉（关掉抽屉步骤也留着；可在抽屉里改选其他操作）· 点模块右侧 ▸ 展开全部操作 · 搜索可直接找具体操作 · 拖到步骤列表里直接插入 · 右键可选择操作 / 只插入（默认参数）/ 添加到末尾"/>
                         <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Margin="8,0,8,8"
                                  MinHeight="30" TextChanged="SearchBox_TextChanged"
-                                  controls:TextBoxPlaceholder.Text="搜索动作单元（名称 / 键 / 拼音首字母）…"
-                                 ToolTip="按名称 / 分类 / 动作单元键搜索，也可以打拼音首字母：jt = 截图、wbcl = 文本处理"/>
+                                  controls:TextBoxPlaceholder.Text="搜索动作单元 / 操作（名称 / 键 / 拼音首字母）…"
+                                 ToolTip="按动作单元 / 操作名称、分类、键搜索，也可以打拼音首字母：jt = 截图、wbcl = 文本处理"/>
                         <!-- 滚动时同步分类导航高亮；视口变了重算末尾留白（让最后一个分类也能滚到顶部） -->
                         <ScrollViewer x:Name="ToolboxScroll" VerticalScrollBarVisibility="Auto"
                                       ScrollChanged="ToolboxScroll_ScrollChanged"

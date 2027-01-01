@@ -209,6 +209,12 @@ public sealed class AppConfig
     public List<string> ToolboxCollapsedGroups { get; set; } = new();
 
     /// <summary>
+    /// 动作编辑器左栏已展开操作列表的模块单元键（如 <c>image</c> / <c>browser</c>）。
+    /// 默认全部收起；与 <see cref="ToolboxCollapsedGroups"/> 一样是全局记忆，只写 <c>configs/ui.json</c>。
+    /// </summary>
+    public List<string> ToolboxExpandedUnits { get; set; } = new();
+
+    /// <summary>
     /// 动作选择器（<c>ActionPoolPicker</c>）里「最近使用」的动作 Id，最新的在前，最多 6 条。
     /// 只在确定选择时写入（见选择器的 <c>SaveRecent</c>）。
     /// </summary>

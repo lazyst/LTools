@@ -381,6 +381,34 @@ internal static class OperationsSuite
         Check.Equal("data#now", UnitCatalog.ResolveToken("data")?.Token,
             "只写单元键的旧记录回落到默认操作");
         Check.True(UnitCatalog.ResolveToken("no.such") == null, "未知 token 解析为空");
+
+        // 模块行共用 helper：默认项 / 默认操作标签 / 操作数 / tooltip / 同名去重标题。
+        UnitSpec imageSpec = StepRegistry.Default.Get("image").Spec;
+        UnitCatalogEntry defaultImage = UnitCatalog.DefaultEntry(imageSpec);
+        Check.Equal("image#info", defaultImage.Token, "模块默认项取 DefaultOperation（image#info）");
+        Check.Equal("info", defaultImage.Operation?.Key, "模块默认项的 Operation 是默认操作");
+        Check.Equal("图片 · 图片信息", defaultImage.Label, "默认项 Label 保持操作行口径");
+        Check.Equal("图片信息", UnitCatalog.DefaultOperationLabel(imageSpec), "默认操作中文标签");
+        Check.Equal(12, UnitCatalog.OperationCount(imageSpec), "image 操作数为 12");
+        string imageHint = UnitCatalog.ModuleHint(imageSpec);
+        Check.Contains(imageHint, "单击插入默认操作", "模块提示说明单击行为");
+        Check.Contains(imageHint, "图片信息", "模块提示带默认操作名");
+        Check.Contains(imageHint, "并打开参数抽屉", "模块提示说明打开抽屉");
+        Check.Contains(imageHint, "12 个操作", "模块提示带操作数");
+        Check.Equal("全部操作", UnitCatalog.ModuleMenuTitle(imageSpec, "图片"),
+            "分类名与模块名相同时菜单模块标题显示「全部操作」");
+        Check.Equal("数据", UnitCatalog.ModuleMenuTitle(StepRegistry.Default.Get("data").Spec, "文本与数据"),
+            "分类名与模块名不同时菜单模块标题保持模块名");
+        UnitCatalogEntry defaultException = UnitCatalog.DefaultEntry(StepRegistry.Default.Get("ui.toast").Spec);
+        Check.Equal("ui.toast", defaultException.Token, "例外单元默认项 token 仍是单元键");
+        Check.True(defaultException.Operation == null, "例外单元默认项没有 operation");
+
+        Step imageDefault = StepDefaults.Build("image");
+        Step imageExplicit = StepDefaults.Build("image", "info");
+        Check.Equal("info", UnitCatalog.StepOperationKey(imageDefault), "StepDefaults.Build(image) 落默认操作 info");
+        Check.Equal(string.Join(",", imageDefault.In.Keys.OrderBy(k => k, StringComparer.Ordinal)),
+            string.Join(",", imageExplicit.In.Keys.OrderBy(k => k, StringComparer.Ordinal)),
+            "默认操作路径带出该默认操作可见参数的默认值");
     }
 
     // ============ 知识包 ============

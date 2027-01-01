@@ -167,7 +167,7 @@ public partial class ActionEditorWindow
         return menu;
     }
 
-    /// <summary>工具箱里某个动作单元 / 操作的小菜单：插入并填参数 / 只插入默认参数。</summary>
+    /// <summary>工具箱里某个具体操作 / 例外单元的小菜单：插入并填参数 / 只插入默认参数。</summary>
     private ContextMenu BuildUnitMenu(UnitCatalogEntry entry)
     {
         UnitSpec spec = entry.Spec;
@@ -189,6 +189,54 @@ public partial class ActionEditorWindow
         return menu;
     }
 
+    /// <summary>工具箱模块行的右键菜单：默认操作三项 +「选择操作…」子菜单 + 收藏默认操作。</summary>
+    private ContextMenu BuildModuleMenu(UnitSpec spec)
+    {
+        UnitCatalogEntry defaultEntry = UnitCatalog.DefaultEntry(spec);
+        string defaultLabel = UnitCatalog.DefaultOperationLabel(spec);
+        var menu = NewEditorMenu();
+
+        Item(menu, $"插入并填参数（默认：{defaultLabel}）", () =>
+        {
+            var (list, index, _) = InsertionTarget();
+            AddStepAtOperation(spec.Key, list, index, openDrawer: true, operation: null);
+        }, icon: "add");
+        Item(menu, "只插入（默认参数）", () =>
+        {
+            var (list, index, _) = InsertionTarget();
+            AddStepAtOperation(spec.Key, list, index, openDrawer: false, operation: null);
+        }, icon: "add");
+        menu.Items.Add(new Separator());
+        Item(menu, "添加到末尾并填参数",
+            () => AddStepAtOperation(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true, operation: null),
+            icon: "add");
+        menu.Items.Add(new Separator());
+
+        MenuItem pick = MenuBuild.CreateSubmenu("选择操作…", spec.Icon,
+            $"{UnitCatalog.ModuleHint(spec)}；选择具体操作并打开参数抽屉");
+        foreach (UnitCatalogEntry entry in UnitCatalog.EntriesFor(spec))
+        {
+            OperationSpec? op = entry.Operation;
+            if (op == null) continue;
+            string text = string.Equals(op.Key, spec.DefaultOperation, StringComparison.Ordinal)
+                ? $"{op.Label}（默认）"
+                : op.Label;
+            string? operationKey = op.Key;
+            pick.Items.Add(MenuBuild.Item(text, () => InvokeAfterMenuClosed(menu, () =>
+            {
+                var (list, index, _) = InsertionTarget();
+                AddStepAtOperation(spec.Key, list, index, openDrawer: true, operation: operationKey);
+            }), icon: spec.Icon, tooltip: $"{spec.Key}#{operationKey}"));
+        }
+        menu.Items.Add(pick);
+        menu.Items.Add(new Separator());
+        Item(menu, IsFavorite(defaultEntry.Token)
+                ? $"取消收藏默认操作（{defaultLabel}）"
+                : $"收藏默认操作（{defaultLabel}）",
+            () => ToggleFavorite(defaultEntry.Token), icon: "star");
+        return menu;
+    }
+
     /// <summary>按分类列全部可插步骤的单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
     private MenuItem InsertUnitMenu(ContextMenu menu, string header, List<Step> list, int index)
     {
@@ -199,13 +247,19 @@ public partial class ActionEditorWindow
                      .OrderBy(g => UnitCategories.Rank(g.Key))
                      .ThenBy(g => g.Key, StringComparer.CurrentCulture))
         {
-            var category = MenuBuild.CreateSubmenu(group.Key.Length == 0 ? "其它" : group.Key, "folder");
+            string categoryName = group.Key.Length == 0 ? "其它" : group.Key;
+            var category = MenuBuild.CreateSubmenu(categoryName, "folder");
             foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
             {
                 UnitSpec spec = unit.Spec;
                 if (spec.DeclaresOperations)
                 {
-                    MenuItem sub = MenuBuild.CreateSubmenu(spec.Name, spec.Icon);
+                    string moduleTitle = UnitCatalog.ModuleMenuTitle(spec, categoryName);
+                    string moduleTooltip = $"{spec.Key}\n{UnitCatalog.ModuleHint(spec)}；悬停或 → 查看全部操作";
+                    UnitSpec capturedSpec = spec;
+                    MenuItem sub = MenuBuild.CreateActionableSubmenu(moduleTitle, spec.Icon, moduleTooltip,
+                        () => InvokeAfterMenuClosed(menu, () => AddStepAtOperation(capturedSpec.Key, list, index,
+                            openDrawer: true, operation: null)));
                     foreach (UnitCatalogEntry entry in UnitCatalog.EntriesFor(spec))
                     {
                         OperationSpec? op = entry.Operation;

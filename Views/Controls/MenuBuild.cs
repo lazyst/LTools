@@ -78,6 +78,24 @@ internal static class MenuBuild
         return mi;
     }
 
+    /// <summary>建一个可点击的子菜单父项并追加到容器末尾（悬停/点箭头展开，点头部触发 <paramref name="activate"/>）。</summary>
+    public static MenuItem ActionableSubmenu(ItemsControl menu, string header, string? icon, string? tooltip,
+        Action activate)
+    {
+        MenuItem mi = CreateActionableSubmenu(header, icon, tooltip, activate);
+        menu.Items.Add(mi);
+        return mi;
+    }
+
+    /// <summary>建一个可点击的子菜单父项但先不挂容器（调用方可能按条件再挂）。</summary>
+    public static MenuItem CreateActionableSubmenu(string header, string? icon, string? tooltip, Action activate)
+    {
+        MenuItem mi = MenuFx.CreateActionable(header, activate);
+        if (!string.IsNullOrWhiteSpace(icon)) MenuIcons.Apply(mi, icon);
+        if (tooltip != null) mi.ToolTip = tooltip;
+        return mi;
+    }
+
     public static Separator Separator(ItemsControl menu)
     {
         var sep = new Separator();

@@ -67,24 +67,40 @@
 ## 2. 工具箱（左栏）
 
 - 分类顺序见 [action-units.md](action-units.md)。分类标题整条可点，右侧「全部展开 / 全部收起」。
-- 折叠状态存 `ui.json` 的 `ToolboxCollapsedGroups`，进程内共享，换动作 / 重开编辑器都沿用；搜索时忽略折叠。
+- 分类折叠状态存 `ui.json` 的 `ToolboxCollapsedGroups`，模块内联展开状态存 `ToolboxExpandedUnits`，
+  进程内共享，换动作 / 重开编辑器都沿用；搜索时忽略折叠与内联展开。
 - 搜索：原样子串 **或** 拼音首字母（`jt` → 截图）。`Core/Pinyin.cs` 只收项目里出现过的汉字，多音字按词取值。
   新加单元名字里出现表外字时，冒烟 `[拼音]` 会报出来。
 - 三段顺序：收藏 → 最近使用 → 分类。搜索时只留分类。
-- 行悬停是内缩圆角浅块（`NavHoverBgBrush`），复用 `ToolboxRowButton`；指针保持箭头（点一下是插入步骤，不是链接）。
-- 模块单元（声明 `Operations`）按操作展开成独立条目：列表 / 搜索按 `UnitCatalogEntry` 逐操作匹配（单元名、
-  单元键、分类、说明 + 操作键、中文标签、说明、关键词，均支持拼音首字母）；显示名是 `模块名 · 操作标签`；
-  当前 `StepUnits` 不直接列单个 `UnitSpec`，统一经 `UnitCatalog.StepEntries()`（默认操作排最前）。
+- 默认态按分类列出**模块行**（声明 `Operations` 的模块每个动作单元一行；独立旧式例外单元仍是分类下叶子），
+  不再把模块操作摊开成行；模块行显示图标 + 模块名 + 右侧 muted 操作数 + tooltip（「单击插入默认操作『X』
+  并打开参数抽屉」/ 说明 / 操作数 / `unit#operation` token），右键菜单是默认三项（插入并填参数 / 只插入 /
+  添加到末尾并填参数）+「选择操作…」子菜单（列全部操作，点选插入对应 operation 并开抽屉）+ 收藏默认操作。
+- 模块行右侧独立小箭头只展开 / 收起内联操作行（默认全部收起；默认操作排第一并标「默认」）；操作行支持点击、
+  Ctrl+点击、拖拽、右键与收藏，不触发模块默认插入。模型内联展开不进搜索态；清空搜索恢复模块列表与折叠/展开状态。
+- 搜索时仍按 `UnitCatalogEntry` 逐操作匹配并**直达操作行**（单元名、单元键、分类、说明 + 操作键、中文标签、
+  说明、关键词，均支持拼音首字母）；显示名是 `模块名 · 操作标签`（如 `图片 · 裁剪` → `image#crop`），
+  清空搜索回到默认模块列表。`StepUnits` 不直接列单个 `UnitSpec`，目录统一由 `UnitCatalog.EntriesFor` /
+  `StepEntries()` 派生（默认操作排最前）。
 - 收藏 / 最近存 `ui.json`（`FavoriteUnits` / `RecentUnits`），值是 **token**：模块操作 `unit#operation`，
   旧式单元仍 plain `unit`，由 `UnitCatalog.ResolveToken` / `StepToken` 统一解析（只写单元键的旧记录回落默认操作）。
+  顶部收藏 / 最近区仍显示操作级行，可直接点击 / 拖拽 / 右键取消收藏；模块行 ★ 只代表默认操作已收藏；
   进程内静态缓存，只写自己那几个字段。「最近」在真正插入步骤时按实际步骤的 token 记一次，去重顶前，
   最多 8 条、显示 6 条。
 - 左缘 34px 分类导航条：**只把分类标题滚到顶部**，不筛选、不切页、不落盘；放不下时自己滚；
   「全部分类」回顶部；量坐标在 `GeneralStack` 同级的滚动内容里量。
+- 行悬停是内缩圆角浅块（`NavHoverBgBrush`），复用 `ToolboxRowButton`；指针保持箭头（点一下是插入步骤，不是链接）；
+  展开箭头复用独立小按钮（`ToolboxExpandButton`，指针同样保持箭头）。
 - 点一下单元 / 操作 = **先落位、再填参数**：`StepDefaults.Build(unit, operation)` 先写选中操作、再套该操作可见参数
   的默认值（缺必填、条件为空也照建），步骤立刻进列表并打开右栏抽屉；关掉抽屉步骤也留着。拖入 / `Ctrl+点击` /
-  右键「只插入（默认参数）」只落位、不开抽屉。步骤右键「插入步骤」菜单里模块单元展开成操作子菜单。
-  拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。落点只有 `TryResolveDrop` / `InsertionTarget`。
+  右键「只插入（默认参数）」只落位、不开抽屉；模块行普通点击与插入菜单模块项都传 `operation: null` 用默认操作
+  并打开抽屉，Ctrl+点击 / 拖拽模块行插默认操作不开抽屉。拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。
+  落点只有 `TryResolveDrop` / `InsertionTarget`。
+- 步骤右键「插入动作单元」菜单保持三层：**分类 → 模块（可点击 + 有子菜单）→ 操作**；同分类/模块同名时模块行
+  标题显示「全部操作」（tooltip 保留模块 key 与默认操作名）；左键点击模块头部插入默认操作并打开抽屉，
+  点右侧箭头只展开子菜单，悬停同样只展开、不插入；操作叶子只插该具体操作且不冒泡触发模块插入，独立例外单元
+  仍是分类下叶子。实现走 `MenuFx.CreateActionable` / `MenuBuild.CreateActionableSubmenu`，主题 `MenuItem`
+  模板（`PART_Popup` / 四列 / 520 滚动）不改。
 
 ## 3. 步骤树
 

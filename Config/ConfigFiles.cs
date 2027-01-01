@@ -165,6 +165,9 @@ public sealed class UiStateFile
     /// <summary>动作编辑器左栏已折叠的动作单元分类。</summary>
     public List<string> ToolboxCollapsedGroups { get; set; } = new();
 
+    /// <summary>动作编辑器左栏已展开操作列表的模块单元键。</summary>
+    public List<string> ToolboxExpandedUnits { get; set; } = new();
+
     /// <summary>动作选择器的「最近使用」。</summary>
     public List<string>? RecentActionIds { get; set; }
 
