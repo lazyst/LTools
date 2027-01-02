@@ -1375,8 +1375,7 @@
       "summary": "在屏幕区域里按容差找一种颜色。",
       "pitfalls": ["找不到颜色是这一步失败（notFound），不是 found=false。", "坐标是物理像素；区域只填一部分会报前置条件，越界部分裁掉。"],
       "refs": ["skills/desktop", "fields/screen-region"]
-    }
-  },
+    },
     "window": {
       "aliases": ["窗口", "窗口操作", "窗口消息", "控件操作", "UIA"],
       "summary": "窗口模块：查找 / 列表 / 等待 / 前台、窗口操作、样式、消息、UIA 控件共 15 个操作。",
@@ -1455,7 +1454,7 @@
         "list 按 name / pid 精确匹配，或都留空按 filter 枚举；limit 默认 200。",
         "runCommand 的 capture=true 才有 stdout / stderr / exit；非 0 退出不算这一步失败（看 ok）。",
         "kill 会等进程真的退出，杀不掉整步失败；进程名不含 .exe，给了 pid 忽略 name。",
-        "target 优先用应用目录（ltools_apps_search），启动后要等窗口用 window 的 wait 操作，不要硬 delay。"
+        "target 优先用应用目录（ltools_apps_search）：exe 绝对路径，或商店 / 打包应用的 shell:AppsFolder\\AUMID；不要自己拼 AUMID 或 .lnk；启动后要等窗口用 window 的 wait 操作，不要硬 delay。"
       ],
       "refs": ["skills/desktop", "skills/runtimes"],
       "example": {
@@ -1468,8 +1467,8 @@
     },
     "app#launch": {
       "aliases": ["启动程序", "打开应用", "launch app"],
-      "summary": "启动 exe / 商店应用 / 文档，返回 pid。",
-      "pitfalls": ["target 优先用应用目录（ltools_apps_search），别手拼路径。", "启动后要等窗口用 window 的 wait 操作，不要硬 delay。"],
+      "summary": "启动 exe / 商店应用 / shell: 目标，返回 pid。",
+      "pitfalls": ["target 取 ltools_apps_search 的 target：exe 绝对路径，或商店 / 打包应用的 shell:AppsFolder\\AUMID，别手拼裸 AUMID / 路径。", "回收站等 shell 命名空间目标直接用 shell: 目标（如 shell:RecycleBinFolder）。", "启动后要等窗口用 window 的 wait 操作，不要硬 delay。"],
       "refs": ["skills/desktop"]
     },
     "app#runCommand": {
@@ -1519,4 +1518,5 @@
       "pitfalls": ["文件不存在是 notFound；名字只认 asterisk / beep / exclamation / hand / question。", "只保证交给系统播放，听不听得到看音量和设备。"],
       "refs": ["skills/desktop"]
     }
+  }
 }

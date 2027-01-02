@@ -185,7 +185,8 @@ UnitSpec
     `className` 统一为 `class`、`limit` 改名 `maxElements`；窗口可按标题 / 进程名 / 类名定位，给了进程名却
     没命中直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）。
   - `app` 模块（7 个操作，默认 `list` 只读安全）：`launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 /
-    商店应用；商店应用存 `shell:AppsFolder\…`，执行时交给 explorer）、`runCommand` 运行命令、
+    商店应用；规范目标 = exe 绝对路径或 `shell:AppsFolder\AUMID`，任意 `shell:` 目标如 `shell:RecycleBinFolder`
+    执行时交给 explorer；不接受裸 AUMID）、`runCommand` 运行命令、
     `log` 输出日志（旧「输出日志」单元从文本与数据迁入；写 `logs/action-日期.log`，同时进运行日志）、
     `count` 进程数量 / `exists` 进程是否存在 / `kill` 结束进程（按名字或 `pid` 精确操作，`kill` 等进程真的退出）、
     `list` 进程列表（`name` / `pid` 精确匹配时输出 `count / found / pids / value` 并同样生成 `list`；

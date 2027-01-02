@@ -48,6 +48,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
         cases.Add(new("knowledge", "知识包：卡片覆盖全部已注册单元", CardsCoverAllUnits));
         cases.Add(new("knowledge", "知识包：每张卡片都有 summary 与 pitfalls", CardsHaveSummaryAndPitfalls));
+        cases.Add(new("knowledge", "知识包：app 启动目标的规范写法（卡片 / 参数 / 工具描述）", AppLaunchTargetGuidance));
         cases.Add(new("knowledge", "知识包：卡片示例经 ActionValidator", CardExamplesValidate));
         cases.Add(new("knowledge", "知识包：速记读写写明追加目标", NoteUnitsGuidance));
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
@@ -188,6 +189,26 @@ internal static class KnowledgeSuite
             "flow.parallel 卡应写明父变量 = 分支变量并给出分支 out 示例");
     }
 
+
+    /// <summary>app#launch 的规范启动目标：exe 绝对路径或 shell:AppsFolder\AUMID，知识卡 / 参数 / 工具描述要一致。</summary>
+    private static void AppLaunchTargetGuidance()
+    {
+        Check.True(KnowledgePack.OperationCards.TryGetValue("app#launch", out KnowledgePack.UnitCard? launch) &&
+                   launch.Pitfalls.Any(pitfall => pitfall.Contains(@"shell:AppsFolder\AUMID", StringComparison.Ordinal)),
+            "app#launch 卡片应写明包的规范目标是 shell:AppsFolder\\AUMID");
+        Check.True(KnowledgePack.Cards.TryGetValue("app", out KnowledgePack.UnitCard? app) &&
+                   app.Pitfalls.Any(pitfall => pitfall.Contains(@"shell:AppsFolder\AUMID", StringComparison.Ordinal)),
+            "app 概览卡应写明包的规范目标是 shell:AppsFolder\\AUMID");
+
+        InputSpec target = StepRegistry.Default.Get("app").Spec.Inputs.Single(input => input.Key == "target");
+        Check.Contains(target.Description, @"shell:AppsFolder\", "app 的 target 参数应写明 shell:AppsFolder 写法");
+        Check.Contains(target.Description, "shell:RecycleBinFolder", "app 的 target 参数应写明回收站这类 shell 目标");
+
+        MethodInfo? search = typeof(AiTools).GetMethod(nameof(AiTools.AppsSearch));
+        string description = search?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+        Check.Contains(description, @"shell:AppsFolder\AUMID", "ltools_apps_search 描述应写明包返回 shell:AppsFolder\\AUMID 规范目标");
+        Check.Contains(description, "app#launch", "ltools_apps_search 描述应写明 target 可直接填进 app#launch");
+    }
 
     private static void CardExamplesValidate()
     {

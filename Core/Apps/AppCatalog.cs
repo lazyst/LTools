@@ -98,16 +98,16 @@ public static class AppCatalog
         {
             if (!TryCreate(candidate, out AppEntry? entry)) continue;
 
-            if (!byTarget.TryGetValue(entry.Target, out AppEntry? seen))
+            if (!byTarget.TryGetValue(entry.LaunchTarget, out AppEntry? seen))
             {
-                byTarget[entry.Target] = entry;
+                byTarget[entry.LaunchTarget] = entry;
                 continue;
             }
 
-            // 同一个 exe 被多处收到：开始菜单的名字最本地化，其次桌面，最后注册表键名。
+            // 同一个启动目标被多处收到：开始菜单的名字最本地化，其次桌面，最后注册表键名。
             if (SourceRank(entry.Source) > SourceRank(seen.Source) ||
                 (SourceRank(entry.Source) == SourceRank(seen.Source) && entry.Name.Length < seen.Name.Length))
-                byTarget[entry.Target] = entry;
+                byTarget[entry.LaunchTarget] = entry;
         }
 
         List<AppEntry> list = byTarget.Values.ToList();

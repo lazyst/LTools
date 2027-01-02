@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 using LTools.Core.Apps;
 using LTools.Features;
 
@@ -21,6 +22,7 @@ internal static class AppCatalogSuite
         cases.Add(new("appCatalog", "应用去重：同一个 exe 保留开始菜单的名字", Dedupe));
         cases.Add(new("appCatalog", "应用过滤：卸载器 / 文档 / 网址 / 回收站 / 自己", Filters));
         cases.Add(new("appCatalog", "包应用：AUMID 保留，中文壳条目丢掉", Packages));
+        cases.Add(new("appCatalog", "规范启动目标：exe 路径 / 包 shell:AppsFolder\\AUMID，apps_search 返回可用 target", LaunchTargets));
         cases.Add(new("appCatalog", "拼音首字母：微信 / 计算器 / 腾讯会议 / 截图工具", Initials));
         cases.Add(new("appCatalog", "搜索：名称 / 首字母 / 子序列都能命中", SearchOrder));
         cases.Add(new("appCatalog", "搜索：最近用过的排前面", SearchRecent));
@@ -92,8 +94,47 @@ internal static class AppCatalogSuite
         AppEntry calculator = apps.First(a => a.Name == "计算器");
         Check.Equal(AppKind.package, calculator.Kind, "AUMID 认成包应用");
         Check.Equal("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", calculator.Target, "AUMID 原样保留");
+        Check.Equal(@"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", calculator.LaunchTarget,
+            "包的规范启动目标是 shell:AppsFolder\\AUMID");
         Check.Equal("商店 / 打包应用", calculator.Detail, "副标题写明是打包应用");
         Check.True(apps.Any(a => a.Name == "QQ"), "QQ 这种短 AUMID 也留");
+    }
+
+    private static void LaunchTargets()
+    {
+        using var temp = new TempDir("app-launch-target");
+        string exe = temp.File("tool.exe");
+
+        List<AppEntry> apps = AppCatalog.Build(new[]
+        {
+            new AppCandidate("Tool", exe, "desktop"),
+            new AppCandidate("计算器", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "appsFolder"),
+        });
+
+        AppEntry tool = apps.First(a => a.Name == "Tool");
+        AppEntry calculator = apps.First(a => a.Name == "计算器");
+        Check.Equal(exe, tool.Target, "exe 缓存原值保留");
+        Check.Equal(exe, tool.LaunchTarget, "exe 的规范启动目标是绝对路径");
+        Check.Equal("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", calculator.Target,
+            "包的缓存原值仍是裸 AUMID（不重复拼前缀）");
+        Check.Equal(@"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            calculator.LaunchTarget, "包的规范启动目标是 shell:AppsFolder\\AUMID");
+
+        // 最近应用键与搜索加权按规范启动目标匹配包应用。
+        IReadOnlyList<AppEntry> recentFirst = AppSearch.Filter(apps, "", new[] { calculator.LaunchTarget });
+        Check.Equal("计算器", recentFirst[0].Name, "最近应用按规范启动目标匹配包应用");
+
+        // ltools_apps_search：package → shell:AppsFolder\..., executable → 绝对路径；kind / detail 保留。
+        Dictionary<string, object?> result = AiToolHandlers.AppsSearchResult(apps, "", 10);
+        var rows = ((System.Collections.IEnumerable)result["apps"]!).Cast<Dictionary<string, object?>>().ToList();
+        Dictionary<string, object?> calculatorRow = rows.First(row => (string?)row["name"] == "计算器");
+        Check.Equal(@"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            (string?)calculatorRow["target"], "apps_search 包应用返回 shell:AppsFolder 规范目标");
+        Check.Equal("package", (string?)calculatorRow["kind"], "apps_search 保留 kind=package");
+        Check.Equal("商店 / 打包应用", (string?)calculatorRow["detail"], "apps_search 保留 detail");
+        Dictionary<string, object?> toolRow = rows.First(row => (string?)row["name"] == "Tool");
+        Check.Equal(exe, (string?)toolRow["target"], "apps_search exe 仍返回绝对路径");
+        Check.Equal("executable", (string?)toolRow["kind"], "apps_search 保留 kind=executable");
     }
 
     private static void Initials()
@@ -185,9 +226,13 @@ internal static class AppCatalogSuite
         Check.Equal(2, back.Count, "两条都写进去了");
         AppEntry wechat = back.First(a => a.Name == "微信");
         Check.Equal(exe, wechat.Target, "目标原样保留");
+        Check.Equal(exe, wechat.LaunchTarget, "读回来的 exe 规范启动目标正确");
         Check.Equal("wx", wechat.Initials, "读回来重算首字母");
         Check.Equal("wechat", wechat.ExeName, "读回来重算 exe 名");
-        Check.Equal(AppKind.package, back.First(a => a.Name == "计算器").Kind, "种类也保留");
+        AppEntry calculator = back.First(a => a.Name == "计算器");
+        Check.Equal(AppKind.package, calculator.Kind, "种类也保留");
+        Check.Equal(@"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            calculator.LaunchTarget, "读回来的包规范启动目标正确");
     }
 
     private static void KnownFolderPaths()
@@ -230,7 +275,14 @@ internal static class AppCatalogSuite
 
     private static void RecentAppsPersist()
     {
-        var cfg = new Config.AppConfig { RecentApps = new List<string> { @"C:\a\b.exe", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" } };
+        var cfg = new Config.AppConfig
+        {
+            RecentApps = new List<string>
+            {
+                @"C:\a\b.exe",
+                @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            },
+        };
         var ui = Config.ConfigBundle.ToUi(cfg);
         Check.Equal(2, ui.RecentApps?.Count ?? 0, "ToUi 带着最近应用（别被别的界面写入冲掉）");
         Check.Equal(@"C:\a\b.exe", ui.RecentApps?[0] ?? "", "顺序原样");

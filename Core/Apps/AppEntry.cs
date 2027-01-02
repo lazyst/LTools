@@ -10,7 +10,7 @@ public enum AppKind
     /// <summary><see cref="AppEntry.Target"/> 是 exe 的绝对路径。</summary>
     executable,
 
-    /// <summary><see cref="AppEntry.Target"/> 是 AUMID（<c>包名!应用</c>），启动走 <c>shell:AppsFolder\…</c>。</summary>
+    /// <summary><see cref="AppEntry.Target"/> 是 AUMID（<c>包名!应用</c>）；规范启动目标见 <see cref="AppEntry.LaunchTarget"/>。</summary>
     package,
 }
 
@@ -27,7 +27,7 @@ public sealed class AppEntry
 {
     public string Name { get; set; } = "";
 
-    /// <summary>exe 绝对路径，或包的 AUMID。</summary>
+    /// <summary>缓存 / 扫描原值：exe 绝对路径，或包的 AUMID。启动请统一取 <see cref="LaunchTarget"/>。</summary>
     public string Target { get; set; } = "";
 
     public AppKind Kind { get; set; }
@@ -48,6 +48,22 @@ public sealed class AppEntry
     /// <summary>启动目标是不是 <c>shell:AppsFolder\…</c> 形式的包。</summary>
     [JsonIgnore]
     public bool IsPackage => Kind == AppKind.package;
+
+    /// <summary>
+    /// 规范启动目标，可直接交给 <c>app</c> 的 <c>launch</c> 操作：exe 绝对路径，
+    /// 或商店 / 打包应用的 <c>shell:AppsFolder\AUMID</c>。选择器写回、AI 应用目录查询、
+    /// 最近使用与去重键、图标查询都只认这一处派生结果。
+    /// </summary>
+    [JsonIgnore]
+    public string LaunchTarget
+    {
+        get
+        {
+            string target = (Target ?? "").Trim();
+            if (Kind != AppKind.package || target.Length == 0) return target;
+            return @"shell:AppsFolder\" + target;
+        }
+    }
 
     /// <summary>界面上给这一行当副标题：文件名 + 目录（比一整条长路径先露出文件名）。</summary>
     [JsonIgnore]

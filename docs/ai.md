@@ -154,7 +154,8 @@
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**，
   采纳用 `staging_adopt`（需先保存）或用户点。
-- `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app` 的 `launch` 操作取 `target`。
+- `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app` 的 `launch` 操作取 `target`；
+  `target` 是规范启动目标（exe 绝对路径，或 `kind=package` 时的 `shell:AppsFolder\AUMID`），可直接填进 `app#launch`。
 - `staging_run`：`source=workingCopy / saved`、`requestId`（幂等）、运行开始快照；
   `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`；
   超时只回当时的 `state` 与 `next`，不取消运行。窗口 / 菜单类动作不会自己结束，`wait` 等到的超时不是失败；

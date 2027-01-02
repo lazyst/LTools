@@ -33,7 +33,7 @@ internal static class AppInputs
     public static IReadOnlyList<InputSpec> All() => new[]
     {
         new InputSpec("target", "程序", ValueKind.text, InputEditor.file, Required: true,
-            Description: "exe 路径；商店 / 打包应用是 shell:AppsFolder\\包名!应用（选择器会自动填）",
+            Description: "exe 绝对路径，或 shell: 目标（商店 / 打包应用用 shell:AppsFolder\\包名!应用，回收站用 shell:RecycleBinFolder；交给 explorer，选择器会自动填）",
             Pickers: PickerKind.variable | PickerKind.file | PickerKind.app),
         new InputSpec("args", "参数", ValueKind.text, InputEditor.multiline),
         new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,

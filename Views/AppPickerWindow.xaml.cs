@@ -106,14 +106,14 @@ public partial class AppPickerWindow : Window
     internal void ApplyFilter(string? query)
     {
         // 打字 / 后台刷新时尽量不动用户已经选中的那条（还在结果里就继续选中）。
-        string? keep = (ItemList.SelectedItem as AppPickerRow)?.Entry.Target;
+        string? keep = (ItemList.SelectedItem as AppPickerRow)?.Entry.LaunchTarget;
 
         string text = query ?? "";
         IReadOnlyList<AppEntry> matched = AppSearch.Filter(_all, text, _recent);
         bool showRecentTag = AppInitials.Normalize(text).Length == 0;
 
         _rows = matched
-            .Select(entry => new AppPickerRow(entry, showRecentTag && _recentSet.Contains(entry.Target)))
+            .Select(entry => new AppPickerRow(entry, showRecentTag && _recentSet.Contains(entry.LaunchTarget)))
             .ToList();
 
         ItemList.ItemsSource = _rows;
@@ -122,14 +122,14 @@ public partial class AppPickerWindow : Window
         if (keep != null)
         {
             index = _rows.FindIndex(r =>
-                string.Equals(r.Entry.Target, keep, StringComparison.OrdinalIgnoreCase));
+                string.Equals(r.Entry.LaunchTarget, keep, StringComparison.OrdinalIgnoreCase));
         }
 
         // 空搜索词 + 参数里已经有值：默认选中它，回车不会换掉。
         if (index < 0 && text.Length == 0 && _current != null)
         {
             index = _rows.FindIndex(r =>
-                string.Equals(r.Entry.Target, _current, StringComparison.OrdinalIgnoreCase));
+                string.Equals(r.Entry.LaunchTarget, _current, StringComparison.OrdinalIgnoreCase));
         }
 
         if (index < 0) index = 0;
@@ -179,7 +179,7 @@ public partial class AppPickerWindow : Window
             return;
         }
 
-        Choose(row.Entry.Target);
+        Choose(row.Target);
     }
 
     /// <summary>「浏览 exe…」：目录里没收录的绿色程序也能选。</summary>
@@ -260,6 +260,9 @@ public sealed class AppPickerRow : System.ComponentModel.INotifyPropertyChanged
     public string Name => Entry.Name;
 
     public string Detail => Entry.Detail;
+
+    /// <summary>回车 / 确定写回参数的值：规范启动目标（exe 绝对路径，或 shell:AppsFolder\AUMID）。</summary>
+    public string Target => Entry.LaunchTarget;
 
     public string RecentTag => IsRecent ? "最近" : "";
 

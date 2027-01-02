@@ -20,7 +20,7 @@
 - 坐标一律物理像素：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
 - 点控件优先 `window` 的 uia 操作（Name / AutomationId），其次 `mouse` 的 `click`（`bounds` 中心）。
 - 桌面注入前先激活目标：`mouse` / `keyboard` / `input.sendText` 的 `target` 填标题；window 的 uia 先 `activate`。
-- 找图 / 找字点击用 `input.clickImage` / `input.clickText`；选区用 `input.readSelection`。
+- 找图/找字 `input.clickImage`/`input.clickText`；选区用 `input.readSelection`；启动程序 target 取 `ltools_apps_search`。
 
 ## 写法
 
@@ -41,7 +41,7 @@ window operation="uia" name="确定" action="click" timeoutMs=8000
 - 命中类（点击 / 读文本 / 点图 / 点字）找不到才是失败。
 - 点不动就是没找对：收窄标题 / 调 `minScore` / 换控件。
 - `screen` 的 capture(interactive) / pickColor / pickPoint 要人操作，真跑返回 `needs_human`。
-- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、提示。
 
 ## 试跑 {#run}
 

@@ -87,7 +87,7 @@
                                            TextTrimming="CharacterEllipsis"/>
                                 <TextBlock Text="{Binding Detail}" Style="{StaticResource HintLabel}"
                                            TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
-                                           ToolTip="{Binding Entry.Target}"/>
+                                           ToolTip="{Binding Target}"/>
                             </StackPanel>
 
                             <TextBlock Grid.Column="2" Text="{Binding RecentTag}" Style="{StaticResource HintLabel}"

@@ -372,7 +372,8 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_apps_search"), Description(
         "按名字 / 拼音首字母搜索本机应用目录（开始菜单 / 商店应用 / 桌面 / 注册表），给 app 的 launch 操作取 target。" +
-        "第一次可能触发后台扫描；结果带 name / target / kind / detail。")]
+        "第一次可能触发后台扫描；结果带 name / target / kind / detail，target 可直接填进 app#launch（exe 绝对路径；" +
+        "kind=package 时是 shell:AppsFolder\\AUMID），不要自己拼 AUMID。")]
     public static string AppsSearch(
         [Description("可选：名称 / 拼音首字母 / exe 名；留空 = 最近 / 全部")] string? query = null,
         [Description("最多返回多少条，默认 20，上限 100")] int limit = 20) =>

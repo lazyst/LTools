@@ -37,10 +37,10 @@ internal static class ShellIconCache
     public static ShellIconQuery ForAppEntry(AppEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        string target = entry.LaunchTarget;
         if (entry.IsPackage)
-            return ForShellItem(@"shell:AppsFolder\" + (entry.Target ?? "").Trim(), ListSize);
+            return ForShellItem(target, ListSize);
 
-        string target = (entry.Target ?? "").Trim();
         return ForExistingFile(target, ListSize)
                ?? new ShellIconQuery(MissingFileKey(target, ListSize), target, ShellIconKind.file, ListSize, false);
     }

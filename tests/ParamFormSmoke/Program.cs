@@ -1128,6 +1128,8 @@ internal static partial class Program
         Check(AppIcons.Cached(notepadEntry) != null, "解出来的图标进了缓存");
         AppPickerRow calculator = Rows().First(r => r.Name == "计算器");
         Check(calculator.Detail == "商店 / 打包应用", "商店应用副标题写明种类");
+        Check(calculator.Target == @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            "选择器写回的是规范启动目标（shell:AppsFolder\\AUMID）");
 
         window.ApplyFilter("zzzz");
         window.UpdateLayout();
@@ -1151,6 +1153,19 @@ internal static partial class Program
         Check((reopenedList?.SelectedItem as AppPickerRow)?.Name == "Visual Studio Code",
             "参数里已有的程序打开时直接选中");
         reopened.Close();
+
+        // 包的规范启动目标同时用于最近排序、当前值匹配与写回。
+        const string calculatorTarget = @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        var pkgReopened = new AppPickerWindow(entries, new[] { calculatorTarget }, calculatorTarget);
+        pkgReopened.Show();
+        pkgReopened.UpdateLayout();
+        var pkgList = (ListBox?)Field(pkgReopened, "ItemList");
+        var pkgRows = pkgList?.Items.OfType<AppPickerRow>().ToList() ?? new List<AppPickerRow>();
+        Check(pkgRows.Count == 4 && pkgRows[0].Name == "计算器" && pkgRows[0].RecentTag == "最近",
+            "包应用按规范启动目标参与最近排序与标记");
+        Check((pkgList?.SelectedItem as AppPickerRow)?.Name == "计算器",
+            "参数里已有规范包目标打开时直接选中");
+        pkgReopened.Close();
 
         // 「启动程序」的「程序」参数上真的挂了这条来源
         var launch = Step.Of("app").WithText("operation", "launch");

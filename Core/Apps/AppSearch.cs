@@ -30,7 +30,7 @@ internal static class AppSearch
         {
             int score = Score(entry, q);
             if (score == 0) continue;
-            scored.Add((entry, score + RecentBoost(entry.Target, recent)));
+            scored.Add((entry, score + RecentBoost(entry.LaunchTarget, recent)));
         }
 
         scored.Sort((a, b) => a.Score != b.Score
@@ -84,18 +84,18 @@ internal static class AppSearch
         if (recent == null || recent.Count == 0) return all;
 
         var byTarget = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (AppEntry entry in all) byTarget[entry.Target] = entry;
+        foreach (AppEntry entry in all) byTarget[entry.LaunchTarget] = entry;
 
         var result = new List<AppEntry>(all.Count);
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string target in recent)
         {
-            if (byTarget.TryGetValue(target, out AppEntry? entry) && used.Add(entry.Target))
+            if (byTarget.TryGetValue(target, out AppEntry? entry) && used.Add(entry.LaunchTarget))
                 result.Add(entry);
         }
 
         foreach (AppEntry entry in all)
-            if (!used.Contains(entry.Target)) result.Add(entry);
+            if (!used.Contains(entry.LaunchTarget)) result.Add(entry);
 
         return result;
     }

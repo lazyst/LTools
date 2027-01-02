@@ -432,7 +432,6 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> AppsSearch(string? query, int limit)
     {
-        limit = Math.Clamp(limit <= 0 ? 20 : limit, 1, 100);
         IReadOnlyList<AppEntry> apps = AppCatalog.Load();
         if (apps.Count == 0)
         {
@@ -443,7 +442,14 @@ internal static partial class AiToolHandlers
             }
         }
 
-        var matched = AppSearch.Filter(apps, query, null).Take(limit).ToList();
+        return AppsSearchResult(apps, query, limit);
+    }
+
+    /// <summary>应用目录查询的纯逻辑：喂入目录列表，返回 name / target（规范启动目标）/ kind / detail。</summary>
+    internal static Dictionary<string, object?> AppsSearchResult(IReadOnlyList<AppEntry> apps, string? query, int limit)
+    {
+        int take = Math.Clamp(limit <= 0 ? 20 : limit, 1, 100);
+        var matched = AppSearch.Filter(apps, query, null).Take(take).ToList();
         return new Dictionary<string, object?>
         {
             ["count"] = matched.Count,
@@ -451,7 +457,7 @@ internal static partial class AiToolHandlers
             ["apps"] = matched.Select(entry => (object?)new Dictionary<string, object?>
             {
                 ["name"] = entry.Name,
-                ["target"] = entry.Target,
+                ["target"] = entry.LaunchTarget,
                 ["kind"] = entry.Kind.ToString(),
                 ["detail"] = entry.Detail,
             }).ToList(),

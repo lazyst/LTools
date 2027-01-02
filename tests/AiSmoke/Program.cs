@@ -173,9 +173,20 @@ internal static class Program
             Ok(root.GetProperty("docs").GetArrayLength() > 0, "错误回执应带 docs");
             Ok(root.TryGetProperty("stateUnknown", out _), "错误回执应带 stateUnknown");
 
-            // 应用目录：至少能返回形状（首次可能触发后台扫描）。
+            // 应用目录：至少能返回形状（首次可能触发后台扫描）；包应用的 target 必须是规范启动目标。
             Dictionary<string, object?> apps = AiToolHandlers.AppsSearch("notepad", 5);
             Ok(apps["apps"] is IList, "apps_search 应返回 apps 列表");
+            if (apps["apps"] is System.Collections.IEnumerable appRows)
+            {
+                foreach (object? item in appRows)
+                {
+                    if (item is not Dictionary<string, object?> row) continue;
+                    if ((string?)row.GetValueOrDefault("kind") != "package") continue;
+                    string? target = row.GetValueOrDefault("target") as string;
+                    Ok(target != null && target.StartsWith(@"shell:AppsFolder\", StringComparison.Ordinal),
+                        $"apps_search 包应用 target 应为 shell:AppsFolder\\AUMID（实际「{target}」）");
+                }
+            }
         }
         finally
         {

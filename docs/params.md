@@ -178,10 +178,13 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - **搜索**（`AppSearch`）：名称前缀 → 拼音首字母（`jsq` → 计算器）→ 名称包含 → exe 名 → 路径 → 子序列
   （`vscode` → Visual Studio Code）；最近用过的加权，记录在 `ui.json` 的 `RecentApps`（最多 12 条）。
   拼音首字母用 `zh-CN` 排序边界推算（`AppInitials`），不依赖手工拼音表。
-- **写回的值**：exe 是绝对路径；UWP / 商店应用是 `shell:AppsFolder\包名!应用`，
-  `app` 的 `launch` 操作见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess 起不来商店应用）。
+- **唯一规范启动目标**（`AppEntry.LaunchTarget`）：exe 绝对路径，或商店 / 打包应用的
+  `shell:AppsFolder\包名!应用`。`AppEntry.Target` 只是缓存里的扫描原值（exe 路径或裸 AUMID），
+  选择器写回、`ltools_apps_search` 的 `target`、最近应用 / 去重键、图标查询都只取 `LaunchTarget`，不许在别处拼前缀。
+- **执行**：`app` 的 `launch` 操作见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess
+  起不来商店应用）；回收站等 shell 命名空间目标直接写 `shell:RecycleBinFolder` 这类规范 shell 目标。
   `.lnk` 不直接写进参数（`UseShellExecute=false` 启动不了），一律先解析成目标 exe。
-- **图标**：`Views/AppIcons` 复用 `ShellIconCache` 的 `ShellIconQuery`（打包应用拼 `shell:AppsFolder\…`），
+- **图标**：`Views/AppIcons` 复用 `ShellIconCache` 的 `ShellIconQuery`（打包应用取 `LaunchTarget`），
   后台 STA 串行队列解（`IShellItemImageFactory` 256/64px 优先，失败回退 `SHGetFileInfo`；打包应用一个要 20–40ms），
   界面先画占位方块，解完再换；冻结位图 + 内存缓存（含负缓存），打字 / 滚动不卡界面。动作目标图标走同一条管线与缓存。
 - 别的参数想用这个来源：`Pickers: PickerKind.variable | PickerKind.app`，不要按 key 特判。

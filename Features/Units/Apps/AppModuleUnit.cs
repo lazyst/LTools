@@ -41,7 +41,7 @@ public sealed partial class AppModuleUnit : IStepUnit
             Op("launch", "启动程序", new[] { "target", "args", "workdir", "workdirBase" },
                 new[] { "pid", "started", "value" },
                 UnitKind.action, false,
-                "启动一个可执行文件；相对路径按「工作目录」和「解析基准」定位，返回进程号；商店 / 打包应用交给 shell",
+                "启动可执行文件或 shell: 目标（商店 / 打包应用用 shell:AppsFolder\\AUMID，回收站等 shell: 命名空间目标交给 explorer）；exe 相对路径按「工作目录」和「解析基准」定位，返回进程号",
                 "{\"name\":\"启动记事本\",\"steps\":[{\"unit\":\"app\",\"in\":{\"operation\":\"launch\",\"target\":\"notepad.exe\"}}]}",
                 "启动程序", "launch", "打开应用"),
             Op("runCommand", "运行命令",
