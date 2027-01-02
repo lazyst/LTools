@@ -12,6 +12,7 @@ internal static class ValidatorSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("validator", "干净动作零问题", Clean));
+        cases.Add(new("validator", "图标 target：仅单步目标类简单动作允许，子动作拦截", TargetIconRules));
         cases.Add(new("validator", "未知动作单元", UnknownUnit));
         cases.Add(new("validator", "输出键拼错", OutKeyTypo));
         cases.Add(new("validator", "当前选项不支持的参数", InvisibleParam));
@@ -51,6 +52,65 @@ internal static class ValidatorSuite
 
         Check.True(result.Ok, "干净动作应通过：" + Describe(result));
         Check.Equal(0, result.Issues.Count, "不该有任何问题：" + Describe(result));
+    }
+
+    private static void TargetIconRules()
+    {
+        static ActionProgram TargetProgram(string unit, string operation, string key, string value, string icon = "target")
+        {
+            var program = new ActionProgram { Name = "目标简单动作", Icon = icon };
+            program.Steps.Add(Step.Of(unit).WithText("operation", operation).WithText(key, value));
+            return program;
+        }
+
+        ActionValidationResult launch = Validate(TargetProgram("app", "launch", "target", @"C:\Tools\app.exe"));
+        Check.True(launch.Ok, "单步 app#launch + target 通过：" + Describe(launch));
+        Check.False(launch.Issues.Any(i => i.Key == "icon"), "单步启动程序 target 不报 icon 问题");
+
+        ActionValidationResult openFile = Validate(TargetProgram("file", "open", "path", @"C:\Work\a.txt"));
+        Check.True(openFile.Ok, "单步 file#open + target 通过：" + Describe(openFile));
+        ActionValidationResult openFolder = Validate(TargetProgram("file", "explorerOpen", "path", @"C:\Work"));
+        Check.True(openFolder.Ok, "单步 file#explorerOpen + target 通过：" + Describe(openFolder));
+
+        ActionProgram multi = TargetProgram("app", "launch", "target", @"C:\Tools\app.exe");
+        multi.Steps.Add(Step.Of("flow.delay").WithText("ms", "1"));
+        ActionValidationResult multiResult = Validate(multi);
+        ActionIssue? multiIssue = multiResult.Issues.FirstOrDefault(i => i.Key == "icon");
+        Check.True(multiIssue != null && multiIssue.Severity == IssueSeverity.error && multiIssue.Path == "/icon",
+            "多步动作的 target 在 /icon 报 error：" + Describe(multiResult));
+        Check.Contains(multiIssue?.Message, "单步", "文案说明只能用于单步");
+        Check.Contains(multiIssue?.Message, "打开文件", "文案列出打开文件");
+        Check.Contains(multiIssue?.Message, "打开文件夹", "文案列出打开文件夹");
+        Check.Contains(multiIssue?.Message, "启动程序", "文案列出启动程序");
+        Check.Contains(multiIssue?.Message, "custom:<sha16>", "文案提示改内置图标或 custom:<sha16>");
+
+        ActionValidationResult runCommand = Validate(TargetProgram("app", "runCommand", "command", "echo hi"));
+        Check.True(runCommand.Issues.Any(i => i.Key == "icon" && i.Severity == IssueSeverity.error &&
+                                             i.Path == "/icon"),
+            "非目标单步 app#runCommand + target 报 /icon error：" + Describe(runCommand));
+
+        ActionValidationResult toast = Validate(TargetProgram("ui.toast", "text", "text", "hi"));
+        Check.True(toast.Issues.Any(i => i.Key == "icon" && i.Severity == IssueSeverity.error),
+            "其它单步动作 + target 报 icon error：" + Describe(toast));
+
+        var sub = new SubActionDef { Id = "target-sub", Name = "目标子动作", Icon = "target" };
+        sub.Steps.Add(Step.Of("app").WithText("operation", "launch").WithText("target", @"C:\Tools\app.exe"));
+        ActionValidationResult subResult = ActionValidator.ValidateSubAction(sub);
+        Check.True(subResult.Issues.Any(i => i.Key == "icon" && i.Severity == IssueSeverity.error &&
+                                             i.Path == "/icon"),
+            "子动作不得承载 target：" + Describe(subResult));
+
+        ActionProgram withLocalSub = TargetProgram("app", "launch", "target", @"C:\Tools\app.exe");
+        var local = new SubActionDef { Id = "local-sub", Name = "本地子动作", Icon = "target" };
+        local.Steps.Add(Step.Of("app").WithText("operation", "launch").WithText("target", @"C:\Tools\app.exe"));
+        withLocalSub.SubActions.Add(local);
+        ActionValidationResult localResult = Validate(withLocalSub);
+        Check.True(localResult.Issues.Any(i => i.Key == "icon" && i.Severity == IssueSeverity.error),
+            "动作内子动作也不得承载 target：" + Describe(localResult));
+
+        ActionValidationResult unknown = Validate(TargetProgram("app", "launch", "target", @"C:\Tools\app.exe",
+            icon: "no-such-key"));
+        Check.False(unknown.Issues.Any(i => i.Key == "icon"), "未知内置键照旧不报错：" + Describe(unknown));
     }
 
     private static void UnknownUnit()

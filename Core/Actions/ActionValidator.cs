@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using LTools.Core.Running;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Panel;
 using LTools.Features.UserUi;
 
 namespace LTools.Core.Actions;
@@ -84,12 +85,12 @@ internal static class ActionValidator
     {
         if (program == null)
             return ValidateCore(null, revision, resourceRoot, draftCheck, allowReturn: false,
-                resolveSubAction: null);
+                allowTargetIcon: true, resolveSubAction: null);
 
         Func<string, SubActionDef?> resolve = LocalResolver(program, DraftSubActions.IsDraftRoot(resourceRoot));
         var issues = new List<ActionIssue>();
         issues.AddRange(ValidateCore(program, revision, resourceRoot, draftCheck, allowReturn: false,
-            resolveSubAction: resolve).Issues);
+            allowTargetIcon: true, resolveSubAction: resolve).Issues);
         issues.AddRange(ValidateLocalSubActions(program, revision, resourceRoot, draftCheck, resolve));
 
         return new ActionValidationResult { Revision = revision, Issues = issues };
@@ -238,7 +239,7 @@ internal static class ActionValidator
                 if (!ReferenceEquals(local, def)) program.SubActions.Add(local);
 
         var result = ValidateCore(program, revision, resourceRoot, draftCheck,
-            allowReturn: true, resolveSubAction: resolveSubAction);
+            allowReturn: true, allowTargetIcon: false, resolveSubAction: resolveSubAction);
         issues.AddRange(result.Issues);
 
         if (!def.Variables.Any(v => v.Direction == VariableDirection.input))
@@ -279,7 +280,7 @@ internal static class ActionValidator
     }
 
     private static ActionValidationResult ValidateCore(ActionProgram? program, string? revision,
-        string? resourceRoot, bool draftCheck, bool allowReturn,
+        string? resourceRoot, bool draftCheck, bool allowReturn, bool allowTargetIcon,
         Func<string, SubActionDef?>? resolveSubAction)
     {
         var issues = new List<ActionIssue>();
@@ -292,7 +293,8 @@ internal static class ActionValidator
         if (string.IsNullOrWhiteSpace(program.Name))
             issues.Add(new ActionIssue("", "", "", "name", "没有名称（列表里会显示 id，仍能运行）", IssueSeverity.warning));
 
-        ValidateCustomIcon(program.Icon, "/icon", "图标", issues);
+        ValidateIcon(program.Icon, "/icon", "图标", issues,
+            allowTargetIcon && IsTargetSimpleProgram(program));
 
         if (program.Resident && program.AllowMultipleInstances)
         {
@@ -311,7 +313,33 @@ internal static class ActionValidator
 
     // ============ 作用域 ============
 
-    /// <summary>自定义图标引用必须格式合法且能在 <c>icons/</c> 找到；其它未知键照旧渲染回退 app，不在此报错。</summary>
+    private static bool IsTargetSimpleProgram(ActionProgram program)
+    {
+        SimpleActions.Kind? kind = SimpleActions.TargetKindOfProgram(program);
+        return kind != null && SimpleActions.IsTargetKind(kind);
+    }
+
+    /// <summary>
+    /// 图标校验：<c>target</c> 只允许单步的目标类简单动作（打开文件 / 打开文件夹 / 启动程序），
+    /// 子动作与其它动作一律拦下；<c>custom:</c> 必须格式合法且能在 <c>icons/</c> 找到；
+    /// 其它未知内置键照旧渲染回退 app，不在此报错。
+    /// </summary>
+    private static void ValidateIcon(string? icon, string path, string label, List<ActionIssue> issues,
+        bool allowTarget)
+    {
+        string value = (icon ?? "").Trim();
+        if (string.Equals(value, SimpleActions.TargetIcon, StringComparison.Ordinal))
+        {
+            if (!allowTarget)
+                issues.Add(new ActionIssue(path, label, "", "icon",
+                    "图标「target」只能用于单步的打开文件 / 打开文件夹 / 启动程序简单动作；请改用内置图标或 custom:<sha16>",
+                    IssueSeverity.error));
+            return;
+        }
+        ValidateCustomIcon(value, path, label, issues);
+    }
+
+    /// <summary>自定义图标引用必须格式合法且能在 <c>icons/</c> 找到。</summary>
     private static void ValidateCustomIcon(string? icon, string path, string label, List<ActionIssue> issues)
     {
         string value = (icon ?? "").Trim();

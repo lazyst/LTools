@@ -353,7 +353,7 @@ units/cards.json     94 张手写卡（其余按 UnitSpec 自动生成摘要 / �
 | 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,562 字符**（每任务 368–1,569，第 14 条 1,569） |
 | 脚本参数路径知识读取 | ≤6,300 | **3,779 字符**（guide + `skills/script` + `api/clipboard` 单节） |
 | 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符**（golden 探针；自测错误 check 748） |
-| `--selftest` | 0 失败 | **1,202 用例**（Debug / Release 均 51,640 断言；0 失败） |
+| `--selftest` | 0 失败 | **1,204 用例**（Release 51,722 断言；0 失败） |
 | `tests/AiGolden` | 15 / 15 + 形态 / 复用 / 配置采纳探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2、复用探针 1 / 1、配置 / 采纳探针 1 / 1，2,049 / 2,200 字符） |
 
 15 条任务知识读取合计的原 P2 门槛是 6,508 字符（`shape` / `shapeWhy` 与形态说明之前）；形态优化后每条
@@ -420,11 +420,15 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   `staging_check` 会给 warning。静态校验不执行系统对话框 / 文件 IO，所以它只能发现结构 / 类型问题；
   静态无法判定（坐标 / 选择器 / 文案 / 视觉）时再用 `staging_run(wait:true)` 真跑必要片段。
 - 采纳动作（`ltools_staging_adopt`）：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png`
-  引用，内容相同的素材走硬链接。前提是已 `staging_save` 且之后未改（否则 `draft_not_saved`）；校验 / 资产审计失败回
-  `adopt_blocked` + `issues[]`；`mode=new`（默认）在 `PromotedActionId` 仍存在且与草稿「Program（Id 归一为 actionId）+ files」
-  内容哈希一致时幂等复用（`reused=true`，不新建、不重复 `files`），未采纳或来源已删新建（`created=true`），
-  已采纳但内容已变按「另存为新动作」新建；`mode=replace` 需 `BaseActionId` 有且 `BaseSourceHash` 与来源当前哈希一致
-  （否则 `source_changed`），通过则整目录替换素材并更新动作，Id 不变（`replaced=true`）。给 `groupId` 时先预检分组
+  引用，内容相同的素材走硬链接。单步目标类形状且 `icon="target"` 的草稿（`app#launch` / `file#open` /
+  `file#explorerOpen`）落成对应简单动作（写 `SimpleKind=launchApp/openFile/openFolder`，与暂存卡目标图标一致）；
+  `replace` 从已有简单动作复制且仍保持该种类单步形状（图标可换 `custom:` / 内置）保留 `SimpleKind`，改为多步或其它
+  形状则清空并把 `target` 映射为内置键、不留残留。前提是已 `staging_save` 且之后未改（否则 `draft_not_saved`）；
+  校验 / 资产审计失败回 `adopt_blocked` + `issues[]`；`mode=new`（默认）在 `PromotedActionId` 仍存在且与草稿
+  「Program（Id 归一为 actionId）+ files」内容哈希一致时幂等复用（`reused=true`，不新建、不重复 `files`），
+  未采纳或来源已删新建（`created=true`），已采纳但内容已变按「另存为新动作」新建；`mode=replace` 需 `BaseActionId`
+  有且 `BaseSourceHash` 与来源当前哈希一致（否则 `source_changed`），通过则整目录替换素材并更新动作，Id 不变
+  （`replaced=true`）。给 `groupId` 时先预检分组
   （不存在 `not_found` 零副作用），采纳 / 复用后用共享 `PanelLibrary.AddTile` 追加磁贴并回
   `placed:{groupId,groupName,area,sceneId?,sceneName,index}`；采纳已成功但落位写盘失败回 `internal_error` +
   `actionId` + `placed:false`，不回滚正式动作。`requestId` 幂等；审计目标记 `draftId>actionId`。

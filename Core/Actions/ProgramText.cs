@@ -379,6 +379,7 @@ public static class ProgramText
             {
                 case "id": action.Id = Text(raw); break;
                 case "name": action.Name = Text(raw); break;
+                // target 原样解析；只有单步目标类简单动作合法，由 ActionValidator 统一校验。
                 case "icon": action.Icon = Text(raw); break;
                 case "description": action.Description = Text(raw); break;
                 case "resident": action.Resident = Flag(raw); break;

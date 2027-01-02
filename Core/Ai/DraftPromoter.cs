@@ -1,6 +1,7 @@
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Panel;
 
 namespace LTools.Core.Ai;
 
@@ -124,6 +125,34 @@ internal static class DraftPromoter
             "（否则正式动作里会指向不存在或不一致的子动作）。");
     }
 
+    /// <summary>
+    /// 采纳后的简单动作标记：没有来源（新建）时，单步目标类形状 + icon=target 认成对应简单动作；
+    /// 从已有简单动作覆盖时，仍保持原种类单步形状（图标可换 custom / 内置）才保留，否则清空。
+    /// </summary>
+    private static string? SimpleKindFor(ActionProgram program, ActionDto? existing)
+    {
+        SimpleActions.Kind? existingKind = SimpleActions.KindOf(existing);
+        if (existingKind != null)
+            return MatchesKindShape(existingKind, program) ? existingKind.Key : null;
+
+        SimpleActions.Kind? targetKind = SimpleActions.TargetKindOfProgram(program);
+        return targetKind != null && SimpleActions.IsTargetKind(targetKind)
+               && string.Equals((program.Icon ?? "").Trim(), SimpleActions.TargetIcon, StringComparison.Ordinal)
+            ? targetKind.Key
+            : null;
+    }
+
+    private static bool MatchesKindShape(SimpleActions.Kind kind, ActionProgram program)
+    {
+        if (program.Steps.Count != 1) return false;
+        Step step = program.Steps[0];
+        if (!string.Equals(step.Unit, kind.Unit, StringComparison.OrdinalIgnoreCase)) return false;
+        if (kind.Operation.Length == 0) return true;
+        return step.In.TryGetValue("operation", out StepArg? op)
+            && op.Kind == StepArgKind.literal
+            && string.Equals(op.Literal.AsText(), kind.Operation, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static PromoteResult CreateNew(ActionProgram program, string title, string draftFiles)
     {
         string anchor = ConfigStore.ConfigPath;
@@ -135,6 +164,7 @@ internal static class DraftPromoter
             Id = actionId,
             Name = title,
             Icon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon,
+            SimpleKind = SimpleKindFor(program, existing: null),
             Program = program,
         };
 
@@ -200,6 +230,8 @@ internal static class DraftPromoter
         (string? reason, ActionDto? existing) = EvaluateReplaceSource(meta);
         if (reason != null) throw new ActionException(reason);
         ActionDto original = AiUi.Run(() => existing!.Clone());
+        SimpleActions.Kind? originalKind = SimpleActions.KindOf(original);
+        string? simpleKind = SimpleKindFor(program, original);
 
         string anchor = ConfigStore.ConfigPath;
         string actionId = existing!.Id;
@@ -227,11 +259,28 @@ internal static class DraftPromoter
             newMoved = true;
 
             program.Id = actionId;
+            string? mappedIcon = null;
+            if (simpleKind == null)
+            {
+                string sourceIcon = !string.IsNullOrWhiteSpace(program.Icon) ? program.Icon! : original.Icon ?? "";
+                mappedIcon = SimpleActions.IconForNonSimple(originalKind, sourceIcon);
+                program.Icon = mappedIcon;
+            }
+
             AiUi.Run(() =>
             {
                 var update = original.Clone();
                 update.Name = title;
-                if (!string.IsNullOrWhiteSpace(program.Icon)) update.Icon = program.Icon;
+                update.SimpleKind = simpleKind;
+                if (simpleKind == null)
+                {
+                    if (mappedIcon is { Length: > 0 } || !string.IsNullOrWhiteSpace(program.Icon))
+                        update.Icon = mappedIcon;
+                }
+                else if (!string.IsNullOrWhiteSpace(program.Icon))
+                {
+                    update.Icon = program.Icon;
+                }
                 update.Program = program;
                 ConfigStore.UpdateAction(update);
                 ConfigStore.Save();

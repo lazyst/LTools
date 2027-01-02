@@ -583,7 +583,8 @@ internal static class IconStoreSuite
             ActionValidationResult unknown = ActionValidator.Validate(WithIcon("no-such-key"));
             Check.False(unknown.Issues.Any(i => i.Key == "icon"), "其它未知键仍透传回退 app，不报错");
             ActionValidationResult targetKey = ActionValidator.Validate(WithIcon("target"));
-            Check.False(targetKey.Issues.Any(i => i.Key == "icon"), "字符串 target 照旧透传");
+            Check.True(targetKey.Issues.Any(i => i.Key == "icon" && i.Severity == IssueSeverity.error),
+                "组合动作的字符串 target 报 error");
 
             // ActionDto 级：外层 Icon 被 ConfigStore 空串补 app 规则不动，custom 原样保留。
             Check.Equal(reference, IconStore.ReferenceOf(file.Sha16), "custom 字符串透传");

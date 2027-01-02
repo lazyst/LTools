@@ -17,12 +17,17 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - `ActionDto` **没有** `Type`；键鼠回放 = 1 步 `input.macro`，录制数据就在这一步的 `data` 参数里（见 [macros.md](macros.md)）。
 - `SimpleKind` 只记「用哪种简单动作预设建的」，决定面板「编辑」开哪种表单；执行只看 `Program`。
+  MCP 草稿采纳（`DraftPromoter`）时，满足目标类单步形状（`app#launch` / `file#open` / `file#explorerOpen`）且
+  `Program.Icon == "target"` 的新动作会写入对应的 `launchApp` / `openFile` / `openFolder`；从已有简单动作复制出的
+  草稿仍保持该种类单步形状（即使换了 `custom:` 图标）时保留 `SimpleKind`，改为多步或其它形状则清空并按转换口径
+  处理图标。
 - `Icon` 是图标键字符串：60 个内置键之一、自定义图标 `custom:<sha16>`（`icons/` 里的规范化 PNG，见
   [storage.md](storage.md) §4），或目标类简单动作（`openFile` / `openFolder` / `launchApp`）专用的 `"target"`
-  （动态跟随目标，见 [panel.md](panel.md) §7）。组合动作 / 子动作不承载 `"target"`：转换为组合动作 / 另存为子动作 /
-  复制到非简单动作时按种类映射为内置键（无种类上下文回退 `app`）；`custom:` 在复制 / 转换 / 另存子动作时原样保留。
+  （动态跟随目标，见 [panel.md](panel.md) §7）。`"target"` 只允许单步的目标类简单动作程序；普通组合动作 / 非目标
+  单步 / 子动作写 `"target"` 由 `ActionValidator` 在 `/icon` 报 error。转换为组合动作 / 另存为子动作 / 复制到
+  非简单动作时按种类映射为内置键（无种类上下文回退 `app`）；`custom:` 在复制 / 转换 / 另存子动作时原样保留。
   `ActionValidator` 校验 `custom:`：格式必须是 16 位小写十六进制且 `icons/` 里存在对应文件（AI 草稿 / 手写 JSON
-  不能凭空引用），其它未知键照旧渲染回退 `app`。
+  不能凭空引用），其它未知键照旧渲染回退 `app`、不报错。
 - 值只有五种：text / number / bool / list / object。列表 / 对象默认值的文本写法见 `ListText`：列表每行一项或
   逗号分隔（空项丢弃），以 `[` 开头按 JSON 数组解析；项里含逗号 / 换行或要嵌套时必须写 JSON 数组；
   对象必须写 JSON 对象。

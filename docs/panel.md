@@ -264,6 +264,8 @@
 - 新建：右键「新建简单动作 ▸」→ `PanelActionOps.AddSimple` → 表单 → `ActionWrites.Add`。
 - 编辑：`PanelActionOps.Edit` 按 `KindOf` 分流——简单动作开极简表单，组合动作开编辑器。
 - 图标：目标类（`IsTargetKind` = 打开文件 / 打开文件夹 / 启动程序）新建与「恢复默认」默认值都是 `"target"`，
+  MCP 草稿里的单步目标动作（`icon="target"` 的 `app#launch` / `file#open` / `file#explorerOpen`）采纳为简单动作
+  （`DraftPromoter` 写入 `SimpleKind`），与暂存卡图标一致；
   运行时跟随目标（`ActionIconRef.ForAction` 从步骤取 path / target，`ActionIconView` 经 `AppIcons` 后台取 shell 图标，
   按目标路径 + 类型 + mtime/size 缓存；目标更新自动换图）；目标缺失 / 提取失败按种类回退内置图标
   （打开文件按扩展名 `IconForExtension`、打开文件夹 `folder`、启动程序 `app`）。其余预设（打开网址 / 键鼠回放 /

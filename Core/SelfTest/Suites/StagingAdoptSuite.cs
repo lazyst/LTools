@@ -23,6 +23,7 @@ internal static class StagingAdoptSuite
             Preconditions));
         cases.Add(new("config", "采纳：动作 new 新建与落位 / 复用幂等 / 内容变更另存 / replace 与素材 / 幂等键",
             ActionAdopt));
+        cases.Add(new("config", "采纳：目标单步草稿成为简单动作 / replace 保留或降级", SimpleActionAdopt));
         cases.Add(new("config", "采纳：子动作 new / replace + callers / 来源已改 / 删除任意草稿与被引用拒删",
             SubActionAndDelete));
     }
@@ -244,6 +245,126 @@ internal static class StagingAdoptSuite
             PanelLibrary.Initialize(anchor);
         }
         Check.Equal(3, CountActions(anchor), "落位失败后动作仍保留（共 3 个）");
+    });
+
+    private static void SimpleActionAdopt() => Run("simple-kind", (anchor, root, groupId) =>
+    {
+        using var iconScope = IconStore.UseDirectoryForTests(Path.Combine(root, "icons"));
+        const string svg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\">" +
+            "<rect x=\"32\" y=\"32\" width=\"192\" height=\"192\" rx=\"40\" fill=\"#4D6BFE\"/>" +
+            "<circle cx=\"128\" cy=\"128\" r=\"48\" fill=\"#FFFFFF\"/></svg>";
+        IconFile iconFile = IconStore.Save(IconStore.PrepareImport(Encoding.UTF8.GetBytes(svg), "simple-kind.svg"));
+        string custom = IconStore.ReferenceOf(iconFile.Sha16);
+
+        string WriteDraft(string title, string icon, params Step[] steps)
+        {
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate(title, null, null);
+            string id = (string)created["draftId"]!;
+            ActionProgram program = DraftStore.Read(id).Program ?? new ActionProgram();
+            program.Id = id;
+            program.Name = title;
+            program.Icon = icon;
+            program.Steps.Clear();
+            foreach (Step step in steps) program.Steps.Add(step);
+            DraftStore.WriteProgram(id, program);
+            SaveDraft(id);
+            return id;
+        }
+
+        string CopyAndEdit(string sourceId, string title, Action<ActionProgram> edit)
+        {
+            Dictionary<string, object?> copy = AiToolHandlers.StagingCreate(title, null, sourceId);
+            string id = (string)copy["draftId"]!;
+            ActionProgram program = DraftStore.Read(id).Program ?? new ActionProgram();
+            program.Id = id;
+            edit(program);
+            DraftStore.WriteProgram(id, program);
+            SaveDraft(id);
+            return id;
+        }
+
+        static Step LaunchStep(string target) =>
+            Step.Of("app").WithText("operation", "launch").WithText("target", target);
+
+        static Step FileStep(string operation, string path) =>
+            Step.Of("file").WithText("operation", operation).WithText("path", path);
+
+        // new：三种目标类单步形状 + icon=target 都采纳成对应简单动作，ActionIconRef 带出目标。
+        string launchDraft = WriteDraft("启动草稿", "target", LaunchStep(@"C:\Tools\app.exe"));
+        Dictionary<string, object?> launchAdopted = AiToolHandlers.StagingAdopt(launchDraft, "new");
+        string launchId = (string)launchAdopted["actionId"]!;
+        ActionDto? launch = ActionRegistry.FindById(launchId);
+        Check.Equal(SimpleActions.LaunchApp, launch?.SimpleKind, "app#launch + target 草稿采纳为启动程序");
+        Check.Equal("target", launch?.Icon, "简单动作保留 target 图标");
+        ActionIconRef launchRef = ActionIconRef.ForAction(launch);
+        Check.Equal(SimpleActions.LaunchApp, launchRef.TargetKind, "采纳后 ForAction 带出启动程序目标种类");
+        Check.Equal(@"C:\Tools\app.exe", launchRef.Target, "采纳后 ForAction 带出启动程序目标");
+
+        string openFileDraft = WriteDraft("打开文件草稿", "target",
+            FileStep("open", @"C:\Work\季度报表.xlsx"));
+        string openFileId = (string)AiToolHandlers.StagingAdopt(openFileDraft, "new")["actionId"]!;
+        ActionDto? openFile = ActionRegistry.FindById(openFileId);
+        Check.Equal(SimpleActions.OpenFile, openFile?.SimpleKind, "file#open + target 草稿采纳为打开文件");
+        ActionIconRef openFileRef = ActionIconRef.ForAction(openFile);
+        Check.Equal(SimpleActions.OpenFile, openFileRef.TargetKind, "采纳后 ForAction 带出打开文件目标种类");
+        Check.Equal(@"C:\Work\季度报表.xlsx", openFileRef.Target, "采纳后 ForAction 带出打开文件目标");
+
+        string openFolderDraft = WriteDraft("打开文件夹草稿", "target",
+            FileStep("explorerOpen", @"C:\Work\项目A"));
+        string openFolderId = (string)AiToolHandlers.StagingAdopt(openFolderDraft, "new")["actionId"]!;
+        ActionDto? openFolder = ActionRegistry.FindById(openFolderId);
+        Check.Equal(SimpleActions.OpenFolder, openFolder?.SimpleKind, "file#explorerOpen + target 草稿采纳为打开文件夹");
+        ActionIconRef openFolderRef = ActionIconRef.ForAction(openFolder);
+        Check.Equal(SimpleActions.OpenFolder, openFolderRef.TargetKind, "采纳后 ForAction 带出打开文件夹目标种类");
+        Check.Equal(@"C:\Work\项目A", openFolderRef.Target, "采纳后 ForAction 带出打开文件夹目标");
+
+        // replace：从已有简单动作复制、仍保持同类单步形状，即使换成 custom 图标也保留 SimpleKind。
+        string customDraft = CopyAndEdit(launchId, "换图标启动", program => program.Icon = custom);
+        Dictionary<string, object?> customReplaced = AiToolHandlers.StagingAdopt(customDraft, "replace");
+        Check.True(customReplaced.TryGetValue("replaced", out object? replacedFlag) && replacedFlag is true,
+            "replace 换图标回 replaced=true");
+        ActionDto? customAction = ActionRegistry.FindById(launchId);
+        Check.Equal(SimpleActions.LaunchApp, customAction?.SimpleKind, "同类单步换 custom 图标仍保留 SimpleKind");
+        Check.Equal(custom, customAction?.Icon, "自定义图标写回动作");
+        Check.Equal(custom, customAction?.Program?.Icon, "自定义图标写回动作体");
+        ActionIconRef customRef = ActionIconRef.ForAction(customAction);
+        Check.Equal(custom, customRef.Key, "custom 图标键保留");
+        Check.Equal(SimpleActions.LaunchApp, customRef.TargetKind, "custom 图标仍带出目标种类");
+        Check.Equal(@"C:\Tools\app.exe", customRef.Target, "custom 图标仍带出目标");
+
+        // replace：改成多步 → 清空 SimpleKind；原 target 按转换口径映射为内置键，动作与动作体都不留 target。
+        string multiDraft = CopyAndEdit(openFileId, "改多步", program =>
+        {
+            program.Icon = "";
+            program.Steps.Add(Step.Of("ui.toast").WithText("text", "done"));
+        });
+        Dictionary<string, object?> multiReplaced = AiToolHandlers.StagingAdopt(multiDraft, "replace");
+        Check.True(multiReplaced.TryGetValue("replaced", out object? multiFlag) && multiFlag is true,
+            "replace 改多步成功");
+        ActionDto? multiAction = ActionRegistry.FindById(openFileId);
+        Check.Equal(null, multiAction?.SimpleKind, "简单动作改成多步后清空 SimpleKind");
+        Check.Equal("file", multiAction?.Icon, "原 target 映射为打开文件的内置键");
+        Check.Equal("file", multiAction?.Program?.Icon, "动作体图标同步为内置键，不留 target");
+        Check.False(string.Equals("target", multiAction?.Program?.Icon, StringComparison.Ordinal),
+            "多步动作体不残留 target");
+
+        // replace：改成其它单步形状同样清空 SimpleKind，且不留 target。
+        string otherDraft = WriteDraft("换形状源", "target", FileStep("explorerOpen", @"C:\Work\项目B"));
+        string otherId = (string)AiToolHandlers.StagingAdopt(otherDraft, "new")["actionId"]!;
+        string changedShapeDraft = CopyAndEdit(otherId, "改其它单步", program =>
+        {
+            program.Icon = "";
+            program.Steps.Clear();
+            program.Steps.Add(Step.Of("ui.toast").WithText("text", "hi"));
+        });
+        Dictionary<string, object?> shapeReplaced = AiToolHandlers.StagingAdopt(changedShapeDraft, "replace");
+        Check.True(shapeReplaced.TryGetValue("replaced", out object? shapeFlag) && shapeFlag is true,
+            "replace 改其它单步成功");
+        ActionDto? shapeAction = ActionRegistry.FindById(otherId);
+        Check.Equal(null, shapeAction?.SimpleKind, "改成其它单步形状也清空 SimpleKind");
+        Check.Equal("folder", shapeAction?.Icon, "打开文件夹的 target 映射为 folder");
+        Check.Equal("folder", shapeAction?.Program?.Icon, "动作体图标同步为 folder");
     });
 
     private static void SubActionAndDelete() => Run("sub", (anchor, root, groupId) =>
