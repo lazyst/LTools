@@ -133,7 +133,9 @@ public sealed partial class AppModuleUnit : IStepUnit
         // 提权进程直接 CreateProcess 起不来商店应用，explorer 会转发给当前用户的 shell。
         if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
         {
+            LaunchForeground.Watch watch = LaunchForeground.Begin(target);
             Process.Start(ProcessLauncher.BuildShell(target));
+            watch.Launched(0);
             ctx.SetOutput("pid", Value.FromNumber(0));
             ctx.SetOutput("started", Value.FromBool(true));
             ctx.SetOutput("value", LaunchResult(0));
@@ -151,10 +153,12 @@ public sealed partial class AppModuleUnit : IStepUnit
         // 先解析成绝对路径，避免开机自启（CWD=System32）时找不到 resources\foo.exe。
         target = AppPaths.ResolveTarget(target, workdir);
 
+        LaunchForeground.Watch launchWatch = LaunchForeground.Begin(target);
         var process = Process.Start(ProcessLauncher.Build(target, args.Text("args"), workdir));
         if (process == null)
         {
             // 复用了已有进程 / 没有新进程：启动本身成功。
+            launchWatch.Launched(0);
             ctx.SetOutput("pid", Value.FromNumber(0));
             ctx.SetOutput("started", Value.FromBool(true));
             ctx.SetOutput("value", LaunchResult(0));
@@ -165,6 +169,7 @@ public sealed partial class AppModuleUnit : IStepUnit
         {
             int pid = 0;
             try { pid = process.Id; } catch { /* 进程可能瞬间退出 */ }
+            launchWatch.Launched(pid > 0 ? (uint)pid : 0);
 
             ctx.SetOutput("pid", Value.FromNumber(pid));
             ctx.SetOutput("started", Value.FromBool(true));

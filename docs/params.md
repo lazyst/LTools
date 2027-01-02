@@ -184,6 +184,28 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - **执行**：`app` 的 `launch` 操作见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess
   起不来商店应用）；回收站等 shell 命名空间目标直接写 `shell:RecycleBinFolder` 这类规范 shell 目标。
   `.lnk` 不直接写进参数（`UseShellExecute=false` 启动不了），一律先解析成目标 exe。
+- **启动后置前**（只覆盖 `app#launch`；`ProcessLauncher.StartApp` 复用同一段，目前无调用方）：启动前记下
+  现有顶层窗口与当前前台，启动后共用一条后台线程轮询（间隔 40→80→120→200ms，批量循环启动也只占这一条
+  线程、每轮枚举一次顶层窗口；整个线程体兜异常并记 `AppLog.Warn`，后台失败不影响启动结果），按「本次启动
+  进程的新窗口 → 目标 exe 的新窗口 → 任意新窗口（仅 `shell:` 目标，UWP 外壳不在目标 exe 名下）→ 目标 exe 的
+  已有窗口（**只在启动进程已退出并过 500ms 宽限期**，单实例转交语义；进程存活到 6 秒超时也不碰已有窗口）」
+  挑窗口，走既有 `WindowAction.TryActivateWindow`（`SetForegroundWindow` + `AttachThreadInput` 兜底）提到
+  前台。**前台守卫**：等待期间若当前前台从启动前那个窗口变成别的无关窗口（既不是启动前那个窗口、不是本次
+  目标 / 本产品窗口，初始不是 shell 时也包括任务栏 / 开始菜单），立即停止等待不激活（用户切走后不抢回）。
+  只等待 / 激活、不改参数与输出，不阻塞 `app#launch` 返回 PID；等待上限 6 秒，无窗口到期自然结束；
+  `args` / `workdir` 原样透传。批量启动多个应用时各窗口谁最后出现谁留在前台，不保证严格按启动顺序。
+- **已知边界**（不声称无副作用）：
+  - `shell:` 目标没有目标 exe 可对，新窗口靠「启动前没有、启动后出现的任意顶层窗口」兜底；若等待期间恰好有
+    无关新窗口（更新提示 / 通知）先出现且用户没有切走，可能被当成目标激活（无法可靠区分，前台守卫只能拦
+    用户已切走的情况）。
+  - 已有 UWP 旧窗口没有可靠新句柄可对应，只保证新出现的窗口置前。
+  - 启动器 stub 自己退出、再由子进程 / 异名异目录 exe 开窗（stub 与目标窗口不同 exe、不同 PID）不保证置前；
+    进程仍存活但 6 秒内不开窗（后台/命令行式启动）不碰已有窗口，到点静默结束。
+  - 终端类窗口归 conhost / WindowsTerminal 宿主（`wt` 还是复用已有 WindowsTerminal 进程的 stub），
+    `app#runCommand` 与走终端的命令不接入这套匹配。
+  - `file#open` / `web#open` 走 `UseShellExecute`（关联程序 / 浏览器，可能复用已有进程，没有目标 PID 可对），
+    `file#explorerOpen` / `file#explorerShow` 走 Explorer 自身激活；均未接入这套匹配（避免为找窗口猜任意新窗
+    而误抢），仍由系统 / 关联程序自己决定前台。
 - **图标**：`Views/AppIcons` 复用 `ShellIconCache` 的 `ShellIconQuery`（打包应用取 `LaunchTarget`），
   后台 STA 串行队列解（`IShellItemImageFactory` 256/64px 优先，失败回退 `SHGetFileInfo`；打包应用一个要 20–40ms），
   界面先画占位方块，解完再换；冻结位图 + 内存缓存（含负缓存），打字 / 滚动不卡界面。动作目标图标走同一条管线与缓存。

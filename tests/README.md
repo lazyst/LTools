@@ -533,6 +533,25 @@ WPF `Left/Top` 同步为 DIP、多选同位移、`DragTo` 绝对位移且拖回�
 `LTools.exe --selftest --filter screen` 的纯逻辑断言里（真实双屏异 DPI 仍需双屏环境手测）。
 截图在 `%TEMP%\opencode\pin-smoke\pin-positioned.png`。
 
+### `LaunchForegroundSmoke`（`app#launch` 启动后新窗口置前 + 前台守卫）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
+cd tests\LaunchForegroundSmoke
+dotnet build -v q
+dotnet run --no-build                     # 29 条，约 17 秒（含 6 秒超时等待）
+```
+
+真窗口多进程：挡板进程走产品同款普通权限令牌（可用时）成为系统前台（模拟用户在别的程序里、面板不抢前台），
+再用真 `ActionEngine` 执行 `app#launch` 启动另一个本程序进程。目标窗口 `Show()` 后不主动抢前台，断言
+动作成功、返回 PID、不被后台等待阻塞（<2 秒）、`args`（窗口标题）与 `workdir`（目标当前目录）原样生效，
+且 `GetForegroundWindow()` 变成目标窗口。再让挡板当前台，用 `--submit` 模式启动一个写完标记就退出、
+不开窗的同 exe 进程（模拟单实例转交），断言已有目标窗口在兜底宽限后被提到前台。
+`--target ... 3500` 验证 3.5 秒冷启动仍能在 6 秒上限内置前（旧 3 秒阈值会丢）；等待中途（约 300ms）把前台
+切到挡板后，`--target ... 1200` 的窗口出来不得抢回前台（前台守卫）；最后让挡板当前台 + 已有同 exe 窗口在
+背后，启动一个 `--idle`（无窗口、一直存活）进程并等过完整等待上限，断言进程仍活着且挡板仍是前台
+（存活进程不能误拉已有窗口）。临时文件与进程结束清理。
+
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）
 
 ```powershell

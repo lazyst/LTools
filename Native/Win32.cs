@@ -224,6 +224,9 @@ internal static class Win32
     /// <summary>GetWindow 的 GW_HWNDPREV（z 序上一个，贴图堆积排序用）。</summary>
     public const uint GwHwndprev = 3;
 
+    /// <summary>GetWindow 的 GW_OWNER：有 Owner 的顶层窗口是主窗口的附属窗（弹窗 / 工具窗）。</summary>
+    public const uint GwOwner = 4;
+
     [DllImport("user32.dll")]
     public static extern bool IsWindowEnabled(IntPtr hwnd);
 

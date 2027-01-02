@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using LTools.Core.Actions;
+using LTools.Features;
 using LTools.Features.Units.Apps;
 
 namespace LTools.Core.SelfTest;
@@ -21,6 +22,10 @@ internal static class ProcessSuite
         cases.Add(new("process", "app#kill 说明了读回语义", KillDeclaration));
         cases.Add(new("process", "app 按 pid 精确 count / kill", PidPrecise));
         cases.Add(new("process", "app#list 过滤 / 排序 / 条数 / 字段", ProcessListFields));
+        cases.Add(new("process", "app#launch 前台窗口：启动进程 > 目标 exe 新窗口 > 任意新窗口（shell）> 已有窗口", LaunchWindowPriority));
+        cases.Add(new("process", "app#launch 前台窗口：跳过自身 / 隐藏 / 隐身 / 附属 / 无类名 / shell 窗口", LaunchWindowFilters));
+        cases.Add(new("process", "app#launch 前台守卫：用户切到无关窗口 / 任务栏时停止等待", LaunchForegroundGuardTests));
+        cases.Add(new("process", "app#launch 规范目标：完整 exe / 裸文件名 / shell 目标", LaunchTargetParse));
     }
 
     private static void KillReallyEndsProcess()
@@ -201,6 +206,173 @@ internal static class ProcessSuite
             previous = mem;
         }
     }
+
+    private static void LaunchWindowPriority()
+    {
+        const string exe = @"C:\Apps\Demo\Demo.exe";
+        var existing = new HashSet<long> { 1, 2 };
+        LaunchTargetInfo target = LaunchTargetInfo.FromTarget(exe);
+
+        // 启动进程自己的新窗口压过别的目标 exe 窗口（哪怕它在 z 序里更靠后）。
+        var windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(1, 111, exe, "Window"),       // 已有目标窗口
+            Candidate(10, 555, exe, "Window"),      // 别的新进程但是同 exe
+            Candidate(11, 900, exe, "Window"),      // 这次启动的进程
+        };
+        Check.Equal(11L, LaunchWindowPicker.Pick(windows, Facts(900, target, existing)),
+            "启动进程自己的新窗口最优先");
+
+        // 启动进程自己没窗口时，同 exe 的新窗口次优先。
+        windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(1, 111, exe, "Window"),
+            Candidate(10, 555, exe, "Window"),
+            Candidate(12, 901, @"C:\Other\other.exe", "Window"),
+        };
+        Check.Equal(10L, LaunchWindowPicker.Pick(windows, Facts(900, target, existing)),
+            "目标 exe 的新窗口次优先");
+
+        // shell 目标没有可对上的 exe：取任意新窗口。
+        LaunchTargetInfo shell = LaunchTargetInfo.FromTarget(@"shell:AppsFolder\Calc!App");
+        windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(1, 111, @"C:\Other\other.exe", "Window"),
+            Candidate(20, 555, @"C:\Windows\System32\ApplicationFrameHost.exe", "ApplicationFrameWindow"),
+        };
+        Check.Equal(20L, LaunchWindowPicker.Pick(windows,
+                new LaunchWindowFacts(0, shell, existing, AllowAnyNew: true, AllowExisting: false)),
+            "shell 目标取任意新窗口");
+        Check.Equal(0L, LaunchWindowPicker.Pick(windows,
+                new LaunchWindowFacts(0, shell, existing, AllowAnyNew: false, AllowExisting: false)),
+            "不开任意新窗口时 shell 目标不误命中");
+
+        // shell 的任意新窗口按 z 序取第一个：无关新窗（更新 / 通知）先出现会被选中——
+        // 无法可靠区分，风险写在 docs/params.md；用户切走由前台守卫拦住。
+        windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(40, 555, @"C:\Updater\Updater.exe", "UpdateDialog"),
+            Candidate(41, 666, @"C:\Windows\System32\ApplicationFrameHost.exe", "ApplicationFrameWindow"),
+        };
+        Check.Equal(40L, LaunchWindowPicker.Pick(windows,
+                new LaunchWindowFacts(0, shell, existing, AllowAnyNew: true, AllowExisting: false)),
+            "shell 任意新窗口取第一个（无关新窗先出现会被选中，已知边界）");
+
+        // 已有窗口兜底只在允许时生效；新同 exe 窗口仍然优先。
+        windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(1, 111, exe, "Window"),
+            Candidate(10, 555, exe, "Window"),
+        };
+        Check.Equal(10L, LaunchWindowPicker.Pick(windows,
+                new LaunchWindowFacts(900, target, existing, AllowAnyNew: false, AllowExisting: true)),
+            "新同 exe 窗口优先于已有窗口兜底");
+        windows = new List<LaunchWindowCandidate> { Candidate(1, 111, exe, "Window") };
+        Check.Equal(1L, LaunchWindowPicker.Pick(windows,
+                new LaunchWindowFacts(900, target, existing, AllowAnyNew: false, AllowExisting: true)),
+            "单实例转交时允许落到已有目标窗口");
+        Check.Equal(0L, LaunchWindowPicker.Pick(windows, Facts(900, target, existing)),
+            "未到兜底时机不碰已有窗口");
+
+        // 裸文件名目标按文件名匹配（notepad.exe 实际由系统目录启动）。
+        LaunchTargetInfo bare = LaunchTargetInfo.FromTarget("notepad.exe");
+        windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(30, 500, @"C:\Windows\System32\notepad.exe", "Notepad"),
+        };
+        Check.Equal(30L, LaunchWindowPicker.Pick(windows, Facts(900, bare, existing)),
+            "裸文件名按 exe 文件名命中");
+    }
+
+    private static void LaunchWindowFilters()
+    {
+        LaunchTargetInfo target = LaunchTargetInfo.FromTarget(@"C:\Apps\Demo\Demo.exe");
+        var facts = Facts(900, target, new HashSet<long>());
+        var windows = new List<LaunchWindowCandidate>
+        {
+            Candidate(20, 900, @"C:\Apps\Demo\Demo.exe", "Window", visible: false),
+            Candidate(21, 900, @"C:\Apps\Demo\Demo.exe", "Window", cloaked: true),
+            Candidate(22, 900, @"C:\Apps\Demo\Demo.exe", "Window", owned: true),
+            Candidate(23, 900, @"C:\Apps\Demo\Demo.exe", "Window", own: true),
+            Candidate(24, 900, @"C:\Apps\Demo\Demo.exe", "Shell_TrayWnd"),
+            Candidate(25, 900, @"C:\Apps\Demo\Demo.exe", ""),
+            Candidate(26, 555, @"C:\Apps\Demo\Demo.exe", "Window"),
+        };
+        Check.Equal(26L, LaunchWindowPicker.Pick(windows, facts),
+            "隐藏 / 隐身 / 附属 / 自身 / shell / 无类名都跳过，留下有效窗口");
+
+        var onlyBad = windows.Take(windows.Count - 1).ToList();
+        Check.Equal(0L, LaunchWindowPicker.Pick(onlyBad, facts), "全是无效窗口时返回 0");
+
+        // 目标完整路径时，同名但别的目录的 exe 不算目标。
+        var sameNameOtherDir = new List<LaunchWindowCandidate>
+        {
+            Candidate(27, 555, @"D:\Portable\Demo.exe", "Window"),
+        };
+        Check.Equal(0L, LaunchWindowPicker.Pick(sameNameOtherDir, facts),
+            "完整路径目标不认同名不同目录的 exe");
+    }
+
+    private static void LaunchForegroundGuardTests()
+    {
+        var initial = new LaunchForegroundFrame(10, IsShell: false, IsOwn: false, IsTarget: false);
+
+        Check.True(LaunchForegroundGuard.AllowsActivation(initial, initial),
+            "仍是启动前那个前台：允许");
+        Check.True(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(20, IsShell: false, IsOwn: false, IsTarget: true)),
+            "当前前台已是本次目标窗口：允许");
+        Check.True(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(21, IsShell: false, IsOwn: true, IsTarget: false)),
+            "当前前台是本产品自己的窗口：允许");
+        Check.True(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(0, IsShell: false, IsOwn: false, IsTarget: false)),
+            "当前没有前台窗口：允许");
+
+        Check.False(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(22, IsShell: false, IsOwn: false, IsTarget: false)),
+            "用户切到别的程序窗口：停止等待");
+        Check.False(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(23, IsShell: true, IsOwn: false, IsTarget: false)),
+            "初始不是 shell，用户点了任务栏 / 开始菜单：停止等待");
+        Check.False(LaunchForegroundGuard.AllowsActivation(
+                new LaunchForegroundFrame(0, IsShell: false, IsOwn: false, IsTarget: false),
+                new LaunchForegroundFrame(24, IsShell: false, IsOwn: false, IsTarget: false)),
+            "启动前没有前台，期间出现无关窗口：停止等待");
+
+        var shellInitial = new LaunchForegroundFrame(30, IsShell: true, IsOwn: false, IsTarget: false);
+        Check.True(LaunchForegroundGuard.AllowsActivation(shellInitial,
+                new LaunchForegroundFrame(31, IsShell: true, IsOwn: false, IsTarget: false)),
+            "桌面 / 任务栏到另一个 shell 窗口的过渡：允许");
+        Check.True(LaunchForegroundGuard.AllowsActivation(initial,
+                new LaunchForegroundFrame(32, IsShell: true, IsOwn: false, IsTarget: true)),
+            "目标本身是 shell 类窗口：仍按目标允许");
+    }
+
+    private static void LaunchTargetParse()
+    {
+        LaunchTargetInfo full = LaunchTargetInfo.FromTarget(@" C:\Apps\Demo\Demo.exe ");
+        Check.Equal(@"C:\Apps\Demo\Demo.exe", full.ExePath, "完整路径保留");
+        Check.Equal("Demo.exe", full.ExeName, "完整路径同时给文件名");
+        Check.False(full.ShellTarget, "exe 不是 shell 目标");
+
+        LaunchTargetInfo bare = LaunchTargetInfo.FromTarget("notepad.exe");
+        Check.Equal(null, bare.ExePath, "裸文件名没有绝对路径");
+        Check.Equal("notepad.exe", bare.ExeName, "裸文件名保留文件名");
+        Check.False(bare.ShellTarget, "裸文件名不是 shell 目标");
+
+        LaunchTargetInfo shell = LaunchTargetInfo.FromTarget(@"shell:AppsFolder\Calc!App");
+        Check.Equal(null, shell.ExePath, "shell 目标没有 exe 路径");
+        Check.True(string.IsNullOrEmpty(shell.ExeName), "shell 目标没有 exe 名");
+        Check.True(shell.ShellTarget, "shell: 前缀识别为 shell 目标");
+    }
+
+    private static LaunchWindowFacts Facts(uint pid, LaunchTargetInfo target, HashSet<long> existing) =>
+        new(pid, target, existing, AllowAnyNew: false, AllowExisting: false);
+
+    private static LaunchWindowCandidate Candidate(long handle, uint pid, string path, string cls,
+        bool visible = true, bool cloaked = false, bool owned = false, bool own = false) =>
+        new(handle, pid, path, Path.GetFileName(path), cls, visible, cloaked, owned, own);
 
     private static void KillDeclaration()
     {

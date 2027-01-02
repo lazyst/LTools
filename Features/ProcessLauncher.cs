@@ -89,6 +89,11 @@ internal static class ProcessLauncher
     {
         string wd = AppPaths.ResolveWorkdir(workdir);
         string exe = AppPaths.ResolveTarget(target, wd);
-        return Process.Start(Build(exe, args, wd));
+        LaunchForeground.Watch watch = LaunchForeground.Begin(exe);
+        Process? process = Process.Start(Build(exe, args, wd));
+        int pid = 0;
+        try { pid = process?.Id ?? 0; } catch { /* 进程可能瞬间退出 */ }
+        watch.Launched(pid > 0 ? (uint)pid : 0);
+        return process;
     }
 }
