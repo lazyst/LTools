@@ -55,6 +55,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
   `tools\unit-conversion\tests\bin\Debug\net10.0-windows10.0.19041.0\LTools.UnitConversion.Tests.exe <工具 exe> tools\unit-conversion\fixtures`
   （不进主程序构建与发布包）。
 - 日常回归 = 0 警 + `--selftest` 全绿 + 相关冒烟段全绿 + 真机点一遍相关路径。
+- **同一代码改动只跑一次全量 `--selftest`**：迭代中用 `--filter` 快速回归；一轮代码改完由实施者跑一次全量 + 相关冒烟并记录结果，复核者不重跑全量、只按风险抽查；只改版本号 / `CHANGELOG` / 文档不重跑本地构建与自测；提交推送后由 CI 构建与发布包自测做最终门禁。
 
 ## 4. CI 与发版
 
