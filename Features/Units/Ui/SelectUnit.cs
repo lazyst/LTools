@@ -22,7 +22,7 @@ public sealed class SelectUnit : IStepUnit
     {
         Key = "ui.select",
         Name = "用户选择",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "filter",
         Description = "列出候选让用户选一项；取消 / 超时返回 found = false",
         RequiresHuman = true,

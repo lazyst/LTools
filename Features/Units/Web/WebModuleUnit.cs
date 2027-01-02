@@ -59,7 +59,7 @@ public sealed class WebModuleUnit : IStepUnit
     {
         Key = "web",
         Name = "网络",
-        Category = "网络",
+        Category = "网络与浏览器",
         Icon = "globe",
         Description = "用浏览器打开网址 / 发 HTTP 请求 / 下载文件 / 用 XPath 提取 HTML",
         Kind = UnitKind.action,

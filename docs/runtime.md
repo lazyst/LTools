@@ -273,7 +273,7 @@
 纯读取同样不拿「空」当失败：`window` 的 `list` 操作一条都没枚举到是 `found=false`、`count=0`、这一步成功，
 与 `find` 操作同口径；要当失败就 `flow.if` + `flow.stop`。
 
-命中类（`screen#findText` / `screen#findImage` / `input.imageClick` / `input.textClick`）找不到 = 这一步失败（`notFound`）；
+命中类（`screen#findText` / `screen#findImage` / `input.clickImage` / `input.clickText`）找不到 = 这一步失败（`notFound`）；
 勾「直到找到」等同 `timeoutMs=-1`，由停止热键结束。所有带循环的单元每轮走 `ctx.Wait` / `ctx.EnterIteration`，
 长任务（上传分片 / 哈希 / 二维码 / 日志行）也在循环里接入，停止热键能打断。
 

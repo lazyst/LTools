@@ -44,7 +44,7 @@ public sealed class ProgressUnit : IStepUnit
     {
         Key = "ui.progress",
         Name = "进度窗",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "refresh",
         Description = "带百分比的进度窗：显示后继续跑，同一「复用键」按 key 就地更新，不阻塞后续步骤",
         Inputs = new[]

@@ -24,7 +24,7 @@ public sealed class SelectManyUnit : IStepUnit
     {
         Key = "ui.selectMany",
         Name = "用户多选",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "filter",
         Description = "列出候选让用户勾选多项；取消 / 超时返回 found = false",
         RequiresHuman = true,

@@ -191,7 +191,7 @@ public partial class ControlTreeDialog : Window
         OkBtn.IsEnabled = can && _tree != null;
 
         if (ControlList.SelectedItem is ControlRow row && !row.CanTarget)
-            HintText.Text = "这个控件没有名称和 AutomationId，选不了：用「鼠标操作」点坐标，或「文字点击」按文字找";
+            HintText.Text = "这个控件没有名称和 AutomationId，选不了：用「鼠标操作」点坐标，或「点击文字」按文字找";
         else
             UpdateHint();
     }

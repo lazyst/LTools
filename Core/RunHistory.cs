@@ -95,7 +95,7 @@ public sealed class FailureGroup
     public string Unit { get; init; } = "";
     public int Count { get; init; }
 
-    /// <summary>给人看的一行：<c>「截图并识字」#3 · 满足时 › 第 1 个「文字点击」</c>。</summary>
+    /// <summary>给人看的一行：<c>「截图并识字」#3 · 满足时 › 第 1 个「点击文字」</c>。</summary>
     public string Describe => Step.Length == 0
         ? $"「{Action}」（没走到步骤就失败）"
         : $"「{Action}」{Step}" + (Unit.Length == 0 ? "" : $"「{Unit}」");

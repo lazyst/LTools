@@ -117,7 +117,7 @@ internal static class Program
         object request = Activator.CreateInstance(requestType)!;
         void Set(string name, object? value) => requestType.GetProperty(name)!.SetValue(request, value);
 
-        Set("Name", "图片点击");
+        Set("Name", "点击图片");
         Set("Image", template);
         Set("Region", ImageRegion.rect);
         Set("Rect", new[] { first.X, first.Y, first.Width, first.Height });

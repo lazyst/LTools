@@ -410,8 +410,8 @@ ui.toast text="打印 ${张数} 份"
   新增能力优先给模块单元加一个 operation，只有新模块才新增 `IStepUnit`。操作级元数据（可见参数 / 输出集合 /
   Kind / RequiresHuman / 失败性质 / 可 probe / 关键词 / 示例）由 `OperationSpec` 声明表作为唯一来源，不另写第二份。
 - 显式例外保持独立（共 41 个）：流程与运行原语（`flow.*` / `run.*` / `sub.run`）、脚本运行时（`script.*`）、
-  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`input.sendText`、`input.selection`、
-  `input.imageClick`、`input.textClick`、`server.http`。
+  通用 UI 交互原语（`ui.select` 与 `ui.selectMany` 保持分离）、`input.macro`、`input.sendText`、`input.readSelection`、
+  `input.clickImage`、`input.clickText`、`server.http`。
 - 别往 `ActionExecutor` 加按类型分支；别在 UI 里另写「可变参数 / 输出类型 / 变量中文名」的第二份实现。
 - 校验按当前 operation：未知 operation 是 error；输出按该操作声明的输出集合校验；必填 / 可见性沿用同一份 `VisibilityModel`。
 - 旧式（未声明 `Operations`）单元在 P0 过渡期按单元级字段回落；P1/P2 合并模块时按映射表迁移，不保留运行期旧 key 别名。

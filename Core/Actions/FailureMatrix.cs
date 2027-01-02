@@ -67,10 +67,10 @@ internal static class FailureMatrix
             || key.StartsWith("ltools.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("clipboard.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.precondition, ActionErrorKind.notFound);
-        if (key.Equals("input.imageClick", StringComparison.OrdinalIgnoreCase)
-            || key.Equals("input.textClick", StringComparison.OrdinalIgnoreCase))
+        if (key.Equals("input.clickImage", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("input.clickText", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.precondition, ActionErrorKind.notFound, ActionErrorKind.timeout);
-        if (key.Equals("input.selection", StringComparison.OrdinalIgnoreCase))
+        if (key.Equals("input.readSelection", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.precondition, ActionErrorKind.timeout);
         if (key.StartsWith("crypto.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("text.", StringComparison.OrdinalIgnoreCase)

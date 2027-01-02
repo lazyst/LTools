@@ -46,7 +46,7 @@ internal static partial class StepSummary
             return parts;
         }
 
-        bool flow = string.Equals(spec.Category, "流程", StringComparison.Ordinal);
+        bool flow = spec.Category is "流程控制" or "运行控制";
         parts.Add(new(spec.Name, flow ? StepTone.Keyword : StepTone.Name));
 
         bool asyncGroup = IsLiteralAsyncGroup(step);

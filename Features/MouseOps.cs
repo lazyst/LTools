@@ -5,7 +5,7 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 鼠标注入的唯一实现：「鼠标操作」与「文字点击」共用，避免两处各写一套 mouse_event。
+/// 鼠标注入的唯一实现：「鼠标操作」与「点击文字」共用，避免两处各写一套 mouse_event。
 /// </summary>
 /// <remarks>调用方在后台线程（动作执行 / 流程步骤），这里不碰 WPF。</remarks>
 internal static class MouseOps

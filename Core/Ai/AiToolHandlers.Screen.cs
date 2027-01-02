@@ -73,7 +73,7 @@ internal static partial class AiToolHandlers
 
         if (id.Length > 0)
         {
-            // 写草稿 files/：路径写成 files/x.png，找图 / 图片点击直接用这个字面量，不用绝对路径。
+            // 写草稿 files/：路径写成 files/x.png，找图 / 点击图片直接用这个字面量，不用绝对路径。
             fullPath = DraftStore.WriteFile(id, fileName, full);
             stored = "files/" + fileName;
             revision = DraftStore.ComputeRevision(id);

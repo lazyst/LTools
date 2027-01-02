@@ -61,7 +61,7 @@ public sealed class FileModuleUnit : IStepUnit
     {
         Key = "file",
         Name = "文件",
-        Category = "文件",
+        Category = "文件与路径",
         Icon = "files",
         Description = "打开 / 定位 / 读写 / 列目录 / 搜内容 / 哈希 / 选择 / 路径信息 / 复制移动删除建目录重命名 / 压缩解压",
         Kind = UnitKind.action,

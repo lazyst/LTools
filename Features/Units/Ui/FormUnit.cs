@@ -29,7 +29,7 @@ public sealed class FormUnit : IStepUnit
     {
         Key = "ui.form",
         Name = "声明式表单",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "input",
         Description = "用 JSON 字段清单弹一张表单；确定后把字段值写成对象变量，取消时 found = false",
         Kind = UnitKind.action,

@@ -48,7 +48,7 @@ public sealed class ClipboardModuleUnit : IStepUnit
     {
         Key = "clipboard",
         Name = "剪贴板",
-        Category = "剪贴板",
+        Category = "键鼠与输入",
         Icon = "clipboard",
         Description = "读写剪贴板文字 / 图片 / 文件列表，管理 Windows 剪贴板历史，清空剪贴板与等待剪贴板变化",
         Kind = UnitKind.action,

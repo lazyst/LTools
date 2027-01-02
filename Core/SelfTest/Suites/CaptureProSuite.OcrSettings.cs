@@ -77,10 +77,10 @@ internal static partial class CaptureProSuite
         Check.Equal(PaddleOcr.ParseTier(TextRecognitionStore.EngineForModelType(TextRecognitionStore.ModelType)),
             PaddleOcr.ParseTier(OcrEngines.FollowGlobal), "auto 落到设置里的模型档");
 
-        // 带「识别引擎」的屏幕模块与 input.textClick 共用同一份取值与默认值
+        // 带「识别引擎」的屏幕模块与 input.clickText 共用同一份取值与默认值
         foreach (var (unitKey, inputKey) in new[]
                  {
-                     ("screen", "engine"), ("input.textClick", "ocrEngine"),
+                     ("screen", "engine"), ("input.clickText", "ocrEngine"),
                  })
         {
             Check.True(LTools.Core.Actions.StepRegistry.Default.TryGet(unitKey, out var unit),

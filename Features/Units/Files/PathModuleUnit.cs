@@ -34,7 +34,7 @@ public sealed class PathModuleUnit : IStepUnit
     {
         Key = "path",
         Name = "路径",
-        Category = "文件",
+        Category = "文件与路径",
         Icon = "link",
         Description = "把路径拆成目录 / 文件名 / 主名 / 扩展名 / 根，或拼起来；取系统常用文件夹与临时文件路径",
         Kind = UnitKind.pure,

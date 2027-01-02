@@ -183,8 +183,9 @@
   别再按 Header 前缀猜危险项。菜单图标键经 `Features/MenuIcons`（命令词表 + `IconCatalog` 动作图标键 / 单元专用键回退）；
   字形字体统一 `IconCatalog.GlyphFont`（`Segoe Fluent Icons, Segoe MDL2 Assets`：Win11 优先 Fluent，Win10 回退 MDL2；
   只写 MDL2 时 Win11 26H2 的 E8B7 是空白页而非文件夹，分类菜单会显示空方框）。
-  动作编辑器「插入动作单元」子菜单的分类与每个单元都要带 `spec.Icon`，不能留空槽；模块行同名分类时标题显示
-  「{模块名}操作」（`UnitCatalog.ModuleMenuTitle`，如图片 → 「图片操作」），默认操作提示走 `UnitCatalog.ModuleHint`；
+  动作编辑器「插入动作单元」子菜单的分类与每个单元都要带 `spec.Icon`，不能留空槽；模块行标题默认显示模块原名，
+  `UnitCatalog.ModuleMenuTitle` 保留「分类名与模块名相同时显示『{模块名}操作』」的兜底（新 11 类下无同名分类，不触发），
+  默认操作提示走 `UnitCatalog.ModuleHint`；
   XAML 内联菜单写 `<MenuItem.Icon><TextBlock Style="{StaticResource MenuGlyph}" Text="…"/></MenuItem.Icon>`。
   动作编辑器左栏工具箱默认按分类列模块行：主行复用 `ToolboxRowButton`、右侧展开箭头用独立
   `ToolboxExpandButton`（只展开/收起内联操作列表，不插入）；模块行点击插默认操作并开抽屉、指针保持箭头。

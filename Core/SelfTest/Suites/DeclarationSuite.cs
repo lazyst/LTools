@@ -31,6 +31,7 @@ internal static class DeclarationSuite
     {
         cases.Add(new("declaration", "单元总数与键唯一", Count));
         cases.Add(new("declaration", "名称 / 图标 / 说明 / 分类", Basics));
+        cases.Add(new("declaration", "分类归属：11 类顺序与 63 单元分布", Classification));
         cases.Add(new("declaration", "子步骤声明只给流程单元", BodyDeclarations));
         cases.Add(new("declaration", "动态参数只给调用子动作", DynamicInputs));
         cases.Add(new("declaration", "编辑器专用单元不产出任何东西", EditorOnlyDeclarations));
@@ -138,6 +139,81 @@ internal static class DeclarationSuite
             {
                 Check.Fail($"{where}：声明自校验失败", ex.Message);
             }
+        }
+    }
+
+    /// <summary>
+    /// 方案 A 的 11 类固定顺序与 63 个单元的归属；同时钉住「分类名不等于模块名」，
+    /// 避免 <see cref="UnitCatalog.ModuleMenuTitle"/> 的同名兜底在真实注册表上被触发。
+    /// </summary>
+    private static void Classification()
+    {
+        Check.Equal(11, UnitCategories.Count, "分类数量应为 11");
+
+        (string Category, string[] Keys)[] expected =
+        {
+            ("键鼠与输入", new[]
+            {
+                "keyboard", "mouse", "clipboard", "input.sendText", "input.readSelection",
+                "input.clickImage", "input.clickText", "input.macro",
+            }),
+            ("流程控制", new[]
+            {
+                "flow.set", "flow.if", "flow.repeat", "flow.forEach", "flow.while", "flow.break",
+                "flow.continue", "flow.stop", "flow.return", "flow.group", "flow.parallel", "flow.delay",
+                "flow.comment", "flow.lastError", "flow.lastErrorStep",
+            }),
+            ("运行控制", new[] { "sub.run", "run.start", "run.wait", "run.stop" }),
+            ("界面交互", new[]
+            {
+                "ui.input", "ui.form", "ui.select", "ui.selectMany", "ui.confirm", "ui.toast",
+                "ui.progress", "ui.textWindow", "ui.xaml",
+            }),
+            ("文本与数据", new[] { "text", "data", "state", "crypto" }),
+            ("文件与路径", new[] { "file", "path" }),
+            ("屏幕与图片", new[] { "screen", "image" }),
+            ("窗口与系统", new[] { "window", "app", "system" }),
+            ("网络与浏览器", new[] { "web", "server.http", "browser" }),
+            ("脚本", new[]
+            {
+                "script.ahk", "script.csharp", "script.assembly", "script.dotnet",
+                "script.python", "script.powershell", "script.action",
+            }),
+            ("LTools 功能", new[]
+            {
+                "ltools.note", "ltools.share", "ltools.panel", "ltools.stash",
+                "ltools.backup", "ltools.pins",
+            }),
+        };
+
+        int total = 0;
+        for (int index = 0; index < expected.Length; index++)
+        {
+            (string category, string[] keys) = expected[index];
+            Check.Equal(index, UnitCategories.Rank(category), $"分类「{category}」顺序权重应为 {index}");
+            Check.Equal(keys.Length,
+                StepRegistry.Default.Units.Count(u => u.Spec.Category == category),
+                $"分类「{category}」单元数量");
+            foreach (string key in keys)
+            {
+                Check.True(StepRegistry.Default.TryGet(key, out IStepUnit unit), $"单元「{key}」已注册");
+                if (StepRegistry.Default.TryGet(key, out IStepUnit? found))
+                    Check.Equal(category, found.Spec.Category, $"单元「{key}」归属「{category}」");
+            }
+            total += keys.Length;
+        }
+
+        Check.Equal(63, total, "11 类清单合计 63 个单元");
+        Check.Equal(StepRegistry.Default.Units.Count, total, "分类清单覆盖全部注册单元");
+        Check.Equal(UnitCategories.Count, UnitCategories.Rank("不存在的分类"), "未知分类排最后");
+
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            UnitSpec spec = unit.Spec;
+            Check.NotEqual(spec.Category, spec.Name,
+                $"单元「{spec.Key}」分类名不应与模块名相同（{spec.Name}）");
+            Check.Equal(spec.Name, UnitCatalog.ModuleMenuTitle(spec, spec.Category),
+                $"单元「{spec.Key}」菜单模块标题保持原名，不触发同名兜底");
         }
     }
 
@@ -355,10 +431,10 @@ internal static class DeclarationSuite
         Check.True(units >= 63, $"应遍历全部单元（实际 {units}）");
 
         // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
-        foreach (string key in new[] { "screen", "image", "input.imageClick", "input.textClick", "clipboard" })
+        foreach (string key in new[] { "screen", "image", "input.clickImage", "input.clickText", "clipboard" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
                 $"{key} 应标 notFound");
-        foreach (string key in new[] { "window", "browser", "clipboard", "keyboard", "input.selection", "web" })
+        foreach (string key in new[] { "window", "browser", "clipboard", "keyboard", "input.readSelection", "web" })
             Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
                 $"{key} 应标 timeout");
         foreach (string key in new[] { "window", "app", "system", "file" })

@@ -48,7 +48,7 @@ public sealed partial class ScreenModuleUnit : IStepUnit, IValidatingUnit
     {
         Key = "screen",
         Name = "屏幕",
-        Category = "屏幕",
+        Category = "屏幕与图片",
         Icon = "camera",
         Description = "截图 / 截取窗口 / 找色 / 找图 / 找字 / OCR / 取色 / 取点 / 取像素颜色 / 显示器 / " +
                       "表格识别 / 等待区域变化；全部操作都是取值单元，可内联在参数里",

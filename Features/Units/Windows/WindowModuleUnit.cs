@@ -69,7 +69,7 @@ public sealed partial class WindowModuleUnit : IStepUnit
     {
         Key = "window",
         Name = "窗口",
-        Category = "窗口与程序",
+        Category = "窗口与系统",
         Icon = "window",
         Description = "查找 / 列表 / 等待 / 前台窗口，切换前台 / 最大化 / 最小化 / 还原 / 调整大小 / 居中，" +
                       "设置置顶 / 透明度 / 鼠标穿透，发送窗口消息，按名称 / AutomationId 操作 UIA 控件",

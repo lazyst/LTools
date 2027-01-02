@@ -17,7 +17,7 @@ public sealed class ToastUnit : IStepUnit
     {
         Key = "ui.toast",
         Name = "消息提示",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "toast",
         Description = "显示一条提示，不阻塞后续步骤、不抢焦点；同一「去重键」的提示会就地更新而不是堆叠",
         Inputs = new[]

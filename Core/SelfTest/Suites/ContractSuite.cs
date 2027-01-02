@@ -256,7 +256,7 @@ internal static class ContractSuite
                 $"{key} 的失败矩阵应标 timeout");
         }
 
-        foreach (string key in new[] { "screen", "input.imageClick", "input.textClick" })
+        foreach (string key in new[] { "screen", "input.clickImage", "input.clickText" })
         {
             UnitSpec spec = StepRegistry.Default.Get(key).Spec;
             Check.True(spec.Failures.Contains(ActionErrorKind.notFound),

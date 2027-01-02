@@ -28,7 +28,7 @@ public sealed partial class SystemModuleUnit : IStepUnit
     {
         Key = "system",
         Name = "系统",
-        Category = "窗口与程序",
+        Category = "窗口与系统",
         Icon = "music",
         Description = "只读读取注册表里的一个值，播放系统提示音或 .wav 文件",
         Kind = UnitKind.action,

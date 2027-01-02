@@ -48,7 +48,7 @@
         ]
       }
     },
-    "input.selection": {
+    "input.readSelection": {
       "aliases": ["读取选中文本", "选区", "selection", "取词"],
       "summary": "读取前台应用当前选中的文本；模拟一次复制并还原剪贴板，没选中为空。",
       "pitfalls": [
@@ -61,12 +61,12 @@
         "name": "读取选中文本",
         "variables": [ { "key": "selection", "type": "text", "default": "" } ],
         "steps": [
-          { "unit": "input.selection", "out": { "text": "selection" } }
+          { "unit": "input.readSelection", "out": { "text": "selection" } }
         ]
       }
     },
-    "input.imageClick": {
-      "aliases": ["图片点击", "点图", "找图点击", "click image"],
+    "input.clickImage": {
+      "aliases": ["点击图片", "点图", "找图点击", "click image"],
       "summary": "在区域里找模板图并点击命中位置；找不到整步失败。",
       "pitfalls": [
         "image 必填（草稿 files/ 的模板图）；region 默认 foreground，rect 只在 region=rect 时可见。",
@@ -77,12 +77,12 @@
       "example": {
         "name": "点模板图",
         "steps": [
-          { "unit": "input.imageClick", "in": { "image": "files/button.png", "region": "foreground" } }
+          { "unit": "input.clickImage", "in": { "image": "files/button.png", "region": "foreground" } }
         ]
       }
     },
-    "input.textClick": {
-      "aliases": ["文字点击", "点字", "click text", "OCR 点击"],
+    "input.clickText": {
+      "aliases": ["点击文字", "点字", "click text", "OCR 点击"],
       "summary": "在区域里识别文字并点击命中位置；找不到整步失败。",
       "pitfalls": [
         "text 必填；match 默认 contains，exact 才只认完整词；region 默认 foreground。",
@@ -93,7 +93,7 @@
       "example": {
         "name": "点「确定」按钮",
         "steps": [
-          { "unit": "input.textClick",
+          { "unit": "input.clickText",
             "in": { "text": "确定", "region": "foreground", "match": "exact" } }
         ]
       }

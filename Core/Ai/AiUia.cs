@@ -11,9 +11,9 @@ namespace LTools.Core.Ai;
 /// MCP「控件树」工具的底层快照：把一个窗口的 UI Automation 子树摊平成一份带路径的清单。
 /// </summary>
 /// <remarks>
-/// 为什么 agent 需要它（A4）：「文字点击」「鼠标操作」要知道「那个按钮叫什么 / 在哪儿」，
+/// 为什么 agent 需要它（A4）：「点击文字」「鼠标操作」要知道「那个按钮叫什么 / 在哪儿」，
 /// 而它看不见用户的屏幕，也不能模拟点一下试试。截图能看形状，控件树给的是**准确的名字与矩形**——
-/// 把元素的 <c>name</c> 填进「文字点击」的文本，或把 <c>bounds</c> 中心当坐标，两条路都能走。
+/// 把元素的 <c>name</c> 填进「点击文字」的文本，或把 <c>bounds</c> 中心当坐标，两条路都能走。
 /// 遍历与「读不读得到」的判断在 <see cref="ControlTargets"/>（编辑器里的「选控件…」共用同一份），
 /// 这里只把它翻成 MCP 的 JSON 形状。
 /// </remarks>
@@ -85,7 +85,7 @@ internal static class AiUia
 
         if (tree.Unavailable)
             throw new AiToolException("uia_unavailable",
-                tree.Problem + "可以改用 ltools_screenshot 看形状 + 「文字点击」。");
+                tree.Problem + "可以改用 ltools_screenshot 看形状 + 「点击文字」。");
 
         foreach (ControlTarget node in tree.Nodes) elements.Add(Describe(node));
         bool truncated = tree.Truncated;

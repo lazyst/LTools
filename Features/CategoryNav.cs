@@ -48,19 +48,17 @@ internal static class CategoryNav
     /// </summary>
     private static readonly Dictionary<string, string> IconByCategory = new(StringComparer.Ordinal)
     {
-        ["键鼠与输入"] = "keyboard",
-        ["流程"]       = "composite",
-        ["文本与数据"] = "note",
-        ["剪贴板"]     = "copy",
-        ["文件"]       = "folder",
-        ["网络"]       = "globe",
-        ["浏览器"]     = "link",
-        ["窗口与程序"] = "window",
-        ["屏幕"]       = "camera",
-        ["图片"]       = "image",
-        ["界面"]       = "app",
-        ["脚本"]       = "script",
-        ["LTools 功能"] = "settings",
+        ["键鼠与输入"]   = "keyboard",
+        ["流程控制"]     = "composite",
+        ["运行控制"]     = "play",
+        ["界面交互"]     = "app",
+        ["文本与数据"]   = "note",
+        ["文件与路径"]   = "folder",
+        ["屏幕与图片"]   = "camera",
+        ["窗口与系统"]   = "window",
+        ["网络与浏览器"] = "globe",
+        ["脚本"]         = "script",
+        ["LTools 功能"]  = "settings",
     };
 
     /// <summary>图标条的全部条目（全部分类 + 注册表里出现过的分类，排序同左栏分类组）。</summary>

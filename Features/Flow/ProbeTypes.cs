@@ -43,7 +43,7 @@ public enum ProbeKind
 
     /// <summary>
     /// 找文字：在屏幕区域里查找一段文字，命中时给出位置（见 <see cref="TextLocator"/>）。
-    /// 与「文字点击」共用同一套定位；没找到不是错误，只是 <c>found = false</c>。
+    /// 与「点击文字」共用同一套定位；没找到不是错误，只是 <c>found = false</c>。
     /// </summary>
     textSearch,
 

@@ -78,7 +78,7 @@ public sealed class AiTools
             () => AiToolHandlers.Units(query, key, keys, produces, consumes, limit, operation));
 
     [McpServerTool(Name = "ltools_screenshot"), Description(
-        "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「图片点击」" +
+        "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「点击图片」" +
         "image 参数的路径。source = screen（整块虚拟桌面，默认）/ foreground（前台窗口）/ region（固定区域，" +
         "要 region = x,y,w,h，物理像素）/ window（指定句柄，配 window 参数，可截后台窗口）。传 draftId 就写进草稿 " +
         "files/（返回 files/xxx.png）；不传写进 cache/images/（返回文件名）。" +

@@ -16,7 +16,7 @@ public sealed class LastErrorStepUnit : IStepUnit
     {
         Key = "flow.lastErrorStep",
         Name = "上一次失败的步骤",
-        Category = "流程",
+        Category = "流程控制",
         Icon = "warning",
         Description = "读取最近一次被「失败继续」吞掉的错误：位置、动作单元名、失败性质",
         Kind = UnitKind.pure,

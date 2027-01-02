@@ -25,7 +25,7 @@ internal static class RunUnits
         {
             Key = "run.start",
             Name = "启动动作",
-            Category = "流程",
+            Category = "运行控制",
             Icon = "play",
             Description = "启动另一个动作后立刻继续（不等待）。子运行跟随本运行：本运行被停止 / 失败时一起停。",
             DynamicInputs = true,
@@ -122,7 +122,7 @@ internal static class RunUnits
         {
             Key = "run.wait",
             Name = "等待运行",
-            Category = "流程",
+            Category = "运行控制",
             Icon = "hourglass",
             Description = "等一次运行收尾。0 = 只查一次；-1 = 一直等；其余毫秒为上限。超时 done=false（不算失败）。",
             Inputs = new[]
@@ -222,7 +222,7 @@ internal static class RunUnits
         {
             Key = "run.stop",
             Name = "停止运行",
-            Category = "流程",
+            Category = "运行控制",
             Icon = "stop",
             Description = "停掉一次运行（含它拉起的子运行）。停自己用「停止」步骤，不在这里。",
             Inputs = new[]
@@ -281,7 +281,7 @@ internal static class RunUnits
         {
             Key = "flow.parallel",
             Name = "并行",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "composite",
             Description = "几段步骤各自在子运行里同时跑。只在「并发运行」档可用；分支里不能用跳出 / 继续 / 返回 / 停止。",
             Body = BodyKind.branches,

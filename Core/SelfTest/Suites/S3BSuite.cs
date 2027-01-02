@@ -63,7 +63,7 @@ internal static class S3BSuite
     {
         UnitSpec image = StepRegistry.Default.Get("image").Spec;
         image.Validate();
-        Check.Equal("图片", image.Category, "图片模块归「图片」");
+        Check.Equal("屏幕与图片", image.Category, "图片模块归「屏幕与图片」");
         OperationSpec genOp = image.Operation("qrcodeGen")!;
         Check.Equal(UnitKind.action, genOp.Kind, "生成二维码是普通操作");
         foreach (string key in new[] { "text", "size", "margin", "level", "target" })
@@ -116,7 +116,7 @@ internal static class S3BSuite
 
         UnitSpec window = StepRegistry.Default.Get("window").Spec;
         window.Validate();
-        Check.Equal("窗口与程序", window.Category, "窗口模块归「窗口与程序」");
+        Check.Equal("窗口与系统", window.Category, "窗口模块归「窗口与系统」");
         Check.Equal("find", window.DefaultOperation, "window 默认 find（只读安全）");
         Check.False(window.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
             "window 的 timeoutMs 必须可见");

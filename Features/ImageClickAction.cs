@@ -8,7 +8,7 @@ using LTools.Views;
 namespace LTools.Features;
 
 /// <summary>
-/// 「图片点击」：在指定区域里找模板图，找到就点它（找不到按步骤失败策略处理）。
+/// 「点击图片」：在指定区域里找模板图，找到就点它（找不到按步骤失败策略处理）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -88,7 +88,7 @@ internal static class ImageClickAction
 }
 
 /// <summary>
-/// 「图片点击」的入参。动作单元把参数求值后装成它，不再为了复用这套实现去拼一个
+/// 「点击图片」的入参。动作单元把参数求值后装成它，不再为了复用这套实现去拼一个
 /// <see cref="ActionDto"/>。
 /// </summary>
 internal sealed record ImageClickRequest

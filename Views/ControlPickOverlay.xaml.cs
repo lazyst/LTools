@@ -227,11 +227,11 @@ public partial class ControlPickOverlay : Window
                     return;
 
                 case SnapStop.failed:
-                    ShowProblem("这个窗口不暴露控件（提权 / 自绘 / 老程序）：改用「鼠标操作」点坐标，或「文字点击」按文字找");
+                    ShowProblem("这个窗口不暴露控件（提权 / 自绘 / 老程序）：改用「鼠标操作」点坐标，或「点击文字」按文字找");
                     return;
 
                 case SnapStop.timeout:
-                    ShowProblem("读这个窗口的控件超时：可直接「从控件树选…」，或用坐标 / 文字点击");
+                    ShowProblem("读这个窗口的控件超时：可直接「从控件树选…」，或用坐标 / 点击文字");
                     return;
 
                 default:
@@ -336,7 +336,7 @@ public partial class ControlPickOverlay : Window
     private void UpdateWarn(ControlTarget node)
     {
         if (!ControlTargets.CanTarget(node))
-            SetWarn("这个控件没有名称和 AutomationId，选不了：用「鼠标操作」点坐标，或「文字点击」按文字找");
+            SetWarn("这个控件没有名称和 AutomationId，选不了：用「鼠标操作」点坐标，或「点击文字」按文字找");
         else if (_sameCount > 1)
             SetWarn($"窗口里还有 {_sameCount - 1} 个同样的控件；运行时取最先找到的那个");
         else

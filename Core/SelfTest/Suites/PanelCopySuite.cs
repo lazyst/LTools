@@ -249,7 +249,7 @@ internal static class PanelCopySuite
             File.SetLastWriteTime(used, twoDaysAgo);
             File.SetLastWriteTime(old, twoDaysAgo);
 
-            var step = new Step { Unit = "input.imageClick" };
+            var step = new Step { Unit = "input.clickImage" };
             step.In["image"] = StepArg.FromText("files/used.png");
             var program = new ActionProgram { Id = Id, Name = "带图动作" };
             program.Steps.Add(step);

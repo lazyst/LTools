@@ -30,7 +30,7 @@ public sealed class HttpServerUnit : IStepUnit
     {
         Key = "server.http",
         Name = "本机 HTTP 服务",
-        Category = "网络",
+        Category = "网络与浏览器",
         Icon = "network",
         Description = "在本机开一个带口令的 HTTP 服务，按「路径:方法:子动作」路由到动作内子动作；长驻到停止",
         Kind = UnitKind.action,

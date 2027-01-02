@@ -50,7 +50,7 @@ internal static partial class Program
         int before = live.Steps.Count;
         ContextMenu menu = BuildAndOpenBlankMenu(editor, stepList);
         CheckInsertMenuGlyphs(menu, "在末尾插入动作单元");
-        MenuItem delayLeaf = FindInsertUnitLeaf(editor, menu, "在末尾插入动作单元", "流程", "等待");
+        MenuItem delayLeaf = FindInsertUnitLeaf(editor, menu, "在末尾插入动作单元", "流程控制", "等待");
 
         bool closed = false;
         var sw = Stopwatch.StartNew();
@@ -102,7 +102,7 @@ internal static partial class Program
             rowEditor.UpdateLayout();
             PumpFor(rowEditor, 80);
 
-            MenuItem aboveLeaf = FindInsertUnitLeaf(rowEditor, rowMenu, "在上方插入动作单元", "流程", "等待");
+            MenuItem aboveLeaf = FindInsertUnitLeaf(rowEditor, rowMenu, "在上方插入动作单元", "流程控制", "等待");
             rowMenuOpenBeforeClick = rowMenu.IsOpen;
             Check(rowMenuOpenBeforeClick, "行菜单点击前仍是打开的");
             bool rowClosed = false;
@@ -137,7 +137,7 @@ internal static partial class Program
         if (staleLive != null && staleList != null)
         {
             ContextMenu staleMenu = BuildAndOpenBlankMenu(staleEditor, staleList);
-            MenuItem staleLeaf = FindInsertUnitLeaf(staleEditor, staleMenu, "在末尾插入动作单元", "流程", "等待");
+            MenuItem staleLeaf = FindInsertUnitLeaf(staleEditor, staleMenu, "在末尾插入动作单元", "流程控制", "等待");
             SimulateMenuLeafClick(staleMenu, staleLeaf);
             staleEditor.GetType().GetField("_saved", Any)?.SetValue(staleEditor, true);
             staleEditor.Close();
@@ -157,7 +157,7 @@ internal static partial class Program
         if (switchLive != null && switchList != null)
         {
             ContextMenu switchMenu = BuildAndOpenBlankMenu(switchEditor, switchList);
-            MenuItem switchLeaf = FindInsertUnitLeaf(switchEditor, switchMenu, "在末尾插入动作单元", "流程", "等待");
+            MenuItem switchLeaf = FindInsertUnitLeaf(switchEditor, switchMenu, "在末尾插入动作单元", "流程控制", "等待");
             SimulateMenuLeafClick(switchMenu, switchLeaf);
             Call(switchEditor, "OpenSub", sub, true);
             PumpFor(rowEditor, 450);
@@ -208,10 +208,13 @@ internal static partial class Program
         ContextMenu menu = BuildAndOpenBlankMenu(editor, stepList);
         CheckInsertMenuGlyphs(menu, "在末尾插入动作单元");
         MenuItem root = FindInsertRoot(menu, "在末尾插入动作单元");
-        MenuItem imageCategory = FindInsertCategory(root, "图片");
-        Check(imageCategory.Items.OfType<MenuItem>().Count() == 1, "图片分类下只有一个模块项");
-        MenuItem imageModule = imageCategory.Items.OfType<MenuItem>().Single();
-        Check((string?)imageModule.Header == "图片操作", "图片分类与模块同名时标题显示「图片操作」");
+        MenuItem imageCategory = FindInsertCategory(root, "屏幕与图片");
+        Check(imageCategory.Items.OfType<MenuItem>().Count() == 2,
+            "屏幕与图片分类下有屏幕 / 图片两个模块项");
+        MenuItem imageModule = imageCategory.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "图片");
+        MenuItem screenModule = imageCategory.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "屏幕");
+        Check((string?)imageModule.Header == "图片", "图片模块标题保持原名（分类不同名，不触发兜底）");
+        Check((string?)screenModule.Header == "屏幕", "屏幕模块标题保持原名（分类不同名，不触发兜底）");
         string imageTip = imageModule.ToolTip?.ToString() ?? "";
         Check(imageTip.Contains("image", StringComparison.Ordinal) && imageTip.Contains("图片信息", StringComparison.Ordinal),
             "模块 tooltip 保留模块 key 与默认操作名");
@@ -222,10 +225,12 @@ internal static partial class Program
         MenuItem cropLeaf = imageOps.First(i => (string?)i.Header == "裁剪");
         Check(cropLeaf.ToolTip as string == "image#crop", "操作叶子 tooltip 保留 unit#operation");
 
-        MenuItem browserCategory = FindInsertCategory(root, "浏览器");
-        Check(browserCategory.Items.OfType<MenuItem>().Count() == 1, "浏览器分类仅 1 个模块项");
-        MenuItem browserModule = browserCategory.Items.OfType<MenuItem>().Single();
-        Check((string?)browserModule.Header == "浏览器操作", "浏览器同名模块标题显示「浏览器操作」");
+        MenuItem browserCategory = FindInsertCategory(root, "网络与浏览器");
+        Check(browserCategory.Items.OfType<MenuItem>().Count() == 3,
+            "网络与浏览器分类含 web / browser 两个模块与 server.http 叶子");
+        MenuItem browserModule = browserCategory.Items.OfType<MenuItem>()
+            .Single(i => (string?)i.Header == "浏览器");
+        Check((string?)browserModule.Header == "浏览器", "浏览器模块标题保持原名（分类不同名，不触发兜底）");
         List<MenuItem> browserOps = browserModule.Items.OfType<MenuItem>().ToList();
         Check(browserOps.Count == 35 && browserOps.All(i => !i.HasItems),
             $"browser 模块子菜单 35 个操作叶子（实际 {browserOps.Count}）");
@@ -243,19 +248,25 @@ internal static partial class Program
             Check(false, "模块菜单项模板含 PART_Popup");
         }
 
-        foreach (string categoryName in new[] { "屏幕", "剪贴板" })
-        {
-            MenuItem cat = FindInsertCategory(root, categoryName);
-            MenuItem mod = cat.Items.OfType<MenuItem>().Single();
-            Check((string?)mod.Header == $"{categoryName}操作", $"{categoryName} 同名模块标题显示「{categoryName}操作」");
-        }
-        MenuItem webCategory = FindInsertCategory(root, "网络");
-        MenuItem webModule = webCategory.Items.OfType<MenuItem>().First(i => i.HasItems);
-        Check((string?)webModule.Header == "网络操作", "网络同名模块标题显示「网络操作」");
-        Check(webCategory.Items.OfType<MenuItem>().Any(i => !i.HasItems && (string?)i.Header == "本机 HTTP 服务"),
-            "网络分类里独立例外服务器仍是叶子");
-        MenuItem flowCategory = FindInsertCategory(root, "流程");
-        Check(flowCategory.Items.OfType<MenuItem>().All(i => !i.HasItems), "流程分类全是例外叶子（无子菜单）");
+        MenuItem webModule = browserCategory.Items.OfType<MenuItem>()
+            .Single(i => i.HasItems && (string?)i.Header == "网络");
+        Check((string?)webModule.Header == "网络", "网络模块标题保持原名（分类不同名，不触发兜底）");
+        Check(browserCategory.Items.OfType<MenuItem>().Any(i => !i.HasItems && (string?)i.Header == "本机 HTTP 服务"),
+            "网络与浏览器分类里独立例外 server.http 仍是叶子");
+        MenuItem inputCategory = FindInsertCategory(root, "键鼠与输入");
+        MenuItem clipboardModule = inputCategory.Items.OfType<MenuItem>()
+            .Single(i => i.HasItems && (string?)i.Header == "剪贴板");
+        Check((string?)clipboardModule.Header == "剪贴板",
+            "剪贴板模块归入键鼠与输入且标题保持原名");
+        MenuItem flowCategory = FindInsertCategory(root, "流程控制");
+        Check(flowCategory.Items.OfType<MenuItem>().Count() == 15 &&
+              flowCategory.Items.OfType<MenuItem>().All(i => !i.HasItems),
+            "流程控制分类是 15 个例外叶子（无子菜单）");
+        MenuItem runCategory = FindInsertCategory(root, "运行控制");
+        Check(runCategory.Items.OfType<MenuItem>().Count() == 4 &&
+              runCategory.Items.OfType<MenuItem>().All(i => !i.HasItems) &&
+              runCategory.Items.OfType<MenuItem>().Any(i => (string?)i.Header == "调用子动作"),
+            "运行控制分类是 sub.run / run.* 4 个例外叶子");
 
         // --- Click 兜底路径：点模块插默认操作 + 开抽屉；一次性激活防双触发 ---
         int before = live.Steps.Count;
@@ -278,7 +289,7 @@ internal static partial class Program
 
         // --- 悬停：只展开子菜单、不插入；点子菜单操作只插具体 operation 不冒泡默认 ---
         ContextMenu hoverMenu = BuildAndOpenBlankMenu(editor, stepList);
-        MenuItem hoverModule = FindInsertModule(hoverMenu, "在末尾插入动作单元", "图片");
+        MenuItem hoverModule = FindInsertModule(hoverMenu, "在末尾插入动作单元", "屏幕与图片", "图片");
         Type menuFxType = typeof(ActionEditorWindow).Assembly.GetType("LTools.Views.Controls.MenuFx", true)!;
         System.Reflection.FieldInfo hoverField = menuFxType.GetField("HoverOpenMs",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
@@ -319,7 +330,7 @@ internal static partial class Program
         foreach (Key key in new[] { Key.Enter, Key.Space })
         {
             ContextMenu keyMenu = BuildAndOpenBlankMenu(editor, stepList);
-            MenuItem keyModule = FindInsertModule(keyMenu, "在末尾插入动作单元", "图片");
+            MenuItem keyModule = FindInsertModule(keyMenu, "在末尾插入动作单元", "屏幕与图片", "图片");
             int beforeKey = live.Steps.Count;
             bool handled = SimulateMenuPreviewKey(editor, keyModule, key);
             bool keyRan = PumpUntil(editor, () => live.Steps.Count == beforeKey + 1, 3000);
@@ -333,7 +344,7 @@ internal static partial class Program
 
         // --- 真实鼠标路径：PreviewMouseLeftButtonDown/Up 命中头部 → 关闭菜单延后插入 ---
         ContextMenu mouseMenu = BuildAndOpenBlankMenu(editor, stepList);
-        MenuItem mouseModule = FindInsertModule(mouseMenu, "在末尾插入动作单元", "图片");
+        MenuItem mouseModule = FindInsertModule(mouseMenu, "在末尾插入动作单元", "屏幕与图片", "图片");
         mouseModule.ApplyTemplate();
         FrameworkElement headerRoot = mouseModule.Template?.FindName("bd", mouseModule) as FrameworkElement ?? mouseModule;
         FrameworkElement headerSource = FindFirst<TextBlock>(headerRoot) ?? headerRoot;
@@ -365,7 +376,7 @@ internal static partial class Program
 
         // --- 点右侧箭头只展开子菜单，不插入默认操作 ---
         ContextMenu arrowMenu = BuildAndOpenBlankMenu(editor, stepList);
-        MenuItem arrowModule = FindInsertModule(arrowMenu, "在末尾插入动作单元", "图片");
+        MenuItem arrowModule = FindInsertModule(arrowMenu, "在末尾插入动作单元", "屏幕与图片", "图片");
         arrowModule.ApplyTemplate();
         FrameworkElement? arrow = arrowModule.Template?.FindName("Arrow", arrowModule) as FrameworkElement;
         Check(arrow != null, "模块菜单项模板含 Arrow 箭头部件");
@@ -401,7 +412,7 @@ internal static partial class Program
         if (staleLive != null && staleList != null)
         {
             ContextMenu staleMenu = BuildAndOpenBlankMenu(staleEditor, staleList);
-            MenuItem staleModule = FindInsertModule(staleMenu, "在末尾插入动作单元", "图片");
+            MenuItem staleModule = FindInsertModule(staleMenu, "在末尾插入动作单元", "屏幕与图片", "图片");
             SimulateMenuLeafClick(staleMenu, staleModule);
             staleEditor.GetType().GetField("_saved", Any)?.SetValue(staleEditor, true);
             staleEditor.Close();
@@ -474,10 +485,10 @@ internal static partial class Program
     private static MenuItem FindInsertCategory(MenuItem root, string category) =>
         root.Items.OfType<MenuItem>().First(i => (i.Header as string) == category);
 
-    private static MenuItem FindInsertModule(ContextMenu menu, string insertHeader, string category)
+    private static MenuItem FindInsertModule(ContextMenu menu, string insertHeader, string category, string moduleTitle)
     {
         MenuItem categoryItem = FindInsertCategory(FindInsertRoot(menu, insertHeader), category);
-        return categoryItem.Items.OfType<MenuItem>().First();
+        return categoryItem.Items.OfType<MenuItem>().Single(i => (string?)i.Header == moduleTitle);
     }
 
     private static bool SimulateMenuPreviewKey(ActionEditorWindow editor, MenuItem item, Key key)
@@ -614,7 +625,7 @@ internal static partial class Program
                 continue;
             }
 
-            MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程", "等待");
+            MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程控制", "等待");
             menu.PlacementTarget = listBox;
             menu.IsOpen = true;
             editor.UpdateLayout();
@@ -848,7 +859,7 @@ internal static partial class Program
 
             string header = timing == "immediate" ? "在上方插入动作单元" : "在下方插入动作单元";
             int beforeTotal = CountAllSteps(live.Steps);
-            MenuItem leaf = FindInsertUnitLeaf(editor, menu, header, "流程", "等待");
+            MenuItem leaf = FindInsertUnitLeaf(editor, menu, header, "流程控制", "等待");
             SimulateMenuLeafClick(menu, leaf);
             bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
             editor.UpdateLayout();
@@ -1031,7 +1042,7 @@ internal static partial class Program
             try
             {
                 int beforeTotal = CountAllSteps(live.Steps);
-                MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程", "等待");
+                MenuItem leaf = FindInsertUnitLeaf(editor, menu, "在下方插入动作单元", "流程控制", "等待");
                 SimulateMenuLeafClick(menu, leaf);
                 bool inserted = PumpUntil(editor, () => CountAllSteps(live.Steps) == beforeTotal + 1, 3000);
                 PumpFor(editor, 280);

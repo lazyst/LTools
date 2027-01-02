@@ -191,12 +191,16 @@ internal static class Program
         Check(units[Old("input.", "waitClipboard")]!["to"]!["unit"]!.GetValue<string>() == "clipboard" &&
               units[Old("input.", "waitClipboard")]!["to"]!["operation"]!.GetValue<string>() == "waitChange",
             "等待剪贴板旧单元 -> clipboard#waitChange");
-        Check(units[Old("input.", "clickImage")]!["to"]!["unit"]!.GetValue<string>() == "input.imageClick" &&
-              units[Old("input.", "clickImage")]!["to"]!["operation"]!.GetValue<string>() == "",
-            "图片点击旧单元 -> input.imageClick（无 operation）");
-        Check(units[Old("input.", "clickText")]!["to"]!["unit"]!.GetValue<string>() == "input.textClick" &&
-              units[Old("input.", "clickText")]!["to"]!["operation"]!.GetValue<string>() == "",
-            "文字点击旧单元 -> input.textClick（无 operation）");
+        Check(units[Old("input.", "clickImage")]!["to"]!["unit"]!.GetValue<string>() == Old("input.", "clickImage") &&
+              units[Old("input.", "clickImage")]!["to"]!["operation"]!.GetValue<string>() == "" &&
+              units[Old("input.", "clickImage")]!["paramMap"]!.AsObject().Count == 0 &&
+              units[Old("input.", "clickImage")]!["outputMap"]!.AsObject().Count == 0,
+            "同名 key input.clickImage 保留映射但目标同名（identity 兼容）");
+        Check(units[Old("input.", "clickText")]!["to"]!["unit"]!.GetValue<string>() == Old("input.", "clickText") &&
+              units[Old("input.", "clickText")]!["to"]!["operation"]!.GetValue<string>() == "" &&
+              units[Old("input.", "clickText")]!["paramMap"]!.AsObject().Count == 0 &&
+              units[Old("input.", "clickText")]!["outputMap"]!.AsObject().Count == 0,
+            "同名 key input.clickText 保留映射但目标同名（identity 兼容）");
         Check(units[Old("input.", "cursor")]!["to"]!["unit"]!.GetValue<string>() == "mouse" &&
               units[Old("input.", "cursor")]!["to"]!["operation"]!.GetValue<string>() == "cursor",
             "光标旧单元 -> mouse#cursor");
@@ -212,9 +216,9 @@ internal static class Program
         Check(units[Old("input.", "waitKey")]!["to"]!["unit"]!.GetValue<string>() == "keyboard" &&
               units[Old("input.", "waitKey")]!["to"]!["operation"]!.GetValue<string>() == "waitKey",
             "等待按键旧单元 -> keyboard#waitKey");
-        Check(units[Old("text.", "selection")]!["to"]!["unit"]!.GetValue<string>() == "input.selection" &&
+        Check(units[Old("text.", "selection")]!["to"]!["unit"]!.GetValue<string>() == "input.readSelection" &&
               units[Old("text.", "selection")]!["to"]!["operation"]!.GetValue<string>() == "",
-            "选中文本旧单元 -> input.selection（无 operation）");
+            "选中文本旧单元 -> input.readSelection（无 operation）");
         Check(units[Old("text.", "send")]!["to"]!["unit"]!.GetValue<string>() == "input.sendText" &&
               units[Old("text.", "send")]!["to"]!["operation"]!.GetValue<string>() == "",
             "发送文本旧单元 -> input.sendText（无 operation）");
@@ -394,8 +398,8 @@ internal static class Program
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "dry-run", "报告 mode=dry-run");
         Check(report["scanned"]!.GetValue<int>() == 166, "dry-run scanned=166");
-        Check(report["converted"]!.GetValue<int>() == 166, "dry-run converted=166");
-        Check(report["unchanged"]!.GetValue<int>() == 0, "dry-run unchanged=0");
+        Check(report["converted"]!.GetValue<int>() == 164, "dry-run converted=164（2 个同名 key 按 unchanged）");
+        Check(report["unchanged"]!.GetValue<int>() == 2, "dry-run unchanged=2（input.clickImage / input.clickText）");
         Check(ListCount(report, "manual") == 0, "dry-run manual=0");
         Check(ListCount(report, "skipped") == 0, "dry-run skipped=0");
         Check(ListCount(report, "issues") == 0, "dry-run issues=0");
@@ -433,12 +437,12 @@ internal static class Program
             "dry-run 报告等待剪贴板旧单元 -> clipboard#waitChange");
         Check(steps.Contains(Old("clipboard.", "history") + "->clipboard#historyRestore"),
             "dry-run 报告剪贴板历史旧单元 restore -> historyRestore");
-        Check(steps.Contains(Old("text.", "selection") + "->input.selection"), "dry-run 报告选中文本旧单元");
+        Check(steps.Contains(Old("text.", "selection") + "->input.readSelection"), "dry-run 报告选中文本旧单元");
         Check(steps.Contains(Old("text.", "send") + "->input.sendText"), "dry-run 报告发送文本旧单元");
-        Check(steps.Contains(Old("input.", "clickImage") + "->input.imageClick"),
-            "dry-run 报告图片点击旧单元 -> input.imageClick");
-        Check(steps.Contains(Old("input.", "clickText") + "->input.textClick"),
-            "dry-run 报告文字点击旧单元 -> input.textClick");
+        Check(!steps.Any(s => s.StartsWith(Old("input.", "clickImage") + "->", StringComparison.Ordinal)),
+            "dry-run 同名 key input.clickImage 按 unchanged，不进转换步骤");
+        Check(!steps.Any(s => s.StartsWith(Old("input.", "clickText") + "->", StringComparison.Ordinal)),
+            "dry-run 同名 key input.clickText 按 unchanged，不进转换步骤");
         Check(steps.Contains(Old("browser.", "open") + "->browser#open"), "dry-run 报告 browser.open");
         Check(steps.Contains(Old("browser.", "wait") + "->browser#wait"), "dry-run 报告 browser.wait");
         Check(steps.Contains(Old("browser.", "screenshot") + "->browser#screenshot"), "dry-run 报告 browser.screenshot");
@@ -560,7 +564,8 @@ internal static class Program
         Check(run.ExitCode == 0, "真实转换退出码 0");
         JsonNode report = ParseReport(run.Stdout);
         Check(report["mode"]!.GetValue<string>() == "convert", "真实转换 mode=convert");
-        Check(report["converted"]!.GetValue<int>() == 166, "真实转换 converted=166");
+        Check(report["converted"]!.GetValue<int>() == 164, "真实转换 converted=164（2 个同名 key 按 unchanged）");
+        Check(report["unchanged"]!.GetValue<int>() == 2, "真实转换 unchanged=2（input.clickImage / input.clickText）");
         string backupRel = report["backupDir"]?.GetValue<string>() ?? "";
         Check(backupRel.StartsWith("backups/unit-conversion/", StringComparison.Ordinal),
             "备份路径在 backups/unit-conversion/<时间戳>");
@@ -584,7 +589,7 @@ internal static class Program
         ActionDto action = JsonSerializer.Deserialize<ActionDto>(actionText, ConfigBundle.Options)!;
         Check(action.Program != null, "转换后的动作可反序列化");
         string[] oldKeys = { Old("ltools.note", "Read"), Old("ltools.note", "List"), Old("file.", "openFile"), Old("file.", "explorer"), Old("file.", "read"), Old("file.", "list"), Old("file.", "info"), Old("file.", "exists"), Old("file.", "operation"), Old("file.", "zip"), Old("path.", "parts"), Old("file.", "folderPath"), Old("file.", "tempPath"),
-            Old("input.", "clickImage"), Old("input.", "clickText"), Old("input.", "cursor"), Old("input.", "keyState"),
+            Old("input.", "cursor"), Old("input.", "keyState"),
             Old("input.", "mouse"), Old("input.", "sendKeys"), Old("input.", "waitKey"), Old("input.", "waitClipboard"),
             Old("text.", "selection"), Old("text.", "send"), Old("text.", "clipboard"),
             Old("clipboard.", "image"), Old("clipboard.", "files"), Old("clipboard.", "history"), Old("clipboard.", "clear"),
@@ -731,13 +736,13 @@ internal static class Program
 
         // 批 B：15 个旧单元全部转换；冲突命名、旧驱动参数名与剪贴板改名生效。
         Step step58 = action.Program.Steps[58];
-        Check(step58.Unit == "input.imageClick" && !step58.In.ContainsKey("operation") &&
+        Check(step58.Unit == "input.clickImage" && !step58.In.ContainsKey("operation") &&
               step58.In.ContainsKey("image") && step58.Out.ContainsKey("score") &&
-              step58.Out.ContainsKey("value"), "图片点击旧单元 -> input.imageClick（无 operation）");
+              step58.Out.ContainsKey("value"), "同名 key input.clickImage 原样保留（无 operation）");
         Step step59 = action.Program.Steps[59];
-        Check(step59.Unit == "input.textClick" && !step59.In.ContainsKey("operation") &&
+        Check(step59.Unit == "input.clickText" && !step59.In.ContainsKey("operation") &&
               step59.In["match"].Literal.AsText() == "exact" && step59.Out.ContainsKey("x"),
-            "文字点击旧单元 -> input.textClick（无 operation）");
+            "同名 key input.clickText 原样保留（无 operation）");
         Step step60 = action.Program.Steps[60];
         Check(step60.Unit == "mouse" && step60.In["operation"].Literal.AsText() == "cursor" &&
               step60.In.Count == 1 && step60.Out.ContainsKey("value"), "光标旧单元 -> mouse#cursor");
@@ -762,9 +767,9 @@ internal static class Program
               step65.Out.ContainsKey("changed") && step65.Out.ContainsKey("elapsed") &&
               step65.Out.ContainsKey("found"), "等待剪贴板旧单元 -> clipboard#waitChange");
         Step step66 = action.Program.Steps[66];
-        Check(step66.Unit == "input.selection" && !step66.In.ContainsKey("operation") &&
+        Check(step66.Unit == "input.readSelection" && !step66.In.ContainsKey("operation") &&
               step66.In["timeoutMs"].Literal.AsNumber() == 300,
-            "选中文本旧单元 -> input.selection（无 operation）");
+            "选中文本旧单元 -> input.readSelection（无 operation）");
         Step step67 = action.Program.Steps[67];
         Check(step67.Unit == "input.sendText" && !step67.In.ContainsKey("operation") &&
               step67.In["text"].Literal.AsText() == "hello" && step67.In.ContainsKey("mode"),

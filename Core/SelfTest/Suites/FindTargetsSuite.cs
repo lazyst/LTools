@@ -196,7 +196,7 @@ internal static class FindTargetsSuite
         foreach ((string key, string? operation) in new[]
                  {
                      ("screen", (string?)"findImage"), ("screen", (string?)"findText"),
-                     ("input.imageClick", (string?)null), ("input.textClick", (string?)null),
+                     ("input.clickImage", (string?)null), ("input.clickText", (string?)null),
                  })
         {
             string label = operation == null ? key : $"{key}#{operation}";
@@ -225,14 +225,14 @@ internal static class FindTargetsSuite
         }
 
         // 点击类：默认点第一个，行为与以前一致
-        UnitSpec imageClick = StepRegistry.Default.Get("input.imageClick").Spec;
-        UnitSpec textClick = StepRegistry.Default.Get("input.textClick").Spec;
+        UnitSpec imageClick = StepRegistry.Default.Get("input.clickImage").Spec;
+        UnitSpec textClick = StepRegistry.Default.Get("input.clickText").Spec;
         Check.Equal("1", imageClick.Inputs.First(i => i.Key == "index").Default?.AsText(),
-            "图片点击默认点第一个");
+            "点击图片默认点第一个");
         Check.Equal("1", textClick.Inputs.First(i => i.Key == "index").Default?.AsText(),
-            "文字点击默认点第一个");
+            "点击文字默认点第一个");
         Check.Equal("contains", textClick.Inputs.First(i => i.Key == "match").Default?.AsText(),
-            "文字点击默认包含匹配");
+            "点击文字默认包含匹配");
     }
 
     // ============ 夹具 ============

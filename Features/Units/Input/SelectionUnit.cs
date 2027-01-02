@@ -6,14 +6,14 @@ using static LTools.Features.Units.Input.InputArgs;
 namespace LTools.Features.Units.Input;
 
 /// <summary>
-/// 读取选中文本（例外单元 <c>input.selection</c>）：模拟 Ctrl+C 并还原剪贴板；
+/// 读取选中文本（例外单元 <c>input.readSelection</c>）：模拟 Ctrl+C 并还原剪贴板；
 /// 虽然有副作用但可供取值内联，因此 Kind=pure；不可加入只读 probe 白名单。
 /// </summary>
 public sealed class SelectionUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
     {
-        Key = "input.selection",
+        Key = "input.readSelection",
         Name = "读取选中文本",
         Category = "键鼠与输入",
         Icon = "selection",

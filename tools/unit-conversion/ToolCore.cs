@@ -758,7 +758,7 @@ internal static class ToolCore
         ctx.Total.Scanned++;
         string oldUnit = step.Unit;
 
-        if (!ctx.Mapping.Units.TryGetValue(oldUnit, out MappingEntry? entry))
+        if (!ctx.Mapping.Units.TryGetValue(oldUnit, out MappingEntry? entry) || entry.IsIdentity)
         {
             if (!StepRegistry.Default.TryGet(oldUnit, out _))
             {

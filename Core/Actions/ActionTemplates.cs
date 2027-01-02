@@ -41,7 +41,7 @@ internal static class ActionTemplates
             Hint = "读取当前选中的文字 → 去首尾空白 → 原样发回当前窗口",
             Build = () => new[]
             {
-                Step.Of("input.selection").Out("text", "selection"),
+                Step.Of("input.readSelection").Out("text", "selection"),
                 Step.Of("text")
                     .In("operation", "trim")
                     .In("text", "${selection}")

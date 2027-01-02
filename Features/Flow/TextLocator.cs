@@ -49,7 +49,7 @@ internal sealed class TextLookup
 
 /// <summary>
 /// 「在区域里找文字」：截一块屏 → 带坐标 OCR → 按「包含」匹配。
-/// 「文字点击」动作与「找文字」取值器共用这一套定位，命中坐标是虚拟桌面物理像素，可直接交给鼠标。
+/// 「点击文字」动作与「找文字」取值器共用这一套定位，命中坐标是虚拟桌面物理像素，可直接交给鼠标。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -58,7 +58,7 @@ internal sealed class TextLookup
 /// 首尾都落在词边界上——「保存」不再命中「保存并关闭」，但仍是「保存 (Ctrl+S)」里那个词。
 /// </para>
 /// <para>
-/// 找不到不是错误：<see cref="Locate"/> 返回 <c>Found = false</c>，由调用方决定是报失败（文字点击）
+/// 找不到不是错误：<see cref="Locate"/> 返回 <c>Found = false</c>，由调用方决定是报失败（点击文字）
 /// 还是当作一次「没找到」的值（取值器）。等文字出现用 <c>timeoutMs</c> 轮询，不用在流程里套循环。
 /// </para>
 /// </remarks>

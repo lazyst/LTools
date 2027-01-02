@@ -16,7 +16,7 @@ internal static class CategoryNavSuite
     {
         cases.Add(new("categoryNav", "分类导航条目：全部分类 + 注册表分类，顺序与左栏一致", Entries));
         cases.Add(new("categoryNav", "分类导航图标：全部是 IconCatalog 的键、互不相同、每个分类都有专属图标", Icons));
-        cases.Add(new("categoryNav", "分类归位：等待剪贴板变化 / 输出日志 / 图片处理", Placements));
+        cases.Add(new("categoryNav", "分类归位：键鼠输入 / 流程与运行 / 屏幕图片 / 网络浏览器", Placements));
         cases.Add(new("categoryNav", "分类显示名与兜底", LabelsAndFallback));
         cases.Add(new("categoryNav", "定位高亮（顶部 / 容差 / 中段 / 滚到底 / 空锚点）", ActiveIndex));
         cases.Add(new("categoryNav", "末尾留白高度", PadHeight));
@@ -77,34 +77,49 @@ internal static class CategoryNavSuite
 
     /// <summary>
     /// 归位：几个看着「该在哪」容易再挪错的单元，钉住现在的归属。
-    /// 等待剪贴板变化随剪贴板模块归「剪贴板」，键盘 / 鼠标与 4 个新例外归「键鼠与输入」，
-    /// 「输出日志」是数据（不是流程控制），图片加工从「屏幕」里分出来单列一类。
+    /// 剪贴板模块并入「键鼠与输入」；窗口 / 程序 / 系统归「窗口与系统」；
+    /// 屏幕与图片合并为一类；「输出日志」随程序模块归窗口与系统。
     /// </summary>
     private static void Placements()
     {
         StepRegistry registry = StepRegistry.Default;
-        Check.Equal("剪贴板", registry.Get("clipboard").Spec.Category,
-            "剪贴板模块归「剪贴板」");
+        Check.Equal("键鼠与输入", registry.Get("clipboard").Spec.Category,
+            "剪贴板模块归「键鼠与输入」");
         foreach (string key in new[]
                  {
-                     "keyboard", "mouse", "input.sendText", "input.selection", "input.imageClick",
-                     "input.textClick", "input.macro",
+                     "keyboard", "mouse", "clipboard", "input.sendText", "input.readSelection",
+                     "input.clickImage", "input.clickText", "input.macro",
                  })
             Check.Equal("键鼠与输入", registry.Get(key).Spec.Category, $"{key} 归「键鼠与输入」");
-        Check.Equal(7, registry.Units.Count(u => u.Spec.Category == "键鼠与输入"),
-            "「键鼠与输入」分类下 7 个单元（2 模块 + 5 例外）");
-        Check.Equal("窗口与程序", registry.Get("app").Spec.Category, "程序模块（含输出日志）归「窗口与程序」");
-        Check.Equal("窗口与程序", registry.Get("window").Spec.Category, "窗口模块归「窗口与程序」");
-        Check.Equal("窗口与程序", registry.Get("system").Spec.Category, "系统模块归「窗口与程序」");
-        Check.Equal("图片", registry.Get("image").Spec.Category, "图片模块归「图片」");
+        Check.Equal(8, registry.Units.Count(u => u.Spec.Category == "键鼠与输入"),
+            "「键鼠与输入」分类下 8 个单元（3 模块 + 5 例外）");
+        Check.Equal("窗口与系统", registry.Get("app").Spec.Category, "程序模块（含输出日志）归「窗口与系统」");
+        Check.Equal("窗口与系统", registry.Get("window").Spec.Category, "窗口模块归「窗口与系统」");
+        Check.Equal("窗口与系统", registry.Get("system").Spec.Category, "系统模块归「窗口与系统」");
+        Check.Equal("屏幕与图片", registry.Get("image").Spec.Category, "图片模块归「屏幕与图片」");
         Check.True(registry.Get("image").Spec.Operation("info") != null, "旧图片信息归入图片模块");
-        Check.Equal("屏幕", registry.Get("screen").Spec.Category, "屏幕模块留在「屏幕」");
+        Check.Equal("屏幕与图片", registry.Get("screen").Spec.Category, "屏幕模块归「屏幕与图片」");
+        Check.Equal(2, registry.Units.Count(u => u.Spec.Category == "屏幕与图片"),
+            "「屏幕与图片」分类下 2 个单元");
+        foreach (string key in new[] { "flow.set", "flow.if", "flow.group", "flow.parallel",
+                     "flow.delay", "flow.comment", "flow.lastError", "flow.lastErrorStep" })
+            Check.Equal("流程控制", registry.Get(key).Spec.Category, $"{key} 归「流程控制」");
+        Check.Equal(15, registry.Units.Count(u => u.Spec.Category == "流程控制"),
+            "「流程控制」分类下 15 个单元");
+        foreach (string key in new[] { "sub.run", "run.start", "run.wait", "run.stop" })
+            Check.Equal("运行控制", registry.Get(key).Spec.Category, $"{key} 归「运行控制」");
+        Check.Equal(4, registry.Units.Count(u => u.Spec.Category == "运行控制"),
+            "「运行控制」分类下 4 个单元");
+        foreach (string key in new[] { "web", "browser", "server.http" })
+            Check.Equal("网络与浏览器", registry.Get(key).Spec.Category, $"{key} 归「网络与浏览器」");
+        Check.Equal(3, registry.Units.Count(u => u.Spec.Category == "网络与浏览器"),
+            "「网络与浏览器」分类下 3 个单元");
     }
 
     private static void LabelsAndFallback()
     {
         Check.Equal("其它", CategoryNav.LabelOf(""), "空分类叫「其它」");
-        Check.Equal("文件", CategoryNav.LabelOf("文件"), "非空分类原样显示");
+        Check.Equal("文件与路径", CategoryNav.LabelOf("文件与路径"), "非空分类原样显示");
         Check.Equal(CategoryNav.Fallback, CategoryNav.IconOf("一个不存在的分类"),
             "认不出的分类走兜底图标键");
 

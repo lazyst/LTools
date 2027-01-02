@@ -98,7 +98,7 @@ internal static class McpSuite
         Check.True(AiProbe.IsProbeable("mouse", "cursor"), "mouse#cursor 只读可 probe");
         foreach (string exception in new[]
                  {
-                     "input.sendText", "input.selection", "input.imageClick", "input.textClick",
+                     "input.sendText", "input.readSelection", "input.clickImage", "input.clickText",
                  })
             Check.False(AiProbe.IsProbeable(exception), $"{exception} 例外单元不在只读白名单，不能 probe");
         Check.False(AiProbe.IsProbeable("clipboard", "readText"), "clipboard#readText 不能 probe");

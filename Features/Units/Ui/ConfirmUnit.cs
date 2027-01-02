@@ -23,7 +23,7 @@ public sealed class ConfirmUnit : IStepUnit
     {
         Key = "ui.confirm",
         Name = "用户确认",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "help",
         Description = "弹一个确认框等用户按按钮；按钮可自定义，第一个算「肯定」，超时 / 关窗返回 found = false",
         RequiresHuman = true,

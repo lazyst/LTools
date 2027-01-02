@@ -12,7 +12,7 @@ public sealed class UserInputUnit : IStepUnit
     {
         Key = "ui.input",
         Name = "用户输入",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "input",
         Description = "向用户要一段文本（一次一个值；要问几项就多写几步）；取消时 found = false",
         Kind = UnitKind.pure,

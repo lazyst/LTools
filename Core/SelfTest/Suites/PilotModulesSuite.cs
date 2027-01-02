@@ -51,8 +51,9 @@ internal static class PilotModulesSuite
         "state." + "set", "state." + "get",
         "crypto." + "encrypt", "crypto." + "decrypt",
         "web." + "open", "web." + "request", "web." + "download", "web." + "html",
-        // P2 批 B：input / clipboard 15 个旧单元。
-        "input." + "clickImage", "input." + "clickText", "input." + "cursor", "input." + "keyState",
+        // P2 批 B：input / clipboard 15 个旧单元；input.clickImage / input.clickText 与最终单元同名，
+        // 单独走下面的同名兼容断言（不在这里要求未注册）。
+        "input." + "cursor", "input." + "keyState",
         "input." + "mouse", "input." + "sendKeys", "input." + "waitKey", "input." + "waitClipboard",
         "text." + "selection", "text." + "send",
         "text." + "clipboard", "clipboard." + "image", "clipboard." + "files", "clipboard." + "history",
@@ -94,6 +95,12 @@ internal static class PilotModulesSuite
         "ltools.backup" + "Now", "ltools.pin" + "Image",
     };
 
+    /// <summary>本次 key 改名退役的三个旧 key（不属于 183-unit 迁移表，防回流同样要求未注册）。</summary>
+    private static readonly string[] RenamedAwayKeys =
+    {
+        "input." + "imageClick", "input." + "textClick", "input." + "selection",
+    };
+
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("pilot", "pilot 模块元数据：操作 / 默认 / 参数冲突 / 人工 / probe / 失败语义", Metadata));
@@ -106,7 +113,7 @@ internal static class PilotModulesSuite
         cases.Add(new("pilot", "pilot 批 D：window / app / system 24 操作元数据 / 默认 / 必填可见性 / 失败性质 / 示例 / 行为", BatchDModules));
         cases.Add(new("pilot", "pilot 批 E：screen / image 24 操作元数据 / 默认 / 人工 / 可见性 / 失败性质 / 行为 / probe / 内联", BatchEModules));
         cases.Add(new("pilot", "pilot 批 F：ltools 5 模块 16 操作元数据 / 脱敏 / 校验 / 行为 / 取消链路", BatchFModules));
-        cases.Add(new("pilot", "防旧 key 回流：146 个旧单元不在注册表 / 卡片 / probe", NoLegacyKeys));
+        cases.Add(new("pilot", "防旧 key 回流：旧单元 / 改名退役 key 不在注册表 / 卡片 / probe；同名 key 相容", NoLegacyKeys));
     }
 
     private static void Metadata()
@@ -918,9 +925,9 @@ internal static class PilotModulesSuite
 
         // 4 个新例外单元（旧式单操作，不声明 Operations）。
         UnitSpec sendTextSpec = StepRegistry.Default.Get("input.sendText").Spec;
-        UnitSpec selectionSpec = StepRegistry.Default.Get("input.selection").Spec;
-        UnitSpec imageClickSpec = StepRegistry.Default.Get("input.imageClick").Spec;
-        UnitSpec textClickSpec = StepRegistry.Default.Get("input.textClick").Spec;
+        UnitSpec selectionSpec = StepRegistry.Default.Get("input.readSelection").Spec;
+        UnitSpec imageClickSpec = StepRegistry.Default.Get("input.clickImage").Spec;
+        UnitSpec textClickSpec = StepRegistry.Default.Get("input.clickText").Spec;
         foreach (UnitSpec exception in new[] { sendTextSpec, selectionSpec, imageClickSpec, textClickSpec })
         {
             Check.False(exception.DeclaresOperations, $"{exception.Key} 是不声明 Operations 的例外单元");
@@ -931,24 +938,24 @@ internal static class PilotModulesSuite
             Check.False(HumanSteps.IsHuman(Step.Of(exception.Key)), $"{exception.Key} 人工判定为 false");
         }
         Check.Equal(UnitKind.action, sendTextSpec.Kind, "input.sendText action");
-        Check.Equal(UnitKind.pure, selectionSpec.Kind, "input.selection 保持 pure");
-        Check.Equal(UnitKind.action, imageClickSpec.Kind, "input.imageClick action");
-        Check.Equal(UnitKind.action, textClickSpec.Kind, "input.textClick action");
+        Check.Equal(UnitKind.pure, selectionSpec.Kind, "input.readSelection 保持 pure");
+        Check.Equal(UnitKind.action, imageClickSpec.Kind, "input.clickImage action");
+        Check.Equal(UnitKind.action, textClickSpec.Kind, "input.clickText action");
         Check.Equal("text,mode,appendEnter,focusDelayMs,target",
             string.Join(",", sendTextSpec.Inputs.Select(i => i.Key)), "input.sendText 参数不变");
         Check.Equal("", string.Join(",", sendTextSpec.Outputs.Select(o => o.Key)), "input.sendText 无输出");
         Check.Equal("timeoutMs", string.Join(",", selectionSpec.Inputs.Select(i => i.Key)),
-            "input.selection 参数");
+            "input.readSelection 参数");
         Check.Equal("text,found", string.Join(",", selectionSpec.Outputs.Select(o => o.Key)),
-            "input.selection 输出");
+            "input.readSelection 输出");
         Check.Equal("image,region,rect,index,minScore,untilFound,timeoutMs,intervalMs,mouseAction",
-            string.Join(",", imageClickSpec.Inputs.Select(i => i.Key)), "input.imageClick 参数");
+            string.Join(",", imageClickSpec.Inputs.Select(i => i.Key)), "input.clickImage 参数");
         Check.Equal("x,y,score,value", string.Join(",", imageClickSpec.Outputs.Select(o => o.Key)),
-            "input.imageClick 输出");
+            "input.clickImage 输出");
         Check.Equal("text,region,rect,index,match,ocrEngine,untilFound,timeoutMs,intervalMs,mouseAction",
-            string.Join(",", textClickSpec.Inputs.Select(i => i.Key)), "input.textClick 参数");
+            string.Join(",", textClickSpec.Inputs.Select(i => i.Key)), "input.clickText 参数");
         Check.Equal("x,y,value", string.Join(",", textClickSpec.Outputs.Select(o => o.Key)),
-            "input.textClick 输出");
+            "input.clickText 输出");
         Check.True(sendTextSpec.Failures.Contains(ActionErrorKind.precondition) &&
                    !sendTextSpec.Failures.Contains(ActionErrorKind.timeout) &&
                    !sendTextSpec.Failures.Contains(ActionErrorKind.notFound),
@@ -956,7 +963,7 @@ internal static class PilotModulesSuite
         Check.True(selectionSpec.Failures.Contains(ActionErrorKind.timeout) &&
                    selectionSpec.Failures.Contains(ActionErrorKind.precondition) &&
                    !selectionSpec.Failures.Contains(ActionErrorKind.notFound),
-            "input.selection 失败性质含 timeout，不含 notFound");
+            "input.readSelection 失败性质含 timeout，不含 notFound");
         foreach (UnitSpec clickSpec in new[] { imageClickSpec, textClickSpec })
             Check.True(clickSpec.Failures.Contains(ActionErrorKind.notFound) &&
                        clickSpec.Failures.Contains(ActionErrorKind.timeout) &&
@@ -1001,19 +1008,19 @@ internal static class PilotModulesSuite
         Check.False(Visible("mouse", "drag", "toX"), "drag 不显示 toX");
         Check.True(Visible("mouse", "wheelUp", "wheelInterval"), "wheelUp 显示 wheelInterval");
         Check.False(Visible("mouse", "click", "wheel"), "click 不显示 wheel");
-        Check.True(VisibleStep(imageClickSpec, "region"), "input.imageClick 显示 region");
-        Check.True(VisibleStep(imageClickSpec, "minScore"), "input.imageClick 显示 minScore");
-        Check.False(VisibleStep(imageClickSpec, "rect"), "input.imageClick 默认不显示 rect");
+        Check.True(VisibleStep(imageClickSpec, "region"), "input.clickImage 显示 region");
+        Check.True(VisibleStep(imageClickSpec, "minScore"), "input.clickImage 显示 minScore");
+        Check.False(VisibleStep(imageClickSpec, "rect"), "input.clickImage 默认不显示 rect");
         Check.True(VisibleStep(imageClickSpec, "rect", ("region", "rect")),
-            "input.imageClick region=rect 显示 rect");
-        Check.True(VisibleStep(imageClickSpec, "timeoutMs"), "input.imageClick 默认显示 timeoutMs");
+            "input.clickImage region=rect 显示 rect");
+        Check.True(VisibleStep(imageClickSpec, "timeoutMs"), "input.clickImage 默认显示 timeoutMs");
         Check.False(VisibleStep(imageClickSpec, "timeoutMs", ("untilFound", "true")),
-            "input.imageClick 勾直到找到收起 timeoutMs");
-        Check.True(VisibleStep(textClickSpec, "mouseAction"), "input.textClick 显示 mouseAction");
-        Check.True(VisibleStep(textClickSpec, "ocrEngine"), "input.textClick 显示 ocrEngine");
+            "input.clickImage 勾直到找到收起 timeoutMs");
+        Check.True(VisibleStep(textClickSpec, "mouseAction"), "input.clickText 显示 mouseAction");
+        Check.True(VisibleStep(textClickSpec, "ocrEngine"), "input.clickText 显示 ocrEngine");
         Check.False(textClickSpec.Inputs.Any(i => i.Key == "minScore"),
-            "input.textClick 不声明 minScore");
-        Check.True(VisibleStep(selectionSpec, "timeoutMs"), "input.selection 显示 timeoutMs");
+            "input.clickText 不声明 minScore");
+        Check.True(VisibleStep(selectionSpec, "timeoutMs"), "input.readSelection 显示 timeoutMs");
         Check.True(VisibleStep(sendTextSpec, "text") && VisibleStep(sendTextSpec, "target"),
             "input.sendText 显示 text / target");
         Check.True(Visible("clipboard", "readText", "format"), "readText 显示 format");
@@ -1054,8 +1061,8 @@ internal static class PilotModulesSuite
         }
         foreach ((string unitKey, string expectedPath) in new[]
                  {
-                     ("input.imageClick", "/in/image"),
-                     ("input.textClick", "/in/text"),
+                     ("input.clickImage", "/in/image"),
+                     ("input.clickText", "/in/text"),
                      ("input.sendText", "/in/text"),
                  })
         {
@@ -1095,12 +1102,12 @@ internal static class PilotModulesSuite
             Name = "selection-bad-out",
             Steps =
             {
-                Step.Of("input.selection").Output("score", "score"),
+                Step.Of("input.readSelection").Output("score", "score"),
             },
         }, null, null, draftCheck: false);
         Check.True(selectionBad.Issues.Any(i => i.Severity == IssueSeverity.error &&
                                                 i.Path.EndsWith("/out/score", StringComparison.Ordinal)),
-            "input.selection 写 score 输出应报错");
+            "input.readSelection 写 score 输出应报错");
         ActionValidationResult readBad = ActionValidator.Validate(new ActionProgram
         {
             Name = "read-bad-out",
@@ -1126,9 +1133,9 @@ internal static class PilotModulesSuite
         ActionRunResult sendEmpty = Run("input.sendText", ("text", StepArg.FromText("")));
         Check.False(sendEmpty.Ok, "input.sendText 空内容失败");
         Check.Contains(sendEmpty.Error ?? "", "内容为空", "input.sendText 空内容失败说明");
-        ActionRunResult textClickEmpty = Run("input.textClick", ("text", StepArg.FromText(" ")));
-        Check.False(textClickEmpty.Ok, "input.textClick 空文字失败");
-        Check.Contains(textClickEmpty.Error ?? "", "还没有指定要点的文字", "input.textClick 空文字失败说明");
+        ActionRunResult textClickEmpty = Run("input.clickText", ("text", StepArg.FromText(" ")));
+        Check.False(textClickEmpty.Ok, "input.clickText 空文字失败");
+        Check.Contains(textClickEmpty.Error ?? "", "还没有指定要点的文字", "input.clickText 空文字失败说明");
         ActionRunResult readText = Run("clipboard", ("operation", StepArg.FromText("readText")),
             ("format", StepArg.FromText("text")));
         Check.True(readText.Ok && readText.Variables.ContainsKey("ok") && readText.Variables.ContainsKey("text"),
@@ -1185,7 +1192,7 @@ internal static class PilotModulesSuite
         UnitSpec spec = StepRegistry.Default.Get("browser").Spec;
         spec.Validate();
         Check.Equal("status", spec.DefaultOperation, "browser 默认操作是 status（只读、无输入）");
-        Check.Equal("浏览器", spec.Category, "browser 分类");
+        Check.Equal("网络与浏览器", spec.Category, "browser 分类");
         Check.Equal("globe", spec.Icon, "browser 模块图标");
         Check.Equal(string.Join(",", expected.Select(row => row.Split('|')[0])),
             string.Join(",", spec.Operations.Select(o => o.Key)), "browser 35 个操作顺序与名称");
@@ -1440,7 +1447,7 @@ internal static class PilotModulesSuite
         {
             spec.Validate();
             Check.Equal(defaultOperation, spec.DefaultOperation, spec.Key + " 默认操作");
-            Check.Equal("窗口与程序", spec.Category, spec.Key + " 分类");
+            Check.Equal("窗口与系统", spec.Category, spec.Key + " 分类");
             Check.Equal(icon, spec.Icon, spec.Key + " 图标");
             Check.Equal(UnitKind.action, spec.Kind, spec.Key + " 模块 Kind=action（操作混合）");
             Check.False(spec.RequiresHuman, spec.Key + " 模块级不整步等人");
@@ -1924,9 +1931,9 @@ internal static class PilotModulesSuite
 
         UnitSpec screen = StepRegistry.Default.Get("screen").Spec;
         UnitSpec image = StepRegistry.Default.Get("image").Spec;
-        CheckModule(screen, screenExpected, "info", "屏幕", "camera", UnitKind.pure,
+        CheckModule(screen, screenExpected, "info", "屏幕与图片", "camera", UnitKind.pure,
             screenAllOps, screenProbeOps, screenHumanOps, screenFailures);
-        CheckModule(image, imageExpected, "info", "图片", "image", UnitKind.action,
+        CheckModule(image, imageExpected, "info", "屏幕与图片", "image", UnitKind.action,
             imagePureOps, imageProbeOps, Array.Empty<string>(), imageFailures);
 
         // —— 人工判定：操作级 RequiresHuman / HumanWhen ——
@@ -2670,13 +2677,18 @@ internal static class PilotModulesSuite
 
     private static void NoLegacyKeys()
     {
-        foreach (string oldKey in OldKeys)
+        foreach (string oldKey in OldKeys.Concat(RenamedAwayKeys))
         {
             Check.False(StepRegistry.Default.TryGet(oldKey, out _), $"旧单元不应再注册：{oldKey}");
             Check.False(KnowledgePack.Cards.ContainsKey(oldKey), $"旧单元不应有知识卡：{oldKey}");
             Check.False(KnowledgePack.OperationCards.ContainsKey(oldKey), $"旧单元不应有操作卡：{oldKey}");
             Check.False(AiProbe.IsProbeable(oldKey), $"旧单元不应可 probe：{oldKey}");
         }
+        Check.True(StepRegistry.Default.TryGet("input.clickImage", out _), "同名旧 key input.clickImage 即最终单元（兼容）");
+        Check.True(StepRegistry.Default.TryGet("input.clickText", out _), "同名旧 key input.clickText 即最终单元（兼容）");
+        Check.Equal("点击图片", StepRegistry.Default.Get("input.clickImage").Spec.Name, "input.clickImage 显示名保持「点击图片」");
+        Check.Equal("点击文字", StepRegistry.Default.Get("input.clickText").Spec.Name, "input.clickText 显示名保持「点击文字」");
+        Check.Equal("读取选中文本", StepRegistry.Default.Get("input.readSelection").Spec.Name, "input.readSelection 显示名保持「读取选中文本」");
         Check.Equal(63, StepRegistry.Default.Units.Count, "键鼠拆分后注册单元 63（41 例外 + 22 模块）");
         Check.False(StepRegistry.Default.TryGet("input", out _), "旧输入模块 input 不再注册");
         Check.False(KnowledgePack.Cards.ContainsKey("input"), "旧输入模块 input 不再有知识卡");
@@ -2699,7 +2711,7 @@ internal static class PilotModulesSuite
             "5 个批 A 模块存在");
         Check.Equal(3, new[] { "keyboard", "mouse", "clipboard" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "3 个批 B 模块存在（keyboard / mouse / clipboard）");
-        Check.Equal(4, new[] { "input.sendText", "input.selection", "input.imageClick", "input.textClick" }
+        Check.Equal(4, new[] { "input.sendText", "input.readSelection", "input.clickImage", "input.clickText" }
                 .Count(key => StepRegistry.Default.TryGet(key, out _)),
             "4 个键鼠例外单元存在（+ input.macro 保留）");
         Check.True(StepRegistry.Default.TryGet("input.macro", out _), "input.macro 例外保留");
@@ -2709,7 +2721,8 @@ internal static class PilotModulesSuite
             "3 个批 D 模块存在");
         Check.Equal(2, new[] { "screen", "image" }.Count(key => StepRegistry.Default.TryGet(key, out _)),
             "2 个批 E 模块存在");
-        Check.Note("146 个旧单元 key 全部从注册表 / 知识卡 / 操作卡 / probe 移除");
+        Check.Note("144 个迁移旧 key + 3 个改名退役 key 已从注册表 / 知识卡 / 操作卡 / probe 移除；" +
+                   "input.clickImage / input.clickText 与最终单元同名并兼容");
     }
 
     private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)

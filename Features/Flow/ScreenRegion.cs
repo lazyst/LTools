@@ -4,7 +4,7 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 屏幕取样区域：图像匹配与「文字点击」共用（前台窗口 / 整个屏幕 / 固定矩形），
+/// 屏幕取样区域：图像匹配与「点击文字」共用（前台窗口 / 整个屏幕 / 固定矩形），
 /// 返回虚拟桌面物理像素坐标（与鼠标注入、截图坐标系一致）。
 /// </summary>
 internal static class ScreenRegion

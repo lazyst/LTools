@@ -71,9 +71,9 @@ internal static partial class Program
                     .Any(b =>
                     {
                         List<string> headerTexts = TextsIn(b.Content as DependencyObject);
-                        return headerTexts.Contains("图片") && headerTexts.Contains("1");
+                        return headerTexts.Contains("屏幕与图片") && headerTexts.Contains("2");
                     }),
-                "「图片」分类标题计数为模块/例外行数 1（不是 12 个操作）");
+                "「屏幕与图片」分类标题计数为模块/例外行数 2（不是 14 个操作）");
 
             Button? imageRow = FindToolboxRow(toolbox, rowStyle, "图片");
             Check(imageRow != null, "默认列表有「图片」模块行");
@@ -98,7 +98,11 @@ internal static partial class Program
             Button? browserRow = FindToolboxRow(toolbox, rowStyle, "浏览器");
             Check(browserRow != null && RowHasText(browserRow, "35"), "浏览器模块行显示操作数 35 且默认只占一行");
             Check(!defaultRows.Any(b => TextsIn(b.Content as DependencyObject).Any(t => t.StartsWith("浏览器 · ", StringComparison.Ordinal))),
-                "浏览器分类默认不摊开 35 行操作");
+                "浏览器模块默认不摊开 35 行操作");
+            Check(toolbox.Children.OfType<Button>()
+                    .Where(b => !ReferenceEquals(b.Style, rowStyle))
+                    .Any(b => TextsIn(b.Content as DependencyObject).Contains("网络与浏览器")),
+                "工具箱按新分类「网络与浏览器」分组");
 
             // --- 2）点击模块行：插默认操作并打开抽屉；记录最近使用 ---
             int before = live.Steps.Count;
@@ -220,7 +224,7 @@ internal static partial class Program
                 "收起后从 ui.json 的 ToolboxExpandedUnits 移除");
 
             // --- 6）搜索直达操作行；搜索时隐藏收藏/最近；清空恢复模块列表与折叠态 ---
-            Call(editor, "ToggleToolboxGroup", "图片");
+            Call(editor, "ToggleToolboxGroup", "屏幕与图片");
             PumpFor(editor, 40);
             toolbox = (StackPanel?)Field(editor, "Toolbox")!;
             Check(FindToolboxRow(toolbox, rowStyle, "图片") == null, "分类折叠后图片模块行隐藏");
@@ -266,10 +270,10 @@ internal static partial class Program
             toolbox = (StackPanel?)Field(editor, "Toolbox")!;
             Check(FindToolboxRow(toolbox, rowStyle, "图片") == null,
                 "清空搜索恢复默认集合且保留分类折叠状态");
-            Call(editor, "ToggleToolboxGroup", "图片");
+            Call(editor, "ToggleToolboxGroup", "屏幕与图片");
             PumpFor(editor, 40);
             toolbox = (StackPanel?)Field(editor, "Toolbox")!;
-            Check(FindToolboxRow(toolbox, rowStyle, "图片") != null, "重新展开图片分类回到模块行");
+            Check(FindToolboxRow(toolbox, rowStyle, "图片") != null, "重新展开屏幕与图片分类回到模块行");
 
             // --- 7）模块行右键：默认三项 +「选择操作…」子菜单 + 收藏默认操作 ---
             imageRow = FindToolboxRow(toolbox, rowStyle, "图片");
@@ -468,7 +472,7 @@ internal static partial class Program
             Check(navHost != null && navHost.Children.OfType<Button>().Count() >= 2,
                 "分类导航条仍生成分类定位按钮");
             Button? imageNav = navHost?.Children.OfType<Button>()
-                .FirstOrDefault(b => b.ToolTip?.ToString()?.Contains("图片", StringComparison.Ordinal) == true);
+                .FirstOrDefault(b => b.ToolTip?.ToString()?.Contains("屏幕与图片", StringComparison.Ordinal) == true);
             if (imageNav != null)
             {
                 imageNav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

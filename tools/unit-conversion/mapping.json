@@ -485,20 +485,20 @@
       "notes": "HTML 提取并入 web 模块的 html 操作"
     },
     "input.clickImage": {
-      "to": { "unit": "input.imageClick", "operation": "" },
+      "to": { "unit": "input.clickImage", "operation": "" },
       "inputs": ["image", "region", "rect", "index", "minScore", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
       "outputs": ["x", "y", "score", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "图片点击改为例外单元 input.imageClick（无 operation 参数）"
+      "notes": "点击图片旧单元与最终单元同名（input.clickImage，无 operation 参数）；映射保留覆盖，转换按 unchanged 兼容"
     },
     "input.clickText": {
-      "to": { "unit": "input.textClick", "operation": "" },
+      "to": { "unit": "input.clickText", "operation": "" },
       "inputs": ["text", "region", "rect", "index", "match", "ocrEngine", "untilFound", "timeoutMs", "intervalMs", "mouseAction"],
       "outputs": ["x", "y", "value"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "文字点击改为例外单元 input.textClick（无 operation 参数）"
+      "notes": "点击文字旧单元与最终单元同名（input.clickText，无 operation 参数）；映射保留覆盖，转换按 unchanged 兼容"
     },
     "input.cursor": {
       "to": { "unit": "mouse", "operation": "cursor" },
@@ -554,12 +554,12 @@
       "notes": "等待剪贴板变化归 clipboard 模块的 waitChange 操作；超时 changed=false 不报错"
     },
     "text.selection": {
-      "to": { "unit": "input.selection", "operation": "" },
+      "to": { "unit": "input.readSelection", "operation": "" },
       "inputs": ["timeoutMs"],
       "outputs": ["text", "found"],
       "paramMap": {}, "outputMap": {}, "defaults": {},
       "manual": "", "unconvertible": "",
-      "notes": "读取选中文本改为例外单元 input.selection（无 operation 参数）"
+      "notes": "读取选中文本改为例外单元 input.readSelection（无 operation 参数）"
     },
     "text.send": {
       "to": { "unit": "input.sendText", "operation": "" },

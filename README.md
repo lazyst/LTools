@@ -18,7 +18,7 @@
 | 模块 | 能力 | 文档 |
 | --- | --- | --- |
 | CapsLock 与热键 | 轻按 Esc、按住修饰键、`Ctrl+CapsLock` 切灯；预设组、精确匹配与生效范围 | [hotkeys.md](docs/hotkeys.md) |
-| 动作与动作单元 | 变量表 + 步骤树；13 分类、183 个单元；条件、循环、步骤组、并行分支、子动作 | [actions.md](docs/actions.md)、[action-units.md](docs/action-units.md) |
+| 动作与动作单元 | 变量表 + 步骤树；11 分类、63 个单元；条件、循环、步骤组、并行分支、子动作 | [actions.md](docs/actions.md)、[action-units.md](docs/action-units.md) |
 | 动作编辑器 | 左工具箱（动作单元 / 子动作 / 公共子动作）、中步骤树、右「基本｜变量｜运行｜参数」四页签；图标选择器（内置 60 + 自定义 SVG / PNG / ICO）；抽屉、多选、撤销、校验、试运行 | [action-editor.md](docs/action-editor.md) |
 | 文本编辑器 | `ui.textWindow`；Markdown 用 `Ctrl+P` / 底栏「预览」切只读预览（双击选词）；与速记共用自动配对、成对退格、Enter / Tab 缩进、行操作与单次撤销 | [wpf.md](docs/wpf.md)、[quicknote.md](docs/quicknote.md) |
 | 面板与悬浮 | 面板（`CapsLock+T` / 长按右键）：场景、分组、磁贴、拖动排序、暂存区；简单动作默认目标图标（目标类跟随文件 / 文件夹 / 程序，含 `.lnk` 与商店应用）；悬浮：置顶按钮，不抢焦点 | [panel.md](docs/panel.md)、[floating.md](docs/floating.md) |
@@ -73,7 +73,7 @@
 
 ## 核心概念
 
-**动作 / 步骤 / 动作单元。** 动作 = 变量表 + 步骤树；步骤 = 动作单元 + 参数与输出变量，可带条件、循环、步骤组（`flow.group`）、并行分支（输出按「父变量 = 分支变量」合并）与子动作。动作单元是唯一执行单位，共 13 类 183 个：键鼠与输入 / 流程 / 文本与数据 / 剪贴板 / 文件 / 网络 / 浏览器 / 窗口与程序 / 屏幕 / 图片 / 界面 / 脚本 / LTools 功能。
+**动作 / 步骤 / 动作单元。** 动作 = 变量表 + 步骤树；步骤 = 动作单元 + 参数与输出变量，可带条件、循环、步骤组（`flow.group`）、并行分支（输出按「父变量 = 分支变量」合并）与子动作。动作单元是唯一执行单位，共 11 类 63 个：键鼠与输入 / 流程控制 / 运行控制 / 界面交互 / 文本与数据 / 文件与路径 / 屏幕与图片 / 窗口与系统 / 网络与浏览器 / 脚本 / LTools 功能。
 
 **内置功能 ≠ 动作单元。** 内置功能是面板、快捷键、悬浮或托盘菜单的入口（截图、音量），不进编辑器左栏；步骤可用的 LTools 能力归入「LTools 功能」单元。
 
@@ -85,7 +85,7 @@
 
 ## 动作能做什么
 
-- **找图 / 找字 / 找色 → 点击**：`screen` 的 `findImage` / `findText` / `findColor` 操作输出坐标或匹配；`input.imageClick` / `input.textClick` 直接点击。
+- **找图 / 找字 / 找色 → 点击**：`screen` 的 `findImage` / `findText` / `findColor` 操作输出坐标或匹配；`input.clickImage` / `input.clickText` 直接点击。
 - **截图 → 识别 → 判断**：`screen` 的 `capture` / `captureWindow` 操作给区域与图片，`ocr` / `table` 操作读文字与表格，结果可写入变量。
 - **取值 → 加工 → 输出**：剪贴板、选中文本、文件、JSON、正则与文本处理等单元可取值，输出写入变量或动作输出。
 - **写脚本**：默认 `script.csharp`（Roslyn 与普通权限宿主随包）；`script.action`（整个动作即源码）/ `script.assembly` / `script.ahk` 零依赖；`script.powershell` 用系统；`script.dotnet` / `script.python` 需本机 SDK / CPython。见 [script.md](docs/script.md)、[script-actions.md](docs/script-actions.md)。
@@ -118,7 +118,7 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -p:Debu
 | --- | --- |
 | 进程 / 链路 / 配置域 / 数据根 | [architecture.md](docs/architecture.md) |
 | 动作模型 / 引擎 / 校验 / 子动作 / 步骤文本 | [actions.md](docs/actions.md) |
-| 动作单元契约、分类与 183 个单元清单 | [action-units.md](docs/action-units.md) |
+| 动作单元契约、分类与 63 个单元清单 | [action-units.md](docs/action-units.md) |
 | 动作编辑器 / 参数表单 | [action-editor.md](docs/action-editor.md)、[params.md](docs/params.md) |
 | 并发 / 子运行 / 并行分支 / 停止热键 / 输入闸 | [runtime.md](docs/runtime.md) |
 | 面板 / 悬浮 / 存储 / 构建 / 测试 | [panel.md](docs/panel.md)、[floating.md](docs/floating.md)、[storage.md](docs/storage.md)、[build.md](docs/build.md)、[testing.md](docs/testing.md) |

@@ -37,7 +37,7 @@ public sealed class ImageModuleUnit : IStepUnit
     {
         Key = "image",
         Name = "图片",
-        Category = "图片",
+        Category = "屏幕与图片",
         Icon = "image",
         Description = "裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式 / 按比例裁剪 / 拼图 / 打印 / " +
                       "生成与识别二维码 / 图片信息；留空目标路径时输出到运行期缓存",

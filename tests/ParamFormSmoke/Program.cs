@@ -1018,7 +1018,7 @@ internal static partial class Program
         };
         object? failed = CallStatic(typeof(ActionRunResult), "Failure",
             variables, 3, TimeSpan.FromMilliseconds(12), "找不到图片", null, false,
-            "#2 · 图片点击", ActionErrorKind.notFound, RunStopReason.none);
+            "#2 · 点击图片", ActionErrorKind.notFound, RunStopReason.none);
         Check(failed != null, "造得出失败结果");
         if (failed == null)
         {

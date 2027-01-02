@@ -20,7 +20,7 @@
 - 坐标一律物理像素：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；多屏原点见 `health.environment.virtualScreen`。
 - 点控件优先 `window` 的 uia 操作（Name / AutomationId），其次 `mouse` 的 `click`（`bounds` 中心）。
 - 桌面注入前先激活目标：`mouse` / `keyboard` / `input.sendText` 的 `target` 填标题；window 的 uia 先 `activate`。
-- 找图 / 找字点击用 `input.imageClick` / `input.textClick`；选区用 `input.selection`。
+- 找图 / 找字点击用 `input.clickImage` / `input.clickText`；选区用 `input.readSelection`。
 
 ## 写法
 

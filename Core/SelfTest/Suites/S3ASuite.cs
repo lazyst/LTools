@@ -122,7 +122,7 @@ internal static class S3ASuite
         UnitSpec spec = StepRegistry.Default.Get("web").Spec;
         spec.Validate();
         Check.Equal(UnitKind.action, spec.Kind, "web 模块含普通步骤");
-        Check.Equal("网络", spec.Category, "归「网络」");
+        Check.Equal("网络与浏览器", spec.Category, "归「网络与浏览器」");
         OperationSpec download = spec.Operation("download")!;
         Check.False(download.RequiresHuman, "下载不等人");
 

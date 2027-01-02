@@ -313,7 +313,7 @@ internal static class OperationsSuite
             "keyboard#waitKey 按整步等人");
         Check.False(HumanSteps.IsHuman(Step.Of("keyboard")), "keyboard 默认 tap 不等人");
         Check.False(HumanSteps.IsHuman(Step.Of("mouse")), "mouse 默认 click 不等人");
-        Check.False(HumanSteps.IsHuman(Step.Of("input.selection")), "input.selection 不等人");
+        Check.False(HumanSteps.IsHuman(Step.Of("input.readSelection")), "input.readSelection 不等人");
     }
 
     // ============ 摘要 ============
@@ -361,7 +361,7 @@ internal static class OperationsSuite
         Check.True(pure.Any(e => e.Token == "data#append"), "pure 内联含 data#append");
         Check.True(pure.Any(e => e.Token == "text#trim"), "pure 内联含 text#trim");
         Check.True(pure.Any(e => e.Token == "mouse#cursor"), "pure 内联含 mouse#cursor");
-        Check.True(pure.Any(e => e.Token == "input.selection"), "pure 内联含 input.selection");
+        Check.True(pure.Any(e => e.Token == "input.readSelection"), "pure 内联含 input.readSelection");
         Check.False(pure.Any(e => e.Token == "keyboard#tap"), "pure 内联不含 action 操作 keyboard#tap");
         Check.False(pure.Any(e => e.Token == "mouse#click"), "pure 内联不含 action 操作 mouse#click");
         Check.True(pure.Any(e => e.Token == "clipboard#waitChange"), "pure 内联含 clipboard#waitChange");
@@ -403,9 +403,12 @@ internal static class OperationsSuite
         Check.Contains(imageHint, "并打开参数抽屉", "模块提示说明打开抽屉");
         Check.Contains(imageHint, "12 个操作", "模块提示带操作数");
         Check.Equal("图片操作", UnitCatalog.ModuleMenuTitle(imageSpec, "图片"),
-            "分类名与模块名相同时菜单模块标题显示「{模块名}操作」");
+            "同名兜底保留：分类名与模块名相同时菜单模块标题显示「{模块名}操作」");
         Check.Equal("数据", UnitCatalog.ModuleMenuTitle(StepRegistry.Default.Get("data").Spec, "文本与数据"),
             "分类名与模块名不同时菜单模块标题保持模块名");
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+            Check.Equal(unit.Spec.Name, UnitCatalog.ModuleMenuTitle(unit.Spec, unit.Spec.Category),
+                $"当前分类不再与模块「{unit.Spec.Key}」同名，标题保持原名");
         UnitCatalogEntry defaultException = UnitCatalog.DefaultEntry(StepRegistry.Default.Get("ui.toast").Spec);
         Check.Equal("ui.toast", defaultException.Token, "例外单元默认项 token 仍是单元键");
         Check.True(defaultException.Operation == null, "例外单元默认项没有 operation");
@@ -571,10 +574,10 @@ internal static class OperationsSuite
         Check.True(AiProbe.IsProbeable("mouse", "cursor"), "mouse#cursor 可 probe");
         Check.True(AiProbe.IsProbeable("keyboard", "keyState"), "keyboard#keyState 可 probe");
         Check.False(AiProbe.IsProbeable("keyboard", "tap"), "keyboard#tap 不可 probe");
-        Check.False(AiProbe.IsProbeable("input.selection"), "input.selection 有注入副作用不可 probe");
+        Check.False(AiProbe.IsProbeable("input.readSelection"), "input.readSelection 有注入副作用不可 probe");
         Check.False(AiProbe.IsProbeable("input.sendText"), "input.sendText 会注入不可 probe");
-        Check.False(AiProbe.IsProbeable("input.imageClick"), "input.imageClick 会点击不可 probe");
-        Check.False(AiProbe.IsProbeable("input.textClick"), "input.textClick 会点击不可 probe");
+        Check.False(AiProbe.IsProbeable("input.clickImage"), "input.clickImage 会点击不可 probe");
+        Check.False(AiProbe.IsProbeable("input.clickText"), "input.clickText 会点击不可 probe");
         Check.False(AiProbe.IsProbeable("clipboard", "readText"), "clipboard#readText 操作不可 probe");
         Check.False(AiProbe.IsProbeable("clipboard", "waitChange"), "clipboard#waitChange 等待类不可 probe");
         Check.True(AiProbe.IsProbeable("data"), "索引级 probeable：有可 probe 操作");

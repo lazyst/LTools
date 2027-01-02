@@ -40,6 +40,19 @@ internal sealed class MappingEntry
 
     public bool HasOldOperation => OperationMap.Count > 0;
     public bool NeedsManual => !string.IsNullOrWhiteSpace(Manual) || !string.IsNullOrWhiteSpace(Unconvertible);
+
+    /// <summary>
+    /// 旧 key 与最终单元同名且没有参数 / 输出 / 默认值 / 操作映射（如 <c>input.clickImage</c>）：
+    /// 映射表保留这条覆盖记录，但步骤已是最终格式，转换时按 unchanged 原样兼容。
+    /// </summary>
+    public bool IsIdentity =>
+        string.Equals(OldKey, To.Unit, StringComparison.OrdinalIgnoreCase) &&
+        string.IsNullOrEmpty(To.Operation) &&
+        !HasOldOperation &&
+        ParamMap.Count == 0 &&
+        OutputMap.Count == 0 &&
+        Defaults.Count == 0 &&
+        !NeedsManual;
 }
 
 internal sealed class MappingFile

@@ -28,7 +28,7 @@ public sealed class UserXamlUnit : IStepUnit, IValidatingUnit
     {
         Key = "ui.xaml",
         Name = "用户界面（XAML）",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "window",
         Description = "用一段 XAML 开窗口；按钮 / 列表 / 输入框的事件交给动作内子动作处理",
         Kind = UnitKind.action,

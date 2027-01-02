@@ -36,7 +36,7 @@ public sealed class TextWindowUnit : IStepUnit
     {
         Key = "ui.textWindow",
         Name = "文本编辑器",
-        Category = "界面",
+        Category = "界面交互",
         Icon = "window",
         Description = "编辑器式窗口：只读显示一段文本 / 代码，或读写让用户改完读回；内容格式决定高亮，Markdown 可切预览（Ctrl+P）。同一「复用键」只开一个窗口",
         Inputs = new[]

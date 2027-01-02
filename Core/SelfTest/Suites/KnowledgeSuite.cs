@@ -508,8 +508,10 @@ internal static class KnowledgeSuite
         }
 
         Dictionary<string, object?> index = Units(null, null, null);
-        Check.True(index["categories"] is string categories && categories.Contains("流程", StringComparison.Ordinal),
-            "units 索引顶部应带分类计数");
+        Check.True(index["categories"] is string categories &&
+                   categories.Contains("流程控制", StringComparison.Ordinal) &&
+                   categories.Contains("网络与浏览器", StringComparison.Ordinal),
+            "units 索引顶部应带新分类计数");
         Dictionary<string, object?> row = Rows(Units(null, null, null, 5))[0];
         Check.True(row.ContainsKey("key") && row.ContainsKey("summary"), "索引行应有 key / summary");
         Check.False(row.ContainsKey("required") || row.ContainsKey("description") || row.ContainsKey("pitfalls"),

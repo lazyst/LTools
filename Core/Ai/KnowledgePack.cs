@@ -1001,9 +1001,9 @@ internal static class KnowledgePack
                     "等待类操作（wait）等到上限是正常返回（done = false），其余操作超时多为 timeout；要失败就自己 flow.if + flow.stop。",
                 "keyboard" =>
                     "等待按键（waitKey）等到上限是正常返回（found = false），不是失败；tap / keyDown / keyUp 是注入类 action。",
-                "input.selection" =>
+                "input.readSelection" =>
                     "读取选中文本用 timeoutMs 作整段预算；没选中 / 超时返回 found = false，不是失败；会模拟 Ctrl+C 并还原剪贴板，不能只读 probe。",
-                "input.imageClick" or "input.textClick" =>
+                "input.clickImage" or "input.clickText" =>
                     "命中类：找不到是 notFound，超时是 timeout；会点击注入，不能只读 probe。",
                 _ => "超时是失败（timeout）；命中类找不到是 notFound，只有 retryOn 匹配时才会重试。",
             });

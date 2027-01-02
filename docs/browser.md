@@ -193,7 +193,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 
 ## 5. 动作单元
 
-分类「浏览器」，排在「网络」之后。P2 批 C 起 35 个旧单元合并为一个模块单元 `browser`（默认 `status`，
+分类「网络与浏览器」（与 `web` / `server.http` 同组）。P2 批 C 起 35 个旧单元合并为一个模块单元 `browser`（默认 `status`，
 唯一 `operation` 枚举参数；旧动作走离线转换工具映射到 `browser#<operation>`）。`status` 只读列出已连接的扩展；
 除 `pick`（整步等人）外都是 action；失败性质均为 `unknown / notFound / timeout / precondition`，
 但 `wait` 超时仍按 `done = false` 正常返回，`waitResponse` 超时按 `timeout` 失败。全部 `Probeable = false`。

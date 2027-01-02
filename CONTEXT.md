@@ -509,7 +509,7 @@ _不要用_：执行后等待、延迟（那是步骤选项的 `DelayMs`）、�
 模块内所有操作放在唯一的 `operation` 枚举参数里，由 `UnitSpec.Operations`（`OperationSpec` 声明表）
 作为唯一来源派生；只有新模块才新增动作单元。流程 / 运行原语（`flow.*` / `run.*` / `sub.run`）、
 脚本运行时（`script.*`）、通用 UI 交互原语（`ui.*`，其中 `ui.select` 与 `ui.selectMany` 保持分离）、
-`input.macro`、`input.sendText`、`input.selection`、`input.imageClick`、`input.textClick`、`server.http`
+`input.macro`、`input.sendText`、`input.readSelection`、`input.clickImage`、`input.clickText`、`server.http`
 是保持独立的显式例外（共 41 个）。
 **不是动作**：动作是可运行的整体，动作单元只是它里面一行的实现。
 _不要用_：单元（单说时）、动作、功能、插件、组件、模块（功能模块在规则里统称「模块」，不是另一种单元）

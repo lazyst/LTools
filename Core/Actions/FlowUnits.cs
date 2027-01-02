@@ -204,7 +204,7 @@ internal static class FlowUnits
         {
             Key = "flow.set",
             Name = "设置变量",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "set",
             Description = "把值写入变量；可选择追加到旧值后面",
             Inputs = new[]
@@ -239,7 +239,7 @@ internal static class FlowUnits
         {
             Key = "flow.if",
             Name = "如果",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "if",
             Description = "按顺序判：满足时 / 否则如果… / 否则，走第一个成立的那一支（条件是条件组，可多行、全部或任一满足）",
             Body = BodyKind.thenElse,
@@ -274,7 +274,7 @@ internal static class FlowUnits
         {
             Key = "flow.repeat",
             Name = "重复",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "repeat",
             Description = "重复执行循环体指定次数（下标从 0 开始）",
             Body = BodyKind.body,
@@ -315,7 +315,7 @@ internal static class FlowUnits
         {
             Key = "flow.forEach",
             Name = "遍历列表",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "foreach",
             Description = "对列表每一项执行循环体",
             Body = BodyKind.body,
@@ -357,7 +357,7 @@ internal static class FlowUnits
         {
             Key = "flow.while",
             Name = "条件循环",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "while",
             Description = "条件成立时重复执行循环体（条件是条件组，可多行、全部或任一满足）",
             Body = BodyKind.body,
@@ -402,7 +402,7 @@ internal static class FlowUnits
         {
             Key = "flow.break",
             Name = "跳出循环",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "break",
             Description = "结束当前循环",
         };
@@ -416,7 +416,7 @@ internal static class FlowUnits
         {
             Key = "flow.continue",
             Name = "继续下一次",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "continue",
             Description = "跳过本轮剩余步骤，进入下一轮",
         };
@@ -430,7 +430,7 @@ internal static class FlowUnits
         {
             Key = "flow.stop",
             Name = "停止",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "stop",
             Description = "正常结束整个动作",
         };
@@ -445,7 +445,7 @@ internal static class FlowUnits
         {
             Key = "flow.return",
             Name = "结束子动作",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "return",
             Description = "结束当前子动作，已赋值的输出照常带回调用方；只能用在子动作里",
         };
@@ -471,7 +471,7 @@ internal static class FlowUnits
         {
             Key = "flow.group",
             Name = "步骤组",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "folder",
             Description = "把一组步骤包在一起；关闭「异步运行」时按顺序原样执行、只用于阅读 / 折叠 / 整组移动，开启后放进子运行后台执行，外层继续、动作收尾时汇合",
             Body = BodyKind.group,
@@ -538,7 +538,7 @@ internal static class FlowUnits
         {
             Key = "sub.run",
             Name = "调用子动作",
-            Category = "流程",
+            Category = "运行控制",
             Icon = "sub",
             Description = "调用全局子动作（子动作库）；参数名 = 子动作的输入变量名，输出按 out 映射写回",
             DynamicInputs = true,
@@ -567,7 +567,7 @@ internal static class FlowUnits
         {
             Key = "flow.delay",
             Name = "等待",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "clock",
             Description = "等待指定毫秒（可被停止热键打断）",
             Inputs = new[]
@@ -599,7 +599,7 @@ internal static class FlowUnits
         {
             Key = "flow.comment",
             Name = "注释",
-            Category = "流程",
+            Category = "流程控制",
             Icon = "note",
             Description = "只写给人看的说明；运行时会跳过，不执行任何操作、不占步骤",
             EditorOnly = true,

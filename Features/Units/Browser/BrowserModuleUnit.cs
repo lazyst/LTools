@@ -34,7 +34,7 @@ public sealed partial class BrowserModuleUnit : IStepUnit, IValidatingUnit
     {
         Key = "browser",
         Name = "浏览器",
-        Category = "浏览器",
+        Category = "网络与浏览器",
         Icon = "globe",
         Description = "控制已登录的浏览器：连接 / 打开页面、标签页、点击输入、读取、等待、脚本、截图、上传下载、Cookie、拾取与批量提取 / 填表",
         Kind = UnitKind.action,

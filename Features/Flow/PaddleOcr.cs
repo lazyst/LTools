@@ -101,7 +101,7 @@ internal static class PaddleOcr
     public static VarValue Recognize(Bitmap bmp, Tier tier) => Build(ReadLines(bmp, tier));
 
     /// <summary>
-    /// 识别一张截图，返回带坐标的行 / 词（「文字点击」按词框算点击位置）。
+    /// 识别一张截图，返回带坐标的行 / 词（「点击文字」按词框算点击位置）。
     /// 文本与 <see cref="Recognize"/> 完全一致，只是多带了位置。
     /// </summary>
     public static IReadOnlyList<OcrLineBox> ReadLines(Bitmap bmp, Tier tier)

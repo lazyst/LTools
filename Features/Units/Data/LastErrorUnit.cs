@@ -9,7 +9,7 @@ public sealed class LastErrorUnit : IStepUnit
     {
         Key = "flow.lastError",
         Name = "最近一次错误",
-        Category = "流程",
+        Category = "流程控制",
         Icon = "warning",
         Description = "取本次运行里最近一次被「失败继续」吞掉的错误文本",
         Kind = UnitKind.pure,

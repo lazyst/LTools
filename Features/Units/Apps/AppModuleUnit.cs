@@ -31,7 +31,7 @@ public sealed partial class AppModuleUnit : IStepUnit
     {
         Key = "app",
         Name = "程序",
-        Category = "窗口与程序",
+        Category = "窗口与系统",
         Icon = "app",
         Description = "启动程序、运行命令并捕获输出、输出动作日志，按进程名 / 进程号查询或结束进程，列出本机进程",
         Kind = UnitKind.action,

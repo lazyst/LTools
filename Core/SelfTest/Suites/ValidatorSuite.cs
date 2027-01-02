@@ -188,7 +188,7 @@ internal static class ValidatorSuite
     private static void MissingImageDraft()
     {
         ActionValidationResult result = Validate(
-            Program(Step.Of("input.imageClick").WithText("image", "files/none.png")),
+            Program(Step.Of("input.clickImage").WithText("image", "files/none.png")),
             resourceRoot: TempResourceRoot(),
             draftCheck: true);
 
@@ -199,7 +199,7 @@ internal static class ValidatorSuite
     private static void MissingImageEditor()
     {
         ActionValidationResult result = Validate(
-            Program(Step.Of("input.imageClick").WithText("image", "files/none.png")),
+            Program(Step.Of("input.clickImage").WithText("image", "files/none.png")),
             resourceRoot: TempResourceRoot(),
             draftCheck: false);
 

@@ -24,7 +24,7 @@ internal sealed record ScreenFrame(Bitmap Bitmap, int Left, int Top) : IDisposab
 /// MCP「截图」「控件树」两个工具的底层取图 / 存图。
 /// </summary>
 /// <remarks>
-/// agent 看不见用户的屏幕（A4）：找图、图片点击、按控件点击这类动作，它没法自己产出模板图或锚点。
+/// agent 看不见用户的屏幕（A4）：找图、点击图片、按控件点击这类动作，它没法自己产出模板图或锚点。
 /// 坐标系与截图 / 找图 / 鼠标注入**完全一致**（虚拟桌面物理像素，多屏时 <c>Left</c> / <c>Top</c> 可能是负数），
 /// 回执里一并给出截取矩形，agent 才能把「图片上看到的点」换算成屏幕坐标。
 /// </remarks>

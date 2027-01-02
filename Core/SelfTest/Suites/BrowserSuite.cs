@@ -801,10 +801,10 @@ internal static class BrowserSuite
         foreach (string op in new[] { "extractList", "fillForm" })
             Check.True(spec.Operation(op)!.Inputs.Contains("fields"), "browser#" + op + " 使用 fields");
 
-        Check.True(UnitCategories.Rank("浏览器") > UnitCategories.Rank("网络"),
-            "浏览器分类排在网络后面");
-        Check.True(UnitCategories.Rank("浏览器") < UnitCategories.Rank("窗口与程序"),
-            "浏览器分类排在窗口与程序前面");
+        Check.True(UnitCategories.Rank("网络与浏览器") > UnitCategories.Rank("窗口与系统"),
+            "网络与浏览器分类排在窗口与系统后面");
+        Check.True(UnitCategories.Rank("网络与浏览器") < UnitCategories.Rank("脚本"),
+            "网络与浏览器分类排在脚本前面");
     }
 
     /// <summary>fillForm 全失败时列出多个缺失字段键（有界前 5 条），不只取第一条。</summary>
