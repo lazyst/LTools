@@ -2,6 +2,18 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.103] - 2027-01-02
+
+### 🐛 修复
+
+- **商店 / 打包应用启动打不开**：应用目录、AI 应用搜索（`ltools_apps_search`）与编辑器「选择应用/程序…」统一改用规范启动目标——普通程序是 exe 绝对路径，商店 / 打包应用是 `shell:AppsFolder\<AUMID>`；「启动程序」会把 `shell:` 目标交给资源管理器激活，不再把裸 AUMID 当可执行文件启动而报「系统找不到指定的文件」。最近应用、应用去重、应用图标查询同步使用规范目标。
+- **AI 知识包精选卡未生效**：`window`、`app`、`system` 等 19 张精选单元卡原本误放在 `cards.json` 根级提前闭合，现已移回 `cards` 内恢复生效；同步补充应用启动目标的规范写法（含回收站 `shell:RecycleBinFolder`）与 `ltools_apps_search` 返回可直接使用的 `target` 说明。
+- **手动选择商店应用也写入裸 AUMID**：选择器写回值改为规范目标，参数里已有的规范目标可正确选中并显示「最近」。
+
+### ⚠️ 升级提示
+
+- 若已有动作的「程序」参数里是裸 AUMID（如 `Microsoft.Paint_8wekyb3d8bbwe!App`），请改成 `shell:AppsFolder\Microsoft.Paint_8wekyb3d8bbwe!App`；回收站等 shell 命名空间目标直接写 `shell:RecycleBinFolder` 这类 `shell:` 目标。本版本不保留裸 AUMID 的自动兼容。
+
 ## [v2.6.102] - 2027-01-02
 
 ### ✨ 新增与改进
