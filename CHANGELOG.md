@@ -2,6 +2,23 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.102] - 2027-01-02
+
+### ✨ 新增与改进
+
+- **动作单元重新分类为 11 类**：按新模块结构重排编辑器分类与顺序——键鼠与输入（8）、流程控制（15）、运行控制（4）、界面交互（9）、文本与数据（4）、文件与路径（2）、屏幕与图片（2）、窗口与系统（3）、网络与浏览器（3）、脚本（7）、LTools 功能（6），共 63 个动作单元。剪贴板并入键鼠与输入；屏幕与图片合并（只含屏幕、图片两个模块）；流程拆出运行控制；界面改名界面交互。新分类不再有分类名与模块名同名的情况，插入菜单模块行直接显示模块原名；左栏工具箱、分类导航图标、取值器分类与知识包分类计数同步。动作 JSON 不存分类，已有动作无需迁移。
+- **键鼠输入例外显示名与 key 调整**：`input.imageClick` 显示名改为「点击图片」、`input.textClick` 改为「点击文字」、`input.selection` 显示名保持「读取选中文本」；对应 key 分别改为 `input.clickImage`、`input.clickText`、`input.readSelection`，全链路更新失败性质、动作模板、脚本 API、AI 工具与知识包、界面提示与文档。
+- **离线转换工具同步**：映射表仍覆盖全部 146 个历史旧单元；旧 `input.clickImage` / `input.clickText` 与最终例外单元同名，转换按 unchanged 原样兼容；旧 `text.selection` 目标改为 `input.readSelection`；防回流测试与说明同步。该工具仍只保留在仓库，不随安装包分发。
+
+### 🐛 修复
+
+- **AI 用 MCP 创建的应用快开动作图标与暂存区不一致**：单步目标类草稿（`app#launch` / `file#open` / `file#explorerOpen` 且 `icon="target"`）采纳时会写入对应的 `SimpleKind`（`launchApp` / `openFile` / `openFolder`），成为真正的简单动作，正式面板按目标程序显示系统图标并与暂存区一致、编辑走简单动作表单；`replace` 仍保持同类单步形状（换自定义图标也保留）则保留 `SimpleKind`，改为多步或其它形状则清空并把 `target` 映射为内置图标。
+- **图标 `target` 校验**：`target` 只允许单步的打开文件 / 打开文件夹 / 启动程序简单动作程序；普通组合动作、非目标单步动作与子动作使用 `target` 时校验在 `/icon` 报 error，并提示改用内置图标或 `custom:<sha16>`；未知内置键仍按原行为回退默认图标。
+
+### ⚠️ 不兼容变更与升级提示
+
+- 三个输入例外单元的 key 已改名：若动作 / 子动作 / 草稿里仍是 `input.imageClick`、`input.textClick`、`input.selection`，请分别改为 `input.clickImage`、`input.clickText`、`input.readSelection`。使用仓库离线转换工具转换历史旧动作时，旧 `input.clickImage` / `input.clickText` 与新 key 同名直接兼容，旧 `text.selection` 会自动转为 `input.readSelection`；`ltools.shareToggle` 变量 / 省略启用参数等人工项规则不变。
+
 ## [v2.6.101] - 2027-01-02
 
 ### ✨ 新增
